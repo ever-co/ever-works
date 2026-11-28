@@ -830,25 +830,22 @@ function previewOf(blueprintId: string, preview: AppSourceInspectResponse): Ever
                 : {}),
             required: prompt.required === true,
         }));
-    const targets = Object.fromEntries(
-        APP_DEPLOY_TARGET_CHOICES.map((target) => {
-            if (target === 'none') return [target, { available: true }];
-            const offer = preview.deployTargets?.[target];
-            const available =
-                offer?.available === true &&
-                typeof offer.providerId === 'string' &&
-                offer.providerId.length > 0;
-            return [
-                target,
-                available
-                    ? { available: true }
-                    : {
-                          available: false,
-                          reason: offer?.reason ?? EVER_CONNECT_APPS_CODES.targetUnavailable,
-                      },
-            ];
-        }),
-    ) as EverConnectAppPreview['targets'];
+    const offerOf = (target: Exclude<AppDeployTargetChoice, 'none'>) => {
+        const offer = preview.deployTargets?.[target];
+        return offer?.available === true &&
+            typeof offer.providerId === 'string' &&
+            offer.providerId.length > 0
+            ? { available: true }
+            : {
+                  available: false,
+                  reason: offer?.reason ?? EVER_CONNECT_APPS_CODES.targetUnavailable,
+              };
+    };
+    const targets: EverConnectAppPreview['targets'] = {
+        none: { available: true },
+        'your-cluster': offerOf('your-cluster'),
+        'ever-works-apps': offerOf('ever-works-apps'),
+    };
     return {
         blueprint_id: blueprintId,
         ...(typeof blueprint.name === 'string' && blueprint.name ? { name: blueprint.name } : {}),
