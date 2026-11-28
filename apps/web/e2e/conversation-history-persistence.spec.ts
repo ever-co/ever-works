@@ -1,7 +1,7 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { API_BASE, authedHeaders } from './helpers/api';
 import { loadSeededTestUser } from './helpers/seeded-test-user';
-import { openChatPanel } from './helpers/chat';
+import { clickAllChats, openChatPanel } from './helpers/chat';
 
 /**
  * AI conversation history — real persistence + in-panel history integration.
@@ -154,15 +154,16 @@ test.describe('Conversation history — persistence + in-panel history', () => {
         // GET /api/conversations behind ChatProvider.refreshConversations sees it.
         await openChatPanel(page);
 
-        // The History control is a <button> rendering the i18n "History" label
-        // (ChatToolbar.tsx). Under `next dev` the panel hydrates lazily, so retry
-        // the click until the ChatHistory view (its own "History" header) shows.
+        // The History control is the header's clock <button> named "History"
+        // (ChatHistoryMenu.tsx); its menu's "All chats…" opens the ChatHistory
+        // view. Under `next dev` the panel hydrates lazily, so retry until that
+        // view (its own "History" header) shows.
         const historyButton = page.getByRole('button', { name: HISTORY_BUTTON }).first();
         await expect(historyButton).toBeVisible({ timeout: 30_000 });
 
         const historyTitle = page.getByText(renamedTitle, { exact: false }).first();
         await expect(async () => {
-            await historyButton.click({ timeout: 5_000 }).catch(() => {});
+            await clickAllChats(page);
             // In the history view the list renders each conversation's title text.
             await expect(historyTitle).toBeVisible({ timeout: 5_000 });
         }).toPass({ timeout: 45_000 });

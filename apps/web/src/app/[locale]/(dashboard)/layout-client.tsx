@@ -2,9 +2,8 @@
 
 import { AuthUser } from '@/lib/auth';
 import React, { Suspense, useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, GripVertical } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { Tooltip } from '@/components/ui/tooltip';
 import DashboardToasts from './toasts';
 import { DashboardSidebar } from '@/components/dashboard/DashboardSidebar';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
@@ -22,15 +21,26 @@ import {
 } from '@/components/command-palette/CommandPaletteProvider';
 import { WhatsNewPanel } from '@/components/whats-new/WhatsNewPanel';
 import { ChatProvider } from '@/components/ai/ChatProvider';
-import { ChatPanel } from '@/components/ai/ChatPanel';
+import {
+    ChatPanel,
+    ChatPanelDockButton,
+    ChatPanelEdgeControls,
+    EVER_SI_OPEN_BUTTON_ID,
+    EVER_SI_PANEL_ID,
+    focusElementSoon,
+} from '@/components/ai/ChatPanel';
 import {
     adoptableChatPanelWidth,
     ChatPanelProvider,
     CHAT_PANEL_MIN_WIDTH,
+    chatPanelOpenByDefault,
     chatPanelWidthForKey,
+    clampChatPanelWidth,
+    maxChatPanelWidth,
     readSavedChatPanelWidth,
     resetChatPanelWidth,
     useChatPanelWidth,
+    type ChatPanelOpenOptions,
 } from '@/lib/hooks/use-chat-panel';
 import { useKeyboardShortcuts } from '@/lib/hooks/use-keyboard-shortcuts';
 import { ConnectGithubModal } from '@/components/auth/connect-github-modal';
@@ -57,13 +67,16 @@ import { JobRuntimeDegradedBanner } from '@/components/dashboard/JobRuntimeDegra
 import { ScrollTopOnNavigate } from '@/components/dashboard/ScrollTopOnNavigate';
 import { FleetHubFlagProvider } from '@/components/fleet/FleetHubFlagProvider';
 
-/** The left rail's width in px (`w-12`), for the chat panel's width sums. */
-const APP_LAUNCHER_RAIL_WIDTH = 48;
-
 interface DashboardLayoutClientProps {
     user: AuthUser;
     children: React.ReactNode;
-    initialChatOpen?: boolean;
+    /**
+     * The person's remembered choice for Ever SI (`chat-panel-open` cookie):
+     * open, closed, or `null` when they have not opened or closed it yet — then
+     * the panel starts docked open in a window wide enough for it
+     * (`chatPanelOpenByDefault`), and nothing is stored until they choose.
+     */
+    initialChatOpen?: boolean | null;
     initialSidebarCollapsed?: boolean;
     hasGithubConnected?: boolean;
     onboardingTotalWorks: number;
@@ -142,7 +155,7 @@ function getCookieOpts(): string {
 export function DashboardLayoutClient({
     user,
     children,
-    initialChatOpen = false,
+    initialChatOpen = null,
     initialSidebarCollapsed = false,
     hasGithubConnected = false,
     onboardingTotalWorks,
@@ -183,16 +196,21 @@ export function DashboardLayoutClient({
     const [whatsNewOpen, setWhatsNewOpen] = useState(false);
     const [whatsNewUnread, setWhatsNewUnread] = useState<number | null>(changelogUnreadCount);
     const [onboardingOpenManually, setOnboardingOpenManually] = useState(false);
-    const [chatOpen, setChatOpenRaw] = useState(initialChatOpen);
+    // Server and first client render agree on "open" when there is no choice
+    // yet; the effect below then closes it in a window too narrow for it.
+    const [chatOpen, setChatOpenRaw] = useState(initialChatOpen ?? true);
     const [sidebarCollapsed, setSidebarCollapsedRaw] = useState(initialSidebarCollapsed);
+    // Ever SI's full page: the panel widened over the page, same conversation.
     const [isChatExpanded, setIsChatExpanded] = useState(false);
     // Owns the resizable width and its localStorage round-trip (EW-817).
     const [chatWidth, setChatWidth] = useChatPanelWidth(isChatExpanded);
     const chatRef = useRef<HTMLDivElement | null>(null);
+    // The window's width once known (null while server-rendering), so the
+    // docked width is never more than 640 px or half the window.
+    const [viewportWidth, setViewportWidth] = useState<number | null>(null);
     // Shared Ever shell, A3: the App Launcher as a rail left of the sidebar,
     // when the person picked it and the viewport is desktop-wide.
     const showsAppLauncherRail = useShowsAppLauncherRail(appLauncherEnabled);
-    const railWidth = showsAppLauncherRail ? APP_LAUNCHER_RAIL_WIDTH : 0;
     // The palette's "Open App Launcher" opens the drawer first when the mark is in it.
     const revealSidebar = useCallback(() => setSidebarOpen(true), []);
 
@@ -200,8 +218,6 @@ export function DashboardLayoutClient({
     // wizard's own server-action calls and by close/dismiss handlers below.
     const [onboardingState, setOnboardingState] = useState(initialOnboardingState);
 
-    const prevWidthRef = useRef<number | null>(null);
-    const [mainStyle, setMainStyle] = useState<React.CSSProperties | undefined>(undefined);
     const [isMobile, setIsMobile] = useState<boolean>(false);
 
     // The v2 wizard derives its own step list from the user's choices —
@@ -255,79 +271,55 @@ export function DashboardLayoutClient({
         !isOnboardingCompleted &&
         !headerDismissed;
 
+    /**
+     * Opens or closes Ever SI. Either way it leaves the full page: the panel
+     * docks beside the page, or collapses to the robot button. A person's own
+     * action is remembered for the next visit; a page that only makes room for
+     * itself passes `{ remember: false }` (see `ChatPanelControls`).
+     */
     const setChatOpen = useCallback(
-        (value: boolean, resetOnOpen = true) => {
+        (value: boolean, options?: ChatPanelOpenOptions) => {
             setChatOpenRaw(value);
-            document.cookie = `chat-panel-open=${value ? '1' : '0'}; ${getCookieOpts()}`;
-
+            setIsChatExpanded(false);
+            if (options?.remember !== false) {
+                document.cookie = `chat-panel-open=${value ? '1' : '0'}; ${getCookieOpts()}`;
+            }
             if (value) {
-                if (resetOnOpen) {
-                    // When reopening the chat normally, reset to resizable (non-expanded) mode
-                    // and restore the last saved resizable width if available.
-                    setIsChatExpanded(false);
-                    setMainStyle(undefined);
-                    // Through the hook's reader, which falls back to the
-                    // default on a value `parseInt` would turn into NaN. The
-                    // raw read this replaces committed that NaN: the panel
-                    // rendered `width: NaNpx` (dropped by CSSOM, so no explicit
-                    // width at all) and the handle published
-                    // `aria-valuenow="NaN"`.
-                    setChatWidth(adoptableChatPanelWidth(readSavedChatPanelWidth()));
-                }
-            } else {
-                // If closing chat, clear any main-style overrides so layout returns to normal
-                setMainStyle(undefined);
+                // Through the hook's reader, which falls back to the default on
+                // a value `parseInt` would turn into NaN (a raw read once
+                // committed `width: NaNpx` and `aria-valuenow="NaN"`), clamped
+                // to this window.
+                setChatWidth(adoptableChatPanelWidth(readSavedChatPanelWidth()));
             }
         },
         [setChatWidth],
     );
 
-    // The chat width's own read-back-and-persist pair lives in `useChatPanelWidth`
-    // (EW-817). Only the viewport probe is left here.
+    // No remembered choice (a first visit, or a browser that never chose):
+    // Ever SI starts docked open only in a window wide enough for the sidebar,
+    // the panel at its default width and the page (owner, 2026-11-28). Opening
+    // by default is not a choice, so nothing is stored here.
     useEffect(() => {
-        try {
+        if (initialChatOpen !== null) return;
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot: the window's width is only knowable after mount.
+        setChatOpenRaw(chatPanelOpenByDefault(null, window.innerWidth));
+    }, [initialChatOpen]);
+
+    // The chat width's own read-back-and-persist pair lives in
+    // `useChatPanelWidth` (EW-817). Only the viewport probe is left here.
+    useEffect(() => {
+        const measure = () => {
             setIsMobile(window.innerWidth < 768);
-        } catch (e) {}
+            setViewportWidth(window.innerWidth);
+        };
+        measure();
+        window.addEventListener('resize', measure);
+        return () => window.removeEventListener('resize', measure);
     }, []);
 
-    const computeMainStyle = useCallback(() => {
-        if (!isChatExpanded) return undefined;
-        if (typeof window === 'undefined') return undefined;
-
-        const ww = window.innerWidth;
-        const sidebarWidth = (sidebarCollapsed ? 64 : 240) + railWidth;
-        const controlsWidth = chatOpen ? 48 : 0; // space for the control stack
-
-        // available width for main = viewport - sidebar - chat - controls - some gap
-        const available = ww - sidebarWidth - chatWidth - controlsWidth - 48;
-
-        // On large screens, always show remaining main area (even if small) to allow 70/30 split
-        const LARGE_BREAKPOINT = 1200;
-        if (ww >= LARGE_BREAKPOINT) {
-            const w = Math.max(0, Math.floor(available));
-            return { width: w, flex: `0 0 ${w}px`, transition: 'width 200ms ease' };
-        }
-
-        // On smaller screens, only show main when there's enough space
-        const minVisible = 320;
-        if (available >= minVisible) {
-            const w = Math.floor(available);
-            return { width: w, flex: `0 0 ${w}px`, transition: 'width 200ms ease' };
-        }
-
-        // If there's little room left, collapse main to zero for focused chat
-        return { width: 0, flex: '0 0 0', transition: 'width 200ms ease' };
-    }, [isChatExpanded, sidebarCollapsed, chatWidth, chatOpen, railWidth]);
-
-    useEffect(() => {
-        setMainStyle(computeMainStyle());
-        const onResize = () => {
-            setIsMobile(window.innerWidth < 768);
-            setMainStyle(computeMainStyle());
-        };
-        window.addEventListener('resize', onResize);
-        return () => window.removeEventListener('resize', onResize);
-    }, [computeMainStyle, sidebarCollapsed, chatWidth, chatOpen]);
+    // The docked width as drawn: the remembered one, within this window's bounds.
+    const dockedChatWidth =
+        viewportWidth === null ? chatWidth : clampChatPanelWidth(chatWidth, viewportWidth);
 
     // The "persisted width must not exceed half the viewport" guard that used
     // to live here now runs inside `useChatPanelWidth`, as
@@ -335,21 +327,10 @@ export function DashboardLayoutClient({
     // render's width — always the default — and fired only below 760px; the
     // width it was written to clamp was never the width it compared.
 
-    // Drag behavior: attach pointermove/up when drag starts to ensure immediate response
-
-    const handleSidebarCollapsedChange = useCallback(
-        (value: boolean) => {
-            setSidebarCollapsedRaw(value);
-            document.cookie = `sidebar-collapsed=${value ? '1' : '0'}; ${getCookieOpts()}`;
-
-            // If collapsing the sidebar while chat is expanded, immediately hide
-            // the main content to keep focus on expanded chat.
-            if (value && isChatExpanded) {
-                setMainStyle({ width: 0, flex: '0 0 0', transition: 'width 200ms ease' });
-            }
-        },
-        [isChatExpanded],
-    );
+    const handleSidebarCollapsedChange = useCallback((value: boolean) => {
+        setSidebarCollapsedRaw(value);
+        document.cookie = `sidebar-collapsed=${value ? '1' : '0'}; ${getCookieOpts()}`;
+    }, []);
 
     const openHelp = useCallback(() => {
         setHelpTab(undefined);
@@ -414,6 +395,20 @@ export function DashboardLayoutClient({
     const openWhatsNew = useCallback(() => setWhatsNewOpen(true), []);
     const closeWhatsNew = useCallback(() => setWhatsNewOpen(false), []);
     const toggleChat = useCallback(() => setChatOpen(!chatOpen), [chatOpen, setChatOpen]);
+    // The panel's own close controls (header ✕, edge "<"): back to the robot
+    // button on the sidebar's edge, and the keyboard focus goes there with it.
+    const collapseChat = useCallback(() => {
+        setChatOpen(false);
+        focusElementSoon(EVER_SI_OPEN_BUTTON_ID);
+    }, [setChatOpen]);
+    // The robot button on the sidebar's edge (lg and up): docks the panel open.
+    const openChatFromEdge = useCallback(() => setChatOpen(true), [setChatOpen]);
+    // The palette hands its setter to commands as `(open) => void`; only the
+    // flag goes through, so a person's choice from the palette is remembered.
+    const setChatOpenFromPalette = useCallback(
+        (value: boolean) => setChatOpen(value),
+        [setChatOpen],
+    );
     const openOnboarding = useCallback(() => setOnboardingOpenManually(true), []);
     const closeOnboarding = useCallback(() => {
         setOnboardingOpenManually(false);
@@ -442,66 +437,45 @@ export function DashboardLayoutClient({
         void dismissOnboarding();
     }, [headerDismissedKey]);
 
-    // Ensure chat is in resizable (non-expanded) mode. Used when user interacts
-    // with the sidebar so we collapse the expanded view back to the resizable width.
+    // Leaving the full page for the docked panel: the width was never changed
+    // by widening (the full page takes the free space, not a width), so the
+    // remembered one is simply drawn again. Used when the person interacts with
+    // the sidebar, and by the full page's dock button.
     const ensureResizableMode = useCallback(() => {
-        if (isChatExpanded) {
-            setIsChatExpanded(false);
-            setMainStyle(undefined);
-            setChatWidth(adoptableChatPanelWidth(readSavedChatPanelWidth()));
-        }
-    }, [isChatExpanded, setChatWidth]);
-
-    const handleCollapse = useCallback(() => {
-        if (chatOpen) {
-            // store last width optionally, but do not restore expanded state on reopen
-            prevWidthRef.current = chatWidth;
-            setChatOpen(false);
-        } else {
-            // Reopening always resets to resizable default width via setChatOpen
-            setChatOpen(true);
-        }
-        // Leaving expanded mode has to put the resizable width back in the
-        // SAME batch as the flag — see the contract on `useChatPanelWidth`.
-        // Without this the persist effect saw `isChatExpanded: false` with
-        // `chatWidth` still at the expanded value and wrote THAT to storage,
-        // so one click of the collapse chevron replaced the user's saved
-        // width with the expanded one, for good.
-        if (isChatExpanded) {
-            setChatWidth(adoptableChatPanelWidth(readSavedChatPanelWidth()));
-        }
         setIsChatExpanded(false);
-    }, [chatOpen, chatWidth, isChatExpanded, setChatOpen, setChatWidth]);
+    }, []);
 
+    const dockChat = useCallback(() => {
+        setIsChatExpanded(false);
+        focusElementSoon(EVER_SI_PANEL_ID);
+    }, []);
+
+    // On to Ever SI's full page: the panel takes the room the page had.
     const handleExpand = useCallback(() => {
-        // expand chat to fill available space (viewport minus sidebar and controls)
-        const sidebarWidth = (sidebarCollapsed ? 64 : 240) + railWidth;
-        const controlsWidth = 48; // width reserved for the control stack
-        const available = Math.max(320, window.innerWidth - sidebarWidth - controlsWidth - 48);
-        prevWidthRef.current = chatWidth;
-        setChatWidth(available);
-        // Open chat without resetting expanded state
-        setChatOpen(true, false);
+        setChatOpenRaw(true);
         setIsChatExpanded(true);
-    }, [chatWidth, setChatOpen, setChatWidth, sidebarCollapsed, railWidth]);
+    }, []);
 
     const startDrag = useCallback(
         (e: React.PointerEvent<Element>) => {
             e.preventDefault();
-            // Use currentTarget/target cast to Element to call setPointerCapture
             (e.target as Element).setPointerCapture?.(e.pointerId);
+            // The panel's free edge is on its right, or on its left in a
+            // right-to-left layout, where the drag runs the other way.
+            const rtl = getComputedStyle(e.currentTarget as Element).direction === 'rtl';
 
             const handlePointerMove = (ev: PointerEvent) => {
                 if (!chatRef.current) return;
                 const rect = chatRef.current.getBoundingClientRect();
-                const maxWidth = Math.floor(window.innerWidth * 0.5);
-                const pointerWidth = Math.max(0, ev.clientX - rect.left);
-                const newWidth = Math.max(350, Math.min(maxWidth, pointerWidth));
-                setChatWidth(newWidth);
+                const pointerWidth = Math.max(
+                    0,
+                    rtl ? rect.right - ev.clientX : ev.clientX - rect.left,
+                );
+                setChatWidth(clampChatPanelWidth(pointerWidth, window.innerWidth));
                 setIsChatExpanded(false);
             };
 
-            const handlePointerUp = (ev: PointerEvent) => {
+            const handlePointerUp = () => {
                 window.removeEventListener('pointermove', handlePointerMove);
                 window.removeEventListener('pointerup', handlePointerUp);
             };
@@ -518,16 +492,21 @@ export function DashboardLayoutClient({
         setIsChatExpanded(false);
     }, [setChatWidth]);
 
-    // With the handle focused: ←/→ resize by 16 px, Home resets (spec §6.12).
+    // With the handle focused: ←/→ resize by 16 px (64 with Shift), Home
+    // resets (spec §6.12).
     const handleResizeKey = useCallback(
         (e: React.KeyboardEvent<HTMLDivElement>) => {
-            const next = chatPanelWidthForKey(e.key, chatWidth, window.innerWidth);
+            const direction = getComputedStyle(e.currentTarget).direction === 'rtl' ? -1 : 1;
+            const next = chatPanelWidthForKey(e.key, dockedChatWidth, window.innerWidth, {
+                shiftKey: e.shiftKey,
+                direction,
+            });
             if (next === null) return;
             e.preventDefault();
             setChatWidth(next);
             setIsChatExpanded(false);
         },
-        [chatWidth, setChatWidth],
+        [dockedChatWidth, setChatWidth],
     );
 
     return (
@@ -598,30 +577,68 @@ export function DashboardLayoutClient({
                                     onOpenHelpTab={openHelpTabFromSidebar}
                                     chatOpen={chatOpen}
                                     onOpenChat={toggleChat}
+                                    onOpenChatFromEdge={openChatFromEdge}
                                     onInteraction={ensureResizableMode}
                                     temporaryAccount={saveAccountStrip !== null}
                                     appLauncherEnabled={appLauncherEnabled}
                                 />
 
-                                {/* AI Chat panel — side panel on desktop, full-screen overlay on mobile */}
+                                {/* Ever SI — docked between the sidebar and the page, or
+                                    widened to its full page, on tablet and desktop;
+                                    a full-screen overlay on phones. */}
                                 {!isMobile ? (
                                     <div
                                         ref={chatRef}
-                                        className="relative h-full"
-                                        style={{
-                                            width: chatOpen ? chatWidth : 0,
-                                            transition: 'width 200ms ease',
-                                        }}
+                                        className={
+                                            isChatExpanded
+                                                ? 'relative h-full min-w-0'
+                                                : 'relative h-full shrink-0'
+                                        }
+                                        data-testid="chat-panel-frame"
+                                        data-chat-mode={
+                                            isChatExpanded
+                                                ? 'expanded'
+                                                : chatOpen
+                                                  ? 'docked'
+                                                  : 'collapsed'
+                                        }
+                                        style={
+                                            isChatExpanded
+                                                ? { flex: '1 1 0%' }
+                                                : {
+                                                      width: chatOpen ? dockedChatWidth : 0,
+                                                      transition: 'width 200ms ease',
+                                                  }
+                                        }
                                     >
                                         <ChatRetentionContext value={chatRetention}>
                                             <DemoSignUpUrlContext value={demoSignUpUrl}>
                                                 <ChatPanel
                                                     open={chatOpen}
-                                                    onClose={toggleChat}
+                                                    onClose={collapseChat}
                                                     style={{ width: '100%' }}
                                                 />
                                             </DemoSignUpUrlContext>
                                         </ChatRetentionContext>
+                                        {/* The panel's edge: collapse, grip, full page;
+                                            on the full page, the way back beside the page. */}
+                                        {chatOpen && !isChatExpanded && (
+                                            <ChatPanelEdgeControls
+                                                width={dockedChatWidth}
+                                                minWidth={CHAT_PANEL_MIN_WIDTH}
+                                                maxWidth={maxChatPanelWidth(
+                                                    viewportWidth ?? dockedChatWidth * 2,
+                                                )}
+                                                onCollapse={collapseChat}
+                                                onExpand={handleExpand}
+                                                onResizeStart={startDrag}
+                                                onResizeKey={handleResizeKey}
+                                                onResetWidth={resetChatWidth}
+                                            />
+                                        )}
+                                        {chatOpen && isChatExpanded && (
+                                            <ChatPanelDockButton onDock={dockChat} />
+                                        )}
                                     </div>
                                 ) : (
                                     chatOpen && (
@@ -668,58 +685,16 @@ export function DashboardLayoutClient({
                                     )
                                 )}
 
-                                {/* Resize controls: collapse / drag handle / expand (only when chat is open) */}
-                                {chatOpen && !isMobile && (
-                                    <div className="relative">
-                                        <div className="flex flex-col items-center w-5 -ml-3.5 absolute -right-3 top-1/2 -translate-y-1/2 z-10">
-                                            <button
-                                                aria-label={tChat('collapseChat')}
-                                                onClick={handleCollapse}
-                                                className="w-5 h-5 flex -ml-1.5 text-text-muted dark:text-text-muted-dark hover:text-text dark:hover:text-white cursor-pointer items-center border rounded-full p-1 justify-center bg-white dark:bg-surface-dark"
-                                            >
-                                                <ChevronLeft className="w-4 h-4" />
-                                            </button>
-                                            <div
-                                                onPointerDown={startDrag}
-                                                onDoubleClick={resetChatWidth}
-                                                onKeyDown={handleResizeKey}
-                                                tabIndex={0}
-                                                role="separator"
-                                                aria-orientation="vertical"
-                                                aria-label={tChat('resizeChat')}
-                                                aria-describedby="chat-panel-resize-hint"
-                                                aria-valuenow={chatWidth}
-                                                aria-valuemin={CHAT_PANEL_MIN_WIDTH}
-                                                data-testid="chat-panel-resize-handle"
-                                                className="w-2.5 h-5 -ml-1 my-1.5 flex text-text-muted dark:text-text-muted-dark hover:text-text dark:hover:text-white items-center justify-center cursor-col-resize bg-white dark:bg-surface-dark rounded focus-visible:outline-2 focus-visible:outline-primary"
-                                                title={tChat('resizeChat')}
-                                            >
-                                                <GripVertical className="w-full h-4 text-text-muted/70" />
-                                                <span
-                                                    id="chat-panel-resize-hint"
-                                                    className="sr-only"
-                                                >
-                                                    {tChat('panel.resizeHint')}
-                                                </span>
-                                            </div>
-                                            <button
-                                                aria-label={tChat('expandChat')}
-                                                onClick={handleExpand}
-                                                className="w-5 h-5 flex -ml-1.5 text-text-muted dark:text-text-muted-dark hover:text-text dark:hover:text-white cursor-pointer items-center border rounded-full p-1 justify-center bg-white dark:bg-surface-dark"
-                                            >
-                                                <ChevronRight className="w-4 h-4" />
-                                            </button>
-                                        </div>
-                                    </div>
-                                )}
-
                                 {/* Main content — uses @container so children respond to available space, not viewport */}
+                                {/* On Ever SI's full page the page steps aside (kept
+                                    mounted, so it is as it was when the panel docks). */}
                                 <div
                                     className={
-                                        'flex-1 flex flex-col overflow-hidden @container/main'
+                                        isChatExpanded
+                                            ? 'hidden'
+                                            : 'flex-1 flex flex-col overflow-hidden @container/main'
                                     }
-                                    style={isChatExpanded ? mainStyle : undefined}
-                                    aria-hidden={isChatExpanded}
+                                    aria-hidden={isChatExpanded || undefined}
                                 >
                                     {demoStrip && (
                                         <>
@@ -809,7 +784,7 @@ export function DashboardLayoutClient({
                                 sidebarCollapsed={sidebarCollapsed}
                                 onSidebarCollapsedChange={handleSidebarCollapsedChange}
                                 chatOpen={chatOpen}
-                                onChatOpenChange={setChatOpen}
+                                onChatOpenChange={setChatOpenFromPalette}
                                 temporaryAccount={saveAccountStrip !== null}
                             />
                         </AppLauncherProvider>

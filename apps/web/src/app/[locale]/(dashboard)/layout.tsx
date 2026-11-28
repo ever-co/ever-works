@@ -129,8 +129,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
     );
 
     const cookieStore = await cookies();
+    // Ever SI's remembered state: `null` until the person opens or closes it —
+    // then the shell docks it open in a window wide enough for it (owner,
+    // 2026-11-28: a first sign-in shows Ever SI beside the dashboard).
     const chatCookie = cookieStore.get('chat-panel-open')?.value;
-    const chatPanelOpen = chatCookie === undefined ? true : chatCookie === '1';
+    const chatPanelOpen = chatCookie === undefined ? null : chatCookie === '1';
     const collapsedCookie = cookieStore.get('sidebar-collapsed')?.value;
     const sidebarCollapsed = collapsedCookie === undefined ? true : collapsedCookie === '1';
 

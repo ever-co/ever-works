@@ -102,10 +102,14 @@ export function NewPageClient({
     // memoised by the provider so this effectively runs once on
     // mount. Hook is null-safe when rendered outside the dashboard
     // layout (e.g. previews/tests).
+    //
+    // `remember: false`: making room for the prompt is this page's doing,
+    // not the person's choice, so the panel's remembered state (and its
+    // default-open on a wide window) is left as it was (owner, 2026-11-28).
     const chat = useChatPanel();
     const setChatOpen = chat?.setOpen;
     useEffect(() => {
-        setChatOpen?.(false);
+        setChatOpen?.(false, { remember: false });
     }, [setChatOpen]);
 
     const {

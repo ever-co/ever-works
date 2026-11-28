@@ -9,8 +9,11 @@ import { EverMark } from './EverMark';
  * The Ever mark at the top of the sidebar, left of the organization switcher
  * (shared Ever shell, A2). It always turns slowly; it is the App Launcher's
  * button when the launcher sits in the sidebar — and on phones when the person
- * picked the left rail, which phones do not draw. In the other positions it is
+ * picked the left rail, which phones do not draw. In the top-bar position it is
  * a plain mark, and it never navigates home (Home is the first sidebar item).
+ *
+ * While the left rail is drawn the mark is not here at all: it turns at the
+ * top of the rail instead (owner, 2026-11-28: one Ever figure, not two).
  */
 export function SidebarAppLauncher({
     launcherEnabled,
@@ -23,6 +26,10 @@ export function SidebarAppLauncher({
     const isDesktop = useIsDesktop();
     const opensLauncher =
         launcherEnabled && (placement === 'sidebar' || (placement === 'rail' && !isDesktop));
+    // The rail's own top item is the mark while the rail is drawn.
+    const railIsDrawn = launcherEnabled && placement === 'rail' && isDesktop;
+
+    if (railIsDrawn) return null;
 
     if (opensLauncher) {
         return (

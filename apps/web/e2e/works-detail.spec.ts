@@ -78,14 +78,10 @@ test.describe('Works list page — interactive surface', () => {
         await page.goto('/en/works', { waitUntil: 'domcontentloaded' });
         await page.waitForTimeout(1_500);
 
-        // Phase 6.5 PR DD repointed primary "+ New" CTAs from /works/new to
-        // the unified /new picker; the legacy /works/new route still exists
-        // for deep links. Accept either destination.
-        const newWorkLink = page
-            .locator(
-                'a[href$="/new"]:not([href*="/works/"]), a[href$="/works/new"], a[href*="/works/new?"], a[href$="/en/new"]',
-            )
-            .first();
+        // One Ever shell (2026-11-28): the sidebar's "+ New" became a round "+"
+        // whose menu's "More…" opens the unified /new picker.
+        await page.getByTestId('sidebar-create').click();
+        const newWorkLink = page.getByTestId('sidebar-create-more');
         await expect(newWorkLink).toBeVisible({ timeout: 10_000 });
         await newWorkLink.click();
         await page.waitForURL(/(?:\/en)?\/(?:new|works\/new)(?:\?|$|\/)/, { timeout: 30_000 });
