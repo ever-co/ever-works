@@ -436,11 +436,11 @@ Activity row.
 
 Creates an App from a Blueprint of this installation's Apps catalog.
 
-|         |                                                                                           |
-| ------- | ----------------------------------------------------------------------------------------- |
-| Headers | `Authorization: Bearer <token with apps:write>`, `Idempotency-Key: <1 to 128 characters>` |
-| `201`   | `{ "id": "<the App's ID here>", "name": "…", "url": "<the App's page in Ever Works>" }`   |
-| `200`   | The same body, for an identical App the person already has                                |
+|         |                                                                                                        |
+| ------- | ------------------------------------------------------------------------------------------------------ |
+| Headers | `Authorization: Bearer <token with apps:write>`, `Idempotency-Key: <1 to 128 characters>`              |
+| `201`   | `{ "id": "<the App's ID here>", "name": "…", "url": "<the App's page in Ever Works>", "target": "…" }` |
+| `200`   | The same body, for an identical App the person already has                                             |
 
 The body is a JSON object of these fields and no other:
 
@@ -451,6 +451,7 @@ The body is a JSON object of these fields and no other:
 | `blueprint_id`   | yes      | The ID of a Blueprint of the Apps catalog here                                                                                      |
 | `install_id`     | no       | Ever Platform's ID of the marketplace install the App is for (26 characters, upper case)                                            |
 | `auto_provision` | no       | `true`: start the automatic work on the new App's repository at once, as a signed-in person's create does. Default `false`: do not. |
+| `target`         | no       | Where the App runs: `ever-works-apps` (Ever Works Apps), `your-cluster` (the person's own cluster) or `none`. Default `none`.       |
 
 The repository is the one the catalog names for the Blueprint; it becomes the
 App's own as the create form does it before a person changes anything (the mode
@@ -460,20 +461,30 @@ repository in). `install_id` is kept on the App, as a claim
 member of, and Ever Platform decides whether it holds). `id` is the ID the
 [apps mirror](#apps-on-ever-platform) reports the App under.
 
+`target` is chosen as on the create form: the App is created with the deploy
+provider this installation offers the person for that target, and the answer's
+`target` says where the App runs (for an App the person already had, the target
+it was created with). With `none`, every deployment of the App is refused with
+`target_none` until a target is chosen in Ever Works. `your-cluster` records the
+choice only: the cluster is connected, and checked, in Ever Works by the App's
+owner, and until then a deployment is refused with `target_not_checked`.
+
 The same `Idempotency-Key` with the same body answers the App made before, with
 the header `Idempotent-Replayed: true`, for 24 hours; a key belongs to the
-person. A field left out, `null`, and for `auto_provision` also `false`, are the
-same body. A refused request keeps nothing, so the same key can be sent again
-once the cause is gone.
+person. A field left out, `null`, for `auto_provision` also `false` and for
+`target` also `none`, are the same body. A refused request keeps nothing, so the
+same key can be sent again once the cause is gone.
 
 Every refusal is `{ "status": "error", "code": "…", "message": "…" }`:
 
 | Status | `code`                                                               | When                                                                                                                                                                  |
 | ------ | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `400`  | `validation`                                                         | A header or a field is missing or not spelled as it must be (`details.field` names it); a field outside the five above                                                |
+| `400`  | `validation`                                                         | A header or a field is missing or not spelled as it must be (`details.field` names it); a field outside the six above                                                 |
 | `400`  | `token_in_query`                                                     | A token was sent in the address                                                                                                                                       |
 | `400`  | `app_works_disabled`                                                 | App Works are off on this installation                                                                                                                                |
 | `400`  | `provider_not_connected`                                             | The person has no connected GitHub account                                                                                                                            |
+| `400`  | `managed_hosting_unavailable`, `cluster_target_unavailable`          | The `target` is not offered to the person here: Ever Works Apps is not open, or the person has no cluster deploy provider (`details.field` is `target`)               |
+| `400`  | `target_unavailable`                                                 | The `target` is not offered here for another reason (`details.field` is `target`)                                                                                     |
 | `400`  | `target_owner_unavailable`, `not_found`, `blueprint_mismatch`, …     | The repository cannot become an App for this person: the code the create form shows for the same case                                                                 |
 | `401`  | (none)                                                               | The token does not verify, names no app (`azp`), or was issued to an app that is not in `EVER_ID_TRUSTED_CLIENT_IDS`                                                  |
 | `403`  | `insufficient_scope`                                                 | The token does not carry `apps:write`                                                                                                                                 |

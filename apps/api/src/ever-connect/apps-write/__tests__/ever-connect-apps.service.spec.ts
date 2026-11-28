@@ -117,6 +117,12 @@ const preview = (overrides: Record<string, unknown> = {}) => ({
         { login: 'someone-else', type: 'organization', available: false },
         { login: 'acme-member', type: 'user', available: true },
     ],
+    // What the inspection offers this person: the plugin each target is created with.
+    deployTargets: {
+        none: { available: true },
+        'your-cluster': { available: true, providerId: 'k8s' },
+        'ever-works-apps': { available: true, providerId: 'k8s-apps-tier' },
+    },
     ...overrides,
 });
 
@@ -284,7 +290,13 @@ describe('EverConnectAppsService', () => {
             expect(answer).toEqual({
                 status: 201,
                 replayed: false,
-                body: { id: 'work-1', name: 'Booking', url: `${WEB}/org/acme/works/work-1` },
+                body: {
+                    id: 'work-1',
+                    name: 'Booking',
+                    url: `${WEB}/org/acme/works/work-1`,
+                    // No target asked for: nothing is deployed until one is chosen.
+                    target: 'none',
+                },
             });
             // The repository of the Blueprint, as the catalog of this installation names it.
             expect(catalog.get).toHaveBeenCalledWith('cal-diy');
@@ -358,6 +370,131 @@ describe('EverConnectAppsService', () => {
                 await apps.create(person, 'key-1', body({ auto_provision: true }));
                 // Left to the creation path's own default (on), and to its own switch.
                 expect(works.createWork.mock.calls[0][0]).not.toHaveProperty('autoProvision');
+            });
+        });
+
+        /**
+         * Where the App runs is chosen with it, as on the create form: the plugin the
+         * inspection offers for the target goes to the creation path, which checks it
+         * again and records the target the deploy preconditions read. Without a target
+         * the App is created with `none`, and every deployment of it is refused with
+         * `target_none` until one is chosen in Ever Works.
+         */
+        describe('where the App runs', () => {
+            const recorded = (deployTarget: string) => async (dto: { name: string }) => ({
+                status: 'success',
+                work: { id: 'work-1', name: dto.name },
+                appSource: { deployTarget },
+            });
+
+            it('ever-works-apps: created with the plugin the inspection offers for Ever Works Apps', async () => {
+                works.createWork.mockImplementationOnce(recorded('ever-works-apps'));
+                const answer = await apps.create(
+                    person,
+                    'key-1',
+                    body({ target: 'ever-works-apps' }),
+                );
+                expect(works.createWork.mock.calls[0][0]).toMatchObject({
+                    kind: 'app',
+                    deployProvider: 'k8s-apps-tier',
+                });
+                expect(answer.body).toMatchObject({ id: 'work-1', target: 'ever-works-apps' });
+            });
+
+            it('your-cluster: created with the cluster plugin the person has', async () => {
+                works.createWork.mockImplementationOnce(recorded('your-cluster'));
+                const answer = await apps.create(person, 'key-1', body({ target: 'your-cluster' }));
+                expect(works.createWork.mock.calls[0][0].deployProvider).toBe('k8s');
+                expect(answer.body.target).toBe('your-cluster');
+            });
+
+            it.each([
+                ['left out', {}],
+                ['null', { target: null }],
+                ['none', { target: 'none' }],
+            ])('%s: no plugin is sent, and the App says it runs nowhere yet', async (_n, sent) => {
+                works.createWork.mockImplementationOnce(recorded('none'));
+                const answer = await apps.create(person, 'key-1', body(sent));
+                expect(works.createWork.mock.calls[0][0]).not.toHaveProperty('deployProvider');
+                expect(answer.body.target).toBe('none');
+            });
+
+            it.each([
+                [
+                    'Ever Works Apps is not open here',
+                    'ever-works-apps',
+                    { available: false, reason: 'managed_hosting_unavailable' },
+                    'managed_hosting_unavailable',
+                ],
+                [
+                    'the person has no cluster plugin',
+                    'your-cluster',
+                    { available: false, reason: 'cluster_target_unavailable' },
+                    'cluster_target_unavailable',
+                ],
+                [
+                    'an offer without a plugin',
+                    'ever-works-apps',
+                    { available: true },
+                    'target_unavailable',
+                ],
+                ['no offer at all', 'your-cluster', undefined, 'target_unavailable'],
+            ])(
+                'a target the inspection does not offer (%s) is refused: 400, nothing is created',
+                async (_name, target, offer, code) => {
+                    inspector.inspect.mockResolvedValueOnce(
+                        preview({
+                            deployTargets: {
+                                none: { available: true },
+                                ...(offer ? { [target]: offer } : {}),
+                            },
+                        }),
+                    );
+                    expect(
+                        await refusalOf(apps.create(person, 'key-1', body({ target }))),
+                    ).toMatchObject({ status: 400, code, details: { field: 'target' } });
+                    expect(works.createWork).not.toHaveBeenCalled();
+                    // A refused request keeps nothing: the key can be sent again.
+                    expect(await keys()).toEqual([]);
+                },
+            );
+
+            it('a refusal of the creation path for the target keeps its own code', async () => {
+                works.createWork.mockRejectedValueOnce(
+                    new BadRequestException({
+                        status: 'error',
+                        code: 'managed_hosting_unavailable',
+                        message: 'Ever Works Apps hosting is not open on this installation yet.',
+                    }),
+                );
+                expect(
+                    await refusalOf(
+                        apps.create(person, 'key-1', body({ target: 'ever-works-apps' })),
+                    ),
+                ).toMatchObject({ status: 400, code: 'managed_hosting_unavailable' });
+            });
+
+            it('an App the person already had answers the target it was created with', async () => {
+                works.createWork.mockResolvedValueOnce({
+                    status: 'success',
+                    work: { id: 'work-1', name: 'Booking' },
+                    alreadyExisted: true,
+                    appSource: { deployTarget: 'ever-works-apps' },
+                });
+                expect(await apps.create(person, 'key-1', body())).toMatchObject({
+                    status: 200,
+                    body: { id: 'work-1', target: 'ever-works-apps' },
+                });
+            });
+
+            it('a creation path that names no known target answers none', async () => {
+                works.createWork.mockResolvedValueOnce({
+                    status: 'success',
+                    work: { id: 'work-1', name: 'Booking' },
+                    appSource: { deployTarget: 'somewhere-else' },
+                });
+                const answer = await apps.create(person, 'key-1', body());
+                expect(answer.body.target).toBe('none');
             });
         });
 
@@ -699,6 +836,9 @@ describe('EverConnectAppsService', () => {
                     body({ auto_provision: 1 }),
                     'auto_provision',
                 ],
+                ['a target that is not one', 'key-1', body({ target: 'mars' }), 'target'],
+                ['a target that is not text', 'key-1', body({ target: 1 }), 'target'],
+                ['a target spelled as a deploy plugin', 'key-1', body({ target: 'k8s' }), 'target'],
                 [
                     "a repository of the caller's choosing",
                     'key-1',
@@ -759,6 +899,8 @@ describe('EverConnectAppsService', () => {
                     install_id: null,
                     // Left out, null and false are one request: nothing is started.
                     auto_provision: false,
+                    // Left out, null and `none` are one request: nothing is deployed.
+                    target: 'none',
                     blueprint_id: 'cal-diy',
                     name: ' Booking ',
                 });
@@ -771,6 +913,7 @@ describe('EverConnectAppsService', () => {
                 ['another Blueprint', { blueprint_id: 'umami' }],
                 ['another install', { install_id: INSTALL }],
                 ['auto_provision turned on', { auto_provision: true }],
+                ['a target', { target: 'ever-works-apps' }],
             ])(
                 'the same key with %s is refused: 409, and nothing is created',
                 async (_name, change) => {
@@ -1140,6 +1283,7 @@ describe('EverConnectAppsService', () => {
             catalogUnavailable: 'catalog_unavailable',
             appWorksDisabled: 'app_works_disabled',
             targetOwnerUnavailable: 'target_owner_unavailable',
+            targetUnavailable: 'target_unavailable',
             slugUnavailable: 'slug_unavailable',
             createRefused: 'create_refused',
             idempotencyKeyReused: 'idempotency_key_reused_with_different_body',
@@ -1207,6 +1351,8 @@ describe('EverConnectAppsService', () => {
                     linkId: LINK,
                     blueprintId: 'cal-diy',
                     autoProvision: false,
+                    // Where the App runs, as the creation path recorded it.
+                    target: 'none',
                     installId: INSTALL,
                 },
                 // In the Organization the link is for.

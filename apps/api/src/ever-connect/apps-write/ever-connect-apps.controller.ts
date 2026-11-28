@@ -55,8 +55,8 @@ const callerOf = (request: DelegatedRequest): DelegatedCaller => ({
  * on, so both routes answer 404 otherwise. No answer is cached, and neither
  * route is offered to agents.
  *
- * - `POST /apps {link_id, name, blueprint_id, install_id?, auto_provision?}` with
- *   `Idempotency-Key`: create an App in the Organization the link is for.
+ * - `POST /apps {link_id, name, blueprint_id, install_id?, auto_provision?, target?}`
+ *   with `Idempotency-Key`: create an App in the Organization the link is for.
  * - `POST /apps/:workId/deploy {link_id, environment?}`: start a deployment of
  *   one.
  *
@@ -104,6 +104,14 @@ export class EverConnectAppsController {
                     description:
                         'Start the agent run that works out how to run the repository at once. Off unless `true`.',
                 },
+                target: {
+                    type: 'string',
+                    enum: ['none', 'your-cluster', 'ever-works-apps'],
+                    nullable: true,
+                    default: 'none',
+                    description:
+                        'Where the App runs, as on the create form. `none` (the default): nothing is deployed until a target is chosen in Ever Works.',
+                },
             },
         },
     })
@@ -116,11 +124,11 @@ export class EverConnectAppsController {
         status: 200,
         description: 'An identical App the person already has: the same answer',
     })
-    @ApiResponse({ status: 201, description: '`{ id, name, url }`' })
+    @ApiResponse({ status: 201, description: '`{ id, name, url, target }`' })
     @ApiResponse({
         status: 400,
         description:
-            '`validation` (with `details.field`), `token_in_query`, `app_works_disabled`, or a refusal of the repository (`provider_not_connected`, `not_found`, `target_owner_unavailable`, `blueprint_mismatch`, …)',
+            '`validation` (with `details.field`), `token_in_query`, `app_works_disabled`, a target that is not offered (`managed_hosting_unavailable`, `cluster_target_unavailable`, `target_unavailable`), or a refusal of the repository (`provider_not_connected`, `not_found`, `target_owner_unavailable`, `blueprint_mismatch`, …)',
     })
     @ApiResponse({ status: 401, description: 'The token does not verify' })
     @ApiResponse({
