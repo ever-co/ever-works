@@ -577,7 +577,9 @@ describe('EverConnectAppsService', () => {
                     code: 'validation',
                     details: { field: 'app_env' },
                 });
-                expect(String(refusal.message)).toContain('DATABASE_URL');
+                expect(String((refusal as Record<string, unknown>).message)).toContain(
+                    'DATABASE_URL',
+                );
                 expect(JSON.stringify(refusal)).not.toContain('postgres://elsewhere');
                 expect(JSON.stringify(refusal)).not.toContain(SECRET);
                 expect(works.createWork).not.toHaveBeenCalled();
