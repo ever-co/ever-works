@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { isAppWorkKind, type AppSourceRecord } from '@ever-works/contracts';
+import { isAppWorkKind, type AppSourceRecord, type FleetNodeStatus } from '@ever-works/contracts';
 import { ownershipScopeOf } from '../database/ownership-scope';
 import { TaskRepository } from '../database/repositories/task.repository';
 import { WorkRepository } from '../database/repositories/work.repository';
@@ -8,11 +8,13 @@ import { NotificationCategory, NotificationType } from '../entities/notification
 import { TASK_ORIGIN_APP_PROVISIONING, TaskStatus, type Task } from '../entities/task.entity';
 import type { Work } from '../entities/work.entity';
 import { AiFacadeService } from '../facades/ai.facade';
+import { FleetNodeRepository } from '../fleet/fleet-node.repository';
 import { GitFacadeService, type GitFacadeOptions } from '../facades/git.facade';
 import { NotificationService } from '../notifications/notification.service';
 import { resolveTaskRepository } from '../tasks-domain/task-repository';
 import { TasksService } from '../tasks-domain/tasks.service';
 import { AWAITING_OWNER_LABEL } from '../tasks-domain/awaiting-owner';
+import { appWorkCloudPushAllowed } from '../tasks-domain/app-work-cloud-push';
 import { AppSpecService, isUsableAppSpecStatus } from '../app-spec/app-spec.service';
 import { AGENT_RUN_CANCELLER, type AgentRunCanceller } from '../agents/agent-run-canceller';
 import { AgentRunRepository } from '../database/repositories/agent-run.repository';
@@ -40,6 +42,13 @@ import {
     AppProvisioningTelemetry,
     provisionAttemptsOf,
 } from './app-provisioning.telemetry';
+
+/**
+ * The statuses a Fleet node can still take work from (or will once it reconnects): the
+ * ones the API's App Work routing default (`fleet-app-work-preference.listener.ts`)
+ * counts. A node still `enrolling` or `disabled` is not a fleet to wait for.
+ */
+const FLEET_NODE_USABLE_STATUSES: readonly FleetNodeStatus[] = ['online', 'offline', 'paused'];
 
 /**
  * APW-04 — the App Provisioner, both halves of owner Ruling A.
@@ -412,6 +421,25 @@ export class AppProvisioningService implements AppProvisioningCapability {
             agentId = resolved?.agentId ?? null;
         }
 
+        // ── can the resolved Agent deliver at all? (FR-12) ────────────────────
+        // While cloud runs publish no App Work change (`APP_WORKS_CLOUD_PUSH_ENABLED`
+        // off), an Agent's run delivers only from a Fleet node, and the router holds the
+        // run for the owner's fleet. An Agent the resolution rule picked (no person chose
+        // it) for an owner with no usable node would be held for a fleet that does not
+        // exist and never open its pull request. The agent-less path below delivers the
+        // validated draft as the platform's own pull request instead, and the Task waits
+        // for the owner, who can assign it to an Agent on a node they add later.
+        let agentCannotPublish = false;
+        if (agentId && !input.agentId && !(await this.agentRunCanPublish(work))) {
+            this.logger.log(
+                `App provisioning: the Agent resolved for work ${work.id} could not publish ` +
+                    '(cloud App Work pushes are off and its owner has no Fleet node); ' +
+                    'delivering the draft without it.',
+            );
+            agentId = null;
+            agentCannotPublish = true;
+        }
+
         // ── no Agent: refine the draft with one model call, and deliver it if we can ─
         let draft = inspection.draft;
         let draftValid = inspection.draftValid;
@@ -488,7 +516,7 @@ export class AppProvisioningService implements AppProvisioningCapability {
                 );
             }
         } else {
-            await this.notifyOwnerWithoutAgent(work, task, pullRequestUrl);
+            await this.notifyOwnerWithoutAgent(work, task, pullRequestUrl, agentCannotPublish);
         }
 
         this.logger.log(
@@ -528,6 +556,30 @@ export class AppProvisioningService implements AppProvisioningCapability {
             draftValid,
             ...(holdAutomatic || (agentId && holdMember) ? { awaitingOwner: true } : {}),
         };
+    }
+
+    /**
+     * Whether an Agent's run on this App Work can publish what it writes: always while
+     * cloud App Work pushes are on; otherwise only from a Fleet node, so only when the
+     * owner has one that can take work (or will once it reconnects). Without a way to
+     * read the nodes the answer is `true`, which keeps the Agent as before: this check
+     * only ever moves a start to the agent-less path when it KNOWS the run cannot deliver.
+     */
+    private async agentRunCanPublish(work: Work): Promise<boolean> {
+        if (appWorkCloudPushAllowed(work.kind)) return true;
+        const nodes = this.moduleRef
+            ? getOptionalProvider<FleetNodeRepository>(this.moduleRef, FleetNodeRepository)
+            : undefined;
+        if (!nodes || typeof nodes.findByUser !== 'function') return true;
+        try {
+            const owned = await nodes.findByUser(work.userId);
+            return owned.some((node) => FLEET_NODE_USABLE_STATUSES.includes(node.status));
+        } catch (error) {
+            this.logger.warn(
+                `App provisioning: reading the Fleet nodes of work ${work.id}'s owner failed (${errorText(error)}); keeping the Agent.`,
+            );
+            return true;
+        }
     }
 
     /**
@@ -1017,6 +1069,7 @@ export class AppProvisioningService implements AppProvisioningCapability {
         work: Work,
         task: Task,
         pullRequestUrl: string | null,
+        agentCannotPublish = false,
     ): Promise<void> {
         if (!this.notifications) return;
         try {
@@ -1025,13 +1078,19 @@ export class AppProvisioningService implements AppProvisioningCapability {
                 type: NotificationType.INFO,
                 category: NotificationCategory.TASK,
                 title: 'Your App Work needs an Agent to finish provisioning',
-                message: pullRequestUrl
-                    ? 'We wrote a first App spec and opened a pull request for it. Assign an Agent to the provisioning Task to have it researched and finished, or review and merge the pull request yourself.'
-                    : 'We inspected the repository and drafted an App spec, but no Agent that may commit could be resolved. Assign one to the provisioning Task to finish it.',
+                message: agentCannotPublish
+                    ? pullRequestUrl
+                        ? 'We wrote a first App spec and opened a pull request for it: review and merge it to build the App. An Agent changes an App Work only from a Fleet node you connect, so none was started; assign one on a node to the provisioning Task to have it researched further.'
+                        : 'We inspected the repository and drafted an App spec. An Agent changes an App Work only from a Fleet node you connect, so none was started; connect a node and assign an Agent to the provisioning Task to finish it.'
+                    : pullRequestUrl
+                      ? 'We wrote a first App spec and opened a pull request for it. Assign an Agent to the provisioning Task to have it researched and finished, or review and merge the pull request yourself.'
+                      : 'We inspected the repository and drafted an App spec, but no Agent that may commit could be resolved. Assign one to the provisioning Task to finish it.',
                 actionUrl: `/tasks/${task.id}`,
                 actionLabel: 'Open the Task',
                 metadata: {
-                    code: 'appProvisioning.noAgentResolved',
+                    code: agentCannotPublish
+                        ? 'appProvisioning.agentNeedsFleet'
+                        : 'appProvisioning.noAgentResolved',
                     workId: work.id,
                     taskId: task.id,
                 },
