@@ -2,6 +2,7 @@ import { UnknownElementException } from '@nestjs/core/errors/exceptions/unknown-
 
 import { FleetNodeRepository } from '../../fleet/fleet-node.repository';
 import { AppProvisioningService } from '../app-provisioning.service';
+import { detectAppRepository } from '../app-repository-detector';
 
 /**
  * FR-12 (owner decision 2026-09-25): while cloud App Work pushes are off, an Agent's run
@@ -42,9 +43,13 @@ describe('App provisioning: an Agent that cannot publish (FR-12)', () => {
     }
 
     /** What the inspection found: a runnable repository and a draft the validator accepts. */
+    const detection = detectAppRepository({
+        rootEntries: ['Dockerfile'],
+        files: { Dockerfile: 'FROM node:22\nEXPOSE 3000\n' },
+    });
     const inspection = {
         repository: { owner: 'me', repo: 'helpdesk', defaultBranch: 'main' },
-        detection: { runnable: true, buildStrategy: 'dockerfile', framework: null },
+        detection,
         draft: 'schemaVersion: 1\nkind: app\n',
         draftValid: true,
         draftIssues: [],
@@ -127,8 +132,14 @@ describe('App provisioning: an Agent that cannot publish (FR-12)', () => {
 
         const result = await service.start(ownerStart);
 
+        expect(detection.runnable).toBe(true);
         expect(nodes.findByUser).toHaveBeenCalledWith('owner');
-        expect(result).toMatchObject({ started: true, agentId: null, pullRequestUrl: PR });
+        expect(result).toMatchObject({
+            started: true,
+            reason: null,
+            agentId: null,
+            pullRequestUrl: PR,
+        });
         expect(commitDraft).toHaveBeenCalledTimes(1);
         // The Task is filed for the owner, unassigned, and nothing is run in the cloud.
         expect(tasks.create.mock.calls[0][1]).toMatchObject({ agentId: null, workId: 'w1' });
@@ -148,7 +159,7 @@ describe('App provisioning: an Agent that cannot publish (FR-12)', () => {
         async (status) => {
             const { service, tasks, commitDraft } = setup({ nodes: [{ status }] });
             const result = await service.start(ownerStart);
-            expect(result.agentId).toBeNull();
+            expect(result).toMatchObject({ started: true, reason: null, agentId: null });
             expect(commitDraft).toHaveBeenCalledTimes(1);
             expect(tasks.runTask).not.toHaveBeenCalled();
         },
@@ -161,7 +172,12 @@ describe('App provisioning: an Agent that cannot publish (FR-12)', () => {
                 nodes: [{ status: 'disabled' }, { status }],
             });
             const result = await service.start(ownerStart);
-            expect(result).toMatchObject({ started: true, agentId: 'a1', runId: 'r1' });
+            expect(result).toMatchObject({
+                started: true,
+                reason: null,
+                agentId: 'a1',
+                runId: 'r1',
+            });
             expect(tasks.runTask).toHaveBeenCalledWith(
                 'owner',
                 't-new',
@@ -177,7 +193,7 @@ describe('App provisioning: an Agent that cannot publish (FR-12)', () => {
         process.env.APP_WORKS_CLOUD_PUSH_ENABLED = 'true';
         const { service, tasks, nodes, commitDraft } = setup({ nodes: [] });
         const result = await service.start(ownerStart);
-        expect(result.agentId).toBe('a1');
+        expect(result).toMatchObject({ started: true, reason: null, agentId: 'a1' });
         expect(tasks.runTask).toHaveBeenCalledTimes(1);
         expect(nodes.findByUser).not.toHaveBeenCalled();
         expect(commitDraft).not.toHaveBeenCalled();
@@ -203,7 +219,7 @@ describe('App provisioning: an Agent that cannot publish (FR-12)', () => {
     ])('%s: the Agent is kept, as before', async (_name, options) => {
         const { service, tasks, commitDraft } = setup(options);
         const result = await service.start(ownerStart);
-        expect(result.agentId).toBe('a1');
+        expect(result).toMatchObject({ started: true, reason: null, agentId: 'a1' });
         expect(tasks.runTask).toHaveBeenCalledTimes(1);
         expect(commitDraft).not.toHaveBeenCalled();
     });
