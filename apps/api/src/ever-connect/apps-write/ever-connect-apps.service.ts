@@ -3,6 +3,8 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import {
     APP_DEPLOY_TARGET_CHOICES,
+    APP_ENV_NAME_PATTERN,
+    APP_ENV_VALUE_MAX_BYTES,
     EVER_PLATFORM_INSTALL_ID_PATTERN,
     type AppDeployTargetChoice,
     type AppRepositoryMode,
@@ -228,6 +230,9 @@ export class EverConnectAppsService {
                         auto_provision: request.autoProvision,
                         // Only when given, so a request without it hashes as it did before.
                         ...(request.target ? { target: request.target } : {}),
+                        // The names answered, never the values: the key store keeps no
+                        // trace of a secret (a hash of a short password can be guessed).
+                        ...(request.appEnv ? { app_env: Object.keys(request.appEnv).sort() } : {}),
                     }),
                 },
                 () => this.createOnce(caller, { ...request, blueprintId }, link, organization),
@@ -275,6 +280,7 @@ export class EverConnectAppsService {
                 });
                 const { mode, targetOwner } = chooseRelation(preview);
                 const deployProvider = deployProviderOf(preview, request.target);
+                assertPromptsAsked(preview, request.appEnv);
                 const availability = await this.workQuery.checkSlugAvailability(request.name, user);
                 const slug = availability.available ? availability.slug : availability.suggestion;
                 if (!slug) {
@@ -298,6 +304,9 @@ export class EverConnectAppsService {
                     // The plugin the inspection offers for the target, as the create form
                     // sends it; none for `none`, which the create path records as None.
                     ...(deployProvider ? { deployProvider } : {}),
+                    // The person's answers to the Blueprint's prompts, write-only: the
+                    // creation path hands them to the App's env store and never echoes them.
+                    ...(request.appEnv ? { appEnv: { ...request.appEnv } } : {}),
                     // Off unless asked for: the session route's default is on, because a
                     // person is there to see it; here nobody is.
                     ...(request.autoProvision ? {} : { autoProvision: false }),
@@ -338,6 +347,10 @@ export class EverConnectAppsService {
                     blueprintId: request.blueprintId,
                     autoProvision: request.autoProvision,
                     target,
+                    // Which prompts were answered: names only, never a value.
+                    ...(request.appEnv
+                        ? { promptsAnswered: Object.keys(request.appEnv).sort().join(',') }
+                        : {}),
                     ...(request.installId ? { installId: request.installId } : {}),
                 },
             });
@@ -626,6 +639,11 @@ interface CreateRequest {
     autoProvision: boolean;
     /** Where the App runs; `null` when left out, which is `none`. */
     target: AppDeployTargetChoice | null;
+    /**
+     * The person's answers to the Blueprint's prompts, by name; `null` when there
+     * is none. Secrets: never logged, never in a refusal, never in an answer.
+     */
+    appEnv: Readonly<Record<string, string>> | null;
 }
 
 const CREATE_FIELDS = new Set([
@@ -635,6 +653,7 @@ const CREATE_FIELDS = new Set([
     'install_id',
     'auto_provision',
     'target',
+    'app_env',
 ]);
 const DEPLOY_FIELDS = new Set(['link_id', 'environment']);
 
@@ -704,6 +723,7 @@ function readCreate(body: unknown): CreateRequest {
         autoProvision: autoProvision === true,
         // `none` is the same as leaving it out: nothing is deployed until a target is chosen.
         target: target === null || target === 'none' ? null : (target as AppDeployTargetChoice),
+        appEnv: readAppEnv(optional(fields.app_env)),
         blueprintId: optionalText(
             fields,
             'blueprint_id',
@@ -767,6 +787,69 @@ function chooseRelation(preview: AppSourceInspectResponse): {
         );
     }
     return { mode, targetOwner: owner.login };
+}
+
+/** The most answers one create carries: more than any Blueprint asks for. */
+const APP_ENV_MAX_ANSWERS = 50;
+const APP_ENV_NAME = new RegExp(APP_ENV_NAME_PATTERN);
+
+/**
+ * `app_env`: the person's answers to the Blueprint's prompts, by name, as the
+ * create form sends them (`appEnv`). A name is spelled as an App env name; an
+ * answer is text of at most `APP_ENV_VALUE_MAX_BYTES` bytes, and an empty
+ * answer is no answer. `null` when nothing is left to keep. A refusal names the
+ * field and, for an answer, its name: never the value.
+ */
+function readAppEnv(value: unknown): Readonly<Record<string, string>> | null {
+    if (value === null) return null;
+    if (typeof value !== 'object' || Array.isArray(value)) {
+        throw invalid(
+            'app_env',
+            "app_env, when given, is an object of the Blueprint prompts' answers.",
+        );
+    }
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (entries.length > APP_ENV_MAX_ANSWERS) {
+        throw invalid('app_env', `app_env holds at most ${APP_ENV_MAX_ANSWERS} answers.`);
+    }
+    const answers: Record<string, string> = {};
+    for (const [name, answer] of entries) {
+        if (!APP_ENV_NAME.test(name)) {
+            throw invalid('app_env', `app_env names match ${APP_ENV_NAME_PATTERN}.`);
+        }
+        if (typeof answer !== 'string') {
+            throw invalid('app_env', `The answer for ${name} is text.`);
+        }
+        if (Buffer.byteLength(answer, 'utf8') > APP_ENV_VALUE_MAX_BYTES) {
+            throw invalid(
+                'app_env',
+                `The answer for ${name} is longer than ${APP_ENV_VALUE_MAX_BYTES} bytes.`,
+            );
+        }
+        if (answer !== '') answers[name] = answer;
+    }
+    return Object.keys(answers).length > 0 ? answers : null;
+}
+
+/**
+ * Only what the Blueprint asks for is answered here: every name in `app_env`
+ * must be one of the prompts the inspection shows for it. Another app acting
+ * for a person sets nothing else of the App's environment; the rest is the
+ * person's own, in Ever Works.
+ */
+function assertPromptsAsked(
+    preview: AppSourceInspectResponse,
+    appEnv: Readonly<Record<string, string>> | null,
+): void {
+    if (!appEnv) return;
+    const asked = new Set((preview.blueprint?.prompts ?? []).map((prompt) => prompt.name));
+    const unasked = Object.keys(appEnv).filter((name) => !asked.has(name));
+    if (unasked.length > 0) {
+        throw invalid(
+            'app_env',
+            `The Blueprint does not ask for ${unasked.sort().slice(0, 10).join(', ')}.`,
+        );
+    }
 }
 
 /**
