@@ -64,7 +64,13 @@ describe('App provisioning: an Agent that cannot publish (FR-12)', () => {
                 slug: 'T-9',
                 ...input,
             })),
-            runTask: jest.fn(async () => ({ taskId: 't-new', agentId: 'a1', runId: 'r1' })),
+            runTask: jest.fn(
+                async (_userId: string, _taskId: string, _options: unknown, _scope: unknown) => ({
+                    taskId: 't-new',
+                    agentId: 'a1',
+                    runId: 'r1',
+                }),
+            ),
         };
         const taskRepository = {
             findByUserIdFiltered: jest.fn(async () => ({ rows: [], total: 0 })),
@@ -72,9 +78,9 @@ describe('App provisioning: an Agent that cannot publish (FR-12)', () => {
         const resolver = {
             resolve: jest.fn(async () => ({ agentId: 'a1', source: 'tenant-default' as const })),
         };
-        const notifications = { create: jest.fn(async () => undefined) };
+        const notifications = { create: jest.fn(async (_notice: unknown) => undefined) };
         const nodes = {
-            findByUser: jest.fn(async () => {
+            findByUser: jest.fn(async (_userId: string) => {
                 if (options.nodes instanceof Error) throw options.nodes;
                 return options.nodes ?? [];
             }),
