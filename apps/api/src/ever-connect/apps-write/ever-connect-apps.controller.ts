@@ -55,8 +55,8 @@ const callerOf = (request: DelegatedRequest): DelegatedCaller => ({
  * on, so both routes answer 404 otherwise. No answer is cached, and neither
  * route is offered to agents.
  *
- * - `POST /apps {link_id, name, blueprint_id, install_id?, auto_provision?, target?}`
- *   with `Idempotency-Key`: create an App in the Organization the link is for.
+ * - `POST /apps {link_id, name, blueprint_id, install_id?, auto_provision?, target?,
+ *   app_env?}` with `Idempotency-Key`: create an App in the Organization the link is for.
  * - `POST /apps/:workId/deploy {link_id, environment?}`: start a deployment of
  *   one.
  *
@@ -111,6 +111,14 @@ export class EverConnectAppsController {
                     default: 'none',
                     description:
                         'Where the App runs, as on the create form. `none` (the default): nothing is deployed until a target is chosen in Ever Works.',
+                },
+                app_env: {
+                    type: 'object',
+                    nullable: true,
+                    maxProperties: 50,
+                    additionalProperties: { type: 'string' },
+                    description:
+                        "The person's answers to the Blueprint's prompts, by name (write-only, never echoed). Only names the Blueprint asks for; an empty answer is no answer.",
                 },
             },
         },

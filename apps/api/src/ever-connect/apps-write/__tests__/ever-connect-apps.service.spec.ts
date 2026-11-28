@@ -117,6 +117,16 @@ const preview = (overrides: Record<string, unknown> = {}) => ({
         { login: 'someone-else', type: 'organization', available: false },
         { login: 'acme-member', type: 'user', available: true },
     ],
+    // The Blueprint the inspection settled, with the values it asks the person for.
+    blueprint: {
+        status: 'matched',
+        id: 'cal-diy',
+        prompts: [
+            { name: 'APP_BOOTSTRAP_ADMIN_EMAIL', required: true },
+            { name: 'APP_BOOTSTRAP_ADMIN_PASSWORD', required: true },
+            { name: 'GOOGLE_API_CREDENTIALS', required: false },
+        ],
+    },
     // What the inspection offers this person: the plugin each target is created with.
     deployTargets: {
         none: { available: true },
@@ -498,6 +508,123 @@ describe('EverConnectAppsService', () => {
             });
         });
 
+        /**
+         * The answers to the Blueprint's prompts travel as the create form sends
+         * them: write-only, to the creation path, which hands them to the App's env
+         * store. Only the prompts the Blueprint asks for can be answered, and no
+         * answer is kept, echoed or written down anywhere else.
+         */
+        describe("answers to the Blueprint's prompts", () => {
+            // Made at run time: an answer nobody could have written into the code.
+            const SECRET = `answer-${randomUUID()}`;
+            const answers = {
+                APP_BOOTSTRAP_ADMIN_EMAIL: 'admin@example.test',
+                APP_BOOTSTRAP_ADMIN_PASSWORD: SECRET,
+            };
+
+            it('are handed to the creation path, and nothing else holds them', async () => {
+                const answer = await apps.create(person, 'key-1', body({ app_env: answers }));
+
+                expect(works.createWork.mock.calls[0][0].appEnv).toEqual(answers);
+                // Never in the answer, the key store or the person's Activity row.
+                expect(JSON.stringify(answer)).not.toContain(SECRET);
+                expect(JSON.stringify(await keys())).not.toContain(SECRET);
+                expect(JSON.stringify(activity.log.mock.calls)).not.toContain(SECRET);
+                // The row says which prompts were answered: names only.
+                expect(activity.log.mock.calls[0][0].metadata).toMatchObject({
+                    promptsAnswered: 'APP_BOOTSTRAP_ADMIN_EMAIL,APP_BOOTSTRAP_ADMIN_PASSWORD',
+                });
+            });
+
+            it('an empty answer is no answer', async () => {
+                await apps.create(
+                    person,
+                    'key-1',
+                    body({ app_env: { ...answers, GOOGLE_API_CREDENTIALS: '' } }),
+                );
+                expect(works.createWork.mock.calls[0][0].appEnv).toEqual(answers);
+
+                await apps.create(
+                    person,
+                    'key-2',
+                    body({ app_env: { APP_BOOTSTRAP_ADMIN_EMAIL: '' } }),
+                );
+                expect(works.createWork.mock.calls[1][0]).not.toHaveProperty('appEnv');
+                expect(activity.log.mock.calls[1][0].metadata).not.toHaveProperty(
+                    'promptsAnswered',
+                );
+            });
+
+            it.each([
+                ['left out', {}],
+                ['null', { app_env: null }],
+                ['empty', { app_env: {} }],
+            ])('%s: nothing is answered', async (_n, sent) => {
+                await apps.create(person, 'key-1', body(sent));
+                expect(works.createWork.mock.calls[0][0]).not.toHaveProperty('appEnv');
+            });
+
+            it('a value the Blueprint does not ask for is refused: 400, naming it, never a value', async () => {
+                const refusal = await refusalOf(
+                    apps.create(
+                        person,
+                        'key-1',
+                        body({ app_env: { ...answers, DATABASE_URL: 'postgres://elsewhere' } }),
+                    ),
+                );
+                expect(refusal).toMatchObject({
+                    status: 400,
+                    code: 'validation',
+                    details: { field: 'app_env' },
+                });
+                expect(String((refusal as Record<string, unknown>).message)).toContain(
+                    'DATABASE_URL',
+                );
+                expect(JSON.stringify(refusal)).not.toContain('postgres://elsewhere');
+                expect(JSON.stringify(refusal)).not.toContain(SECRET);
+                expect(works.createWork).not.toHaveBeenCalled();
+                expect(await keys()).toEqual([]);
+            });
+
+            it('a Blueprint that asks for nothing takes no answer', async () => {
+                inspector.inspect.mockResolvedValueOnce(
+                    preview({ blueprint: { status: 'matched', id: 'cal-diy' } }),
+                );
+                expect(
+                    await refusalOf(apps.create(person, 'key-1', body({ app_env: answers }))),
+                ).toMatchObject({ status: 400, code: 'validation', details: { field: 'app_env' } });
+                expect(works.createWork).not.toHaveBeenCalled();
+            });
+
+            it('a refusal of a malformed answer names the field, never the value', async () => {
+                const refusal = await refusalOf(
+                    apps.create(
+                        person,
+                        'key-1',
+                        body({ app_env: { APP_BOOTSTRAP_ADMIN_PASSWORD: [SECRET] } }),
+                    ),
+                );
+                expect(refusal).toMatchObject({ status: 400, details: { field: 'app_env' } });
+                expect(JSON.stringify(refusal)).not.toContain(SECRET);
+            });
+
+            it('the names answered make the request, not the values: a retry answers the App made before', async () => {
+                const first = await apps.create(person, 'key-1', body({ app_env: answers }));
+                const again = await apps.create(
+                    person,
+                    'key-1',
+                    body({
+                        app_env: {
+                            ...answers,
+                            APP_BOOTSTRAP_ADMIN_PASSWORD: `other-${randomUUID()}`,
+                        },
+                    }),
+                );
+                expect(again).toEqual({ status: first.status, body: first.body, replayed: true });
+                expect(works.createWork).toHaveBeenCalledTimes(1);
+            });
+        });
+
         it('takes the free address when the name is taken, and the name as the description when the repository has none', async () => {
             workQuery.checkSlugAvailability.mockResolvedValueOnce({
                 available: false,
@@ -837,6 +964,36 @@ describe('EverConnectAppsService', () => {
                     'auto_provision',
                 ],
                 ['a target that is not one', 'key-1', body({ target: 'mars' }), 'target'],
+                ['answers that are a list', 'key-1', body({ app_env: ['x'] }), 'app_env'],
+                ['answers that are text', 'key-1', body({ app_env: 'A=b' }), 'app_env'],
+                [
+                    'an answer under a name that is not an env name',
+                    'key-1',
+                    body({ app_env: { admin_email: 'a@example.test' } }),
+                    'app_env',
+                ],
+                [
+                    'an answer that is not text',
+                    'key-1',
+                    body({ app_env: { APP_BOOTSTRAP_ADMIN_EMAIL: 7 } }),
+                    'app_env',
+                ],
+                [
+                    'an answer that is too long',
+                    'key-1',
+                    body({ app_env: { APP_BOOTSTRAP_ADMIN_EMAIL: 'x'.repeat(65_537) } }),
+                    'app_env',
+                ],
+                [
+                    'more answers than any Blueprint asks for',
+                    'key-1',
+                    body({
+                        app_env: Object.fromEntries(
+                            Array.from({ length: 51 }, (_, i) => [`APP_VALUE_${i}`, 'x']),
+                        ),
+                    }),
+                    'app_env',
+                ],
                 ['a target that is not text', 'key-1', body({ target: 1 }), 'target'],
                 ['a target spelled as a deploy plugin', 'key-1', body({ target: 'k8s' }), 'target'],
                 [
@@ -914,6 +1071,7 @@ describe('EverConnectAppsService', () => {
                 ['another install', { install_id: INSTALL }],
                 ['auto_provision turned on', { auto_provision: true }],
                 ['a target', { target: 'ever-works-apps' }],
+                ['an answer', { app_env: { APP_BOOTSTRAP_ADMIN_EMAIL: 'a@example.test' } }],
             ])(
                 'the same key with %s is refused: 409, and nothing is created',
                 async (_name, change) => {
