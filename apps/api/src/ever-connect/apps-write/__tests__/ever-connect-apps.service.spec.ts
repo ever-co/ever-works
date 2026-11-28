@@ -1351,6 +1351,8 @@ describe('EverConnectAppsService', () => {
                     linkId: LINK,
                     blueprintId: 'cal-diy',
                     autoProvision: false,
+                    // Where the App runs, as the creation path recorded it.
+                    target: 'none',
                     installId: INSTALL,
                 },
                 // In the Organization the link is for.
