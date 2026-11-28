@@ -2,7 +2,9 @@ import { HttpException, HttpStatus, Injectable, Logger, Optional } from '@nestjs
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import {
+    APP_DEPLOY_TARGET_CHOICES,
     EVER_PLATFORM_INSTALL_ID_PATTERN,
+    type AppDeployTargetChoice,
     type AppRepositoryMode,
     type AppSourceInspectResponse,
 } from '@ever-works/contracts';
@@ -68,6 +70,7 @@ export const EVER_CONNECT_APPS_CODES = {
     catalogUnavailable: 'catalog_unavailable',
     appWorksDisabled: 'app_works_disabled',
     targetOwnerUnavailable: 'target_owner_unavailable',
+    targetUnavailable: 'target_unavailable',
     slugUnavailable: 'slug_unavailable',
     createRefused: 'create_refused',
     idempotencyKeyReused: 'idempotency_key_reused_with_different_body',
@@ -86,6 +89,11 @@ export interface EverConnectAppCreated {
     name: string;
     /** The App's page in Ever Works. */
     url: string;
+    /**
+     * Where the App runs, as it was created: `none` (nothing is deployed until a
+     * target is chosen in Ever Works), `ever-works-apps` or `your-cluster`.
+     */
+    target: AppDeployTargetChoice;
 }
 
 /** `POST /api/ever-connect/apps/:workId/deploy`: the deployment that was asked for. */
@@ -218,6 +226,8 @@ export class EverConnectAppsService {
                         blueprint_id: request.blueprintId,
                         install_id: request.installId,
                         auto_provision: request.autoProvision,
+                        // Only when given, so a request without it hashes as it did before.
+                        ...(request.target ? { target: request.target } : {}),
                     }),
                 },
                 () => this.createOnce(caller, { ...request, blueprintId }, link, organization),
@@ -264,6 +274,7 @@ export class EverConnectAppsService {
                     blueprintId: request.blueprintId,
                 });
                 const { mode, targetOwner } = chooseRelation(preview);
+                const deployProvider = deployProviderOf(preview, request.target);
                 const availability = await this.workQuery.checkSlugAvailability(request.name, user);
                 const slug = availability.available ? availability.slug : availability.suggestion;
                 if (!slug) {
@@ -284,6 +295,9 @@ export class EverConnectAppsService {
                     repositoryMode: mode,
                     ...(targetOwner ? { targetOwner } : {}),
                     blueprintId: request.blueprintId,
+                    // The plugin the inspection offers for the target, as the create form
+                    // sends it; none for `none`, which the create path records as None.
+                    ...(deployProvider ? { deployProvider } : {}),
                     // Off unless asked for: the session route's default is on, because a
                     // person is there to see it; here nobody is.
                     ...(request.autoProvision ? {} : { autoProvision: false }),
@@ -308,6 +322,7 @@ export class EverConnectAppsService {
             );
         }
         const existed = (created as { alreadyExisted?: boolean }).alreadyExisted === true;
+        const target = targetOf(created);
         this.logger.log(
             `ever_connect.apps.${existed ? 'existing' : 'created'} ${work.id} (client ${
                 caller.delegation.clientId ?? 'unknown'
@@ -322,6 +337,7 @@ export class EverConnectAppsService {
                 metadata: {
                     blueprintId: request.blueprintId,
                     autoProvision: request.autoProvision,
+                    target,
                     ...(request.installId ? { installId: request.installId } : {}),
                 },
             });
@@ -332,6 +348,7 @@ export class EverConnectAppsService {
                 id: work.id,
                 name: work.name ?? request.name,
                 url: appUrl(organization, work.id),
+                target,
             },
         };
     }
@@ -607,9 +624,18 @@ interface CreateRequest {
     installId: string | null;
     /** Start working out how to run the repository at once. Off unless asked for. */
     autoProvision: boolean;
+    /** Where the App runs; `null` when left out, which is `none`. */
+    target: AppDeployTargetChoice | null;
 }
 
-const CREATE_FIELDS = new Set(['link_id', 'name', 'blueprint_id', 'install_id', 'auto_provision']);
+const CREATE_FIELDS = new Set([
+    'link_id',
+    'name',
+    'blueprint_id',
+    'install_id',
+    'auto_provision',
+    'target',
+]);
 const DEPLOY_FIELDS = new Set(['link_id', 'environment']);
 
 function objectOf(body: unknown, allowed: ReadonlySet<string>): Record<string, unknown> {
@@ -664,11 +690,20 @@ function readCreate(body: unknown): CreateRequest {
     if (autoProvision !== null && typeof autoProvision !== 'boolean') {
         throw invalid('auto_provision', 'auto_provision, when given, is true or false.');
     }
+    const target = optional(fields.target);
+    if (target !== null && !(APP_DEPLOY_TARGET_CHOICES as readonly unknown[]).includes(target)) {
+        throw invalid(
+            'target',
+            `target, when given, is one of ${APP_DEPLOY_TARGET_CHOICES.join(', ')}.`,
+        );
+    }
     return {
         linkId,
         name,
         // Absent is off: nothing is started for a person who is not there to see it.
         autoProvision: autoProvision === true,
+        // `none` is the same as leaving it out: nothing is deployed until a target is chosen.
+        target: target === null || target === 'none' ? null : (target as AppDeployTargetChoice),
         blueprintId: optionalText(
             fields,
             'blueprint_id',
@@ -732,6 +767,45 @@ function chooseRelation(preview: AppSourceInspectResponse): {
         );
     }
     return { mode, targetOwner: owner.login };
+}
+
+/**
+ * The deploy plugin to create the App with for `target`, as the create form
+ * picks it: the one the inspection offers for that target. `null` for no target
+ * (`none`). A target the inspection does not offer is refused with the reason it
+ * gives (`managed_hosting_unavailable`: Ever Works Apps is not open here;
+ * `cluster_target_unavailable`: the person has no cluster deploy provider), as the
+ * create form shows it.
+ */
+function deployProviderOf(
+    preview: AppSourceInspectResponse,
+    target: AppDeployTargetChoice | null,
+): string | null {
+    if (!target || target === 'none') return null;
+    const offer = preview.deployTargets?.[target];
+    if (offer?.available === true && typeof offer.providerId === 'string' && offer.providerId) {
+        return offer.providerId;
+    }
+    throw problem(
+        HttpStatus.BAD_REQUEST,
+        offer?.reason ?? EVER_CONNECT_APPS_CODES.targetUnavailable,
+        target === 'ever-works-apps'
+            ? 'Ever Works Apps hosting is not open for this App here; create it with target `none`.'
+            : 'No cluster is available to this person here; create the App with target `none` and connect a cluster in Ever Works.',
+        { details: { field: 'target' } },
+    );
+}
+
+/**
+ * Where the App runs, as the creation path recorded it (`appSource.deployTarget`,
+ * also for an App that already existed); `none` when it says nothing.
+ */
+function targetOf(created: unknown): AppDeployTargetChoice {
+    const recorded = (created as { appSource?: { deployTarget?: unknown } } | null)?.appSource
+        ?.deployTarget;
+    return (APP_DEPLOY_TARGET_CHOICES as readonly unknown[]).includes(recorded)
+        ? (recorded as AppDeployTargetChoice)
+        : 'none';
 }
 
 /** The Work's description: what the repository says of itself, else the name. */
