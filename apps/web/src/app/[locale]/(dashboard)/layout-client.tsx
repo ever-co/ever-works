@@ -592,7 +592,14 @@ export function DashboardLayoutClient({
                                         className={
                                             isChatExpanded
                                                 ? 'relative h-full min-w-0'
-                                                : 'relative h-full shrink-0'
+                                                : // Before the window is measured, with no
+                                                  // remembered choice, the breakpoint draws the
+                                                  // default (open from 1280 px, `xl`), so the
+                                                  // server's HTML never shows a docked panel in a
+                                                  // window too narrow for it.
+                                                  initialChatOpen === null && viewportWidth === null
+                                                  ? 'relative h-full shrink-0 hidden xl:block'
+                                                  : 'relative h-full shrink-0'
                                         }
                                         data-testid="chat-panel-frame"
                                         data-chat-mode={
