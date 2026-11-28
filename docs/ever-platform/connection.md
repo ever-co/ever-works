@@ -371,8 +371,9 @@ the Organization's link.
 With `EVER_CONNECT_APPS_WRITE_ENABLED=true` **and a list of the apps that may
 write** (`EVER_ID_TRUSTED_CLIENT_IDS`, at least one client ID), another Ever app
 (such as app.ever.co) can create an App here, and start a deployment of one,
-**for a person who allowed it there**. Off by default: unset, both routes below
-answer `404`.
+**for a person who allowed it there**; before a create, it can read what the
+create will ask of the person. Off by default: unset, the routes below answer
+`404`.
 
 **The list is required.** A write changes things in a person's name (a
 repository in their Git account, a deployment), so it is never open to every
@@ -431,6 +432,46 @@ credential another member saved, a change of the cluster an App runs on) is
 refused, and nothing is confirmed on anyone's behalf. The deployment is recorded
 as asked for by the person (a manual deployment); which app asked is on the
 Activity row.
+
+### `POST /api/ever-connect/apps/preview`
+
+What creating an App from a Blueprint asks of the person, before anything is
+created: the values the Blueprint prompts for (what `app_env` may answer) and
+the targets offered to the person (what `target` may name). The calling app
+shows its create form from it.
+
+|         |                                                                        |
+| ------- | ---------------------------------------------------------------------- |
+| Headers | `Authorization: Bearer <token with apps:write>`                        |
+| Body    | `{ "link_id": "<link ID>", "blueprint_id": "<Blueprint ID>" }`         |
+| `200`   | The preview below; nothing is created or kept, and no key is asked for |
+
+```json
+{
+	"blueprint_id": "cal",
+	"name": "Cal (community build)",
+	"version": "0.1.0",
+	"prompts": [
+		{
+			"name": "APP_BOOTSTRAP_ADMIN_EMAIL",
+			"description": "Email address of the first administrator",
+			"required": true
+		}
+	],
+	"targets": {
+		"none": { "available": true },
+		"your-cluster": { "available": false, "reason": "cluster_target_unavailable" },
+		"ever-works-apps": { "available": true }
+	},
+	"existing_app_id": "<the person's own App from the same repository, when there is one>"
+}
+```
+
+`name`, `version`, a prompt's `description` and `existing_app_id` are left out
+when there is nothing to say. The checks of a create run first, with the same
+refusals: the link and the membership, App Works on, the Blueprint in the
+catalog, a way for the repository to become the person's App. A refusal of the
+inspection that carries no code of its own is passed on with `preview_refused`.
 
 ### `POST /api/ever-connect/apps`
 

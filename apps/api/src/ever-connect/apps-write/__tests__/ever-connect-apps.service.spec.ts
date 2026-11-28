@@ -1429,6 +1429,183 @@ describe('EverConnectAppsService', () => {
         });
     });
 
+    /**
+     * Before a create: what it asks of the person (the Blueprint's prompts) and
+     * where the App may run (the targets offered), read as the create reads them,
+     * after the same checks, and with nothing created or kept.
+     */
+    describe('previewing an App', () => {
+        const ask = (overrides: Record<string, unknown> = {}) => ({
+            link_id: LINK,
+            blueprint_id: 'cal-diy',
+            ...overrides,
+        });
+
+        it("answers the Blueprint's prompts and the targets offered, and creates nothing", async () => {
+            let scopeAtInspect: unknown;
+            inspector.inspect.mockImplementationOnce(async () => {
+                scopeAtInspect = scope.getScope();
+                return preview();
+            });
+
+            const answer = await apps.preview(person, ask());
+
+            expect(answer).toEqual({
+                blueprint_id: 'cal-diy',
+                prompts: [
+                    { name: 'APP_BOOTSTRAP_ADMIN_EMAIL', required: true },
+                    { name: 'APP_BOOTSTRAP_ADMIN_PASSWORD', required: true },
+                    { name: 'GOOGLE_API_CREDENTIALS', required: false },
+                ],
+                targets: {
+                    none: { available: true },
+                    'your-cluster': { available: true },
+                    'ever-works-apps': { available: true },
+                },
+            });
+            // Read as the person, for the Blueprint, in the Organization the link is for.
+            expect(inspector.inspect).toHaveBeenCalledWith(
+                'https://github.com/calcom/cal.diy',
+                expect.objectContaining({ id: PERSON }),
+                { blueprintId: 'cal-diy' },
+            );
+            expect(scopeAtInspect).toEqual({
+                tenantId: tenant,
+                organizationId: organization.id,
+            });
+            // The installation's own deploy plugins stay here.
+            expect(JSON.stringify(answer)).not.toContain('k8s');
+            // Nothing is created, kept or written down.
+            expect(works.createWork).not.toHaveBeenCalled();
+            expect(await keys()).toEqual([]);
+            expect(activity.log).not.toHaveBeenCalled();
+        });
+
+        it("names the Blueprint, describes its prompts, and points at the person's own App", async () => {
+            inspector.inspect.mockResolvedValueOnce(
+                preview({
+                    blueprint: {
+                        status: 'matched',
+                        id: 'cal-diy',
+                        name: 'Cal (community build)',
+                        version: '0.1.0',
+                        prompts: [
+                            {
+                                name: 'APP_BOOTSTRAP_ADMIN_EMAIL',
+                                description: 'Email address of the first administrator',
+                                required: true,
+                            },
+                        ],
+                    },
+                    existingAppWork: { id: 'work-0', name: 'Booking', slug: 'booking' },
+                }),
+            );
+            expect(await apps.preview(person, ask())).toMatchObject({
+                name: 'Cal (community build)',
+                version: '0.1.0',
+                prompts: [
+                    {
+                        name: 'APP_BOOTSTRAP_ADMIN_EMAIL',
+                        description: 'Email address of the first administrator',
+                        required: true,
+                    },
+                ],
+                existing_app_id: 'work-0',
+            });
+        });
+
+        it('a Blueprint that asks for nothing: no prompts', async () => {
+            inspector.inspect.mockResolvedValueOnce(
+                preview({ blueprint: { status: 'matched', id: 'cal-diy' } }),
+            );
+            expect((await apps.preview(person, ask())).prompts).toEqual([]);
+        });
+
+        it('a target that is not offered says why, in the inspection words', async () => {
+            inspector.inspect.mockResolvedValueOnce(
+                preview({
+                    deployTargets: {
+                        none: { available: true },
+                        'your-cluster': { available: false, reason: 'cluster_target_unavailable' },
+                        // Offered without a plugin: nothing could be created with it.
+                        'ever-works-apps': { available: true },
+                    },
+                }),
+            );
+            expect((await apps.preview(person, ask())).targets).toEqual({
+                none: { available: true },
+                'your-cluster': { available: false, reason: 'cluster_target_unavailable' },
+                'ever-works-apps': { available: false, reason: 'target_unavailable' },
+            });
+        });
+
+        describe('the checks of a create, with its refusals', () => {
+            it('App Works off: 400 app_works_disabled, before anything is looked up', async () => {
+                process.env.EVER_WORKS_APP_WORKS_ENABLED = 'false';
+                expect(await refusalOf(apps.preview(person, ask()))).toMatchObject({
+                    status: 400,
+                    code: 'app_works_disabled',
+                });
+                expect(connection.connection).not.toHaveBeenCalled();
+            });
+
+            it.each([
+                ['a link that is not known', person, UNKNOWN_LINK],
+                ["another account's link", person, OTHER_LINK],
+                ['a person outside the link', callerOf(OUTSIDER), LINK],
+            ])('%s: 404 link_not_found', async (_name, caller, linkId) => {
+                expect(
+                    await refusalOf(apps.preview(caller, ask({ link_id: linkId }))),
+                ).toMatchObject({ status: 404, code: 'link_not_found' });
+                expect(inspector.inspect).not.toHaveBeenCalled();
+            });
+
+            it('a Blueprint the catalog does not have: 404 blueprint_not_found', async () => {
+                expect(
+                    await refusalOf(apps.preview(person, ask({ blueprint_id: 'umami' }))),
+                ).toMatchObject({ status: 404, code: 'blueprint_not_found' });
+                expect(inspector.inspect).not.toHaveBeenCalled();
+            });
+
+            it("a repository that cannot become the person's App: the code the create gives", async () => {
+                inspector.inspect.mockResolvedValueOnce(
+                    preview({ targetOwners: [{ login: 'x', type: 'user', available: false }] }),
+                );
+                expect(await refusalOf(apps.preview(person, ask()))).toMatchObject({
+                    status: 400,
+                    code: 'target_owner_unavailable',
+                });
+            });
+
+            it('an inspection refusal without a code of its own: preview_refused, under its status', async () => {
+                inspector.inspect.mockRejectedValueOnce(new BadRequestException('Nope.'));
+                expect(await refusalOf(apps.preview(person, ask()))).toMatchObject({
+                    status: 400,
+                    code: 'preview_refused',
+                });
+            });
+
+            it.each([
+                ['no body', undefined, 'body'],
+                ['no link', { blueprint_id: 'cal-diy' }, 'link_id'],
+                ['no Blueprint', { link_id: LINK }, 'blueprint_id'],
+                [
+                    'a Blueprint id that is not one',
+                    ask({ blueprint_id: 'Cal DIY' }),
+                    'blueprint_id',
+                ],
+                ['a field of a create', ask({ name: 'Booking' }), 'name'],
+            ])('refuses %s: 400 validation, naming the field', async (_name, sent, field) => {
+                expect(await refusalOf(apps.preview(person, sent))).toMatchObject({
+                    status: 400,
+                    code: 'validation',
+                    details: { field },
+                });
+                expect(connection.connection).not.toHaveBeenCalled();
+            });
+        });
+    });
+
     it('names every refusal of its own with a code that does not change', () => {
         expect(EVER_CONNECT_APPS_CODES).toEqual({
             validation: 'validation',
@@ -1451,6 +1628,7 @@ describe('EverConnectAppsService', () => {
             ownerRequired: 'ownerRequired',
             sessionRequired: 'session_required',
             deployRefused: 'deploy_refused',
+            previewRefused: 'preview_refused',
         });
     });
 

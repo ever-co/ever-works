@@ -82,11 +82,22 @@ const BAD_TOKEN = 'bad.token.sig';
 const SESSION = 'opaque-session-token';
 
 /** The switch, on an installation with Ever Connect on: not enough on its own. */
+/** What the preview route answers, as the service gave it. */
+const PREVIEW = {
+    blueprint_id: 'cal-diy',
+    prompts: [{ name: 'APP_BOOTSTRAP_ADMIN_EMAIL', required: true }],
+    targets: {
+        none: { available: true },
+        'your-cluster': { available: false, reason: 'cluster_target_unavailable' },
+        'ever-works-apps': { available: true },
+    },
+};
+
 const SWITCHED_ON = { EVER_CONNECT_ENABLED: 'true', EVER_CONNECT_APPS_WRITE_ENABLED: 'true' };
 /** The switch and the list of the apps that may write: what turns the routes on. */
 const ON = { ...SWITCHED_ON, EVER_ID_TRUSTED_CLIENT_IDS: 'app-ever-co' };
 
-const apps = { create: jest.fn(), deploy: jest.fn() };
+const apps = { create: jest.fn(), deploy: jest.fn(), preview: jest.fn() };
 const authProvider = { authenticate: jest.fn() };
 /** The verifier's contract: the principal, `null` (401), or a coded 403. */
 const verifier = {
@@ -146,6 +157,7 @@ describe('Ever Connect — apps for a person, over HTTP', () => {
     beforeEach(() => {
         apps.create.mockReset();
         apps.deploy.mockReset();
+        apps.preview.mockReset();
         authProvider.authenticate.mockReset();
         verifier.authenticate.mockClear();
         authProvider.authenticate.mockResolvedValue(null);
@@ -162,6 +174,7 @@ describe('Ever Connect — apps for a person, over HTTP', () => {
             status: 202,
             body: { deployment_id: 'deployment-1', status: 'accepted' },
         });
+        apps.preview.mockResolvedValue(PREVIEW);
     });
 
     let bootError: jest.SpyInstance;
@@ -221,6 +234,7 @@ describe('Ever Connect — apps for a person, over HTTP', () => {
             const unknown = await http.post('/api/ever-connect/no-such-route').send({});
             for (const path of [
                 '/api/ever-connect/apps',
+                '/api/ever-connect/apps/preview',
                 `/api/ever-connect/apps/${WORK}/deploy`,
             ]) {
                 // With the best credential there is, and with none.
@@ -237,6 +251,7 @@ describe('Ever Connect — apps for a person, over HTTP', () => {
             expect(verifier.authenticate).not.toHaveBeenCalled();
             expect(apps.create).not.toHaveBeenCalled();
             expect(apps.deploy).not.toHaveBeenCalled();
+            expect(apps.preview).not.toHaveBeenCalled();
         });
 
         it('with its switch and a list of the apps that may write the API imports the module, and only then', () => {
@@ -408,6 +423,25 @@ describe('Ever Connect — apps for a person, over HTTP', () => {
                 .post(`/api/ever-connect/apps/${WORK}/deploy`)
                 .set(headers)
                 .send(body);
+        const preview = (headers: Record<string, string>, body: object = { link_id: LINK }) =>
+            request(app.getHttpServer())
+                .post('/api/ever-connect/apps/preview')
+                .set(headers)
+                .send(body);
+
+        it('previews an App for a delegated token with apps:write: 200, the answer as it came', async () => {
+            const sent = { link_id: LINK, blueprint_id: 'cal-diy' };
+            const answer = await preview(bearer(WRITE_TOKEN), sent);
+            expect(answer.status).toBe(200);
+            expect(answer.body).toEqual(PREVIEW);
+            expect(answer.headers['cache-control']).toBe('no-store');
+            expect(apps.preview).toHaveBeenCalledWith(
+                expect.objectContaining({ auth: expect.objectContaining({ userId: 'user-1' }) }),
+                sent,
+            );
+            // Not a deployment of an App whose id is `preview`.
+            expect(apps.deploy).not.toHaveBeenCalled();
+        });
 
         it('creates an App for a delegated token with apps:write: 201, the body as it came', async () => {
             const sent = {
@@ -533,10 +567,14 @@ describe('Ever Connect — apps for a person, over HTTP', () => {
         describe.each([
             ['create', () => create],
             ['deploy', () => deploy],
+            ['preview', () => preview],
         ])('who is let through to %s', (_name, route) => {
             const call = (headers: Record<string, string>) =>
                 route()({ ...headers, 'Idempotency-Key': 'key-1' });
-            const reached = () => apps.create.mock.calls.length + apps.deploy.mock.calls.length;
+            const reached = () =>
+                apps.create.mock.calls.length +
+                apps.deploy.mock.calls.length +
+                apps.preview.mock.calls.length;
 
             it('a token that may only read is refused: 403 insufficient_scope', async () => {
                 const answer = await call(bearer(READ_TOKEN));
@@ -585,7 +623,9 @@ describe('Ever Connect — apps for a person, over HTTP', () => {
                 const path =
                     _name === 'create'
                         ? '/api/ever-connect/apps'
-                        : `/api/ever-connect/apps/${WORK}/deploy`;
+                        : _name === 'preview'
+                          ? '/api/ever-connect/apps/preview'
+                          : `/api/ever-connect/apps/${WORK}/deploy`;
                 const answer = await request(app.getHttpServer())
                     .post(`${path}?access_token=${WRITE_TOKEN}`)
                     .send({ link_id: LINK });

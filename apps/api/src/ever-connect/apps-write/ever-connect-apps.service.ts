@@ -6,6 +6,7 @@ import {
     APP_ENV_NAME_PATTERN,
     APP_ENV_VALUE_MAX_BYTES,
     EVER_PLATFORM_INSTALL_ID_PATTERN,
+    type AppBlueprintPreview,
     type AppDeployTargetChoice,
     type AppRepositoryMode,
     type AppSourceInspectResponse,
@@ -82,6 +83,7 @@ export const EVER_CONNECT_APPS_CODES = {
     ownerRequired: APP_OWNER_REQUIRED_CODE,
     sessionRequired: 'session_required',
     deployRefused: 'deploy_refused',
+    previewRefused: 'preview_refused',
 } as const;
 
 /** `POST /api/ever-connect/apps`: the App that was created (or made before). */
@@ -96,6 +98,24 @@ export interface EverConnectAppCreated {
      * target is chosen in Ever Works), `ever-works-apps` or `your-cluster`.
      */
     target: AppDeployTargetChoice;
+}
+
+/**
+ * `POST /api/ever-connect/apps/preview`: what creating an App from a Blueprint
+ * asks of the person, before anything is created. Names and descriptions only:
+ * nothing of the repository's or the platform's own.
+ */
+export interface EverConnectAppPreview {
+    blueprint_id: string;
+    /** The Blueprint's display name and version, when the catalog has them. */
+    name?: string;
+    version?: string;
+    /** The values the Blueprint asks the person for: `app_env`'s names. */
+    prompts: { name: string; description?: string; required: boolean }[];
+    /** Each target `target` may name, and whether it is offered to the person here. */
+    targets: Record<AppDeployTargetChoice, { available: boolean; reason?: string }>;
+    /** The person's own App from the same repository, when they already have one. */
+    existing_app_id?: string;
 }
 
 /** `POST /api/ever-connect/apps/:workId/deploy`: the deployment that was asked for. */
@@ -364,6 +384,40 @@ export class EverConnectAppsService {
                 target,
             },
         };
+    }
+
+    // ── Preview ──────────────────────────────────────────────────────────────
+
+    /**
+     * What creating an App from a Blueprint asks of the person, read as the
+     * create reads it and before anything is created: the Blueprint's prompts
+     * (what `app_env` may answer) and the targets offered to the person (what
+     * `target` may name). The same checks as {@link create} run first, with the
+     * same refusals: the link, the membership, App Works on, the Blueprint in the
+     * catalog, and a way for the repository to become the person's App. Nothing
+     * is kept, and no `Idempotency-Key` is asked for.
+     */
+    async preview(caller: DelegatedCaller, body: unknown): Promise<EverConnectAppPreview> {
+        const request = readPreview(body);
+        this.assertAppWorksEnabled();
+        const { link } = await this.resolveLink(caller, request.linkId);
+        const upstreamUrl = await this.blueprintUpstream(request.blueprintId);
+        const user = await this.personOf(caller);
+        const scope = { tenantId: link.tenantId, organizationId: link.organizationId };
+        const preview = await this.scope
+            .runWith(scope, async () => {
+                const inspected = await this.inspector.inspect(upstreamUrl, user, {
+                    blueprintId: request.blueprintId,
+                });
+                // A repository that cannot become the person's App is refused as the
+                // create would refuse it, so the form is never shown for nothing.
+                chooseRelation(inspected);
+                return inspected;
+            })
+            .catch((error: unknown) => {
+                throw coded(error, EVER_CONNECT_APPS_CODES.previewRefused);
+            });
+        return previewOf(request.blueprintId, preview);
     }
 
     /** The repository a Blueprint of the Apps catalog is for, or the refusal that says why not. */
@@ -656,6 +710,7 @@ const CREATE_FIELDS = new Set([
     'app_env',
 ]);
 const DEPLOY_FIELDS = new Set(['link_id', 'environment']);
+const PREVIEW_FIELDS = new Set(['link_id', 'blueprint_id']);
 
 function objectOf(body: unknown, allowed: ReadonlySet<string>): Record<string, unknown> {
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -748,6 +803,62 @@ function readDeploy(body: unknown): { linkId: string } {
         throw invalid('environment', 'environment, when given, is `production`.');
     }
     return { linkId };
+}
+
+function readPreview(body: unknown): { linkId: string; blueprintId: string } {
+    const fields = objectOf(body, PREVIEW_FIELDS);
+    const linkId = linkIdOf(fields);
+    const blueprintId = fields.blueprint_id;
+    if (typeof blueprintId !== 'string' || !BLUEPRINT_ID.test(blueprintId)) {
+        throw invalid('blueprint_id', 'blueprint_id is the id of a Blueprint of the Apps catalog.');
+    }
+    return { linkId, blueprintId };
+}
+
+/**
+ * The preview's answer: the Blueprint's prompts and the targets, in this
+ * route's words. A deploy plugin's id is the installation's own and stays here.
+ */
+function previewOf(blueprintId: string, preview: AppSourceInspectResponse): EverConnectAppPreview {
+    const blueprint: Partial<AppBlueprintPreview> = preview.blueprint ?? {};
+    const prompts = (blueprint.prompts ?? [])
+        .filter((prompt) => typeof prompt?.name === 'string' && prompt.name)
+        .map((prompt) => ({
+            name: prompt.name,
+            ...(typeof prompt.description === 'string' && prompt.description
+                ? { description: prompt.description }
+                : {}),
+            required: prompt.required === true,
+        }));
+    const targets = Object.fromEntries(
+        APP_DEPLOY_TARGET_CHOICES.map((target) => {
+            if (target === 'none') return [target, { available: true }];
+            const offer = preview.deployTargets?.[target];
+            const available =
+                offer?.available === true &&
+                typeof offer.providerId === 'string' &&
+                offer.providerId.length > 0;
+            return [
+                target,
+                available
+                    ? { available: true }
+                    : {
+                          available: false,
+                          reason: offer?.reason ?? EVER_CONNECT_APPS_CODES.targetUnavailable,
+                      },
+            ];
+        }),
+    ) as EverConnectAppPreview['targets'];
+    return {
+        blueprint_id: blueprintId,
+        ...(typeof blueprint.name === 'string' && blueprint.name ? { name: blueprint.name } : {}),
+        ...(typeof blueprint.version === 'string' && blueprint.version
+            ? { version: blueprint.version }
+            : {}),
+        prompts,
+        targets,
+        ...(preview.existingAppWork?.id ? { existing_app_id: preview.existingAppWork.id } : {}),
+    };
 }
 
 /**
