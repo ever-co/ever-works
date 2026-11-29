@@ -350,6 +350,59 @@ describe('DataGeneratorService kind switch', () => {
         },
     );
 
+    it('writes each product with its price as a field, read from the end of its description', async () => {
+        const mug = {
+            name: 'Stoneware mug',
+            description: 'A 350 ml mug. Price: $24.00',
+            slug: 'stoneware-mug',
+            source_url: 'https://kiln.example/mug',
+            category: 'mugs',
+            tags: ['stoneware'],
+            markdown: 'A mug.',
+        };
+        pipelineOrchestrator.execute.mockResolvedValueOnce({
+            ...resultWith(),
+            outputs: { ...resultWith().outputs, items: [mug, post] },
+        });
+
+        await service.initialize(workOf('store'), user, {
+            ...recreate,
+            name: 'Kiln & Co',
+            prompt: 'Handmade stoneware mugs and bowls',
+        });
+
+        expect(dataRepo.writeItem).toHaveBeenCalledWith(
+            expect.objectContaining({
+                slug: 'stoneware-mug',
+                price: '$24.00',
+                description: 'A 350 ml mug. Price: $24.00',
+            }),
+        );
+        // A product whose description states no price gets no `price` key.
+        const plain = (dataRepo.writeItem as jest.Mock).mock.calls
+            .map(([item]) => item)
+            .find((item: { slug: string }) => item.slug === 'soil-basics');
+        expect(plain).not.toHaveProperty('price');
+    });
+
+    it('never writes a price for a directory item, not even one the pipeline returned', async () => {
+        pipelineOrchestrator.execute.mockResolvedValueOnce({
+            ...resultWith(),
+            outputs: {
+                ...resultWith().outputs,
+                items: [
+                    { ...post, description: 'A tool. Price: $9 a month' },
+                    // A CLI pipeline's item schema lets extra keys through.
+                    { ...post, slug: 'with-key', name: 'With key', price: '$9 a month' },
+                ],
+            },
+        });
+        await service.initialize(workOf('directory'), user, recreate);
+        const written = (dataRepo.writeItem as jest.Mock).mock.calls.map(([item]) => item);
+        expect(written.length).toBeGreaterThan(0);
+        for (const item of written) expect(item).not.toHaveProperty('price');
+    });
+
     it('generates a store with the item pipeline, a product brief before the prompt, and product labels', async () => {
         const result = await service.initialize(workOf('store'), user, {
             ...recreate,

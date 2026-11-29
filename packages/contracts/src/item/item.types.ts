@@ -147,6 +147,12 @@ export interface ItemData {
 	readonly images?: readonly string[];
 	readonly health?: ItemHealth;
 	readonly source_validation?: ItemSourceValidation;
+	/**
+	 * A product's price as display text, as its seller states it (`"$24.00"`,
+	 * `"Price on request"`). Written for the items of a `store` Work; the
+	 * directory template shows it when present and ignores it otherwise.
+	 */
+	readonly price?: string;
 }
 
 /**
@@ -169,6 +175,7 @@ export interface MutableItemData {
 	images?: string[];
 	health?: ItemHealth;
 	source_validation?: ItemSourceValidation;
+	price?: string;
 }
 
 /**

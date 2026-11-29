@@ -50,7 +50,7 @@ import { PullRequestGateService } from '../../policy/pull-request-gate.service';
 import { SiteContentGeneratorService } from '../site-content/site-content-generator.service';
 import { isSiteContentProfile, resolveGenerationProfile } from '../site-content/generation-profile';
 import { SITE_CONTENT_OUTPUT_KEY } from '../site-content/site-content.types';
-import { STORE_DATA_CONFIG, withStoreCatalogBrief } from './store-catalog';
+import { STORE_DATA_CONFIG, withStoreCatalogBrief, withStorePrices } from './store-catalog';
 
 const PARALLEL_WRITE_CONCURRENCY = 10;
 
@@ -664,6 +664,11 @@ export class DataGeneratorService {
                 ]),
             );
 
+            // A `price` is written for a store's products only (`withStorePrices`
+            // set it); any other kind's items never carry one, even when a
+            // pipeline returns the key.
+            const writesPrice = resolveGenerationProfile(work.kind) === 'store';
+
             // Prepare items with slugs and count new vs updated
             // Create mutable copies since pipeline returns readonly items
             const itemsWithSlugs: ItemData[] = newItems.map((item) => {
@@ -696,6 +701,10 @@ export class DataGeneratorService {
                     health: existingItemsBySlug.get(slugifyText(item.slug || item.name))?.health,
                     source_validation: existingItemsBySlug.get(slugifyText(item.slug || item.name))
                         ?.source_validation,
+                    // A store product's price (`withStorePrices`); no key for an item without one.
+                    ...(writesPrice && typeof item.price === 'string' && item.price.trim()
+                        ? { price: item.price }
+                        : {}),
                 };
                 return mutableItem;
             });
@@ -1543,7 +1552,7 @@ export class DataGeneratorService {
         }
 
         // Execute the pipeline - the orchestrator handles plugin resolution
-        return tryResume
+        const result = await (tryResume
             ? this.pipelineOrchestrator.resumeOrExecute(
                   workRef,
                   pipelineRequest,
@@ -1557,7 +1566,10 @@ export class DataGeneratorService {
                   pluginExisting,
                   pipelineOptions,
                   onProgress,
-              );
+              ));
+        // A store's products carry their price as a field as well as at the end
+        // of the description (see `store-catalog.ts`).
+        return profile === 'store' ? withStorePrices(result) : result;
     }
 
     /**
