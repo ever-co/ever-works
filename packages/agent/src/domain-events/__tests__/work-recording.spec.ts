@@ -66,6 +66,9 @@ describe('work recording points', () => {
         for (const table of ['works', 'work_members', 'users']) {
             await dataSource.query(`DELETE FROM "${table}"`);
         }
+        // Both accounts have verified their email: `inviteMember` refuses an
+        // unverified invitee (`InviteeEmailNotVerified`), and that rule is
+        // covered by the member service's own spec, not by this one.
         for (const [id, name] of [
             [OWNER, 'owner'],
             [INVITEE, 'invitee'],
@@ -75,6 +78,7 @@ describe('work recording points', () => {
                 username: name,
                 slug: `${name}-${id.slice(0, 6)}`,
                 email: `${name}@example.com`,
+                emailVerified: true,
                 tenantId: TENANT,
             } as unknown as User);
         }
