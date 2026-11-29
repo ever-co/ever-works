@@ -19,6 +19,8 @@ import {
     WebsiteGeneratorService,
     BranchSyncService,
     WebsiteTemplateResolverService,
+    SiteContentGeneratorService,
+    SiteContentWebsiteRendererService,
 } from '@ever-works/agent/generators';
 import { SourceRepoAnalyzerService, ImportExecutorService } from '@ever-works/agent/import';
 import { WorksConfigService, WorksConfigWriterService } from '@ever-works/agent/works-config';
@@ -139,6 +141,11 @@ import { TriggerImportOrchestrator } from '../orchestrators/trigger-import.orche
         WebsiteGeneratorService,
         BranchSyncService,
         WebsiteTemplateResolverService,
+        // Kind-aware generation: DataGeneratorService and WebsiteGeneratorService
+        // take these as @Optional() deps, so without them a blog generated in
+        // the worker would silently run the directory pipeline instead.
+        SiteContentGeneratorService,
+        SiteContentWebsiteRendererService,
         WorksConfigService,
         WorksConfigWriterService,
         SourceRepoAnalyzerService,

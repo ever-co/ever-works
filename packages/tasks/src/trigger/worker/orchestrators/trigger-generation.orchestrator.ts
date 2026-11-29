@@ -145,7 +145,9 @@ export class TriggerGenerationOrchestrator extends BaseOrchestrator {
             await this.throwIfWorkCancelled(work.id);
             throwIfGenerationCancelled(signal);
 
-            if (newItemsCount > 0 || generated.hasExistingItems) {
+            // A landing page writes site copy and no items, so its website is
+            // generated on `siteContentWritten` rather than on an item count.
+            if (newItemsCount > 0 || generated.hasExistingItems || generated.siteContentWritten) {
                 logCollector.message('Website generation started', 'info', 'orchestrator');
                 await this.websiteGenerator.initialize(
                     work,

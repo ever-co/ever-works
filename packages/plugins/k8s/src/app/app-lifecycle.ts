@@ -751,7 +751,9 @@ export class AppLifecycle {
 		// the first one otherwise — every component runs the same image when none names its own.
 		const live =
 			(requestedImage
-				? deployments.find((deployment) => String(liveContainers(deployment)[0]?.image ?? '') === requestedImage)
+				? deployments.find(
+						(deployment) => String(liveContainers(deployment)[0]?.image ?? '') === requestedImage
+					)
 				: undefined) ??
 			deployments[0] ??
 			null;

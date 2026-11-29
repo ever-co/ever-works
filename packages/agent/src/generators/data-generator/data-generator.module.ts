@@ -8,6 +8,7 @@ import { WorksConfigService } from '@src/works-config/services/works-config.serv
 import { WorksConfigWriterService } from '@src/works-config/services/works-config-writer.service';
 import { CategoryIconModule } from '../../services/category-icon/category-icon.module';
 import { PolicyModule } from '../../policy/policy.module';
+import { SiteContentGeneratorService } from '../site-content/site-content-generator.service';
 
 /**
  * `PolicyModule` is imported for `PullRequestGateService` (audit W3 M3):
@@ -23,7 +24,12 @@ import { PolicyModule } from '../../policy/policy.module';
         CategoryIconModule,
         PolicyModule,
     ],
-    providers: [DataGeneratorService, WorksConfigService, WorksConfigWriterService],
+    providers: [
+        DataGeneratorService,
+        WorksConfigService,
+        WorksConfigWriterService,
+        SiteContentGeneratorService,
+    ],
     exports: [DataGeneratorService],
 })
 export class DataGeneratorModule {}

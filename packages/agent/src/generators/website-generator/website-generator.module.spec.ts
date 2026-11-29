@@ -10,6 +10,7 @@ import { WebsiteGeneratorService } from './website-generator.service';
 import { WebsiteUpdateService } from './website-update.service';
 import { BranchSyncService } from './branch-sync.service';
 import { WebsiteTemplateResolverService } from './website-template-resolver.service';
+import { SiteContentWebsiteRendererService } from '../site-content/site-content-website-renderer.service';
 
 describe('WebsiteGeneratorModule', () => {
     const meta = (key: string): unknown[] => Reflect.getMetadata(key, WebsiteGeneratorModule) ?? [];
@@ -26,8 +27,13 @@ describe('WebsiteGeneratorModule', () => {
         );
     });
 
-    it('keeps the providers list at the documented 4-service shape', () => {
-        expect(meta('providers')).toHaveLength(4);
+    it('also provides the content renderer, kept internal (an @Optional() dependency of two services)', () => {
+        expect(meta('providers')).toContain(SiteContentWebsiteRendererService);
+        expect(meta('exports')).not.toContain(SiteContentWebsiteRendererService);
+    });
+
+    it('keeps the providers list at the documented 5-service shape', () => {
+        expect(meta('providers')).toHaveLength(5);
     });
 
     it('exports the same 4 services (mirrors providers)', () => {

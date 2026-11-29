@@ -1779,7 +1779,11 @@ describe('componentInputs — a component that runs its own image', () => {
 
     it('ignores it when a Build produces the one image every component runs', () => {
         const inputs = componentInputs(
-            appSpec({ build: { strategy: 'dockerfile' }, components, domains: { primaryComponent: 'web' } }),
+            appSpec({
+                build: { strategy: 'dockerfile' },
+                components,
+                domains: { primaryComponent: 'web' },
+            }),
             LIVE_NAMESPACE,
         );
 
