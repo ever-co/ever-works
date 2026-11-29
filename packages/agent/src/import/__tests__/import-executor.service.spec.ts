@@ -196,6 +196,7 @@ describe('ImportExecutorService', () => {
                 company_name: 'Acme',
                 metadata: { initial_prompt: 'Write about Acme' },
             }),
+            getSiteContent: jest.fn().mockResolvedValue(null),
         };
         const create = jest.fn().mockResolvedValue(sourceData);
         (DataRepository as unknown as { create: jest.Mock }).create = create;
@@ -231,5 +232,98 @@ describe('ImportExecutorService', () => {
         });
         // The import's own summary still carries the spec, for the writer.
         expect(importedData.worksConfig).toBe(worksConfig);
+    });
+
+    describe('a data_repo source without items', () => {
+        const importFrom = async (
+            kind: string,
+            sourceData: Record<string, jest.Mock>,
+        ): Promise<{
+            result: Awaited<ReturnType<ImportExecutorService['importFromDataRepo']>>;
+            dataGenerator: { initializeWithImportedData: jest.Mock };
+            websiteGenerator: { initialize: jest.Mock };
+        }> => {
+            (DataRepository as unknown as { create: jest.Mock }).create = jest
+                .fn()
+                .mockResolvedValue(sourceData);
+            const dataGenerator = {
+                initializeWithImportedData: jest.fn().mockResolvedValue({ success: true }),
+            };
+            const websiteGenerator = { initialize: jest.fn().mockResolvedValue(undefined) };
+            const deps = [
+                {
+                    cloneOrPull: jest.fn().mockResolvedValue('/tmp/source'),
+                    getWebUrl: jest
+                        .fn()
+                        .mockResolvedValue('https://github.com/ever-works/kiln-data'),
+                },
+                dataGenerator,
+                { initialize: jest.fn().mockResolvedValue(undefined) },
+                websiteGenerator,
+                {},
+                { loadFromRepository: jest.fn() },
+            ] as unknown as ConstructorParameters<typeof ImportExecutorService>;
+            const result = await new ImportExecutorService(...deps).importFromDataRepo({
+                work: { ...work, kind, resolveCommitter: jest.fn() },
+                user,
+                source: { owner: 'ever-works', repo: 'kiln-data' },
+                token: 'token',
+                worksConfig: null,
+            });
+            return { result, dataGenerator, websiteGenerator };
+        };
+        const noDataFolder = () =>
+            jest.fn().mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }));
+        const source = (overrides: Record<string, jest.Mock>) => ({
+            getItems: noDataFolder(),
+            getSiteContent: jest.fn().mockResolvedValue(null),
+            getCategories: jest.fn().mockResolvedValue([]),
+            getTags: jest.fn().mockResolvedValue([]),
+            getConfig: jest.fn().mockResolvedValue({}),
+            ...overrides,
+        });
+
+        it('imports a landing page from its site copy alone', async () => {
+            const siteCopy = { version: 1, kind: 'landing-page', name: 'Kiln' };
+            const { result, dataGenerator, websiteGenerator } = await importFrom(
+                'landing-page',
+                source({ getSiteContent: jest.fn().mockResolvedValue(siteCopy) }),
+            );
+
+            expect(result).toMatchObject({ success: true, itemsImported: 0 });
+            const [, , importedData] = dataGenerator.initializeWithImportedData.mock.calls[0];
+            expect(importedData).toMatchObject({ items: [], siteContent: siteCopy });
+            expect(websiteGenerator.initialize).toHaveBeenCalledTimes(1);
+        });
+
+        it.each(['directory', 'awesome-repo', 'store'])(
+            'still refuses a %s source with no items, and never reads its site copy',
+            async (kind) => {
+                const getSiteContent = jest
+                    .fn()
+                    .mockResolvedValue({ version: 1, kind: 'blog', name: 'Kiln' });
+                const { result, dataGenerator } = await importFrom(
+                    kind,
+                    source({ getItems: jest.fn().mockResolvedValue([]), getSiteContent }),
+                );
+
+                expect(result).toMatchObject({
+                    success: false,
+                    error: 'No items found in source repository',
+                });
+                expect(getSiteContent).not.toHaveBeenCalled();
+                expect(dataGenerator.initializeWithImportedData).not.toHaveBeenCalled();
+            },
+        );
+
+        it('refuses a blog source with neither items nor a site copy', async () => {
+            const { result, dataGenerator } = await importFrom('blog', source({}));
+
+            expect(result).toMatchObject({
+                success: false,
+                error: 'No items found in source repository',
+            });
+            expect(dataGenerator.initializeWithImportedData).not.toHaveBeenCalled();
+        });
     });
 });

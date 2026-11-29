@@ -15,7 +15,8 @@ import {
     type SiteContentProfile,
 } from './generation-profile';
 import { entrySlug } from './site-content.normalize';
-import { SITE_CONTENT_VERSION, type SiteContent } from './site-content.types';
+import { isRenderableSiteContent } from './imported-site-content';
+import type { SiteContent } from './site-content.types';
 import {
     WEB_TEMPLATE_BLOG_DIR,
     WEB_TEMPLATE_PAGES_DIR,
@@ -223,10 +224,7 @@ export class SiteContentWebsiteRendererService {
 
     private async readSiteContent(data: DataRepository): Promise<SiteContent | null> {
         const site = await data.getSiteContent<SiteContent>();
-        if (!site || site.version !== SITE_CONTENT_VERSION || typeof site.name !== 'string') {
-            return null;
-        }
-        return site;
+        return isRenderableSiteContent(site) ? site : null;
     }
 
     /**
