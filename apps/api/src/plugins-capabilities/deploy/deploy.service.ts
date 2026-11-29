@@ -773,6 +773,11 @@ export class DeployService {
         return this.setActionVariable({ key, value, owner: ctx.owner, repo: ctx.repo }, ctx.token);
     }
 
+    /** `true` when the variable was deleted, `false` when the repository had none by that name. */
+    private async deleteVariable(ctx: RepoContext, key: string): Promise<boolean> {
+        return this.deleteActionVariable({ key, owner: ctx.owner, repo: ctx.repo }, ctx.token);
+    }
+
     /**
      * EW-734 — additive wrapper around the legacy `applyEverWorksSubdomain`.
      *
@@ -1328,17 +1333,18 @@ export class DeployService {
         //
         // Pushed as a **GitHub Actions variable** (not a secret) — it is a
         // public URL with no security sensitivity, and storing it as a variable
-        // makes it visible in the repo's Settings → Actions UI and easily
-        // overridable from the dashboard without a redeploy. Mirrors
-        // DEPLOY_PROVIDER's posture.
+        // makes it visible in the repo's Settings → Actions UI. Mirrors
+        // DEPLOY_PROVIDER's posture. It is platform-managed: every deploy
+        // rewrites it to match where this deploy goes.
         //
-        // When `applyEverWorksSubdomain` resolved an `ingressHost` (i.e.
-        // `deployProvider === 'ever-works'` with Cloudflare DNS configured),
-        // SITE_URL is derived from it as `https://${ingressHost}`. For all
-        // other providers we leave SITE_URL unset and rely on the template's
-        // own fallback (the user can override in the Vercel project's env
-        // dashboard, or set SITE_URL in the repo's Variables after the
-        // fact).
+        // When this deploy resolved an `ingressHost` (the managed `ever-works`
+        // subdomain, or a k8s Work's own host), SITE_URL is
+        // `https://${ingressHost}`. Otherwise (Vercel, Cloudflare, a refused
+        // or unset host) it is DELETED: a value an earlier deploy wrote names
+        // the previous target, and after a provider switch (managed tier ->
+        // Vercel, say) the site's builds would keep using that old host. Those
+        // providers' builds take the URL from their own platform (the Vercel
+        // project's env, the Cloudflare hostname).
         const ingressHost = settings?.ingressHost;
         if (typeof ingressHost === 'string' && ingressHost.trim().length > 0) {
             try {
@@ -1346,6 +1352,20 @@ export class DeployService {
             } catch (error: any) {
                 this.logger.error(
                     `Failed to push SITE_URL variable for work ${work.id} on ${ctx.owner}/${ctx.repo}: ${
+                        error instanceof Error ? error.message : String(error)
+                    }`,
+                );
+            }
+        } else {
+            try {
+                if (await this.deleteVariable(ctx, 'SITE_URL')) {
+                    this.logger.log(
+                        `Deleted the SITE_URL variable of ${ctx.owner}/${ctx.repo} for work ${work.id}: this deploy has no host of its own`,
+                    );
+                }
+            } catch (error: unknown) {
+                this.logger.error(
+                    `Failed to delete SITE_URL variable for work ${work.id} on ${ctx.owner}/${ctx.repo}: ${
                         error instanceof Error ? error.message : String(error)
                     }`,
                 );
@@ -2847,6 +2867,15 @@ export class DeployService {
     ): Promise<void> {
         const plugin = this.getGitHubPlugin();
         return plugin.setActionVariable(data, token);
+    }
+
+    /** `true` when the variable was deleted, `false` when the repository had none by that name. */
+    private async deleteActionVariable(
+        data: { key: string; owner: string; repo: string },
+        token: string,
+    ): Promise<boolean> {
+        const plugin = this.getGitHubPlugin();
+        return plugin.deleteActionVariable(data, token);
     }
 
     private async enableWorkflows(params: {

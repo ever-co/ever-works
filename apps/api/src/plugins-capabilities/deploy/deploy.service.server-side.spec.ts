@@ -142,6 +142,8 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
         const githubPlugin = {
             setActionSecret: jest.fn().mockResolvedValue(undefined),
             setActionVariable: jest.fn().mockResolvedValue(undefined),
+            deleteActionVariable: jest.fn().mockResolvedValue(false),
+            deleteActionSecret: jest.fn().mockResolvedValue(false),
             dispatchWorkflow: jest.fn().mockResolvedValue(undefined),
             getRepositoryPublicKey: jest.fn().mockResolvedValue({ key_id: 'k', key: 'pubkey' }),
             enableDeploymentWorkflows: jest.fn().mockResolvedValue(undefined),
