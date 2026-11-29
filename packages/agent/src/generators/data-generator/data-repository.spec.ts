@@ -67,43 +67,72 @@ describe('DataRepository', () => {
             return { repoDir, repository: await DataRepository.create(repoDir) };
         };
 
+        const spyWarn = () =>
+            jest
+                .spyOn(
+                    (DataRepository as unknown as { logger: { warn: () => void } }).logger,
+                    'warn',
+                )
+                .mockImplementation(() => undefined);
+
         it.each([
-            ['an alias into its own anchor', 'name: Kiln\nspec: &a\n  kind: blog\n  self: *a\n'],
+            [
+                'an alias into its own anchor',
+                'name: Kiln\ncompany_name: Kiln Ltd\nspec: &a\n  kind: blog\n  self: *a\n',
+                { kind: 'blog' },
+                'spec.self',
+            ],
             [
                 'a YAML 1.1 merge key into its own anchor',
-                '%YAML 1.1\n---\nname: Kiln\nspec: &a {<<: *a}\n',
+                '%YAML 1.1\n---\nname: Kiln\ncompany_name: Kiln Ltd\nspec: &a {<<: *a}\n',
+                {},
+                'spec.<<',
             ],
         ])(
-            'ignores a works.yml with %s, with a warning: the run goes on with the default settings',
-            async (_label, text) => {
-                const warn = jest
-                    .spyOn(
-                        (DataRepository as unknown as { logger: { warn: () => void } }).logger,
-                        'warn',
-                    )
-                    .mockImplementation(() => undefined);
+            'reads a works.yml with %s without it, with a warning, and keeps the rest',
+            async (_label, text, spec, at) => {
+                const warn = spyWarn();
                 const { repoDir, repository } = await repoWithConfig(text);
 
-                const config = await repository.getConfig();
+                const config = (await repository.getConfig()) as Record<string, unknown>;
 
-                expect(config).not.toHaveProperty('spec');
-                expect(config).not.toHaveProperty('name', 'Kiln');
+                expect(config).toMatchObject({ name: 'Kiln', company_name: 'Kiln Ltd', spec });
                 expect(warn).toHaveBeenCalledWith(
                     expect.stringMatching(
-                        /^\.works[\\/]works\.yml has a YAML alias that refers to its own anchor.*default settings/,
+                        new RegExp(
+                            `^\\.works[\\\\/]works\\.yml has a YAML alias .* at ${at.replace('.', '\\.')};`,
+                        ),
                     ),
                 );
-                // A fresh file replaces it, so the next run reads settings again.
-                const rewritten = await fs.readFile(
-                    path.join(repoDir, '.works', 'works.yml'),
-                    'utf-8',
-                );
-                expect(rewritten).not.toContain('*a');
-                await expect(
-                    DataRepository.create(repoDir).then((r) => r.getConfig()),
-                ).resolves.toEqual(config);
+                // The run's write puts the file back without it: the next read is clean.
+                await repository.mergeConfig({});
+                warn.mockClear();
+                const reread = await DataRepository.create(repoDir).then((r) => r.getConfig());
+                expect(reread).toMatchObject({ name: 'Kiln', company_name: 'Kiln Ltd', spec });
+                expect(warn).not.toHaveBeenCalled();
             },
         );
+
+        it('ignores a works.yml whose aliases expand beyond any real file: the run goes on with the defaults', async () => {
+            const warn = spyWarn();
+            const { repository } = await repoWithConfig(
+                [
+                    'name: Kiln',
+                    'a: &a [x, x, x, x, x, x, x, x, x, x]',
+                    'b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]',
+                    'c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]',
+                    'd: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]',
+                    '',
+                ].join('\n'),
+            );
+
+            const config = await repository.getConfig();
+
+            expect(config).not.toHaveProperty('name', 'Kiln');
+            expect(warn).toHaveBeenCalledWith(
+                expect.stringMatching(/expands its aliases beyond any real file; it is ignored/),
+            );
+        });
 
         it('still fails on a works.yml that is not YAML at all', async () => {
             const { repository } = await repoWithConfig('name: [unclosed\n');
@@ -111,8 +140,9 @@ describe('DataRepository', () => {
             await expect(repository.getConfig()).rejects.toThrow();
         });
 
-        it('merges a config that refers to itself without overflowing', async () => {
-            const { repository } = await repoWithConfig('name: Kiln\n');
+        it('merges a config that refers to itself without overflowing, and reads it back', async () => {
+            spyWarn();
+            const { repoDir, repository } = await repoWithConfig('name: Kiln\n');
             const cyclic: Record<string, unknown> = { company_name: 'Kiln' };
             cyclic.self = cyclic;
 
@@ -121,7 +151,13 @@ describe('DataRepository', () => {
                     cyclic as unknown as Parameters<DataRepository['mergeConfig']>[0],
                 ),
             ).resolves.toBeUndefined();
-            await expect(repository.getConfig()).resolves.toMatchObject({ company_name: 'Kiln' });
+            // Written with an alias into its own anchor; read back without it.
+            const reread = (await DataRepository.create(repoDir).then((r) =>
+                r.getConfig(),
+            )) as Record<string, unknown>;
+            expect(reread).toMatchObject({ name: 'Kiln', company_name: 'Kiln' });
+            // A plain tree again, whatever the merge kept of the cycle.
+            expect(() => JSON.stringify(reread)).not.toThrow();
         });
     });
 

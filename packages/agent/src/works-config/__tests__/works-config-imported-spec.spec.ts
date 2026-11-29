@@ -216,18 +216,22 @@ describe('an imported works.yml spec', () => {
             expect(Object.getPrototypeOf(parsed.spec)).toBe(Object.prototype);
         });
 
-        it('writes a fresh file over a data repository file whose YAML alias points into itself', async () => {
+        it('rewrites a data repository file whose YAML alias points into itself without that alias', async () => {
             const { text, parsed } = await write({
                 kind: 'blog',
                 existing: 'kind: blog\nmetadata: &m\n  note: hi\n  self: *m\n',
                 importedWorksConfig: imported(BLOG_FILE),
             });
 
-            // The refused file is read as absent (`parseWorksYaml`): nothing of it
-            // is carried, so the new file is plain again and the imported spec lands.
+            // The alias is left out (`parseWorksYaml`, `drop`): the rest is carried,
+            // the new file is plain again, and the imported spec lands.
             expect(text).not.toMatch(/&m|\*m/);
-            expect(parsed).not.toHaveProperty('metadata');
-            expect(parsed).toMatchObject({ kind: 'blog', spec: { kind: 'blog' } });
+            expect(parsed).toMatchObject({
+                kind: 'blog',
+                metadata: { note: 'hi' },
+                spec: { kind: 'blog' },
+            });
+            expect(parsed.metadata).not.toHaveProperty('self');
         });
     });
 

@@ -59,7 +59,7 @@
  * `# ever-works:` comment next to the kept value.
  */
 import * as yaml from 'yaml';
-import { parseWorksYaml, WORKS_YAML_OPTIONS } from '../works-config/works-yaml';
+import { assertNoRecursiveAlias, parseWorksYaml } from '../works-config/works-yaml';
 
 /** One step of a merge path: a map key, or the `name` of an element of a named array. */
 export type AppSpecMergePathSegment = string | { readonly name: string };
@@ -708,10 +708,12 @@ export function renderMergedAppSpecText(
         return plain();
     }
     try {
-        const doc = yaml.parseDocument(oursText, WORKS_YAML_OPTIONS);
+        const doc = yaml.parseDocument(oursText);
         if (doc.errors.length > 0 || !yaml.isMap(doc.contents)) {
             return plain();
         }
+        // A recursive alias would never finish `toJS`: such a file is replaced whole.
+        assertNoRecursiveAlias(doc, '.works/works.yml');
         patchNode(doc, [], doc.toJS(), merged);
         stripAllNotes(doc);
         for (const conflict of options.conflicts ?? []) {

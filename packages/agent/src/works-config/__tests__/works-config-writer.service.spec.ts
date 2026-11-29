@@ -28,9 +28,12 @@ describe('WorksConfigWriterService', () => {
             scheduledCadence: 'weekly',
         }) as any;
 
-    it('writes a fresh file over an existing one with a recursive alias, with a warning', async () => {
+    it('writes an existing file with a recursive alias back without it, keeping the rest', async () => {
         const repoDir = await fs.mkdtemp(path.join(os.tmpdir(), 'works-config-writer-'));
-        await writeExistingConfig(repoDir, '%YAML 1.1\n---\nname: Old\nspec: &a {<<: *a}\n');
+        await writeExistingConfig(
+            repoDir,
+            '%YAML 1.1\n---\nname: Old\ncompany_name: Kiln Ltd\nspec: &a {<<: *a}\n',
+        );
         const service = new WorksConfigWriterService(new WorksConfigService({} as any));
         const warn = jest
             .spyOn((service as unknown as { logger: { warn: () => void } }).logger, 'warn')
@@ -46,10 +49,11 @@ describe('WorksConfigWriterService', () => {
         expect(text).not.toContain('*a');
         expect(yaml.parse(text)).toMatchObject({
             name: 'Compare Cloud Pricing',
+            company_name: 'Kiln Ltd',
             initial_prompt: 'Track cloud pricing',
+            spec: {},
         });
-        expect(yaml.parse(text)).not.toHaveProperty('spec');
-        expect(warn).toHaveBeenCalledWith(expect.stringMatching(/recursive alias.*fresh file/));
+        expect(warn).toHaveBeenCalledWith(expect.stringMatching(/own anchor at spec\.<<; writing/));
         await fs.rm(repoDir, { recursive: true, force: true });
     });
 

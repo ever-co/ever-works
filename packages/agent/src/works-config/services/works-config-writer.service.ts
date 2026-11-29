@@ -360,13 +360,22 @@ export class WorksConfigWriterService {
     private async readExistingRaw(filePath: string): Promise<Record<string, unknown>> {
         try {
             const content = await fs.readFile(filePath, 'utf-8');
-            return this.worksConfigService.parse(content).raw;
+            // As `DataRepository` reads it: an alias into its own anchor is left
+            // out, so the member's other settings are carried into the new file.
+            return this.worksConfigService.parse(content, {
+                recursiveAliases: 'drop',
+                onDropped: (paths) =>
+                    this.logger.warn(
+                        `${WORKS_CONFIG_FILEPATH} has a YAML alias that refers to its own anchor at ` +
+                            `${paths.join(', ')}; writing the file without it.`,
+                    ),
+            }).raw;
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
                 return {};
             }
-            // A file that refers to itself (or nests beyond any real one) is
-            // written afresh, as `DataRepository` reads it: absent.
+            // A file that nests or expands beyond any real one is written afresh,
+            // as `DataRepository` reads it: absent.
             if (error instanceof WorksYamlRefusedError) {
                 this.logger.warn(`${error.message}; writing a fresh file in its place.`);
                 return {};

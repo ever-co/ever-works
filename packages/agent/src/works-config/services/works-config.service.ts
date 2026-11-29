@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { WorkScheduleCadence, type ProvidersDto } from '@ever-works/contracts/api';
-import { parseWorksYaml } from '../works-yaml';
+import { parseWorksYaml, type ParseWorksYamlOptions } from '../works-yaml';
 import { GitFacadeService } from '@src/facades/git.facade';
 import { normalizeWorkKind, type RepositoryTarget, type WorkKind } from '@src/entities/work.entity';
 import { validateWorksConfig } from '../schema/works-config.schema';
@@ -86,8 +86,8 @@ export class WorksConfigService {
         return raw ? this.toParsed(raw) : null;
     }
 
-    parse(content: string): ParsedWorksConfig {
-        const parsed = parseWorksYaml(content);
+    parse(content: string, options?: ParseWorksYamlOptions): ParsedWorksConfig {
+        const parsed = parseWorksYaml(content, undefined, options);
 
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
             throw new Error('.works/works.yml must contain a YAML object at the root');

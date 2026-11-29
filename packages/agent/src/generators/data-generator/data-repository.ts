@@ -517,7 +517,18 @@ export class DataRepository {
         for (const filePath of [...this.configFallbackPaths].reverse().concat(this.configPath)) {
             try {
                 const config = await fs.readFile(await this.inRepo(filePath), 'utf-8');
-                const parsed = parseWorksYaml(config, path.relative(this.dir, filePath));
+                const file = path.relative(this.dir, filePath);
+                // An alias into its own anchor would fail every run that reads the
+                // settings: it is left out, and the rest of the member's file read.
+                const parsed = parseWorksYaml(config, file, {
+                    recursiveAliases: 'drop',
+                    onDropped: (paths) =>
+                        DataRepository.logger.warn(
+                            `${file} has a YAML alias that refers to its own anchor (a recursive alias) at ` +
+                                `${paths.join(', ')}; it is left out, so this run reads the rest of the file ` +
+                                `and writes it back without it.`,
+                        ),
+                });
                 if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
                     mergedConfig = mergeDataConfig(mergedConfig ?? {}, parsed);
                 }
@@ -525,10 +536,9 @@ export class DataRepository {
                 if ((err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
                     continue;
                 }
-                // A file that refers to itself (or nests beyond any real one)
-                // would fail every run that reads the settings: it is read as
-                // absent, so the run goes on with the default settings and
-                // writes a fresh file in its place.
+                // A file that nests or expands beyond any real one would fail
+                // every run that reads the settings: it is read as absent, so the
+                // run goes on with the default settings and writes a fresh file.
                 if (err instanceof WorksYamlRefusedError) {
                     DataRepository.logger.warn(
                         `${err.message}; it is ignored, so this run uses the default settings and ` +
