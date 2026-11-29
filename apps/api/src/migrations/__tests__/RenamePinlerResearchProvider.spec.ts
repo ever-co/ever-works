@@ -59,6 +59,20 @@ describe('rename the research provider on existing installations', () => {
             { id: 'other', source: 'external-seo', name: 'external', authHeaders: null },
             { id: 'own', source: 'ever-pinler', name: 'research-prod', authHeaders: 'sealed' },
         ]);
+        await migration.down(runner);
+        expect(db.prepare('SELECT id, pluginId, settings FROM plugins').get()).toEqual({
+            id: 'uuid1',
+            pluginId: 'ever-sift',
+            settings: 'custom',
+        });
+        expect(
+            db
+                .prepare("SELECT source, authHeaders FROM mcp_server_connections WHERE id = 'own'")
+                .get(),
+        ).toEqual({
+            source: 'ever-sift',
+            authHeaders: 'sealed',
+        });
     });
 
     it('supports partial or fresh installations', async () => {
