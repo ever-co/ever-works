@@ -7,6 +7,7 @@ import {
     FolderOpen,
     GitBranch,
     Globe,
+    Library,
     Megaphone,
     Star,
     ClipboardList,
@@ -97,6 +98,14 @@ export const WORK_KIND_PRESENTATION: Record<WorkKindValue, WorkKindPresentation>
     campaign: {
         icon: Megaphone,
         tone: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300',
+    },
+    /**
+     * A generated help centre: how-to and reference articles in sections.
+     * `cyan` is a tone no other kind uses.
+     */
+    'knowledge-base': {
+        icon: Library,
+        tone: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-300',
     },
     /**
      * EW-P2-4 — a repo-less Project Work (plain project tracking, the Ever

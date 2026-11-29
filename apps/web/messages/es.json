@@ -5005,6 +5005,7 @@
                 "tasks": "Tareas",
                 "posts": "Publicaciones",
                 "pages": "Páginas",
+                "articles": "Artículos",
                 "pullRequests": "Pull requests",
                 "builds": "Compilaciones"
             },
@@ -10685,6 +10686,7 @@
             "awesome-repo": "Awesome Repo",
             "repo": "Repositorio",
             "app": "App",
+            "knowledge-base": "Base de conocimiento",
             "company": "Company",
             "campaign": "Campaña",
             "project": "Proyecto",

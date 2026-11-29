@@ -4931,6 +4931,7 @@
                 "tasks": "任务",
                 "posts": "文章",
                 "pages": "页面",
+                "articles": "文章",
                 "pullRequests": "Pull requests",
                 "builds": "构建"
             },
@@ -10655,6 +10656,7 @@
             "awesome-repo": "Awesome Repo",
             "repo": "代码仓库",
             "app": "应用",
+            "knowledge-base": "知识库",
             "company": "Company",
             "campaign": "营销活动",
             "project": "项目",

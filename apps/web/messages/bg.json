@@ -5005,6 +5005,7 @@
                 "tasks": "Задачи",
                 "posts": "Публикации",
                 "pages": "Страници",
+                "articles": "Статии",
                 "pullRequests": "Pull requests",
                 "builds": "Билдове"
             },
@@ -10685,6 +10686,7 @@
             "awesome-repo": "Awesome Repo",
             "repo": "Хранилище",
             "app": "Приложение",
+            "knowledge-base": "База знания",
             "company": "Company",
             "campaign": "Кампания",
             "project": "Проект",

@@ -4931,6 +4931,7 @@
                 "tasks": "タスク",
                 "posts": "投稿",
                 "pages": "ページ",
+                "articles": "記事",
                 "pullRequests": "Pull requests",
                 "builds": "ビルド"
             },
@@ -10655,6 +10656,7 @@
             "awesome-repo": "Awesome Repo",
             "repo": "リポジトリ",
             "app": "アプリ",
+            "knowledge-base": "ナレッジベース",
             "company": "Company",
             "campaign": "キャンペーン",
             "project": "プロジェクト",

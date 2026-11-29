@@ -32,6 +32,11 @@
  * Repository (`website` role) rather than in a data repository. Its chip is
  * fail-CLOSED where every other kind's chip fails open (Resolution R-6); see
  * `WORK_KIND_CAPABILITIES.app`.
+ *
+ * `knowledge-base` is appended after `app` (nothing above it moves): a
+ * generated help centre — how-to and reference articles grouped in sections,
+ * published as pages of the general `web` template. It is chosen from the
+ * ever.works home-page chip; the dashboard chip rows do not offer it yet.
  */
 export const USER_SELECTABLE_WORK_KINDS = [
 	'website',
@@ -40,7 +45,8 @@ export const USER_SELECTABLE_WORK_KINDS = [
 	'directory',
 	'awesome-repo',
 	'repo',
-	'app'
+	'app',
+	'knowledge-base'
 ] as const;
 
 export type UserSelectableWorkKind = (typeof USER_SELECTABLE_WORK_KINDS)[number];

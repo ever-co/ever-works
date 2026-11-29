@@ -4931,6 +4931,7 @@
                 "tasks": "Görevler",
                 "posts": "Gönderiler",
                 "pages": "Sayfalar",
+                "articles": "Makaleler",
                 "pullRequests": "Pull requests",
                 "builds": "Derlemeler"
             },
@@ -10655,6 +10656,7 @@
             "awesome-repo": "Awesome Repo",
             "repo": "Depo",
             "app": "Uygulama",
+            "knowledge-base": "Bilgi Bankası",
             "company": "Company",
             "campaign": "Kampanya",
             "project": "Proje",

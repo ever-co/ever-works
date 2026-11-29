@@ -51,7 +51,9 @@ describe('the app work kind', () => {
 			'directory',
 			'awesome-repo',
 			'repo',
-			'app'
+			'app',
+			// Appended after `app`: the generated help centre.
+			'knowledge-base'
 		]);
 		// The three platform-minted kinds still follow, in their own order.
 		expect([...WORK_KINDS]).toEqual([

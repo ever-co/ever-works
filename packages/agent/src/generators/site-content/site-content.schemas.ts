@@ -75,7 +75,23 @@ export const siteCopySchema = z.object({
 
 export type SiteCopy = z.infer<typeof siteCopySchema>;
 
-/** The editorial plan: which posts (blog) or pages (website) to write. */
+/**
+ * A knowledge base's copy: the same home page without testimonials and
+ * plans (a help centre quotes nobody and sells nothing). They are not in
+ * the schema the model is given, and the knowledge-base layout drops them
+ * even if a model sends them anyway.
+ */
+export const knowledgeBaseCopySchema = siteCopySchema.omit({ testimonials: true, plans: true });
+
+export type KnowledgeBaseCopy = z.infer<typeof knowledgeBaseCopySchema>;
+
+/** Copy as `buildSiteContent` reads it: testimonials and plans may be absent. */
+export type SiteCopyInput = Omit<SiteCopy, 'testimonials' | 'plans'> & {
+    testimonials?: SiteCopy['testimonials'] | null;
+    plans?: SiteCopy['plans'] | null;
+};
+
+/** The editorial plan: which posts (blog), pages (website) or articles (knowledge base) to write. */
 export const entryPlanSchema = z.object({
     entries: z
         .array(
@@ -91,7 +107,7 @@ export const entryPlanSchema = z.object({
 
 export type EntryPlan = z.infer<typeof entryPlanSchema>;
 
-/** One written post or page. */
+/** One written post, page or article. */
 export const entryBodySchema = z.object({
     markdown: text(),
 });

@@ -4931,6 +4931,7 @@
                 "tasks": "Attività",
                 "posts": "Articoli",
                 "pages": "Pagine",
+                "articles": "Articoli",
                 "pullRequests": "Pull requests",
                 "builds": "Build"
             },
@@ -10655,6 +10656,7 @@
             "awesome-repo": "Awesome Repo",
             "repo": "Repository",
             "app": "App",
+            "knowledge-base": "Base di conoscenza",
             "company": "Company",
             "campaign": "Campagna",
             "project": "Progetto",

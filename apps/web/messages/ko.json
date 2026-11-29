@@ -4931,6 +4931,7 @@
                 "tasks": "작업",
                 "posts": "게시물",
                 "pages": "페이지",
+                "articles": "문서",
                 "pullRequests": "Pull requests",
                 "builds": "빌드"
             },
@@ -10655,6 +10656,7 @@
             "awesome-repo": "Awesome Repo",
             "repo": "리포지토리",
             "app": "앱",
+            "knowledge-base": "지식 베이스",
             "company": "Company",
             "campaign": "캠페인",
             "project": "프로젝트",

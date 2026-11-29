@@ -286,6 +286,121 @@ describe('SiteContentWebsiteRendererService', () => {
         ).toContain('\norder: 3\n---');
     });
 
+    describe('a knowledge base', () => {
+        beforeEach(async () => {
+            const { testimonials: _t, plans: _p, ...copy } = blogSiteCopy({ name: 'Kiln Notes' });
+            await writeFile(
+                path.join(dataDir, 'site.yml'),
+                yaml.stringify(buildSiteContent('knowledge-base', copy, 'Kiln Notes', 2026)),
+            );
+            await writeFile(
+                path.join(dataDir, 'categories.yml'),
+                yaml.stringify([{ id: 'getting-started', name: 'Getting started' }]),
+            );
+            await writeFile(
+                path.join(dataDir, 'data', 'soil-basics', 'soil-basics.yml'),
+                yaml.stringify({
+                    name: 'Soil basics',
+                    description: 'What goes in a pot.',
+                    category: 'getting-started',
+                    tags: [],
+                    source_url: '/pages/soil-basics',
+                    order: 0,
+                    updated_at: '2026-11-28 10:00',
+                }),
+            );
+            await mkdir(path.join(dataDir, 'data', 'kiln-cones'), { recursive: true });
+            await writeFile(
+                path.join(dataDir, 'data', 'kiln-cones', 'kiln-cones.yml'),
+                yaml.stringify({
+                    name: 'Kiln cones',
+                    description: 'What the numbers mean.',
+                    category: ['reference'],
+                    tags: [],
+                    source_url: '/pages/kiln-cones',
+                    order: 1,
+                    updated_at: '2026-11-28 10:00',
+                }),
+            );
+            await writeFile(path.join(dataDir, 'data', 'kiln-cones', 'kiln-cones.md'), 'Cones.\n');
+        });
+
+        it('writes its articles as pages with their section, and no sample posts', async () => {
+            const indexFile = path.join(websiteDir, 'apps', 'web', 'app', 'pages', 'page.tsx');
+            await mkdir(path.dirname(indexFile), { recursive: true });
+            await writeFile(indexFile, 'export default function Index() {}\n');
+
+            const result = await renderer().render(workOf('knowledge-base'), user);
+
+            expect(result).toMatchObject({ rendered: true });
+            expect(await readdir(path.join(websiteDir, WEB_TEMPLATE_BLOG_DIR))).toEqual([
+                'notes.txt',
+            ]);
+            expect(
+                await readFile(
+                    path.join(websiteDir, WEB_TEMPLATE_PAGES_DIR, 'soil-basics.md'),
+                    'utf-8',
+                ),
+            ).toBe(
+                '---\ntitle: "Soil basics"\ndescription: "What goes in a pot."\n' +
+                    'section: "Getting started"\norder: 0\n---\n\nOpening.\n\n## Mix\n',
+            );
+            // A category the data repository does not list keeps its stored id.
+            expect(
+                await readFile(
+                    path.join(websiteDir, WEB_TEMPLATE_PAGES_DIR, 'kiln-cones.md'),
+                    'utf-8',
+                ),
+            ).toContain('\nsection: "reference"\norder: 1\n');
+            const siteConfig = await readFile(
+                path.join(websiteDir, WEB_TEMPLATE_SITE_CONFIG_PATH),
+                'utf-8',
+            );
+            expect(siteConfig).toContain('"name": "Kiln Notes"');
+            expect(siteConfig).toContain('"href": "/pages"');
+        });
+
+        it('points its /pages links at the home page on a template without the index', async () => {
+            await renderer().render(workOf('knowledge-base'), user);
+            const siteConfig = await readFile(
+                path.join(websiteDir, WEB_TEMPLATE_SITE_CONFIG_PATH),
+                'utf-8',
+            );
+            expect(siteConfig).not.toContain('"/pages"');
+            expect(siteConfig).toContain('"href": "/#features"');
+        });
+
+        it('renders when categories.yml is empty, keeping the stored ids as sections', async () => {
+            await writeFile(path.join(dataDir, 'categories.yml'), '');
+
+            await expect(renderer().render(workOf('knowledge-base'), user)).resolves.toMatchObject({
+                rendered: true,
+            });
+            expect(
+                await readFile(
+                    path.join(websiteDir, WEB_TEMPLATE_PAGES_DIR, 'soil-basics.md'),
+                    'utf-8',
+                ),
+            ).toContain('\nsection: "getting-started"\n');
+        });
+
+        it('keeps writing a website page without a section', async () => {
+            await writeFile(
+                path.join(dataDir, 'site.yml'),
+                yaml.stringify(
+                    buildSiteContent('website', blogSiteCopy({ name: 'Mend' }), 'Mend', 2026),
+                ),
+            );
+            await renderer().render(workOf('website'), user);
+            expect(
+                await readFile(
+                    path.join(websiteDir, WEB_TEMPLATE_PAGES_DIR, 'soil-basics.md'),
+                    'utf-8',
+                ),
+            ).not.toContain('section:');
+        });
+    });
+
     it('does not commit when the website already has the content', async () => {
         gitFacade.getStatus.mockResolvedValue([]);
         await expect(renderer().render(workOf('blog'), user)).resolves.toEqual({
