@@ -763,6 +763,72 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             errorSpy.mockRestore();
         });
 
+        it('a managed tier drops a saved kube context, so its stale secret is deleted', async () => {
+            const { service, githubPlugin } = buildService({
+                deployProvider: 'ever-works',
+                plugin: k8sPlugin(
+                    {},
+                    {
+                        // As the real plugin: K8S_KUBE_CONTEXT only when the
+                        // settings it is handed still carry a context.
+                        getDeploymentSecrets: jest.fn(async (s: Record<string, unknown>) =>
+                            typeof s.kubeContext === 'string' && s.kubeContext
+                                ? { K8S_NAMESPACE: 'apps', K8S_KUBE_CONTEXT: s.kubeContext }
+                                : { K8S_NAMESPACE: 'apps' },
+                        ),
+                    },
+                ),
+                settings: { kubeconfig: 'apiVersion: v1', kubeContext: 'member-ctx' },
+            });
+
+            await service.deploy('work-1', 'user-1', {});
+
+            const pushed = captureCalls(githubPlugin).secrets.map((s: any) => s.key);
+            expect(pushed).not.toContain('K8S_KUBE_CONTEXT');
+            expect(deletedKeys(githubPlugin)).toContain('K8S_KUBE_CONTEXT');
+        });
+
+        it('deletes nothing when pushing the plugin secrets failed', async () => {
+            const errorSpy = jest
+                .spyOn(Logger.prototype, 'error')
+                .mockImplementation(() => undefined);
+            const { service, githubPlugin } = buildService({
+                plugin: k8sPlugin({ K8S_NAMESPACE: 'apps' }),
+                settings: { kubeconfig: 'apiVersion: v1' },
+            });
+            githubPlugin.setActionSecret.mockImplementation(async ({ key }: { key: string }) => {
+                if (key === 'K8S_NAMESPACE') throw new Error('GitHub 500');
+            });
+
+            await service.deploy('work-1', 'user-1', {});
+
+            expect(githubPlugin.deleteActionSecret).not.toHaveBeenCalled();
+            errorSpy.mockRestore();
+        });
+
+        it('keeps the optional secrets when the custom-domain lookup failed (K8S_EXTRA_HOSTS may still be in use)', async () => {
+            const warnSpy = jest
+                .spyOn(Logger.prototype, 'warn')
+                .mockImplementation(() => undefined);
+            const { service, githubPlugin, customDomainRepository } = buildService({
+                plugin: k8sPlugin({ K8S_NAMESPACE: 'apps' }),
+                settings: { kubeconfig: 'apiVersion: v1' },
+            });
+            customDomainRepository.findByWork.mockRejectedValueOnce(new Error('db down'));
+
+            await expect(service.deploy('work-1', 'user-1', {})).resolves.toMatchObject({
+                dispatched: true,
+            });
+
+            expect(githubPlugin.deleteActionSecret).not.toHaveBeenCalled();
+            expect(
+                warnSpy.mock.calls.some((c) =>
+                    String(c[0]).includes("k8s's optional secrets on acme/acme-site are kept"),
+                ),
+            ).toBe(true);
+            warnSpy.mockRestore();
+        });
+
         it('deletes nothing for a plugin that lists no optional secrets', async () => {
             const { service, githubPlugin } = buildService({
                 plugin: {
