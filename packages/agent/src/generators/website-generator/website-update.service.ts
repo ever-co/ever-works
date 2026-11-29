@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { GitFacadeService } from '../../facades/git.facade';
 import { BranchSyncService, BranchSyncSummary } from './branch-sync.service';
 import { Work } from '../../entities/work.entity';
@@ -12,6 +12,7 @@ import {
     assertNotAppWorkTemplateTarget,
     assertRepositoryRole,
 } from '../../works/repository-work-guard';
+import { SiteContentWebsiteRendererService } from '../site-content/site-content-website-renderer.service';
 
 @Injectable()
 export class WebsiteUpdateService {
@@ -21,6 +22,9 @@ export class WebsiteUpdateService {
         private readonly gitFacade: GitFacadeService,
         private readonly branchSyncService: BranchSyncService,
         private readonly websiteTemplateResolver: WebsiteTemplateResolverService,
+        // Kind-aware generation: see WebsiteGeneratorService. @Optional() and
+        // appended last so existing positional constructions keep working.
+        @Optional() private readonly siteContentRenderer?: SiteContentWebsiteRendererService,
     ) {}
 
     private async ensureTemplateDefaultBranch(work: Work, userId: string): Promise<void> {
@@ -113,6 +117,11 @@ export class WebsiteUpdateService {
             },
         );
 
+        // A content kind's posts and copy are read and checked BEFORE the
+        // website is replaced, so content that cannot be rendered fails the
+        // update while the website still shows what it showed.
+        const siteContent = await this.siteContentRenderer?.prepare(work, user);
+
         let updateResult: { method: string; message: string; commitSha?: string };
 
         // Update cascade: try the duplicate method first (clone original,
@@ -149,6 +158,11 @@ export class WebsiteUpdateService {
         // Sync all branches from template to website repo
         const branchSync = await this.syncAllBranchesFromTemplate(work, user);
         await this.ensureTemplateDefaultBranch(work, workOwner.id);
+        // The update replaced the website with the template: put a content
+        // kind's generated content back (nothing to do for a directory).
+        if (siteContent && !('skipped' in siteContent)) {
+            await this.siteContentRenderer.apply(work, user, siteContent);
+        }
 
         return {
             ...updateResult,

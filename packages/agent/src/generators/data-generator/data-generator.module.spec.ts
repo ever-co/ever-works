@@ -22,25 +22,32 @@ jest.mock('@src/works-config/services/works-config.service', () => ({
 jest.mock('@src/works-config/services/works-config-writer.service', () => ({
     WorksConfigWriterService: class WorksConfigWriterService {},
 }));
+jest.mock('../site-content/site-content-generator.service', () => ({
+    SiteContentGeneratorService: class SiteContentGeneratorService {},
+}));
 
 import { DataGeneratorModule } from './data-generator.module';
 import { DataGeneratorService } from './data-generator.service';
 import { WorksConfigService } from '@src/works-config/services/works-config.service';
 import { WorksConfigWriterService } from '@src/works-config/services/works-config-writer.service';
+import { SiteContentGeneratorService } from '../site-content/site-content-generator.service';
 
 describe('DataGeneratorModule', () => {
     const meta = (key: string): unknown[] => Reflect.getMetadata(key, DataGeneratorModule) ?? [];
 
-    it('declares the 3 documented providers (service + 2 works-config helpers)', () => {
+    it('declares the 4 documented providers (service + 2 works-config helpers + site content)', () => {
         const providers = meta('providers');
         expect(providers).toEqual(
             expect.arrayContaining([
                 DataGeneratorService,
                 WorksConfigService,
                 WorksConfigWriterService,
+                // Kind-aware generation: without it a blog would silently run
+                // the directory pipeline (it is an @Optional() dependency).
+                SiteContentGeneratorService,
             ]),
         );
-        expect(providers).toHaveLength(3);
+        expect(providers).toHaveLength(4);
     });
 
     it('exports DataGeneratorService ONLY (works-config helpers stay internal)', () => {

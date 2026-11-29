@@ -338,8 +338,12 @@ describe('WorkMemberService', () => {
                 userRepository.findUniqueByEmailCaseInsensitive.mockResolvedValue(
                     buildUser({ id: 'u-2', emailVerified: true }),
                 );
-                memberRepository.addMember.mockResolvedValue(buildMember({ id: 'm-1', userId: 'u-2' }));
-                memberRepository.findById.mockResolvedValue(buildMember({ id: 'm-1', userId: 'u-2' }));
+                memberRepository.addMember.mockResolvedValue(
+                    buildMember({ id: 'm-1', userId: 'u-2' }),
+                );
+                memberRepository.findById.mockResolvedValue(
+                    buildMember({ id: 'm-1', userId: 'u-2' }),
+                );
                 userRepository.findById.mockResolvedValue(buildUser({ id: 'u-1' }));
 
                 await invite('Jane@Example.com');
@@ -374,8 +378,12 @@ describe('WorkMemberService', () => {
                 userRepository.findByEmail.mockResolvedValue(
                     buildUser({ id: 'u-2', emailVerified: true }),
                 );
-                memberRepository.addMember.mockResolvedValue(buildMember({ id: 'm-1', userId: 'u-2' }));
-                memberRepository.findById.mockResolvedValue(buildMember({ id: 'm-1', userId: 'u-2' }));
+                memberRepository.addMember.mockResolvedValue(
+                    buildMember({ id: 'm-1', userId: 'u-2' }),
+                );
+                memberRepository.findById.mockResolvedValue(
+                    buildMember({ id: 'm-1', userId: 'u-2' }),
+                );
                 userRepository.findById.mockResolvedValue(buildUser({ id: 'u-1' }));
 
                 await invite('jane@example.com');

@@ -81,7 +81,10 @@ describe('Ever Connect — switches', () => {
 
     it('EVER_CONNECT_ENTITLEMENT_GATES_ENABLED is off by default and needs the documents it reads', () => {
         const name = 'EVER_CONNECT_ENTITLEMENT_GATES_ENABLED';
-        const documents = { EVER_CONNECT_ENABLED: 'true', EVER_CONNECT_ENTITLEMENTS_ENABLED: 'true' };
+        const documents = {
+            EVER_CONNECT_ENABLED: 'true',
+            EVER_CONNECT_ENTITLEMENTS_ENABLED: 'true',
+        };
         expect(isEntitlementGatesEnabled({})).toBe(false);
         expect(isEntitlementGatesEnabled(documents)).toBe(false);
         for (const value of ['1', 'yes', 'on', 'enabled', '', ' ']) {
@@ -99,7 +102,10 @@ describe('Ever Connect — switches', () => {
             false,
         );
         expect(
-            isEntitlementGatesEnabled({ EVER_CONNECT_ENTITLEMENTS_ENABLED: 'true', [name]: 'true' }),
+            isEntitlementGatesEnabled({
+                EVER_CONNECT_ENTITLEMENTS_ENABLED: 'true',
+                [name]: 'true',
+            }),
         ).toBe(false);
         expect(everConnectFeatures({ EVER_CONNECT_ENABLED: 'true', [name]: 'true' })).toEqual(
             ALL_OFF,

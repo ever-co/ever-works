@@ -195,6 +195,9 @@ jobs:
       #   agent:   the agent's App spec and App runtime suites (Jest); the App Blueprint drafts
       #            are validated by the App spec suite `product-blueprints.spec.ts`
       #   appworks: the agent's App Works suites (Jest): create, provisioning, change requests
+      #   generators: the agent's generator suites (Jest): data, markdown and website generation,
+      #            and the kind-aware generation of the content kinds (site-content: blog, ...);
+      #            plus the two generation orchestrators' website-step gate (agent Jest, tasks Vitest)
       #   k8s:     the k8s plugin's suites (Vitest) and its type-check
       #   connect: the API's Ever Connect suites (Jest)
       # The change is the diff from the pull request's base (a push: the commit before it, or
@@ -210,7 +213,7 @@ jobs:
           set -u
           all() {
             echo "-> $1: running every suite."
-            { echo "agent=true"; echo "appworks=true"; echo "k8s=true"; echo "connect=true"; } >> "$GITHUB_OUTPUT"
+            { echo "agent=true"; echo "appworks=true"; echo "generators=true"; echo "k8s=true"; echo "connect=true"; } >> "$GITHUB_OUTPUT"
             exit 0
           }
           [ "$EVENT_NAME" = "workflow_dispatch" ] && all "manual run"
@@ -234,6 +237,7 @@ jobs:
           }
           decide agent '^packages/agent/(src/(app-runtime|works-config)/|jest\.config\.js$|package\.json$)|^docs/specs/features/app-works/APW-13-golden-paths/blueprints/'
           decide appworks '^packages/agent/(src/app-works/|jest\.config\.js$|package\.json$)'
+          decide generators '^packages/agent/(src/generators/|src/services/(__tests__/)?work-generation\.|jest\.config\.js$|package\.json$)|^packages/tasks/src/trigger/worker/orchestrators/'
           decide k8s '^packages/plugins/k8s/'
           decide connect '^apps/api/(src/ever-connect/|jest\.config\.js$|package\.json$)'
 
@@ -246,6 +250,13 @@ jobs:
         if: steps.suites.outputs.appworks == 'true'
         working-directory: packages/agent
         run: npx jest --ci --maxWorkers=2 src/app-works/
+
+      - name: 'Unit suites: agent generators and the generation orchestrators (Jest, Vitest)'
+        if: steps.suites.outputs.generators == 'true'
+        working-directory: packages/agent
+        run: |
+          npx jest --ci --maxWorkers=2 src/generators/ src/services/__tests__/work-generation.site-content-gate
+          cd ../tasks && npx vitest run src/trigger/worker/orchestrators/
 
       - name: 'Unit suites: k8s plugin (type-check, Vitest)'
         if: steps.suites.outputs.k8s == 'true'

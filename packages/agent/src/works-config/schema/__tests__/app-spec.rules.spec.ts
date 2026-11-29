@@ -959,7 +959,10 @@ describe('R19 — a component that runs its own image (§10 `components[].image`
         expect(findings.length).toBe(1);
         expect(findings[0].severity).toBe('error');
         expect(findings[0].pointer).toBe('/spec/components/1/image');
-        expect(findings[0].params).toEqual({ image: 'ghcr.io/example/web:1.2.3', component: 'web' });
+        expect(findings[0].params).toEqual({
+            image: 'ghcr.io/example/web:1.2.3',
+            component: 'web',
+        });
     });
 
     it('reports nothing when every image is pinned by digest', () => {

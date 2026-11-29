@@ -1679,7 +1679,9 @@ Only include image URLs that are absolute URLs (starting with http).`;
 
         throwIfGenerationCancelled(signal);
 
-        if (generated.hasExistingItems || newItemsCount > 0) {
+        // A landing page writes site copy and no items, so its website is
+        // generated on `siteContentWritten` rather than on an item count.
+        if (generated.hasExistingItems || newItemsCount > 0 || generated.siteContentWritten) {
             try {
                 await this.websiteGenerator.initialize(
                     work,

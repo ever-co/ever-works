@@ -191,6 +191,46 @@ describe('WebsiteUpdateService', () => {
             );
         });
 
+        it('reads the content before the template update and writes it back after', async () => {
+            const plan = {
+                profile: 'blog',
+                template: { id: 'web', branch: 'main' },
+                site: null,
+                posts: [],
+            };
+            const renderer = {
+                prepare: jest.fn().mockResolvedValue(plan),
+                apply: jest.fn().mockResolvedValue({ rendered: true }),
+            };
+            service = new WebsiteUpdateService(
+                gitFacade,
+                branchSyncService,
+                websiteTemplateResolver,
+                renderer as any,
+            );
+            const work = makeWork();
+            const user = { id: 'u' } as any;
+            gitFacade.repositoryExists.mockResolvedValue(true);
+            gitFacade.getLatestCommit.mockResolvedValue({ sha: 'abc123' });
+            gitFacade.cloneOrPull.mockResolvedValue('/tmp/dup');
+            gitFacade.getCloneUrl.mockReturnValue(
+                Promise.resolve('https://example.test/owner/repo.git'),
+            );
+            branchSyncService.syncFromTemplate.mockResolvedValue(null);
+            gitFacade.listBranches.mockResolvedValue([{ name: 'main' }]);
+
+            await service.updateRepository(work as any, user);
+
+            expect(renderer.prepare).toHaveBeenCalledWith(work, user);
+            expect(renderer.apply).toHaveBeenCalledWith(work, user, plan);
+            expect(renderer.prepare.mock.invocationCallOrder[0]).toBeLessThan(
+                gitFacade.push.mock.invocationCallOrder[0],
+            );
+            expect(branchSyncService.syncFromTemplate.mock.invocationCallOrder[0]).toBeLessThan(
+                renderer.apply.mock.invocationCallOrder[0],
+            );
+        });
+
         it('falls back to template method when duplicate method fails', async () => {
             const work = makeWork();
             gitFacade.repositoryExists.mockResolvedValue(true);

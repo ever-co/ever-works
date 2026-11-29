@@ -1344,7 +1344,9 @@ export function rule19ImageNotPinned(
     const findings: AppSpecRuleFinding[] = [];
     const image = spec.build?.image;
     if (unpinned(image)) {
-        findings.push(issue(spec, ctx, 'image_not_pinned', severity, ptr('build', 'image'), { image }));
+        findings.push(
+            issue(spec, ctx, 'image_not_pinned', severity, ptr('build', 'image'), { image }),
+        );
     }
     componentsOf(spec).forEach((component, index) => {
         const own = component.image;
