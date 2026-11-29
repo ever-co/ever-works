@@ -424,4 +424,103 @@ describe('PromptProcessingStep', () => {
 			expect(passedUserPrompt).not.toContain('</prompt>');
 		});
 	});
+
+	describe('a platform item brief (request.itemBrief)', () => {
+		const BRIEF = 'Product catalog of an online store. End each description with the price as text.';
+
+		const answer = (rewrittenPrompt: string) =>
+			vi.fn().mockResolvedValue({
+				result: {
+					extractedUrls: ['https://kiln.example/shop'],
+					suggestedCategories: [],
+					priorityCategories: [],
+					featuredItemHints: [],
+					subject: 'stoneware mugs',
+					rewrittenPrompt
+				},
+				usage: null,
+				cost: null
+			});
+
+		it('rewrites only what follows the brief and puts the brief back in front', async () => {
+			const askJson = answer('Handmade stoneware mugs');
+			mockExecContext.aiFacade.askJson = askJson;
+			mockContext.request = createMockRequest({
+				prompt: `${BRIEF}\n\nHandmade stoneware mugs from https://kiln.example/shop`,
+				itemBrief: BRIEF
+			});
+
+			const result = await step.run(mockContext, mockExecContext);
+
+			const sent = (askJson.mock.calls[0][2] as { variables: { user_prompt: string } }).variables.user_prompt;
+			expect(sent).toBe('Handmade stoneware mugs from https://kiln.example/shop');
+			expect(sent).not.toContain('Product catalog');
+			expect(result.request.prompt).toBe(`${BRIEF}\n\nHandmade stoneware mugs`);
+			expect(result.extractedUrls).toContain('https://kiln.example/shop');
+		});
+
+		it('sends the model only the member part when the rewrite comes back empty (which falls back to it)', async () => {
+			const askJson = answer('');
+			mockExecContext.aiFacade.askJson = askJson;
+			mockContext.request = createMockRequest({
+				prompt: `${BRIEF}\n\nhttps://kiln.example/shop`,
+				itemBrief: BRIEF
+			});
+
+			const result = await step.run(mockContext, mockExecContext);
+
+			const sent = (askJson.mock.calls[0][2] as { variables: { user_prompt: string } }).variables.user_prompt;
+			expect(sent).toBe('https://kiln.example/shop');
+			expect(result.request.prompt).toBe(`${BRIEF}\n\nhttps://kiln.example/shop`);
+		});
+
+		it('puts the brief in front once when the prompt does not start with it, or does not hold it', async () => {
+			const askJson = answer('Handmade stoneware mugs');
+			mockExecContext.aiFacade.askJson = askJson;
+			mockContext.request = createMockRequest({
+				prompt: `Handmade stoneware mugs\n\n${BRIEF}`,
+				itemBrief: BRIEF
+			});
+			const moved = await step.run(mockContext, mockExecContext);
+			const sent = (askJson.mock.calls[0][2] as { variables: { user_prompt: string } }).variables.user_prompt;
+			expect(sent).toBe('Handmade stoneware mugs');
+			expect(moved.request.prompt).toBe(`${BRIEF}\n\nHandmade stoneware mugs`);
+
+			mockContext.request = createMockRequest({ prompt: 'Handmade stoneware mugs', itemBrief: BRIEF });
+			const missing = await step.run(mockContext, mockExecContext);
+			expect(missing.request.prompt).toBe(`${BRIEF}\n\nHandmade stoneware mugs`);
+			expect(missing.request.prompt.split(BRIEF)).toHaveLength(2);
+		});
+
+		it('extracts the subject from the member part when the model call fails', async () => {
+			mockExecContext.aiFacade.askJson = vi.fn().mockRejectedValue(new Error('model down'));
+			mockContext.request = createMockRequest({ prompt: `${BRIEF}\n\nHandmade mugs`, itemBrief: BRIEF });
+
+			const result = await step.run(mockContext, mockExecContext);
+
+			expect(result.request.prompt).toBe(`${BRIEF}\n\nHandmade mugs`);
+			expect(result.subject.toLowerCase()).toContain('handmade mugs');
+			expect(result.subject.toLowerCase()).not.toContain('product catalog');
+		});
+
+		it('keeps a brief-only prompt as the brief, with no model call', async () => {
+			const askJson = answer('should not be used');
+			mockExecContext.aiFacade.askJson = askJson;
+			mockContext.request = createMockRequest({ prompt: BRIEF, itemBrief: BRIEF });
+
+			const result = await step.run(mockContext, mockExecContext);
+
+			expect(askJson).not.toHaveBeenCalled();
+			expect(result.request.prompt).toBe(BRIEF);
+		});
+
+		it('changes nothing for a request without a brief', async () => {
+			mockExecContext.aiFacade.askJson = answer('Rewritten prompt');
+			mockContext.request = createMockRequest({ prompt: 'Build a work about vector databases' });
+
+			const result = await step.run(mockContext, mockExecContext);
+
+			expect(result.request.prompt).toBe('Rewritten prompt');
+		});
+	});
 });
