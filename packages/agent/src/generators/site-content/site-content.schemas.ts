@@ -9,6 +9,8 @@ import { z } from 'zod';
  */
 
 const text = () => z.string().trim().min(1);
+/** An optional string a model may also send as `null`. */
+const optionalText = () => z.string().trim().nullish();
 
 const section = <T extends z.ZodTypeAny>(item: T) =>
     z.object({
@@ -26,16 +28,14 @@ export const siteCopySchema = z.object({
     name: text(),
     tagline: text(),
     description: text(),
-    author: z.string().trim().optional(),
+    author: optionalText(),
     hero: z.object({
-        badge: z.string().trim().optional(),
+        badge: optionalText(),
         title: text(),
         highlight: text(),
         subtitle: text(),
     }),
-    features: section(
-        z.object({ icon: z.string().trim().optional(), title: text(), description: text() }),
-    ),
+    features: section(z.object({ icon: optionalText(), title: text(), description: text() })),
     steps: section(z.object({ title: text(), description: text() })),
     testimonials: z.object({
         eyebrow: text(),
@@ -46,10 +46,10 @@ export const siteCopySchema = z.object({
         z.object({
             name: text(),
             price: text(),
-            period: z.string().trim().optional(),
+            period: optionalText(),
             description: text(),
             features: z.array(text()).min(1),
-            highlighted: z.boolean().optional(),
+            highlighted: z.boolean().nullish(),
         }),
     ),
     faq: z.object({
@@ -57,18 +57,20 @@ export const siteCopySchema = z.object({
         items: z.array(z.object({ question: text(), answer: text() })).min(1),
     }),
     finalCta: z.object({ title: text(), subtitle: text() }),
-    // Optional: a model that leaves it out must not fail the run; the
-    // template then shows its built-in About story.
+    // Optional and forgiving: an About page the model leaves out, sends as
+    // `null` or shapes wrongly must not fail the whole copy (the template then
+    // shows its built-in About story). `body` may come as one string.
     about: z
         .object({
-            eyebrow: z.string().trim().optional(),
-            title: z.string().trim().default(''),
-            body: z.array(z.string()).default([]),
+            eyebrow: optionalText(),
+            title: z.string().trim().nullish(),
+            body: z.union([z.array(z.string()), z.string()]).nullish(),
             values: z
                 .array(z.object({ title: z.string().trim(), description: z.string().trim() }))
-                .optional(),
+                .nullish(),
         })
-        .optional(),
+        .nullish()
+        .catch(undefined),
 });
 
 export type SiteCopy = z.infer<typeof siteCopySchema>;

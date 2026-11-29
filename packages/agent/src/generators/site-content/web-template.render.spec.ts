@@ -148,6 +148,13 @@ describe('web template rendering', () => {
             expect(
                 detectWebTemplateFeatures(`${TEMPLATE_SITE_CONFIG}\n// about: nothing\n`),
             ).toEqual({ about: false });
+            // Nor is a nested member called "about".
+            const nested = TEMPLATE_SITE_CONFIG.replace(
+                /(export interface SiteConfig \{\r?\n)/,
+                '$1  meta: {\n    about: string;\n  };\n',
+            );
+            expect(nested).toContain('    about: string;');
+            expect(detectWebTemplateFeatures(nested)).toEqual({ about: false });
         });
 
         it('a rendered develop file re-renders to itself', () => {

@@ -168,6 +168,13 @@ describe('site content normalization', () => {
             expect(site).not.toHaveProperty('about');
         });
 
+        it('splits a body sent as one string into paragraphs', () => {
+            expect(buildSiteAbout({ title: 'About', body: 'First.\n\n  \nSecond.' })).toEqual({
+                title: 'About',
+                body: ['First.', 'Second.'],
+            });
+        });
+
         it('caps paragraphs and value cards, and drops cards missing a half', () => {
             const about = buildSiteAbout({
                 title: '',

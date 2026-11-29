@@ -241,6 +241,36 @@ describe('SiteContentGeneratorService (landing page)', () => {
         );
     });
 
+    it('keeps the copy when the model sends nulls or a misshapen About page', async () => {
+        const copy = {
+            ...blogSiteCopy(),
+            author: null,
+            hero: { ...blogSiteCopy().hero, badge: null },
+            about: { eyebrow: null, values: null, body: 42 },
+        };
+        const ai = {
+            askJson: jest.fn(
+                async (_prompt: string, schema: { parse: (v: unknown) => unknown }) => ({
+                    // As the facade does: the model's JSON goes through the schema.
+                    result: schema.parse(copy),
+                }),
+            ),
+        } as unknown as AiFacadeService;
+
+        const result = await new SiteContentGeneratorService(ai).generate(
+            'landing-page',
+            work,
+            request,
+            empty,
+        );
+
+        expect(result.success).toBe(true);
+        const site = result.outputs.extra?.[SITE_CONTENT_OUTPUT_KEY] as SiteContent;
+        expect(site.about).toBeUndefined();
+        expect(site.hero.badge).toBeUndefined();
+        expect(site.author).toBe('The Rooted team');
+    });
+
     it('rewrites the copy on an update run too (a landing page has nothing else)', async () => {
         const ai = aiDouble();
         const existing = { ...empty, items: [] };

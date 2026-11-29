@@ -39,7 +39,12 @@ export interface WebTemplateFeatures {
  */
 export function detectWebTemplateFeatures(source: string): WebTemplateFeatures {
     const body = /export\s+interface\s+SiteConfig\s*\{([\s\S]*?)\n\}/.exec(source)?.[1] ?? '';
-    return { about: /^\s*about\??\s*:/m.test(body) };
+    // Only the interface's own members (its shallowest indentation): a nested
+    // `footer: { about: … }` must not count as a top-level `about`.
+    const members = body.split('\n').filter((line) => line.trim() !== '');
+    const indent = Math.min(...members.map((line) => line.length - line.trimStart().length));
+    const topLevel = members.filter((line) => line.length - line.trimStart().length === indent);
+    return { about: topLevel.some((line) => /^\s*about\??\s*:/.test(line)) };
 }
 
 /**

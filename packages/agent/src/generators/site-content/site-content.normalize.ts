@@ -54,7 +54,7 @@ function uniqueBy<T>(items: readonly T[], key: (item: T) => string, max: number)
     return out;
 }
 
-function featureIcon(icon: string | undefined): string {
+function featureIcon(icon: string | null | undefined): string {
     const match = SITE_FEATURE_ICONS.find(
         (name) => name.toLowerCase() === icon?.trim().toLowerCase(),
     );
@@ -253,7 +253,10 @@ export function buildSiteContent(
  */
 export function buildSiteAbout(about: SiteCopy['about']): SiteAbout | undefined {
     if (!about) return undefined;
-    const body = (about.body ?? [])
+    // One string is split into paragraphs at blank lines.
+    const paragraphs =
+        typeof about.body === 'string' ? about.body.split(/\n\s*\n/) : (about.body ?? []);
+    const body = paragraphs
         .map((paragraph) => clip(paragraph, 700))
         .filter(Boolean)
         .slice(0, 4);
