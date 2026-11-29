@@ -18,9 +18,11 @@ import { entrySlug } from './site-content.normalize';
 import { SITE_CONTENT_VERSION, type SiteContent } from './site-content.types';
 import {
     WEB_TEMPLATE_BLOG_DIR,
+    WEB_TEMPLATE_PAGES_DIR,
     WEB_TEMPLATE_SITE_CONFIG_PATH,
     isSafePostSlug,
     postDate,
+    renderPageFile,
     renderPostFile,
     renderSiteConfigSource,
     type RenderablePost,
@@ -41,6 +43,7 @@ export interface SiteContentRenderPlan {
     profile: SiteContentProfile;
     template: Pick<WebsiteTemplateConfig, 'id' | 'branch'>;
     site: SiteContent | null;
+    /** The Work's items: a blog's posts, a website's pages. */
     posts: RenderablePost[];
 }
 
@@ -179,7 +182,13 @@ export class SiteContentWebsiteRendererService {
                     `Work ${work.id} has no ${SITE_CONTENT_FILE}; only its posts are rendered.`,
                 );
             }
-            await this.writePosts(websiteDir, posts);
+            // A blog's posts replace the template's sample posts; every other
+            // content kind removes them (their author is the template's "Acme").
+            const blogPosts = profile === 'blog' ? posts : [];
+            await this.writeFolder(websiteDir, WEB_TEMPLATE_BLOG_DIR, blogPosts, renderPostFile);
+            if (profile === 'website') {
+                await this.writeFolder(websiteDir, WEB_TEMPLATE_PAGES_DIR, posts, renderPageFile);
+            }
 
             const changes = await this.gitFacade.getStatus(work.gitProvider, websiteDir);
             if (changes.length === 0) {
@@ -266,21 +275,26 @@ export class SiteContentWebsiteRendererService {
         await fs.writeFile(file, renderSiteConfigSource(source, site), 'utf-8');
     }
 
-    /** Replace every post in the template's post folder with the Work's posts. */
-    private async writePosts(websiteDir: string, posts: readonly RenderablePost[]): Promise<void> {
-        const blogDir = await confinedPath(websiteDir, WEB_TEMPLATE_BLOG_DIR);
-        await fs.mkdir(blogDir, { recursive: true });
-        const keep = new Set(posts.map((post) => `${post.slug}.md`));
-        for (const entry of await fs.readdir(blogDir, { withFileTypes: true })) {
-            if (entry.isFile() && entry.name.endsWith('.md') && !keep.has(entry.name)) {
-                await fs.rm(path.join(blogDir, entry.name), { force: true });
+    /** Replace every Markdown file in one of the template's content folders with `entries`. */
+    private async writeFolder(
+        websiteDir: string,
+        folder: string,
+        entries: readonly RenderablePost[],
+        render: (entry: RenderablePost) => string,
+    ): Promise<void> {
+        const dir = await confinedPath(websiteDir, folder);
+        await fs.mkdir(dir, { recursive: true });
+        const keep = new Set(entries.map((entry) => `${entry.slug}.md`));
+        for (const file of await fs.readdir(dir, { withFileTypes: true })) {
+            if (file.isFile() && file.name.endsWith('.md') && !keep.has(file.name)) {
+                await fs.rm(path.join(dir, file.name), { force: true });
             }
         }
-        for (const post of posts) {
-            const file = path.join(blogDir, `${post.slug}.md`);
+        for (const entry of entries) {
+            const file = path.join(dir, `${entry.slug}.md`);
             // Remove first: a committed link of that name must not be written through.
             await fs.rm(file, { force: true });
-            await fs.writeFile(file, renderPostFile(post), 'utf-8');
+            await fs.writeFile(file, render(entry), 'utf-8');
         }
     }
 }

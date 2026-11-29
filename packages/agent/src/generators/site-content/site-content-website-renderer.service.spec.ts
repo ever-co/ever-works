@@ -14,7 +14,11 @@ import {
     SiteContentWebsiteRendererService,
     isWebTemplate,
 } from './site-content-website-renderer.service';
-import { WEB_TEMPLATE_BLOG_DIR, WEB_TEMPLATE_SITE_CONFIG_PATH } from './web-template.render';
+import {
+    WEB_TEMPLATE_BLOG_DIR,
+    WEB_TEMPLATE_PAGES_DIR,
+    WEB_TEMPLATE_SITE_CONFIG_PATH,
+} from './web-template.render';
 
 const TEMPLATE_SITE_CONFIG = readFileSync(
     path.join(__dirname, '__fixtures__', 'web-template.site.config.ts.txt'),
@@ -223,6 +227,33 @@ describe('SiteContentWebsiteRendererService', () => {
         await expect(renderer().prepare(workOf('directory'), user)).resolves.toEqual({
             skipped: 'directory-kind',
         });
+    });
+
+    it('renders a website: its copy, its pages in the pages folder, and no sample posts', async () => {
+        await writeFile(
+            path.join(dataDir, 'site.yml'),
+            yaml.stringify(
+                buildSiteContent('website', blogSiteCopy({ name: 'Mend' }), 'Mend', 2026),
+            ),
+        );
+
+        const result = await renderer().render(workOf('website'), user);
+
+        expect(result).toMatchObject({ rendered: true });
+        const siteConfig = await readFile(
+            path.join(websiteDir, WEB_TEMPLATE_SITE_CONFIG_PATH),
+            'utf-8',
+        );
+        expect(siteConfig).toContain('"name": "Mend"');
+        expect(await readdir(path.join(websiteDir, WEB_TEMPLATE_BLOG_DIR))).toEqual(['notes.txt']);
+        expect(
+            await readFile(
+                path.join(websiteDir, WEB_TEMPLATE_PAGES_DIR, 'soil-basics.md'),
+                'utf-8',
+            ),
+        ).toBe(
+            '---\ntitle: "Soil basics"\ndescription: "What goes in a pot."\n---\n\nOpening.\n\n## Mix\n',
+        );
     });
 
     it('does not commit when the website already has the content', async () => {

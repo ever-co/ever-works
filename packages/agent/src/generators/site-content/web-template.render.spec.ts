@@ -7,6 +7,7 @@ import { buildBlogSiteContent } from './site-content.normalize';
 import {
     isSafePostSlug,
     postDate,
+    renderPageFile,
     renderPostFile,
     renderSiteConfigSource,
     WEB_TEMPLATE_FALLBACK_URL,
@@ -124,6 +125,16 @@ describe('web template rendering', () => {
             });
             expect(body).toBe('Opening.\n\n## Mix\n\nText.\n');
         });
+    });
+
+    it('writes a page file with title and description only', () => {
+        expect(
+            renderPageFile({
+                title: 'Sports injuries',
+                description: 'What we treat.',
+                markdown: 'Body.\n',
+            }),
+        ).toBe('---\ntitle: "Sports injuries"\ndescription: "What we treat."\n---\n\nBody.\n');
     });
 
     it('accepts only plain slugs as post file names', () => {

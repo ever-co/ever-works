@@ -17,22 +17,24 @@ import {
     throwIfGenerationCancelled,
 } from '../../utils/generation-cancellation.utils';
 import type { SiteContentProfile } from './generation-profile';
-import { blogPostBodySchema, blogPostPlanSchema, siteCopySchema } from './site-content.schemas';
+import { entryBodySchema, entryPlanSchema, siteCopySchema } from './site-content.schemas';
 import {
     buildBlogPostBodyPrompt,
     buildBlogPostPlanPrompt,
     buildBlogSiteCopyPrompt,
     buildLandingSiteCopyPrompt,
+    buildWebsitePageBodyPrompt,
+    buildWebsitePagePlanPrompt,
+    buildWebsiteSiteCopyPrompt,
     type SitePromptContext,
 } from './site-content.prompts';
 import {
-    buildBlogSiteContent,
-    buildPostItem,
+    buildEntryItem,
     entrySlug,
     buildSiteContent,
-    selectPlannedPosts,
-    taxonomyForPosts,
-    type PlannedPost,
+    selectPlannedEntries,
+    taxonomyForEntries,
+    type PlannedEntry,
 } from './site-content.normalize';
 import {
     SITE_CONTENT_OUTPUT_KEY,
@@ -44,8 +46,59 @@ import {
 export const BLOG_FIRST_RUN_POSTS = 5;
 /** Posts added by each later (update) generation. */
 export const BLOG_UPDATE_RUN_POSTS = 3;
-/** Posts written at once; each is one model call. */
-const POST_WRITE_CONCURRENCY = 2;
+/** Pages written by the first generation of a website (besides home, pricing, contact). */
+export const WEBSITE_FIRST_RUN_PAGES = 4;
+/** Pages added by each later (update) generation. */
+export const WEBSITE_UPDATE_RUN_PAGES = 2;
+/** Entries written at once; each is one model call. */
+const ENTRY_WRITE_CONCURRENCY = 2;
+
+/** The content kinds whose items are written entries: a blog's posts, a website's pages. */
+type EntryProfile = Extract<SiteContentProfile, 'blog' | 'website'>;
+
+interface EntrySpec {
+    firstRunEntries: number;
+    updateRunEntries: number;
+    /** Lower-case entry noun, and the capitalised one for step names. */
+    noun: string;
+    Noun: string;
+    /** What the home page belongs to, for the progress message. */
+    siteNoun: string;
+    /** The site path an entry is published under (`source_url`). */
+    routePrefix: string;
+    copyPrompt: (context: SitePromptContext, icons: readonly string[]) => string;
+    planPrompt: (
+        context: SitePromptContext,
+        count: number,
+        existingTitles: readonly string[],
+    ) => string;
+    bodyPrompt: (context: SitePromptContext, entry: PlannedEntry) => string;
+}
+
+const ENTRY_SPECS: Record<EntryProfile, EntrySpec> = {
+    blog: {
+        firstRunEntries: BLOG_FIRST_RUN_POSTS,
+        updateRunEntries: BLOG_UPDATE_RUN_POSTS,
+        noun: 'post',
+        Noun: 'Post',
+        siteNoun: 'blog',
+        routePrefix: '/blog',
+        copyPrompt: buildBlogSiteCopyPrompt,
+        planPrompt: buildBlogPostPlanPrompt,
+        bodyPrompt: buildBlogPostBodyPrompt,
+    },
+    website: {
+        firstRunEntries: WEBSITE_FIRST_RUN_PAGES,
+        updateRunEntries: WEBSITE_UPDATE_RUN_PAGES,
+        noun: 'page',
+        Noun: 'Page',
+        siteNoun: 'website',
+        routePrefix: '/pages',
+        copyPrompt: buildWebsiteSiteCopyPrompt,
+        planPrompt: buildWebsitePagePlanPrompt,
+        bodyPrompt: buildWebsitePageBodyPrompt,
+    },
+};
 
 export interface SiteContentGenerationOptions {
     /**
@@ -96,7 +149,8 @@ export class SiteContentGeneratorService {
     ): Promise<PipelineResult> {
         switch (profile) {
             case 'blog':
-                return this.generateBlog(work, request, existing, options);
+            case 'website':
+                return this.generateWithEntries(profile, work, request, existing, options);
             case 'landing-page':
                 return this.generateLandingPage(work, request, options);
             default: {
@@ -174,20 +228,27 @@ export class SiteContentGeneratorService {
         }
     }
 
-    private async generateBlog(
+    /**
+     * A blog (posts) or a website (pages): the site copy on a first run, an
+     * editorial plan, then one model call per entry. Entries are the Work's
+     * items; an update run adds entries and leaves the stored copy alone.
+     */
+    private async generateWithEntries(
+        profile: EntryProfile,
         work: WorkReference,
         request: GenerationRequest,
         existing: ExistingItems,
         options: SiteContentGenerationOptions,
     ): Promise<PipelineResult> {
+        const spec = ENTRY_SPECS[profile];
         const startedAt = Date.now();
         const warnings: string[] = [];
-        const existingPosts = existing.items ?? [];
-        const isFirstRun = existingPosts.length === 0;
+        const existingEntries = existing.items ?? [];
+        const isFirstRun = existingEntries.length === 0;
         const writeCopy = isFirstRun || options.hasSiteContent === false;
-        const postCount = isFirstRun ? BLOG_FIRST_RUN_POSTS : BLOG_UPDATE_RUN_POSTS;
-        // Site copy, plan, then one step per post.
-        const totalSteps = (writeCopy ? 1 : 0) + 1 + postCount;
+        const entryCount = isFirstRun ? spec.firstRunEntries : spec.updateRunEntries;
+        // Site copy, plan, then one step per entry.
+        const totalSteps = (writeCopy ? 1 : 0) + 1 + entryCount;
         const report = this.reporter(totalSteps, options);
         const facadeOptions: FacadeOptions = { userId: work.user?.id, workId: work.id };
         const context: SitePromptContext = {
@@ -198,93 +259,98 @@ export class SiteContentGeneratorService {
         let stepIndex = 0;
 
         try {
-            // 1. The site copy, for a new blog (or one with no `site.yml` yet):
-            //    an update run adds posts and leaves the stored copy as it is.
+            // 1. The site copy, on a first run (or with no `site.yml` yet): an
+            //    update run adds entries and leaves the stored copy as it is.
             let siteContent: SiteContent | undefined;
             if (writeCopy) {
                 const name = 'Site copy';
                 const t0 = Date.now();
-                report.start(stepIndex, name, 'Writing the blog home page');
+                report.start(stepIndex, name, `Writing the ${spec.siteNoun} home page`);
                 const copy = await this.ask(
-                    buildBlogSiteCopyPrompt(context, SITE_FEATURE_ICONS),
+                    spec.copyPrompt(context, SITE_FEATURE_ICONS),
                     siteCopySchema,
                     request,
                     facadeOptions,
                     'medium',
                 );
-                siteContent = buildBlogSiteContent(copy, context.workName || work.slug);
+                siteContent = buildSiteContent(profile, copy, context.workName || work.slug);
                 report.done(stepIndex, name, `Home page written for "${siteContent.name}"`, t0);
                 stepIndex++;
             }
             throwIfGenerationCancelled(options.signal);
 
             // 2. The editorial plan.
-            const planName = 'Post plan';
+            const planName = `${spec.Noun} plan`;
             const tPlan = Date.now();
-            report.start(stepIndex, planName, `Planning ${postCount} posts`);
+            report.start(stepIndex, planName, `Planning ${entryCount} ${spec.noun}s`);
             const existingSlugs = new Set(
-                existingPosts.map((item) => item.slug || entrySlug(item.name)),
+                existingEntries.map((item) => item.slug || entrySlug(item.name)),
             );
             const plan = await this.ask(
-                buildBlogPostPlanPrompt(
+                spec.planPrompt(
                     context,
-                    postCount,
-                    existingPosts.map((item) => item.name),
+                    entryCount,
+                    existingEntries.map((item) => item.name),
                 ),
-                blogPostPlanSchema,
+                entryPlanSchema,
                 request,
                 facadeOptions,
                 'medium',
             );
-            const planned = selectPlannedPosts(plan, existingSlugs, postCount);
-            report.done(stepIndex, planName, `Planned ${planned.length} posts`, tPlan);
+            const planned = selectPlannedEntries(plan, existingSlugs, entryCount);
+            report.done(stepIndex, planName, `Planned ${planned.length} ${spec.noun}s`, tPlan);
             stepIndex++;
             throwIfGenerationCancelled(options.signal);
 
-            // 3. The posts. One failed post is a warning, not a failed run.
-            const firstPostStep = stepIndex;
-            const nextOrder = existingPosts.length;
+            // 3. The entries. One failed entry is a warning, not a failed run.
+            const firstEntryStep = stepIndex;
+            const nextOrder = existingEntries.length;
             const written = await pMap(
-                planned.map((post, index) => ({ post, index })),
-                async ({ post, index }) => {
+                planned.map((entry, index) => ({ entry, index })),
+                async ({ entry, index }) => {
                     throwIfGenerationCancelled(options.signal);
-                    const name = `Post ${index + 1}`;
+                    const name = `${spec.Noun} ${index + 1}`;
                     const t0 = Date.now();
-                    report.start(firstPostStep + index, name, `Writing "${post.title}"`);
+                    report.start(firstEntryStep + index, name, `Writing "${entry.title}"`);
                     try {
                         const body = await this.ask(
-                            buildBlogPostBodyPrompt(context, post),
-                            blogPostBodySchema,
+                            spec.bodyPrompt(context, entry),
+                            entryBodySchema,
                             request,
                             facadeOptions,
                             'complex',
                         );
-                        const item = buildPostItem(post, body.markdown, nextOrder + index);
+                        const item = buildEntryItem(
+                            entry,
+                            body.markdown,
+                            nextOrder + index,
+                            spec.routePrefix,
+                        );
                         report.done(
-                            firstPostStep + index,
+                            firstEntryStep + index,
                             name,
-                            `Wrote "${post.title}"`,
+                            `Wrote "${entry.title}"`,
                             t0,
                             index + 1,
                         );
-                        return { post, item };
+                        return { entry, item };
                     } catch (error) {
                         if (isGenerationCancelledError(error)) throw error;
-                        const message = `Post "${post.title}" was not written: ${errorMessage(error)}`;
+                        const message = `${spec.Noun} "${entry.title}" was not written: ${errorMessage(error)}`;
                         warnings.push(message);
-                        report.warn(firstPostStep + index, name, message);
+                        report.warn(firstEntryStep + index, name, message);
                         return null;
                     }
                 },
-                { concurrency: POST_WRITE_CONCURRENCY },
+                { concurrency: ENTRY_WRITE_CONCURRENCY },
             );
-            const posts = written.filter(
-                (entry): entry is { post: PlannedPost; item: ItemData } => !!entry,
+            const entries = written.filter(
+                (entry): entry is { entry: PlannedEntry; item: ItemData } => !!entry,
             );
-            const { categories, tags } = taxonomyForPosts(posts.map((entry) => entry.post));
-            const items = posts.map((entry) => entry.item);
+            const { categories, tags } = taxonomyForEntries(entries.map((e) => e.entry));
+            const items = entries.map((e) => e.item);
 
-            const success = items.length > 0 || existingPosts.length > 0;
+            const success = items.length > 0 || existingEntries.length > 0;
             const result: PipelineResult = {
                 success,
                 outputs: {
@@ -303,14 +369,14 @@ export class SiteContentGeneratorService {
             if (!success) {
                 return {
                     ...result,
-                    error: warnings[warnings.length - 1] ?? 'No blog post could be written.',
+                    error: warnings[warnings.length - 1] ?? `No ${spec.noun} could be written.`,
                 };
             }
             return result;
         } catch (error) {
             if (isGenerationCancelledError(error)) throw error;
             this.logger.error(
-                `Blog generation failed for work "${work.slug}": ${errorMessage(error)}`,
+                `${spec.Noun} generation failed for work "${work.slug}": ${errorMessage(error)}`,
             );
             return {
                 success: false,
@@ -318,7 +384,7 @@ export class SiteContentGeneratorService {
                 duration: Date.now() - startedAt,
                 stepsCompleted: stepIndex,
                 totalSteps,
-                failedStep: stepIndex === 0 && writeCopy ? 'site-copy' : 'post-plan',
+                failedStep: stepIndex === 0 && writeCopy ? 'site-copy' : `${spec.noun}-plan`,
                 error: error instanceof Error ? error : new Error(String(error)),
                 warnings,
             };

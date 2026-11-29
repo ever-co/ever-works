@@ -72,6 +72,67 @@ export function buildLandingSiteCopyPrompt(
     ].join('\n');
 }
 
+export function buildWebsiteSiteCopyPrompt(
+    context: SitePromptContext,
+    featureIcons: readonly string[],
+): string {
+    return [
+        'You are the copywriter of a business website. Write the copy for its home page.',
+        brief(context),
+        '',
+        'Return JSON with:',
+        "- name: the business name (keep the owner's name when one is given), tagline, description (one or two sentences).",
+        '- hero: optional short badge, title and highlight (the title is followed by the highlighted words), subtitle that says what the business does and for whom.',
+        `- features: the services or offerings. eyebrow, title, subtitle and 3 to 6 items, each with icon (one of: ${featureIcons.join(', ')}), title, description.`,
+        '- steps: how working with the business goes, in 3 steps. eyebrow, title, subtitle and 3 items.',
+        '- testimonials: 3 short statements of the value a typical client gets. author is a client role such as "Practice manager", never a made-up full name or company; role is the kind of client.',
+        '- plans: 1 to 3 packages with name, price, optional period, description, features, optional highlighted. Use the prices the brief states; without them, use "Contact us".',
+        '- faq: title and 3 to 6 questions a prospective client would ask, with answers.',
+        '- finalCta: title and subtitle inviting the visitor to get in touch.',
+        '',
+        ...SHARED_RULES,
+    ].join('\n');
+}
+
+export function buildWebsitePagePlanPrompt(
+    context: SitePromptContext,
+    count: number,
+    existingTitles: readonly string[],
+): string {
+    const lines = [
+        `You are planning the pages of a business website. Plan ${count} new pages for it, besides its home, pricing and contact pages.`,
+        brief(context),
+        '',
+        'Return JSON { "entries": [...] } where each page has: title (short, as in a menu), description (one sentence), category (the menu section it belongs to, such as "Services" or "Company"), tags (1 to 3 short tags).',
+        'Prefer the pages a visitor of this business needs: one per main service, how the business works, who it serves.',
+    ];
+    if (existingTitles.length > 0) {
+        lines.push('', 'The site already has these pages; do not repeat them:');
+        for (const title of existingTitles) lines.push(`- ${title}`);
+    }
+    lines.push('', ...SHARED_RULES);
+    return lines.join('\n');
+}
+
+export function buildWebsitePageBodyPrompt(
+    context: SitePromptContext,
+    page: { title: string; description: string; category: string; tags: readonly string[] },
+): string {
+    return [
+        'You are writing one page of a business website.',
+        brief(context),
+        '',
+        `Page title: ${page.title}`,
+        `Summary: ${page.description}`,
+        `Menu section: ${page.category}`,
+        '',
+        'Return JSON { "markdown": "..." } with the page body in Markdown: 300 to 600 words, an opening paragraph, two to four "##" sections, and a closing line that invites the visitor to get in touch.',
+        'Do not repeat the title as a heading; the page already shows it.',
+        'Do not add links.',
+        ...SHARED_RULES,
+    ].join('\n');
+}
+
 export function buildBlogPostPlanPrompt(
     context: SitePromptContext,
     count: number,
@@ -81,7 +142,7 @@ export function buildBlogPostPlanPrompt(
         `You are the editor of a blog. Plan ${count} new posts for it.`,
         brief(context),
         '',
-        'Return JSON { "posts": [...] } where each post has: title, description (one sentence for the post list), category (one broad section of the blog, reused across posts), tags (2 to 4 short tags).',
+        'Return JSON { "entries": [...] } where each post has: title, description (one sentence for the post list), category (one broad section of the blog, reused across posts), tags (2 to 4 short tags).',
         'Each post must stand on its own and cover a different angle.',
     ];
     if (existingTitles.length > 0) {

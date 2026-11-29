@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Category, ItemData, Tag } from '@ever-works/contracts';
 import { slugifyText } from '../../utils/text.utils';
-import type { BlogPostPlan, SiteCopy } from './site-content.schemas';
+import type { EntryPlan, SiteCopy } from './site-content.schemas';
 import type { SiteContentProfile } from './generation-profile';
 import {
     SITE_CONTENT_VERSION,
@@ -116,6 +116,19 @@ const SITE_LAYOUTS: Record<SiteContentProfile, SiteLayout> = {
         planCta: (price) =>
             isFree(price) ? GET_STARTED : { label: 'Contact us', href: '/contact' },
         defaultName: 'Home',
+    },
+    website: {
+        nav: [{ label: 'Services', href: '/#features' }, PRICING_LINK, ABOUT_LINK, CONTACT_LINK],
+        cta: { label: 'Get in touch', href: '/contact' },
+        heroPrimary: { label: 'Get in touch', href: '/contact' },
+        heroSecondary: { label: 'Our services', href: '/#features' },
+        finalCta: { label: 'Get in touch', href: '/contact' },
+        footer: (name) => [
+            { title: 'Services', links: [{ label: 'Services', href: '/#features' }, PRICING_LINK] },
+            { title: name, links: [ABOUT_LINK, CONTACT_LINK] },
+        ],
+        planCta: () => ({ label: 'Get in touch', href: '/contact' }),
+        defaultName: 'Website',
     },
 };
 
@@ -256,7 +269,7 @@ export function entrySlug(title: string): string {
     return `post-${hash.slice(0, 8)}`;
 }
 
-export interface PlannedPost {
+export interface PlannedEntry {
     title: string;
     description: string;
     category: string;
@@ -267,12 +280,12 @@ export interface PlannedPost {
  * The planned posts, cleaned: clipped, unique by title and by slug, none
  * matching an existing post's slug, at most `max`.
  */
-export function selectPlannedPosts(
-    plan: BlogPostPlan,
+export function selectPlannedEntries(
+    plan: EntryPlan,
     existingSlugs: ReadonlySet<string>,
     max: number,
-): PlannedPost[] {
-    const cleaned = plan.posts
+): PlannedEntry[] {
+    const cleaned = plan.entries
         .map((post) => ({
             title: clip(post.title, LIMITS.title),
             description: clip(post.description, LIMITS.line),
@@ -290,16 +303,21 @@ export function selectPlannedPosts(
 /**
  * A written post as a Work item (a blog's items are its posts). Category and
  * tags are stored as slug ids, as the item pipeline stores them
- * (`category-processing.step.ts`), with the names in {@link taxonomyForPosts}.
+ * (`category-processing.step.ts`), with the names in {@link taxonomyForEntries}.
  */
-export function buildPostItem(post: PlannedPost, markdown: string, order: number): ItemData {
+export function buildEntryItem(
+    post: PlannedEntry,
+    markdown: string,
+    order: number,
+    routePrefix = '/blog',
+): ItemData {
     const slug = entrySlug(post.title);
     return {
         name: post.title,
         description: post.description,
         slug,
         // A post has no external source; its canonical place is its own page.
-        source_url: `/blog/${slug}`,
+        source_url: `${routePrefix}/${slug}`,
         category: slugifyText(post.category),
         tags: post.tags.map((tag) => slugifyText(tag)),
         order,
@@ -317,7 +335,7 @@ function stripLeadingTitle(markdown: string, title: string): string {
 }
 
 /** Categories and tags (slug id + display name) for the planned posts. */
-export function taxonomyForPosts(posts: readonly PlannedPost[]): {
+export function taxonomyForEntries(posts: readonly PlannedEntry[]): {
     categories: Category[];
     tags: Tag[];
 } {

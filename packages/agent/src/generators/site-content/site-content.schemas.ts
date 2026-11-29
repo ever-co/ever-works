@@ -61,9 +61,9 @@ export const siteCopySchema = z.object({
 
 export type SiteCopy = z.infer<typeof siteCopySchema>;
 
-/** The editorial plan: which posts to write. */
-export const blogPostPlanSchema = z.object({
-    posts: z
+/** The editorial plan: which posts (blog) or pages (website) to write. */
+export const entryPlanSchema = z.object({
+    entries: z
         .array(
             z.object({
                 title: text(),
@@ -75,11 +75,11 @@ export const blogPostPlanSchema = z.object({
         .min(1),
 });
 
-export type BlogPostPlan = z.infer<typeof blogPostPlanSchema>;
+export type EntryPlan = z.infer<typeof entryPlanSchema>;
 
-/** One written post. */
-export const blogPostBodySchema = z.object({
+/** One written post or page. */
+export const entryBodySchema = z.object({
     markdown: text(),
 });
 
-export type BlogPostBody = z.infer<typeof blogPostBodySchema>;
+export type EntryBody = z.infer<typeof entryBodySchema>;
