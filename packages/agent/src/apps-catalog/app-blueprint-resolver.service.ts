@@ -67,7 +67,7 @@ import {
     type AppSpec,
 } from '@ever-works/contracts';
 import type { GitRepositoryWithPermissions } from '@ever-works/plugin';
-import { parse as parseYaml } from 'yaml';
+import { parseWorksYaml } from '../works-config/works-yaml';
 import { classifyLicenseExpression } from '../app-license/license-classify';
 // A VALUE import: Nest reads the constructor's parameter type from decorator
 // metadata, and a type-only import would emit `Object` as the token.
@@ -687,7 +687,7 @@ export class AppBlueprintResolverService {
         // and `kind: directory` with an empty spec validates clean.
         let root: unknown;
         try {
-            root = parseYaml(text);
+            root = parseWorksYaml(text);
         } catch {
             return null;
         }

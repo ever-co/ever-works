@@ -57,7 +57,7 @@ import {
     type AppSourceRecord,
 } from '@ever-works/contracts';
 import * as semver from 'semver';
-import * as yaml from 'yaml';
+import { parseWorksYaml } from '../works-config/works-yaml';
 import { ActivityLogService } from '../activity-log/activity-log.service';
 import { ActivityStatus, type ActivityActionType } from '../entities/activity-log.types';
 import type { Work } from '../entities/work.entity';
@@ -1040,7 +1040,7 @@ export class AppBlueprintUpgradeService {
     ): Record<string, unknown> {
         let parsed: unknown;
         try {
-            parsed = yaml.parse(release.text);
+            parsed = parseWorksYaml(release.text);
         } catch {
             throw new RunFailure(APP_BLUEPRINT_RUN_CODES.blueprintUnparseable);
         }
@@ -1085,7 +1085,7 @@ export class AppBlueprintUpgradeService {
         if (text.trim() === '') return { text, doc: {}, head };
         let parsed: unknown;
         try {
-            parsed = yaml.parse(text);
+            parsed = parseWorksYaml(text);
         } catch {
             throw new RunFailure(APP_BLUEPRINT_RUN_CODES.worksYmlUnparseable);
         }

@@ -216,16 +216,22 @@ describe('an imported works.yml spec', () => {
             expect(Object.getPrototypeOf(parsed.spec)).toBe(Object.prototype);
         });
 
-        it('rewrites a data repository file whose YAML alias points into itself instead of overflowing', async () => {
-            const { text } = await write({
+        it('rewrites a data repository file whose YAML alias points into itself without that alias', async () => {
+            const { text, parsed } = await write({
                 kind: 'blog',
                 existing: 'kind: blog\nmetadata: &m\n  note: hi\n  self: *m\n',
                 importedWorksConfig: imported(BLOG_FILE),
             });
 
-            const reparsed = yaml.parse(text) as { metadata: { note: string; self: unknown } };
-            expect(reparsed.metadata.note).toBe('hi');
-            expect(reparsed.metadata.self).toBe(reparsed.metadata);
+            // The alias is left out (`parseWorksYaml`, `drop`): the rest is carried,
+            // the new file is plain again, and the imported spec lands.
+            expect(text).not.toMatch(/&m|\*m/);
+            expect(parsed).toMatchObject({
+                kind: 'blog',
+                metadata: { note: 'hi' },
+                spec: { kind: 'blog' },
+            });
+            expect(parsed.metadata).not.toHaveProperty('self');
         });
     });
 
@@ -237,19 +243,10 @@ describe('an imported works.yml spec', () => {
             expect(parsed.spec).not.toBe(parsed.raw.spec);
         });
 
-        it('leaves out, with a warning, a spec whose YAML alias points into itself, and never throws', () => {
-            const parsed = parser.parse('kind: blog\nspec: &a\n  kind: blog\n  self: *a\n');
-
-            expect(parsed.kind).toBe('blog');
-            expect(parsed.spec).toBeUndefined();
-            expect(parsed.schemaWarnings).toEqual(
-                expect.arrayContaining([
-                    expect.stringMatching(/^spec: .*refers to itself.*ignored$/),
-                ]),
+        it('refuses a file whose YAML alias points into itself (parseWorksYaml), naming the reason', () => {
+            expect(() => parser.parse('kind: blog\nspec: &a\n  kind: blog\n  self: *a\n')).toThrow(
+                /recursive alias/,
             );
-            // The summary an import job carries is plain data again.
-            const { raw: _raw, ...resolved } = parsed;
-            expect(() => JSON.stringify(resolved)).not.toThrow();
         });
 
         it('drops a YAML __proto__ key from the spec it hands on', () => {
