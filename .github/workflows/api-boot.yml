@@ -16,8 +16,9 @@ name: API boot
 # (`scripts/check-migrations-load.cjs`): the boot runs on `synchronize`, so it cannot
 # see a loader that silently finds no migration (prod from 2026-11-07, #3107).
 # After the boots it runs the unit suites no other pull request check runs, each only when
-# the change touches its code: the agent's App spec and App runtime suites, the k8s
-# plugin's suites and the API's Ever Connect suites (see "Decide which unit suites").
+# the change touches its code: the agent's App spec, App runtime, App Works and generator
+# suites, the k8s plugin's suites, and the API's Ever Connect, website deploy and data-sync
+# suites (see "Decide which unit suites").
 on:
   pull_request:
     branches: [develop, stage, main]
@@ -50,8 +51,8 @@ jobs:
   boot:
     name: API boots on SQLite (/api/health 200)
     runs-on: ${{ vars.RUNNER_LINUX_X64_4 || 'ubuntu-latest' }}
-    # 30 for the build and the boots, plus room for the unit suites when a change needs all three.
-    timeout-minutes: 45
+    # 30 for the build and the boots, plus room for the unit suites when a change needs all of them.
+    timeout-minutes: 55
     env:
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
@@ -200,6 +201,8 @@ jobs:
       #            plus the two generation orchestrators' website-step gate (agent Jest, tasks Vitest)
       #   k8s:     the k8s plugin's suites (Vitest) and its type-check
       #   connect: the API's Ever Connect suites (Jest)
+      #   sites:   the API's website deploy and data-sync suites (Jest): what a site's build is
+      #            given (secrets, variables) and when the platform rebuilds a site
       # The change is the diff from the pull request's base (a push: the commit before it, or
       # the first parent). Fails SAFE: an event without a base (workflow_dispatch), a base that
       # cannot be fetched, or a diff that fails or comes back empty runs every suite. Changing
@@ -213,7 +216,7 @@ jobs:
           set -u
           all() {
             echo "-> $1: running every suite."
-            { echo "agent=true"; echo "appworks=true"; echo "generators=true"; echo "k8s=true"; echo "connect=true"; } >> "$GITHUB_OUTPUT"
+            { echo "agent=true"; echo "appworks=true"; echo "generators=true"; echo "k8s=true"; echo "connect=true"; echo "sites=true"; } >> "$GITHUB_OUTPUT"
             exit 0
           }
           [ "$EVENT_NAME" = "workflow_dispatch" ] && all "manual run"
@@ -240,6 +243,7 @@ jobs:
           decide generators '^packages/agent/(src/generators/|src/services/(__tests__/)?work-generation\.|jest\.config\.js$|package\.json$)|^packages/tasks/src/trigger/worker/orchestrators/'
           decide k8s '^packages/plugins/k8s/'
           decide connect '^apps/api/(src/ever-connect/|jest\.config\.js$|package\.json$)'
+          decide sites '^apps/api/(src/plugins-capabilities/deploy/|src/data-sync/|jest\.config\.js$|package\.json$)'
 
       - name: 'Unit suites: agent App spec and App runtime (Jest)'
         if: steps.suites.outputs.agent == 'true'
@@ -269,3 +273,8 @@ jobs:
         if: steps.suites.outputs.connect == 'true'
         working-directory: apps/api
         run: node node_modules/jest/bin/jest.js --ci --maxWorkers=2 src/ever-connect/
+
+      - name: 'Unit suites: API website deploy and data sync (Jest)'
+        if: steps.suites.outputs.sites == 'true'
+        working-directory: apps/api
+        run: node node_modules/jest/bin/jest.js --ci --maxWorkers=2 src/plugins-capabilities/deploy/ src/data-sync/

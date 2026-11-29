@@ -590,6 +590,10 @@ export class DataGeneratorService {
 
             if (siteContent) {
                 promises.push(data.writeSiteContent(this.redactSiteContent(work, siteContent)));
+            } else {
+                // A run that keeps the stored copy (an update of a blog, website or
+                // knowledge base) still keeps its `kind` in step with the Work.
+                promises.push(this.alignStoredSiteContentKind(work, data));
             }
 
             const { title: prTitle, body: prBody } = this.getPRDetails(work);
@@ -1785,6 +1789,51 @@ export class DataGeneratorService {
         }
         const value = result.outputs.extra?.[SITE_CONTENT_OUTPUT_KEY];
         return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+    }
+
+    /**
+     * Rewrite the stored `site.yml`'s `kind` to the Work's generation profile
+     * when the two differ, leaving every other key as stored (the member may
+     * have edited the copy). The `web` template decides from `site.yml` `kind`
+     * whether the entries are posts, pages or sections, while the website
+     * renderer goes by the Work's kind, so a stale `kind` (a hand edit, a kind
+     * changed in the database) would make the two publish different sites.
+     * A Work that is not a content kind, or has no readable `site.yml`, is
+     * left alone.
+     */
+    private async alignStoredSiteContentKind(work: Work, data: DataRepository): Promise<void> {
+        const profile = resolveGenerationProfile(work.kind);
+        if (!isSiteContentProfile(profile)) {
+            return;
+        }
+        let stored: Record<string, unknown> | null;
+        try {
+            stored = await data.getSiteContent<Record<string, unknown>>();
+        } catch {
+            // Unreadable: the next run that writes the copy replaces it whole.
+            return;
+        }
+        if (!stored || typeof stored !== 'object' || Array.isArray(stored)) {
+            return;
+        }
+        if (stored.kind === profile) {
+            return;
+        }
+        this.logger.warn(
+            `${SITE_CONTENT_FILE} of "${work.slug}" has kind ${JSON.stringify(stored.kind ?? null)}; ` +
+                `writing "${profile}", the Work's kind, so the website shows its entries as that kind.`,
+        );
+        try {
+            await data.writeSiteContent({ ...stored, kind: profile });
+        } catch (error) {
+            // A fix-up, not the run's purpose: the run's own writes go on, and
+            // the next run tries again. Never rejects (the caller awaits it later).
+            this.logger.warn(
+                `${SITE_CONTENT_FILE} of "${work.slug}" could not be rewritten with kind "${profile}": ${
+                    error instanceof Error ? error.message : String(error)
+                }`,
+            );
+        }
     }
 
     /**

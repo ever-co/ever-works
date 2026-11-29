@@ -42,6 +42,8 @@ jest.mock('@ever-works/agent/facades', () => ({
     PLATFORM_MANAGED_KUBECONFIG_SENTINEL: '__ever-works-platform-managed-kubeconfig__',
 }));
 jest.mock('@ever-works/agent/generators', () => ({
+    isWebTemplate: (t?: { id?: string; repo?: string }) =>
+        t?.id === 'web' || t?.repo === 'web-template',
     WebsiteUpdateService: class {},
     getWebsiteTemplateBranch: () => 'main',
     WebsiteTemplateResolverService: class {},

@@ -21,6 +21,8 @@ jest.mock('@ever-works/agent/facades', () => ({
     GitFacadeService: class {},
 }));
 jest.mock('@ever-works/agent/generators', () => ({
+    isWebTemplate: (t?: { id?: string; repo?: string }) =>
+        t?.id === 'web' || t?.repo === 'web-template',
     WebsiteUpdateService: class {},
     getWebsiteTemplateBranch: () => 'main',
     getWebsiteTemplateConfig: () => ({ branch: 'main' }),
@@ -254,6 +256,7 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
             subdomainAllocator,
             customDomainRepository,
             workRuntimeEnvService,
+            websiteTemplateResolver,
         };
     };
 
@@ -309,6 +312,37 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
         expect(config.options.kubeContextOverride).toBeNull();
         // No workflow dispatch on the managed path.
         expect(githubPlugin.dispatchWorkflow).not.toHaveBeenCalled();
+    });
+
+    it('managed tier → a web-template site still gets its data repository URL as a variable (the in-cluster build reads variables only)', async () => {
+        const plugin = managedPlugin();
+        const { service, githubPlugin, work, websiteTemplateResolver } = buildService({
+            plugin,
+            settings: { clusterSource: 'k8s-works-shared' },
+        });
+        work.getDataRepo = () => 'my-site-data';
+        websiteTemplateResolver.resolveForWork.mockResolvedValue({
+            id: 'web',
+            repo: 'web-template',
+            branch: 'main',
+        });
+
+        await service.deploy('work-1', 'user-1');
+
+        expect(plugin.deploy).toHaveBeenCalledTimes(1);
+        const variables = githubPlugin.setActionVariable.mock.calls.map((c: any[]) => c[0]);
+        expect(variables).toContainEqual(
+            expect.objectContaining({
+                key: 'DATA_REPOSITORY_URL',
+                value: 'https://github.com/acme/my-site-data',
+                owner: 'acme',
+                repo: 'acme-site',
+            }),
+        );
+        // The runtime env the server-side path applies names the same URL.
+        expect(plugin.deploy.mock.calls[0][0].options.runtimeEnv.DATA_REPOSITORY).toBe(
+            'https://github.com/acme/my-site-data',
+        );
     });
 
     it('internal managed tier derives its namespace when ever-works is only the schema default', async () => {
