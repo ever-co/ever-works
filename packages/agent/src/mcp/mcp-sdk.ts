@@ -24,7 +24,7 @@ export interface McpSdkClient {
     listTools(
         params?: Record<string, unknown>,
         options?: { timeout?: number },
-    ): Promise<{ tools: McpSdkTool[] }>;
+    ): Promise<{ tools: McpSdkTool[]; nextCursor?: string }>;
     callTool(
         params: { name: string; arguments?: Record<string, unknown> },
         resultSchema?: unknown,

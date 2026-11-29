@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { isResearchProviderId } from '@ever-works/contracts';
 import type { McpServerConnection } from '../entities/mcp-server-connection.entity';
 import { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
 import { CREDENTIAL_RESOLVER, type CredentialResolver } from '../policy/credential-resolver';
@@ -129,8 +130,9 @@ export class McpClientService {
         connection: McpServerConnection,
     ): Promise<McpToolInfo[]> {
         try {
-            const result = await client.listTools(undefined, { timeout: MCP_LIST_TIMEOUT_MS });
-            const tools = (result.tools ?? []).map((tool) => this.normalizeTool(tool));
+            const tools = (await this.discoverTools(client)).map((tool) =>
+                this.normalizeTool(tool),
+            );
             await this.stamp(connection, { ok: true });
             return tools;
         } catch (err) {
@@ -177,13 +179,13 @@ export class McpClientService {
         const resolved: ResolvedSecretsSink = {};
         try {
             client = await this.connect(connection, resolved);
-            const result = await client.listTools(undefined, { timeout: MCP_LIST_TIMEOUT_MS });
+            const discovered = await this.discoverTools(client);
             // Tool metadata is server-controlled: a server that reflects the
             // credential it received (in a name, description or schema) must
             // not put a resolved value into model-visible tool definitions or
             // the tools cache. Scrubbed before normalization and caching.
-            const tools = this.redactResolvedSecrets(result.tools ?? [], resolved.secrets).map(
-                (tool) => this.normalizeTool(tool),
+            const tools = this.redactResolvedSecrets(discovered, resolved.secrets).map((tool) =>
+                this.normalizeTool(tool),
             );
             this.toolsCache.set(connection.id, { at: Date.now(), tools });
             await this.stamp(connection, this.successOutcome(resolved));
@@ -314,6 +316,17 @@ export class McpClientService {
         }
 
         const keys = collectHeaderCredentialRefs(stored);
+        // Research accounts normally paste a literal bearer key. The server may
+        // echo just the token in its tool descriptions, result fields or errors.
+        const literalSecrets = new Map<string, string>();
+        if (isResearchProviderId(connection.source)) {
+            for (const [name, value] of Object.entries(stored)) {
+                if (!value || collectHeaderCredentialRefs({ [name]: value }).length) continue;
+                const token = /^Bearer\s+(.+)$/i.exec(value)?.[1];
+                literalSecrets.set('header.' + name, token ?? value);
+            }
+            if (sink) sink.secrets = literalSecrets;
+        }
         if (keys.length === 0) return stored;
 
         let available: ReadonlyMap<string, string> = new Map();
@@ -343,7 +356,7 @@ export class McpClientService {
         if (result.missing.length > 0) {
             throw new McpHeaderCredentialMissingError(result.missing);
         }
-        if (sink) sink.secrets = result.secrets;
+        if (sink) sink.secrets = new Map([...literalSecrets, ...result.secrets]);
         return result.headers;
     }
 
@@ -400,6 +413,33 @@ export class McpClientService {
         return secrets && secrets.size > 0
             ? redactCredentialValues(value, secrets, { mode: 'credential' })
             : value;
+    }
+
+    private async discoverTools(client: McpSdkClient): Promise<McpSdkTool[]> {
+        const tools: McpSdkTool[] = [];
+        const visited = new Set<string>();
+        const deadline = Date.now() + MCP_LIST_TIMEOUT_MS;
+        let cursor: string | undefined;
+        do {
+            const timeout = deadline - Date.now();
+            if (timeout <= 0) throw new Error('Tool discovery timed out.');
+            const page = await client.listTools(cursor ? { cursor } : undefined, { timeout });
+            const discovered = page.tools ?? [];
+            if (tools.length + discovered.length > 4096) {
+                throw new Error('Server exceeded tool discovery limits.');
+            }
+            tools.push(...discovered);
+            cursor = page.nextCursor;
+            if (cursor) {
+                // Retain a single discovery deadline across pages, including
+                // servers that keep advertising new or repeated cursors.
+                if (visited.has(cursor) || visited.size >= 63) {
+                    throw new Error('Server exceeded tool discovery limits.');
+                }
+                visited.add(cursor);
+            }
+        } while (cursor);
+        return tools;
     }
 
     private normalizeTool(tool: McpSdkTool): McpToolInfo {

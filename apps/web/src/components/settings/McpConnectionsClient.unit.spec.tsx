@@ -59,7 +59,7 @@ describe('research provider setup', () => {
                 target: { value: 'https://research.example/mcp' },
             });
             fireEvent.change(screen.getByLabelText('form.accessToken'), {
-                target: { value: 'account-test' },
+                target: { value: id === 'ever-sift' ? 'bearer account-test' : 'account-test' },
             });
             fireEvent.click(screen.getByRole('button', { name: 'form.save' }));
             await waitFor(() =>

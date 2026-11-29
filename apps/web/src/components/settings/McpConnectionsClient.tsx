@@ -102,7 +102,7 @@ export function McpConnectionsClient({ initial }: Props) {
                 const token = headerValue.trim();
                 const authHeaders =
                     provider && token
-                        ? { Authorization: /^Bearer /i.test(token) ? token : `Bearer ${token}` }
+                        ? { Authorization: `Bearer ${token.replace(/^Bearer\s+/i, '')}` }
                         : headerName.trim() && headerValue
                           ? { [headerName.trim()]: headerValue }
                           : undefined;

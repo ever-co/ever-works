@@ -13,7 +13,13 @@ export default class EverSiftPlugin implements IResearchProviderPlugin {
 		'list_runs',
 		'run_research',
 		'get_run',
-		'create_brief'
+		'create_brief',
+		'list_briefs',
+		'get_dashboard',
+		'list_watchlist',
+		'list_actions',
+		'compare_runs',
+		'get_usage'
 	] as const;
 
 	async onLoad(): Promise<void> {}

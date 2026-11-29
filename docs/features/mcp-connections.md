@@ -28,7 +28,7 @@ The registry lives at **Settings → Connections** (`/settings/connections`). Th
 
 ## Search research providers
 
-Enable **Ever Sift** or **External SEO Research** from the plugin catalog for the Work that will use it. You can enable both. Under **Settings → Connections → Add Connection**, select the matching connection type, enter your provider's HTTPS MCP endpoint and set the authorization header to the bearer credential for its research account. Choose a distinct connection name for each account or project. Use **Test** to check the endpoint, then bind the connection to the intended agent.
+Enable **Ever Sift** or **External SEO Research** from the plugin catalog for the Work that will use it. You can enable both. Under **Settings → Connections → Add Connection**, select the matching connection type, enter your provider's HTTPS MCP endpoint, and paste its research account token into **Access token**. Choose a distinct connection name for each account or project. Use **Test** to check the endpoint, then bind the connection to the intended agent.
 
 A research run requires the plugin to be active in the current Work or user scope, the connection to be enabled and bound, and the agent to have external tools permission and the relevant tool grants. The plugin intersects its supported research operations with the tools the server actually advertises. A provider can expose a different subset depending on its version or your account. Two connections can run the same operation under different namespaces.
 
@@ -45,7 +45,7 @@ To use the findings in a Works workflow, pass the selected results as the workfl
 | `transport`       | `streamable-http` (**Streamable HTTP**, the default) or `sse` (**SSE (legacy)**).                                                                   |
 | `authHeaders`     | Up to 10 `{header: value}` pairs, encrypted at rest, injected at connect time. **Write-only** — see below.                                          |
 | `enabled`         | The workspace-wide master switch. Disabled contributes no tools to any Agent, whatever the bindings say.                                            |
-| `source`          | `manual` for everything you add here. Rows created by an installed Agent Plugins package carry `package` — see [Agent Plugins](./agent-plugins.md). |
+| `source`          | Standard connections use `manual`. Research connections use `ever-sift` or `external-seo`. Installed agent packages supply `package`. [Agent Plugins](./agent-plugins.md) |
 | `lastConnectedAt` | Stamped on every successful connect, from a **Test** or from a run.                                                                                 |
 | `lastError`       | The classified message from the last failure, shown on the row.                                                                                     |
 
