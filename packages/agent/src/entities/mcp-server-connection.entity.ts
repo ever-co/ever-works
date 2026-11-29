@@ -85,7 +85,17 @@ export class McpServerConnection {
     enabled: boolean;
 
     /** Owner of this connection: manual setup, an agent package, or a research provider plugin. */
-    @Column({ type: 'varchar', length: 16, default: 'manual' })
+    @Column({
+        type: 'varchar',
+        length: 16,
+        default: 'manual',
+        transformer: {
+            to: (source: McpConnectionSource) => source,
+            // Workers can read a persisted connection while the API rollout is underway.
+            // Keep research tool grants and provider activation checks in force.
+            from: (source: string) => (source === 'ever-sift' ? 'ever-pinler' : source),
+        },
+    })
     source: McpConnectionSource;
 
     // MUST be @PortableDateColumn, not a raw `type: 'timestamp'` column: the

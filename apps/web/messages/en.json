@@ -6223,7 +6223,7 @@
                     "provider": "Connection type",
                     "accessToken": "Access token",
                     "customServer": "Custom MCP server",
-                    "ever-sift": "Ever Sift",
+                    "ever-pinler": "Ever Pinler",
                     "external-seo": "External SEO Research",
                     "providerHelp": "Enable the matching plugin for your Work, then enter the server’s MCP endpoint and bearer credential.",
                     "name": "Name",

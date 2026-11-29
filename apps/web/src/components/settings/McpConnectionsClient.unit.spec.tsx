@@ -48,7 +48,7 @@ function connection(over: Partial<McpConnection> = {}): McpConnection {
 }
 
 describe('research provider setup', () => {
-    it.each(['ever-sift', 'external-seo'])(
+    it.each(['ever-pinler', 'external-seo'])(
         'submits %s as an independently managed provider connection',
         async (id) => {
             vi.mocked(listMcpConnectionsAction).mockResolvedValue({ data: [] });
@@ -59,7 +59,7 @@ describe('research provider setup', () => {
                 target: { value: 'https://research.example/mcp' },
             });
             fireEvent.change(screen.getByLabelText('form.accessToken'), {
-                target: { value: id === 'ever-sift' ? 'bearer account-test' : 'account-test' },
+                target: { value: id === 'ever-pinler' ? 'bearer account-test' : 'account-test' },
             });
             fireEvent.click(screen.getByRole('button', { name: 'form.save' }));
             await waitFor(() =>

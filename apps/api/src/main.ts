@@ -34,6 +34,7 @@ import { resolveTrustProxyHops } from './config/trust-proxy';
 import { FleetPreviewHostHandler } from './fleet/ports/preview-host.handler';
 import { DataSource } from 'typeorm';
 import { assertMigrationsLoaded } from './config/migrations-loaded';
+import { RenamePinlerResearchProvider1798310000000 } from './migrations/1798310000000-RenamePinlerResearchProvider';
 
 async function bootstrap() {
     // The `.env` file is already loaded: `./load-env` (the first import above)
@@ -107,7 +108,14 @@ async function bootstrap() {
     // that holds its DB/Redis connections but never listens.
     const migrationsLogger = new Logger('Migrations');
     try {
-        assertMigrationsLoaded(app.get(DataSource, { strict: false }), migrationsLogger);
+        const database = app.get(DataSource, { strict: false });
+        assertMigrationsLoaded(database, migrationsLogger);
+        // Synchronize-mode installations skip data migrations. Preserve existing
+        // plugin activations before the catalog registers the renamed package.
+        if (database.options.synchronize && !database.options.migrationsRun) {
+            const migration = new RenamePinlerResearchProvider1798310000000();
+            await database.transaction((manager) => migration.up(manager.queryRunner!));
+        }
     } catch (error) {
         migrationsLogger.error(error instanceof Error ? error.message : String(error));
         process.exit(1);
