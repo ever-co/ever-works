@@ -4931,6 +4931,7 @@
                 "tasks": "Tugas",
                 "posts": "Postingan",
                 "pages": "Halaman",
+                "articles": "Artikel",
                 "pullRequests": "Pull requests",
                 "builds": "Build"
             },
@@ -10655,6 +10656,7 @@
             "awesome-repo": "Awesome Repo",
             "repo": "Repositori",
             "app": "Aplikasi",
+            "knowledge-base": "Basis Pengetahuan",
             "company": "Company",
             "campaign": "Kampanye",
             "project": "Proyek",

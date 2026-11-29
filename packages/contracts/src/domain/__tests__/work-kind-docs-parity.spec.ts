@@ -89,6 +89,7 @@ describe('work-kinds.md documents the shipped vocabulary', () => {
 					'awesome-repo',
 					'repo',
 					'app',
+					'knowledge-base',
 					'company',
 					'campaign',
 					'default'

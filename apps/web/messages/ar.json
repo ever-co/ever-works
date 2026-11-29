@@ -5005,6 +5005,7 @@
                 "tasks": "المهام",
                 "posts": "المقالات",
                 "pages": "الصفحات",
+                "articles": "المقالات",
                 "pullRequests": "Pull requests",
                 "builds": "عمليات البناء"
             },
@@ -10685,6 +10686,7 @@
             "awesome-repo": "Awesome Repo",
             "repo": "مستودع",
             "app": "تطبيق",
+            "knowledge-base": "قاعدة المعرفة",
             "company": "Company",
             "campaign": "حملة",
             "project": "مشروع",

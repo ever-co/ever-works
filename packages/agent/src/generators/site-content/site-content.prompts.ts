@@ -176,3 +176,77 @@ export function buildBlogPostBodyPrompt(
         ...SHARED_RULES,
     ].join('\n');
 }
+
+export function buildKnowledgeBaseSiteCopyPrompt(
+    context: SitePromptContext,
+    featureIcons: readonly string[],
+): string {
+    return [
+        'You are the editor of a new knowledge base: a help centre of how-to guides and reference articles. Write the copy for its home page.',
+        brief(context),
+        '',
+        'Return JSON with:',
+        "- name: the knowledge base name (keep the owner's name when one is given), tagline, description (one or two sentences: what it covers and for whom).",
+        '- hero: optional short badge, title and highlight (the title is followed by the highlighted words), subtitle that says what a reader can learn or solve here.',
+        `- features: the main topics it covers. eyebrow, title, subtitle and 3 to 6 items, each with icon (one of: ${featureIcons.join(', ')}), title, description.`,
+        '- steps: how to use it (find the topic, follow the guide, get help), in 3 steps. eyebrow, title, subtitle and 3 items.',
+        '- faq: title and 3 to 6 questions a new reader would ask, with answers.',
+        '- finalCta: title and subtitle inviting the reader to browse the articles.',
+        '- about: the About page. Optional short eyebrow, title, body (2 or 3 short paragraphs: why the knowledge base exists and who it is for), values (3 items with title and description: what readers can count on, such as accuracy and plain language).',
+        'Do not write testimonials or plans: a knowledge base has neither.',
+        '',
+        ...SHARED_RULES,
+    ].join('\n');
+}
+
+export function buildKnowledgeBaseArticlePlanPrompt(
+    context: SitePromptContext,
+    count: number,
+    existingTitles: readonly string[],
+    existingSections: readonly string[] = [],
+): string {
+    const lines = [
+        `You are the editor of a knowledge base. Plan ${count} new articles for it.`,
+        brief(context),
+        '',
+        'Return JSON { "entries": [...] } where each article has: title, description (one sentence: what the reader will be able to do or know after reading it), category (the section of the knowledge base it belongs to), tags (1 to 3 short tags).',
+        'Mix how-to guides (one task each, with a title that names the task, such as "How to ...") and reference articles (facts to look up: options, settings, terms, limits).',
+        'Use 2 to 4 sections in all, such as "Getting started", "How-to guides" and "Reference", and give every article of a section exactly the same section name.',
+        'List the articles in reading order, the first one for a beginner.',
+    ];
+    if (existingSections.length > 0) {
+        lines.push(
+            '',
+            'The knowledge base already has these sections; reuse them where an article fits:',
+        );
+        for (const section of existingSections) lines.push(`- ${section}`);
+    }
+    if (existingTitles.length > 0) {
+        lines.push('', 'It already has these articles; do not repeat them:');
+        for (const title of existingTitles) lines.push(`- ${title}`);
+    }
+    lines.push('', ...SHARED_RULES);
+    return lines.join('\n');
+}
+
+export function buildKnowledgeBaseArticleBodyPrompt(
+    context: SitePromptContext,
+    article: { title: string; description: string; category: string; tags: readonly string[] },
+): string {
+    return [
+        'You are writing one article of a knowledge base.',
+        brief(context),
+        '',
+        `Article title: ${article.title}`,
+        `Summary: ${article.description}`,
+        `Section: ${article.category}`,
+        '',
+        'Return JSON { "markdown": "..." } with the article body in Markdown: 300 to 700 words.',
+        'For a how-to guide: one sentence on when to use it, a "##" section listing what is needed first (only when something is), numbered steps, and what the reader sees when it worked.',
+        'For a reference article: a short definition, then "##" sections with lists or a table of the options, settings or terms, each with a one-line explanation.',
+        'Do not repeat the title as a heading; the page already shows it.',
+        'Do not invent product names, version numbers, menu paths or settings the brief does not support; describe them in general terms instead.',
+        'Do not add links.',
+        ...SHARED_RULES,
+    ].join('\n');
+}

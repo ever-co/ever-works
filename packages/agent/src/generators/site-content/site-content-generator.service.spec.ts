@@ -5,11 +5,18 @@ import { blogPostPlan, blogSiteCopy } from './__tests__/fixtures';
 import {
     BLOG_FIRST_RUN_POSTS,
     BLOG_UPDATE_RUN_POSTS,
+    KNOWLEDGE_BASE_FIRST_RUN_ARTICLES,
+    KNOWLEDGE_BASE_UPDATE_RUN_ARTICLES,
     SiteContentGeneratorService,
     WEBSITE_FIRST_RUN_PAGES,
     WEBSITE_UPDATE_RUN_PAGES,
 } from './site-content-generator.service';
-import { entryBodySchema, entryPlanSchema, siteCopySchema } from './site-content.schemas';
+import {
+    entryBodySchema,
+    entryPlanSchema,
+    knowledgeBaseCopySchema,
+    siteCopySchema,
+} from './site-content.schemas';
 import { SITE_CONTENT_OUTPUT_KEY, type SiteContent } from './site-content.types';
 
 const work: WorkReference = {
@@ -384,5 +391,152 @@ describe('SiteContentGeneratorService (website)', () => {
         expect(result.warnings).toEqual([
             expect.stringContaining('Page "Watering" was not written'),
         ]);
+    });
+});
+
+describe('SiteContentGeneratorService (knowledge base)', () => {
+    /** A model double for the knowledge-base calls: the LLM is never reached. */
+    function kbDouble(options: { sendExtras?: boolean } = {}) {
+        const askJson = jest.fn(async (prompt: string, schema: unknown) => {
+            if (schema === knowledgeBaseCopySchema) {
+                const { testimonials, plans, ...copy } = blogSiteCopy({ name: 'Kiln Notes' });
+                return { result: options.sendExtras ? { ...copy, testimonials, plans } : copy };
+            }
+            if (schema === entryPlanSchema) {
+                return {
+                    result: {
+                        entries: [
+                            'How to wedge clay',
+                            'How to glaze a pot',
+                            'Kiln cones',
+                            'Clay bodies',
+                            'How to fix cracks',
+                            'Glossary',
+                            'Extra',
+                        ].map((title, index) => ({
+                            title,
+                            description: `About ${title}.`,
+                            category: index < 2 ? 'Getting started' : 'Reference',
+                            tags: ['Clay'],
+                        })),
+                    },
+                };
+            }
+            if (schema === entryBodySchema) {
+                const title = /Article title: (.+)/.exec(prompt)?.[1] ?? '';
+                return { result: { markdown: `When to use ${title}.\n\n1. Step one.` } };
+            }
+            throw new Error('unexpected schema');
+        });
+        return { askJson } as unknown as AiFacadeService & { askJson: jest.Mock };
+    }
+
+    it('writes the home copy without plans or testimonials, then articles in sections', async () => {
+        const ai = kbDouble();
+        const result = await new SiteContentGeneratorService(ai).generate(
+            'knowledge-base',
+            { ...work, name: 'Kiln Notes' },
+            { ...request, name: 'Kiln Notes', prompt: 'Help centre for a pottery studio' },
+            empty,
+        );
+
+        expect(result.success).toBe(true);
+        expect(result.outputs.items).toHaveLength(KNOWLEDGE_BASE_FIRST_RUN_ARTICLES);
+        expect(result.outputs.items[0]).toMatchObject({
+            name: 'How to wedge clay',
+            slug: 'how-to-wedge-clay',
+            source_url: '/pages/how-to-wedge-clay',
+            category: 'getting-started',
+            order: 0,
+        });
+        expect(result.outputs.categories).toEqual([
+            { id: 'getting-started', name: 'Getting started' },
+            { id: 'reference', name: 'Reference' },
+        ]);
+        const site = result.outputs.extra?.[SITE_CONTENT_OUTPUT_KEY] as SiteContent;
+        expect(site).toMatchObject({ kind: 'knowledge-base', name: 'Kiln Notes' });
+        expect(site.pricing.plans).toEqual([]);
+        expect(site.testimonials.items).toEqual([]);
+
+        // 1 site copy + 1 plan + one call per article, each with the knowledge-base prompts.
+        expect(ai.askJson).toHaveBeenCalledTimes(2 + KNOWLEDGE_BASE_FIRST_RUN_ARTICLES);
+        const [copyPrompt, copySchema] = ai.askJson.mock.calls[0];
+        expect(copySchema).toBe(knowledgeBaseCopySchema);
+        expect(copyPrompt).toContain('knowledge base');
+        expect(copyPrompt).toContain('Do not write testimonials or plans');
+        expect(ai.askJson.mock.calls[1][0]).toContain(
+            `Plan ${KNOWLEDGE_BASE_FIRST_RUN_ARTICLES} new articles`,
+        );
+        expect(ai.askJson.mock.calls[2][0]).toContain('numbered steps');
+    });
+
+    it('drops plans and testimonials a model sends anyway', async () => {
+        const result = await new SiteContentGeneratorService(
+            kbDouble({ sendExtras: true }),
+        ).generate('knowledge-base', work, request, empty);
+        const site = result.outputs.extra?.[SITE_CONTENT_OUTPUT_KEY] as SiteContent;
+        expect(site.pricing.plans).toEqual([]);
+        expect(site.testimonials.items).toEqual([]);
+    });
+
+    it('adds articles on an update run, reusing the sections the knowledge base has', async () => {
+        const ai = kbDouble();
+        const existing: ExistingItems = {
+            ...empty,
+            items: [
+                {
+                    name: 'How to wedge clay',
+                    slug: 'how-to-wedge-clay',
+                    description: '',
+                    source_url: '/pages/how-to-wedge-clay',
+                    category: 'getting-started',
+                    tags: [],
+                    order: 0,
+                },
+            ],
+            categories: [{ id: 'getting-started', name: 'Getting started' }],
+        };
+        const result = await new SiteContentGeneratorService(ai).generate(
+            'knowledge-base',
+            work,
+            request,
+            existing,
+            { hasSiteContent: true },
+        );
+
+        expect(result.success).toBe(true);
+        expect(result.outputs.extra).toBeUndefined();
+        expect(result.outputs.items.map((i) => [i.slug, i.order])).toEqual([
+            ['how-to-glaze-a-pot', 1],
+            ['kiln-cones', 2],
+            ['clay-bodies', 3],
+        ]);
+        expect(KNOWLEDGE_BASE_UPDATE_RUN_ARTICLES).toBe(3);
+        const planPrompt = ai.askJson.mock.calls[0][0] as string;
+        expect(planPrompt).toContain('already has these sections');
+        expect(planPrompt).toContain('- Getting started');
+        expect(planPrompt).toContain('- How to wedge clay');
+    });
+
+    it('leaves the website plan prompt as it was (no section list)', async () => {
+        const ai = aiDouble();
+        await new SiteContentGeneratorService(ai).generate('website', work, request, {
+            ...empty,
+            items: [
+                {
+                    name: 'Soil basics',
+                    slug: 'soil-basics',
+                    description: '',
+                    source_url: '/pages/soil-basics',
+                    category: 'services',
+                    tags: [],
+                },
+            ],
+            categories: [{ id: 'services', name: 'Services' }],
+        });
+        const planPrompt = ai.askJson.mock.calls[0][0] as string;
+        expect(planPrompt).not.toContain('already has these sections');
+        expect(planPrompt).not.toContain('- Services');
+        expect(ai.askJson.mock.calls[0][1]).toBe(entryPlanSchema);
     });
 });

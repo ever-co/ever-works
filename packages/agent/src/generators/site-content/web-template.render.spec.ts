@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import * as ts from 'typescript';
 import * as yaml from 'yaml';
 import { blogSiteCopy } from './__tests__/fixtures';
-import { buildBlogSiteContent } from './site-content.normalize';
+import { buildBlogSiteContent, buildSiteContent } from './site-content.normalize';
 import {
     detectWebTemplateFeatures,
     isSafePostSlug,
@@ -214,6 +214,52 @@ describe('web template rendering', () => {
                 markdown: 'Body.\n',
             }),
         ).toBe('---\ntitle: "Sports injuries"\ndescription: "What we treat."\n---\n\nBody.\n');
+    });
+
+    it('writes a knowledge-base article with its section, and a page without one as before', () => {
+        expect(
+            renderPageFile({
+                title: 'How to glaze',
+                description: 'Glaze a bisque pot.',
+                markdown: 'Body.\n',
+                order: 2,
+                section: ' Getting started ',
+            }),
+        ).toBe(
+            '---\ntitle: "How to glaze"\ndescription: "Glaze a bisque pot."\n' +
+                'section: "Getting started"\norder: 2\n---\n\nBody.\n',
+        );
+        expect(renderPageFile({ title: 'A', description: 'B', markdown: 'C', section: '  ' })).toBe(
+            '---\ntitle: "A"\ndescription: "B"\n---\n\nC\n',
+        );
+    });
+
+    describe('links to the /pages index', () => {
+        const kb = buildSiteContent(
+            'knowledge-base',
+            blogSiteCopy({ name: 'Kiln Notes' }),
+            'Kiln Notes',
+            2026,
+        );
+
+        it('are kept when the template has the index, and the file type-checks', () => {
+            const out = renderSiteConfigSource(TEMPLATE_SITE_CONFIG, kb, { pagesIndex: true });
+            expect(typeErrors(out)).toEqual([]);
+            expect(out).toContain('"href": "/pages"');
+        });
+
+        it('point at the home page topics on a template without one', () => {
+            const out = renderSiteConfigSource(TEMPLATE_SITE_CONFIG, kb, { pagesIndex: false });
+            expect(typeErrors(out)).toEqual([]);
+            expect(out).not.toContain('"/pages"');
+            expect(out).toContain('"label": "Articles",\n      "href": "/#features"');
+        });
+
+        it('change nothing for a kind that has none', () => {
+            expect(renderSiteConfigSource(TEMPLATE_SITE_CONFIG, site, { pagesIndex: false })).toBe(
+                renderSiteConfigSource(TEMPLATE_SITE_CONFIG, site),
+            );
+        });
     });
 
     it('accepts only plain slugs as post file names', () => {

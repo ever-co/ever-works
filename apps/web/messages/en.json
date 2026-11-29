@@ -7113,6 +7113,7 @@
                 "tasks": "Tasks",
                 "posts": "Posts",
                 "pages": "Pages",
+                "articles": "Articles",
                 "pullRequests": "Pull requests",
                 "builds": "Builds"
             },
@@ -13022,6 +13023,7 @@
             "awesome-repo": "Awesome Repo",
             "repo": "Repository",
             "app": "App",
+            "knowledge-base": "Knowledge Base",
             "company": "Company",
             "campaign": "Campaign",
             "project": "Project",

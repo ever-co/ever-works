@@ -4931,6 +4931,7 @@
                 "tasks": "Завдання",
                 "posts": "Дописи",
                 "pages": "Сторінки",
+                "articles": "Статті",
                 "pullRequests": "Pull requests",
                 "builds": "Збірки"
             },
@@ -10655,6 +10656,7 @@
             "awesome-repo": "Awesome Repo",
             "repo": "Репозиторій",
             "app": "Застосунок",
+            "knowledge-base": "База знань",
             "company": "Company",
             "campaign": "Кампанія",
             "project": "Проєкт",

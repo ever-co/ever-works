@@ -17,11 +17,20 @@ import {
     throwIfGenerationCancelled,
 } from '../../utils/generation-cancellation.utils';
 import type { SiteContentProfile } from './generation-profile';
-import { entryBodySchema, entryPlanSchema, siteCopySchema } from './site-content.schemas';
+import {
+    entryBodySchema,
+    entryPlanSchema,
+    knowledgeBaseCopySchema,
+    siteCopySchema,
+    type SiteCopyInput,
+} from './site-content.schemas';
 import {
     buildBlogPostBodyPrompt,
     buildBlogPostPlanPrompt,
     buildBlogSiteCopyPrompt,
+    buildKnowledgeBaseArticleBodyPrompt,
+    buildKnowledgeBaseArticlePlanPrompt,
+    buildKnowledgeBaseSiteCopyPrompt,
     buildLandingSiteCopyPrompt,
     buildWebsitePageBodyPrompt,
     buildWebsitePagePlanPrompt,
@@ -50,11 +59,18 @@ export const BLOG_UPDATE_RUN_POSTS = 3;
 export const WEBSITE_FIRST_RUN_PAGES = 4;
 /** Pages added by each later (update) generation. */
 export const WEBSITE_UPDATE_RUN_PAGES = 2;
+/** Articles written by the first generation of a knowledge base. */
+export const KNOWLEDGE_BASE_FIRST_RUN_ARTICLES = 6;
+/** Articles added by each later (update) generation. */
+export const KNOWLEDGE_BASE_UPDATE_RUN_ARTICLES = 3;
 /** Entries written at once; each is one model call. */
 const ENTRY_WRITE_CONCURRENCY = 2;
 
-/** The content kinds whose items are written entries: a blog's posts, a website's pages. */
-type EntryProfile = Extract<SiteContentProfile, 'blog' | 'website'>;
+/**
+ * The content kinds whose items are written entries: a blog's posts, a
+ * website's pages, a knowledge base's articles.
+ */
+type EntryProfile = Extract<SiteContentProfile, 'blog' | 'website' | 'knowledge-base'>;
 
 interface EntrySpec {
     firstRunEntries: number;
@@ -67,10 +83,13 @@ interface EntrySpec {
     /** The site path an entry is published under (`source_url`). */
     routePrefix: string;
     copyPrompt: (context: SitePromptContext, icons: readonly string[]) => string;
+    /** The structured-output schema of the site copy. */
+    copySchema: z.ZodType<SiteCopyInput>;
     planPrompt: (
         context: SitePromptContext,
         count: number,
         existingTitles: readonly string[],
+        existingSections: readonly string[],
     ) => string;
     bodyPrompt: (context: SitePromptContext, entry: PlannedEntry) => string;
 }
@@ -84,6 +103,7 @@ const ENTRY_SPECS: Record<EntryProfile, EntrySpec> = {
         siteNoun: 'blog',
         routePrefix: '/blog',
         copyPrompt: buildBlogSiteCopyPrompt,
+        copySchema: siteCopySchema,
         planPrompt: buildBlogPostPlanPrompt,
         bodyPrompt: buildBlogPostBodyPrompt,
     },
@@ -95,8 +115,23 @@ const ENTRY_SPECS: Record<EntryProfile, EntrySpec> = {
         siteNoun: 'website',
         routePrefix: '/pages',
         copyPrompt: buildWebsiteSiteCopyPrompt,
+        copySchema: siteCopySchema,
         planPrompt: buildWebsitePagePlanPrompt,
         bodyPrompt: buildWebsitePageBodyPrompt,
+    },
+    // Articles are the `web` template's pages; their category is the section
+    // they are grouped under.
+    'knowledge-base': {
+        firstRunEntries: KNOWLEDGE_BASE_FIRST_RUN_ARTICLES,
+        updateRunEntries: KNOWLEDGE_BASE_UPDATE_RUN_ARTICLES,
+        noun: 'article',
+        Noun: 'Article',
+        siteNoun: 'knowledge base',
+        routePrefix: '/pages',
+        copyPrompt: buildKnowledgeBaseSiteCopyPrompt,
+        copySchema: knowledgeBaseCopySchema,
+        planPrompt: buildKnowledgeBaseArticlePlanPrompt,
+        bodyPrompt: buildKnowledgeBaseArticleBodyPrompt,
     },
 };
 
@@ -150,6 +185,7 @@ export class SiteContentGeneratorService {
         switch (profile) {
             case 'blog':
             case 'website':
+            case 'knowledge-base':
                 return this.generateWithEntries(profile, work, request, existing, options);
             case 'landing-page':
                 return this.generateLandingPage(work, request, options);
@@ -229,8 +265,9 @@ export class SiteContentGeneratorService {
     }
 
     /**
-     * A blog (posts) or a website (pages): the site copy on a first run, an
-     * editorial plan, then one model call per entry. Entries are the Work's
+     * A blog (posts), a website (pages) or a knowledge base (articles): the
+     * site copy on a first run, an editorial plan, then one model call per
+     * entry. Entries are the Work's
      * items; an update run adds entries and leaves the stored copy alone.
      */
     private async generateWithEntries(
@@ -268,7 +305,7 @@ export class SiteContentGeneratorService {
                 report.start(stepIndex, name, `Writing the ${spec.siteNoun} home page`);
                 const copy = await this.ask(
                     spec.copyPrompt(context, SITE_FEATURE_ICONS),
-                    siteCopySchema,
+                    spec.copySchema,
                     request,
                     facadeOptions,
                     'medium',
@@ -291,6 +328,7 @@ export class SiteContentGeneratorService {
                     context,
                     entryCount,
                     existingEntries.map((item) => item.name),
+                    (existing.categories ?? []).map((category) => category.name).filter(Boolean),
                 ),
                 entryPlanSchema,
                 request,
@@ -393,7 +431,7 @@ export class SiteContentGeneratorService {
 
     private async ask<T>(
         prompt: string,
-        schema: z.ZodSchema<T>,
+        schema: z.ZodType<T>,
         request: GenerationRequest,
         facadeOptions: FacadeOptions,
         complexity: 'simple' | 'medium' | 'complex',

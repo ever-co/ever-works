@@ -4931,6 +4931,7 @@
                 "tasks": "งาน",
                 "posts": "โพสต์",
                 "pages": "หน้า",
+                "articles": "บทความ",
                 "pullRequests": "Pull requests",
                 "builds": "บิลด์"
             },
@@ -10655,6 +10656,7 @@
             "awesome-repo": "Awesome Repo",
             "repo": "รีโพซิทอรี",
             "app": "แอป",
+            "knowledge-base": "ฐานความรู้",
             "company": "Company",
             "campaign": "แคมเปญ",
             "project": "โปรเจกต์",

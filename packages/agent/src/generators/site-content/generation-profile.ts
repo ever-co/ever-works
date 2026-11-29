@@ -17,11 +17,20 @@ import { normalizeWorkKind } from '@ever-works/contracts';
  *   - `website` — a business site: the home-page copy plus written pages,
  *     stored as the Work's items (the registry calls a website's items
  *     "pages").
+ *   - `knowledge-base` — a help centre: the home-page copy plus how-to and
+ *     reference articles, each in one section (its category), stored as the
+ *     Work's items (the registry calls them "articles") and published as
+ *     the `web` template's pages, grouped by section.
  *
  * Each content profile is added here only together with its generator, so a
  * kind is never switched to a profile that cannot run.
  */
-export type GenerationProfile = 'directory' | 'blog' | 'landing-page' | 'website';
+export type GenerationProfile =
+    | 'directory'
+    | 'blog'
+    | 'landing-page'
+    | 'website'
+    | 'knowledge-base';
 
 /** The profiles that do not run the item pipeline. */
 export type SiteContentProfile = Exclude<GenerationProfile, 'directory'>;
@@ -30,6 +39,7 @@ const KIND_GENERATION_PROFILE: Readonly<Partial<Record<string, SiteContentProfil
     blog: 'blog',
     'landing-page': 'landing-page',
     website: 'website',
+    'knowledge-base': 'knowledge-base',
 };
 
 /**

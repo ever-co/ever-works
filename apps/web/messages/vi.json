@@ -4931,6 +4931,7 @@
                 "tasks": "Nhiệm vụ",
                 "posts": "Bài viết",
                 "pages": "Trang",
+                "articles": "Bài viết",
                 "pullRequests": "Pull requests",
                 "builds": "Bản dựng"
             },
@@ -10655,6 +10656,7 @@
             "awesome-repo": "Awesome Repo",
             "repo": "Kho mã",
             "app": "Ứng dụng",
+            "knowledge-base": "Cơ sở tri thức",
             "company": "Company",
             "campaign": "Chiến dịch",
             "project": "Dự án",

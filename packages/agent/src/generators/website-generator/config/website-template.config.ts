@@ -97,6 +97,8 @@ const KIND_DEFAULT_WEBSITE_TEMPLATE: Record<string, WebsiteTemplateId> = {
     'landing-page': 'web',
     landing: 'web',
     blog: 'web',
+    // A knowledge base's articles are the `web` template's pages, grouped by section.
+    'knowledge-base': 'web',
 };
 
 export function getWebsiteTemplateIdForWorkKind(kind?: string | null): WebsiteTemplateId | null {

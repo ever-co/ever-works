@@ -1,4 +1,5 @@
 import type { SiteContent } from './site-content.types';
+import { PAGES_INDEX_HREF } from './site-content.normalize';
 
 /**
  * Rendering stored site content into the files the general `web` template
@@ -12,12 +13,20 @@ export const WEB_TEMPLATE_SITE_CONFIG_PATH = 'apps/web/lib/site.config.ts';
 /** The template's post folder (`apps/web/lib/blog.ts` `BLOG_DIR`). */
 export const WEB_TEMPLATE_BLOG_DIR = 'apps/web/content/blog';
 /**
- * Where a website's pages go. The template has no page route yet (it ships
- * fixed About / Pricing / Contact pages), so this folder is the contract for
- * one: Markdown with `title` / `description` front matter, one file per page,
- * published at `/pages/<slug>` (the items' `source_url`).
+ * Where a website's pages and a knowledge base's articles go: Markdown with
+ * `title` / `description` (and optional `order`, `section`) front matter,
+ * one file per page, published at `/pages/<slug>` (the items' `source_url`,
+ * web-template #11).
  */
 export const WEB_TEMPLATE_PAGES_DIR = 'apps/web/content/pages';
+/**
+ * The template's `/pages` index route, which lists pages grouped by their
+ * `section` (web-template #14). A copy of the template without it has no
+ * `/pages` URL, so links to it are pointed at the home page's topics instead.
+ */
+export const WEB_TEMPLATE_PAGES_INDEX_PATH = 'apps/web/app/pages/page.tsx';
+/** Where a link to the `/pages` index goes on a template without one. */
+const PAGES_INDEX_FALLBACK_HREF = '/#features';
 /** Build-time fallback when the deploy sets no `SITE_URL`. */
 export const WEB_TEMPLATE_FALLBACK_URL = 'https://example.com';
 
@@ -29,6 +38,16 @@ const SAFE_POST_SLUG = /^[a-z0-9][a-z0-9_-]*$/;
 export interface WebTemplateFeatures {
     /** `SiteConfig.about` (web-template #8). */
     about?: boolean;
+}
+
+export interface RenderSiteConfigOptions {
+    /**
+     * Whether the website's copy of the template has the `/pages` index
+     * ({@link WEB_TEMPLATE_PAGES_INDEX_PATH}). Default true; when false,
+     * every link to `/pages` is pointed at `/#features`, so none leads to a
+     * 404.
+     */
+    pagesIndex?: boolean;
 }
 
 /**
@@ -86,8 +105,14 @@ function toSiteConfig(site: SiteContent, features: WebTemplateFeatures): Record<
 export function renderSiteConfigLiteral(
     site: SiteContent,
     features: WebTemplateFeatures = {},
+    options: RenderSiteConfigOptions = {},
 ): string {
-    const json = JSON.stringify(toSiteConfig(site, features), null, 2);
+    const config = toSiteConfig(site, features);
+    const json = JSON.stringify(
+        options.pagesIndex === false ? withoutPagesIndexLinks(config) : config,
+        null,
+        2,
+    );
     const url = `process.env.SITE_URL || ${JSON.stringify(WEB_TEMPLATE_FALLBACK_URL)}`;
     // Match the key too, so a generated value equal to the token is left alone.
     const urlEntry = `"url": ${JSON.stringify(URL_TOKEN)}`;
@@ -100,7 +125,11 @@ export function renderSiteConfigLiteral(
  * ships it. Throws when the file does not have the expected shape (the
  * literal declared once and closing the file), rather than guessing.
  */
-export function renderSiteConfigSource(source: string, site: SiteContent): string {
+export function renderSiteConfigSource(
+    source: string,
+    site: SiteContent,
+    options: RenderSiteConfigOptions = {},
+): string {
     const match = SITE_CONFIG_DECLARATION.exec(source);
     if (!match) {
         throw new Error(
@@ -114,7 +143,19 @@ export function renderSiteConfigSource(source: string, site: SiteContent): strin
         );
     }
     const features = detectWebTemplateFeatures(source.slice(0, match.index));
-    return `${source.slice(0, match.index)}${renderSiteConfigLiteral(site, features)}\n`;
+    return `${source.slice(0, match.index)}${renderSiteConfigLiteral(site, features, options)}\n`;
+}
+
+/** `value` with every `{ href: '/pages' }` link pointed at {@link PAGES_INDEX_FALLBACK_HREF}. */
+function withoutPagesIndexLinks<T>(value: T): T {
+    if (Array.isArray(value)) return value.map(withoutPagesIndexLinks) as T;
+    if (!value || typeof value !== 'object') return value;
+    const entries = Object.entries(value as Record<string, unknown>).map(([key, child]) =>
+        key === 'href' && child === PAGES_INDEX_HREF
+            ? [key, PAGES_INDEX_FALLBACK_HREF]
+            : [key, withoutPagesIndexLinks(child)],
+    );
+    return Object.fromEntries(entries) as T;
 }
 
 export interface RenderablePost {
@@ -127,6 +168,8 @@ export interface RenderablePost {
     markdown: string;
     /** The item's position (a website's planned page order). */
     order?: number;
+    /** The section a knowledge-base article is listed under (its category's name). */
+    section?: string;
 }
 
 /** True when `slug` is safe as a file name in the post folder. */
@@ -153,16 +196,22 @@ export function renderPostFile(post: RenderablePost): string {
 /**
  * A page file for {@link WEB_TEMPLATE_PAGES_DIR}: like a post, without date
  * and byline, plus the numeric `order` the template's pages route sorts by
- * (lower first; `apps/web/lib/pages.ts`, web-template #11). Without it the
- * template orders pages by title.
+ * (lower first; `apps/web/lib/pages.ts`, web-template #11; without it the
+ * template orders pages by title) and, for a knowledge-base article, the
+ * `section` the template groups it under (web-template #14). A page with no
+ * section is written exactly as before.
  */
 export function renderPageFile(
-    page: Pick<RenderablePost, 'title' | 'description' | 'markdown' | 'order'>,
+    page: Pick<RenderablePost, 'title' | 'description' | 'markdown' | 'order' | 'section'>,
 ): string {
     const frontMatter = [
         `title: ${JSON.stringify(page.title)}`,
         `description: ${JSON.stringify(page.description)}`,
     ];
+    const section = page.section?.trim();
+    if (section) {
+        frontMatter.push(`section: ${JSON.stringify(section)}`);
+    }
     if (typeof page.order === 'number' && Number.isFinite(page.order)) {
         frontMatter.push(`order: ${page.order}`);
     }

@@ -4931,6 +4931,7 @@
                 "tasks": "Taken",
                 "posts": "Berichten",
                 "pages": "Pagina's",
+                "articles": "Artikelen",
                 "pullRequests": "Pull requests",
                 "builds": "Builds"
             },
@@ -10655,6 +10656,7 @@
             "awesome-repo": "Awesome Repo",
             "repo": "Repository",
             "app": "App",
+            "knowledge-base": "Kennisbank",
             "company": "Company",
             "campaign": "Campagne",
             "project": "Project",

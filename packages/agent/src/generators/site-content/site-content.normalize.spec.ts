@@ -221,6 +221,57 @@ describe('site content normalization', () => {
         });
     });
 
+    describe('buildSiteContent for a knowledge base', () => {
+        const { testimonials: _t, plans: _p, ...kbCopy } = blogSiteCopy({ name: 'Kiln Notes' });
+        const site = buildSiteContent('knowledge-base', kbCopy, 'Fallback', 2026);
+
+        it('links to the articles index, topics, about and contact only', () => {
+            expect(site).toMatchObject({ kind: 'knowledge-base', name: 'Kiln Notes' });
+            const links = [
+                ...site.nav,
+                site.cta,
+                site.hero.primary,
+                site.hero.secondary!,
+                site.finalCta.primary,
+                ...site.footer.columns.flatMap((c) => c.links),
+            ];
+            for (const link of links) {
+                expect([...WEB_TEMPLATE_ROUTES, '/pages']).toContain(link.href);
+                expect(link.href).not.toBe('/blog');
+                expect(link.href).not.toBe('/pricing');
+            }
+            expect(site.nav[0]).toEqual({ label: 'Articles', href: '/pages' });
+            expect(site.cta).toEqual({ label: 'Browse articles', href: '/pages' });
+        });
+
+        it('writes no plans and no testimonials, so the template hides both sections', () => {
+            expect(site.pricing).toEqual({ eyebrow: '', title: '', subtitle: '', plans: [] });
+            expect(site.testimonials).toEqual({ eyebrow: '', title: '', items: [] });
+            expect(site.features.items.length).toBeGreaterThan(0);
+            expect(site.faq.items.length).toBeGreaterThan(0);
+        });
+
+        it('drops plans and testimonials a model sent anyway', () => {
+            const withExtras = buildSiteContent(
+                'knowledge-base',
+                blogSiteCopy({ name: 'Kiln Notes' }),
+                'Fallback',
+                2026,
+            );
+            expect(withExtras.pricing.plans).toEqual([]);
+            expect(withExtras.testimonials.items).toEqual([]);
+            expect(withExtras).toEqual(site);
+        });
+
+        it('leaves the other kinds their plans and testimonials', () => {
+            for (const kind of ['blog', 'website', 'landing-page'] as const) {
+                const other = buildSiteContent(kind, blogSiteCopy(), 'Fallback', 2026);
+                expect(other.pricing.plans.length).toBeGreaterThan(0);
+                expect(other.testimonials.items.length).toBeGreaterThan(0);
+            }
+        });
+    });
+
     it('publishes a website page under /pages', () => {
         const [page] = selectPlannedEntries(blogPostPlan(['Sports injuries']), new Set(), 1);
         expect(buildEntryItem(page, 'Body.', 0, '/pages').source_url).toBe(

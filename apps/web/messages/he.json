@@ -5005,6 +5005,7 @@
                 "tasks": "משימות",
                 "posts": "פוסטים",
                 "pages": "עמודים",
+                "articles": "מאמרים",
                 "pullRequests": "Pull requests",
                 "builds": "בניות"
             },
@@ -10685,6 +10686,7 @@
             "awesome-repo": "Awesome Repo",
             "repo": "מאגר",
             "app": "אפליקציה",
+            "knowledge-base": "מאגר ידע",
             "company": "Company",
             "campaign": "קמפיין",
             "project": "פרויקט",
