@@ -1,5 +1,9 @@
 import 'server-only';
-import type { ConnectionHealth, ConnectionHealthErrorCode } from '@ever-works/contracts';
+import type {
+    ConnectionHealth,
+    ConnectionHealthErrorCode,
+    ResearchProviderId,
+} from '@ever-works/contracts';
 import { serverFetch, serverMutation } from './server-api';
 
 /**
@@ -69,6 +73,7 @@ export interface AgentMcpServerState {
 }
 
 export interface CreateMcpConnectionInput {
+    researchProvider?: ResearchProviderId;
     name: string;
     url: string;
     transport: McpManualTransport;

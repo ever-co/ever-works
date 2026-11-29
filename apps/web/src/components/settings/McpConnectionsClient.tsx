@@ -1,6 +1,11 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import {
+    isResearchProviderId,
+    RESEARCH_PROVIDER_IDS,
+    type ResearchProviderId,
+} from '@ever-works/contracts';
 import { useTranslations } from 'next-intl';
 import { AlertTriangle, CheckCircle2, Plug, Plus, Trash2, XCircle } from 'lucide-react';
 import {
@@ -66,6 +71,7 @@ export function McpConnectionsClient({ initial }: Props) {
     const [formError, setFormError] = useState<string | null>(null);
 
     const [name, setName] = useState('');
+    const [provider, setProvider] = useState<ResearchProviderId>();
     const [url, setUrl] = useState('');
     const [transport, setTransport] = useState<McpManualTransport>('streamable-http');
     const [headerName, setHeaderName] = useState('');
@@ -78,31 +84,40 @@ export function McpConnectionsClient({ initial }: Props) {
         setRows(next.data);
     };
 
+    const clearForm = () => {
+        setShowForm(false);
+        setFormError(null);
+        setProvider(undefined);
+        setName('');
+        setUrl('');
+        setHeaderName('');
+        setHeaderValue('');
+        setTransport('streamable-http');
+    };
+
     const submit = () => {
         setFormError(null);
-        startTransition(() => {
-            void (async () => {
-                try {
-                    const authHeaders =
-                        headerName.trim().length > 0 && headerValue.length > 0
-                            ? { [headerName.trim()]: headerValue }
-                            : undefined;
-                    await createMcpConnectionAction({
-                        name: name.trim(),
-                        url: url.trim(),
-                        transport,
-                        authHeaders,
-                    });
-                    setName('');
-                    setUrl('');
-                    setHeaderName('');
-                    setHeaderValue('');
-                    setShowForm(false);
-                    await refresh();
-                } catch (err) {
-                    setFormError(err instanceof Error ? err.message : String(err));
-                }
-            })();
+        startTransition(async () => {
+            try {
+                const token = headerValue.trim();
+                const authHeaders =
+                    provider && token
+                        ? { Authorization: `Bearer ${token.replace(/^Bearer\s+/i, '')}` }
+                        : headerName.trim() && headerValue
+                          ? { [headerName.trim()]: headerValue }
+                          : undefined;
+                await createMcpConnectionAction({
+                    name: name.trim(),
+                    url: url.trim(),
+                    transport,
+                    authHeaders,
+                    researchProvider: provider,
+                });
+                clearForm();
+                await refresh();
+            } catch (err) {
+                setFormError(err instanceof Error ? err.message : String(err));
+            }
         });
     };
 
@@ -171,7 +186,11 @@ export function McpConnectionsClient({ initial }: Props) {
                         {t('subtitle')}
                     </p>
                 </div>
-                <Button size="sm" onClick={() => setShowForm((v) => !v)} className="gap-1.5">
+                <Button
+                    size="sm"
+                    onClick={() => (showForm ? clearForm() : setShowForm(true))}
+                    className="gap-1.5"
+                >
                     <Plus className="w-3.5 h-3.5" />
                     {t('addConnection')}
                 </Button>
@@ -201,6 +220,37 @@ export function McpConnectionsClient({ initial }: Props) {
 
             {showForm && (
                 <section className="rounded-xl border border-border/60 dark:border-border-dark/60 bg-card dark:bg-card-primary-dark p-4 space-y-3">
+                    <label className="block space-y-1 text-xs text-text dark:text-text-dark">
+                        <span>{t('form.provider')}</span>
+                        <select
+                            className="block w-full rounded-md border border-border bg-card p-2 text-sm dark:border-border-dark dark:bg-card-primary-dark"
+                            value={provider ?? ''}
+                            onChange={(event) => {
+                                const next = event.target.value;
+                                const selected = isResearchProviderId(next) ? next : undefined;
+                                setProvider(selected);
+                                if (!name || name === provider) setName(selected ?? '');
+                                if (selected) {
+                                    setHeaderName('Authorization');
+                                    setTransport('streamable-http');
+                                }
+                                setHeaderValue('');
+                                setUrl('');
+                            }}
+                        >
+                            <option value="">{t('form.customServer')}</option>
+                            {RESEARCH_PROVIDER_IDS.map((id) => (
+                                <option key={id} value={id}>
+                                    {t(`form.${id}`)}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                    {provider && (
+                        <p className="text-xs text-text-muted dark:text-text-muted-dark">
+                            {t('form.providerHelp')}
+                        </p>
+                    )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <Input
                             label={t('form.name')}
@@ -231,24 +281,27 @@ export function McpConnectionsClient({ initial }: Props) {
                         helperText={t('form.urlHelp')}
                     />
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {!provider && (
+                            <Input
+                                label={t('form.headerName')}
+                                value={headerName}
+                                onChange={(e) => setHeaderName(e.target.value)}
+                                placeholder="Authorization"
+                            />
+                        )}
                         <Input
-                            label={t('form.headerName')}
-                            value={headerName}
-                            onChange={(e) => setHeaderName(e.target.value)}
-                            placeholder="Authorization"
-                        />
-                        <Input
-                            label={t('form.headerValue')}
+                            label={t(provider ? 'form.accessToken' : 'form.headerValue')}
                             type="password"
                             value={headerValue}
                             onChange={(e) => setHeaderValue(e.target.value)}
-                            placeholder="Bearer …"
+                            placeholder={provider ? undefined : 'Bearer …'}
+                            autoComplete="off"
                             helperText={t('form.headerValueHelp')}
                         />
                     </div>
                     {formError && <p className="text-xs text-danger">{formError}</p>}
                     <div className="flex justify-end gap-2">
-                        <Button variant="ghost" size="sm" onClick={() => setShowForm(false)}>
+                        <Button variant="ghost" size="sm" onClick={clearForm} disabled={pending}>
                             {t('form.cancel')}
                         </Button>
                         <Button
@@ -280,6 +333,11 @@ export function McpConnectionsClient({ initial }: Props) {
                                 <div className="min-w-0 flex-1">
                                     <div className="text-sm text-text dark:text-text-dark truncate">
                                         {row.name}{' '}
+                                        {isResearchProviderId(row.source) && (
+                                            <span className="text-xs text-text-muted dark:text-text-muted-dark">
+                                                {t(`form.${row.source}`)}{' '}
+                                            </span>
+                                        )}
                                         <span className="text-text-muted dark:text-text-muted-dark text-xs font-mono">
                                             {row.transport}
                                         </span>{' '}

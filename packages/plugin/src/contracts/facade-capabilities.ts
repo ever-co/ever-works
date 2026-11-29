@@ -165,7 +165,8 @@ export const PLUGIN_CAPABILITIES = {
 	// `capabilities/actions-runners.interface.ts`. Appended last, so every
 	// existing constant keeps its value and its position; no category is added
 	// (the plugin is an `integration`, which exists).
-	ACTIONS_RUNNERS: 'actions-runners'
+	ACTIONS_RUNNERS: 'actions-runners',
+	SEARCH_RESEARCH: 'search-research'
 } as const;
 
 export type PluginCapability = (typeof PLUGIN_CAPABILITIES)[keyof typeof PLUGIN_CAPABILITIES];

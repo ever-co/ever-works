@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
     IsBoolean,
     IsEnum,
+    IsIn,
     IsObject,
     IsOptional,
     IsString,
@@ -9,6 +10,7 @@ import {
     MaxLength,
 } from 'class-validator';
 import type { McpConnectionTransport } from '@ever-works/agent/mcp';
+import { RESEARCH_PROVIDER_IDS, type ResearchProviderId } from '@ever-works/contracts';
 
 export const MCP_CONNECTION_TRANSPORTS = ['streamable-http', 'sse'] as const;
 
@@ -21,6 +23,14 @@ export const MCP_CONNECTION_TRANSPORTS = ['streamable-http', 'sse'] as const;
  * carries them back (responses expose `authHeaderNames` only).
  */
 export class CreateMcpConnectionDto {
+    @ApiPropertyOptional({
+        enum: [...RESEARCH_PROVIDER_IDS],
+        description: 'Research plugin that supplies this connection’s agent tools.',
+    })
+    @IsOptional()
+    @IsIn(RESEARCH_PROVIDER_IDS)
+    researchProvider?: ResearchProviderId;
+
     @ApiProperty({
         description:
             'Slug-safe server name — becomes the mcp__<name>__<tool> prefix. Lowercase letters, digits, hyphens; max 80 chars.',

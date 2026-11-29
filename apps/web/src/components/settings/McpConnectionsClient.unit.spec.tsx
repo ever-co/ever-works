@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createMcpConnectionAction, listMcpConnectionsAction } from '@/app/actions/mcp-connections';
 import type { McpConnection } from '@/lib/api/mcp-connections';
 import { McpConnectionsClient } from './McpConnectionsClient';
 
@@ -45,6 +46,37 @@ function connection(over: Partial<McpConnection> = {}): McpConnection {
         ...over,
     };
 }
+
+describe('research provider setup', () => {
+    it.each(['ever-sift', 'external-seo'])(
+        'submits %s as an independently managed provider connection',
+        async (id) => {
+            vi.mocked(listMcpConnectionsAction).mockResolvedValue({ data: [] });
+            render(<McpConnectionsClient initial={[]} />);
+            fireEvent.click(screen.getByRole('button', { name: 'addConnection' }));
+            fireEvent.change(screen.getByLabelText('form.provider'), { target: { value: id } });
+            fireEvent.change(screen.getByLabelText('form.url'), {
+                target: { value: 'https://research.example/mcp' },
+            });
+            fireEvent.change(screen.getByLabelText('form.accessToken'), {
+                target: { value: id === 'ever-sift' ? 'bearer account-test' : 'account-test' },
+            });
+            fireEvent.click(screen.getByRole('button', { name: 'form.save' }));
+            await waitFor(() =>
+                expect(createMcpConnectionAction).toHaveBeenCalledWith({
+                    name: id,
+                    researchProvider: id,
+                    url: 'https://research.example/mcp',
+                    transport: 'streamable-http',
+                    authHeaders: { Authorization: 'Bearer account-test' },
+                }),
+            );
+            await waitFor(() =>
+                expect(screen.queryByLabelText('form.provider')).not.toBeInTheDocument(),
+            );
+        },
+    );
+});
 
 describe('McpConnectionsClient — health', () => {
     it('shows a health pill per row, "unknown" for rows from an older API', () => {

@@ -162,7 +162,8 @@ const LATER_CAPABILITIES: readonly string[] = [
 	'apps-tier',
 	'domain-event-subscriber',
 	'machine-provider',
-	'actions-runners'
+	'actions-runners',
+	'search-research'
 ];
 
 /**

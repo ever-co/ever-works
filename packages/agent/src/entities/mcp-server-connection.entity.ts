@@ -8,7 +8,11 @@ import {
     PrimaryGeneratedColumn,
     UpdateDateColumn,
 } from 'typeorm';
-import type { ConnectionHealth, ConnectionHealthErrorCode } from '@ever-works/contracts';
+import type {
+    ConnectionHealth,
+    ConnectionHealthErrorCode,
+    ResearchProviderId,
+} from '@ever-works/contracts';
 import { User } from './user.entity';
 import { EncryptedJsonColumn } from './_secret-json-column';
 import { PortableDateColumn } from './_types';
@@ -42,7 +46,7 @@ import { PortableDateColumn } from './_types';
  * can only come from a package the deployment installed.
  */
 export type McpConnectionTransport = 'streamable-http' | 'sse' | 'stdio';
-export type McpConnectionSource = 'manual' | 'package';
+export type McpConnectionSource = 'manual' | 'package' | ResearchProviderId;
 
 export const MCP_CONNECTION_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,79}$/;
 
@@ -80,7 +84,7 @@ export class McpServerConnection {
     @Column({ type: 'boolean', default: true })
     enabled: boolean;
 
-    /** 'manual' in v1; 'package' reserved for the agent-plugins package work. */
+    /** Owner of this connection: manual setup, an agent package, or a research provider plugin. */
     @Column({ type: 'varchar', length: 16, default: 'manual' })
     source: McpConnectionSource;
 
