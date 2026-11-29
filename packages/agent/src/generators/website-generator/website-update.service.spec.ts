@@ -191,8 +191,17 @@ describe('WebsiteUpdateService', () => {
             );
         });
 
-        it('renders a content kind back into the website after the template update', async () => {
-            const renderer = { render: jest.fn().mockResolvedValue({ rendered: true }) };
+        it('reads the content before the template update and writes it back after', async () => {
+            const plan = {
+                profile: 'blog',
+                template: { id: 'web', branch: 'main' },
+                site: null,
+                posts: [],
+            };
+            const renderer = {
+                prepare: jest.fn().mockResolvedValue(plan),
+                apply: jest.fn().mockResolvedValue({ rendered: true }),
+            };
             service = new WebsiteUpdateService(
                 gitFacade,
                 branchSyncService,
@@ -212,9 +221,13 @@ describe('WebsiteUpdateService', () => {
 
             await service.updateRepository(work as any, user);
 
-            expect(renderer.render).toHaveBeenCalledWith(work, user);
+            expect(renderer.prepare).toHaveBeenCalledWith(work, user);
+            expect(renderer.apply).toHaveBeenCalledWith(work, user, plan);
+            expect(renderer.prepare.mock.invocationCallOrder[0]).toBeLessThan(
+                gitFacade.push.mock.invocationCallOrder[0],
+            );
             expect(branchSyncService.syncFromTemplate.mock.invocationCallOrder[0]).toBeLessThan(
-                renderer.render.mock.invocationCallOrder[0],
+                renderer.apply.mock.invocationCallOrder[0],
             );
         });
 

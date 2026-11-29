@@ -12,7 +12,6 @@ import type {
     WorkReference,
 } from '@ever-works/plugin';
 import { AiFacadeService } from '../../facades/ai.facade';
-import { slugifyText } from '../../utils/text.utils';
 import {
     isGenerationCancelledError,
     throwIfGenerationCancelled,
@@ -28,6 +27,7 @@ import {
 import {
     buildBlogSiteContent,
     buildPostItem,
+    entrySlug,
     selectPlannedPosts,
     taxonomyForPosts,
     type PlannedPost,
@@ -46,6 +46,12 @@ export const BLOG_UPDATE_RUN_POSTS = 3;
 const POST_WRITE_CONCURRENCY = 2;
 
 export interface SiteContentGenerationOptions {
+    /**
+     * Whether the data repository already holds a `site.yml`. `false` makes
+     * an update run write the copy too: a Work that became a blog with items
+     * from before kind-aware generation has posts but no copy yet.
+     */
+    hasSiteContent?: boolean;
     onProgress?: (progress: PipelineProgress) => void;
     onLogEntry?: (log: GenerationStepLog) => void;
     signal?: AbortSignal;
@@ -106,9 +112,10 @@ export class SiteContentGeneratorService {
         const warnings: string[] = [];
         const existingPosts = existing.items ?? [];
         const isFirstRun = existingPosts.length === 0;
+        const writeCopy = isFirstRun || options.hasSiteContent === false;
         const postCount = isFirstRun ? BLOG_FIRST_RUN_POSTS : BLOG_UPDATE_RUN_POSTS;
         // Site copy, plan, then one step per post.
-        const totalSteps = (isFirstRun ? 1 : 0) + 1 + postCount;
+        const totalSteps = (writeCopy ? 1 : 0) + 1 + postCount;
         const report = this.reporter(totalSteps, options);
         const facadeOptions: FacadeOptions = { userId: work.user?.id, workId: work.id };
         const context: BlogPromptContext = {
@@ -119,10 +126,10 @@ export class SiteContentGeneratorService {
         let stepIndex = 0;
 
         try {
-            // 1. The site copy, only for a new blog: an update run adds posts
-            //    and leaves the stored `site.yml` as it is.
+            // 1. The site copy, for a new blog (or one with no `site.yml` yet):
+            //    an update run adds posts and leaves the stored copy as it is.
             let siteContent: SiteContent | undefined;
-            if (isFirstRun) {
+            if (writeCopy) {
                 const name = 'Site copy';
                 const t0 = Date.now();
                 report.start(stepIndex, name, 'Writing the blog home page');
@@ -144,7 +151,7 @@ export class SiteContentGeneratorService {
             const tPlan = Date.now();
             report.start(stepIndex, planName, `Planning ${postCount} posts`);
             const existingSlugs = new Set(
-                existingPosts.map((item) => slugifyText(item.slug || item.name)),
+                existingPosts.map((item) => item.slug || entrySlug(item.name)),
             );
             const plan = await this.ask(
                 buildBlogPostPlanPrompt(
@@ -239,7 +246,7 @@ export class SiteContentGeneratorService {
                 duration: Date.now() - startedAt,
                 stepsCompleted: stepIndex,
                 totalSteps,
-                failedStep: stepIndex === 0 && isFirstRun ? 'site-copy' : 'post-plan',
+                failedStep: stepIndex === 0 && writeCopy ? 'site-copy' : 'post-plan',
                 error: error instanceof Error ? error : new Error(String(error)),
                 warnings,
             };

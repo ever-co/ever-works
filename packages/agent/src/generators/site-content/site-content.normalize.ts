@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Category, ItemData, Tag } from '@ever-works/contracts';
 import { slugifyText } from '../../utils/text.utils';
 import type { BlogPostPlan, BlogSiteCopy } from './site-content.schemas';
@@ -181,6 +182,22 @@ export function buildBlogSiteContent(
     };
 }
 
+/**
+ * The slug of a post (or page): `slugifyText` of its title, trimmed of the
+ * dashes and underscores it can start or end with, so it is a usable file
+ * name (`isSafePostSlug`). `slugifyText` drops every non-ASCII character, so
+ * a title in Cyrillic, Greek, CJK, … would collapse to `-` or nothing; such
+ * a title gets `post-<8 hex of its hash>`, stable for the same title.
+ */
+export function entrySlug(title: string): string {
+    const slug = slugifyText(title)
+        .replace(/^[-_]+|[-_]+$/g, '')
+        .replace(/[-_]{2,}/g, '-');
+    if (/^[a-z0-9][a-z0-9_-]*$/.test(slug)) return slug;
+    const hash = createHash('sha256').update(title.trim().normalize('NFC')).digest('hex');
+    return `post-${hash.slice(0, 8)}`;
+}
+
 export interface PlannedPost {
     title: string;
     description: string;
@@ -208,13 +225,8 @@ export function selectPlannedPosts(
                 4,
             ),
         }))
-        .filter(
-            (post) =>
-                post.title &&
-                slugifyText(post.title) &&
-                !existingSlugs.has(slugifyText(post.title)),
-        );
-    return uniqueBy(cleaned, (post) => slugifyText(post.title), max);
+        .filter((post) => post.title && !existingSlugs.has(entrySlug(post.title)));
+    return uniqueBy(cleaned, (post) => entrySlug(post.title), max);
 }
 
 /**
@@ -223,7 +235,7 @@ export function selectPlannedPosts(
  * (`category-processing.step.ts`), with the names in {@link taxonomyForPosts}.
  */
 export function buildPostItem(post: PlannedPost, markdown: string, order: number): ItemData {
-    const slug = slugifyText(post.title);
+    const slug = entrySlug(post.title);
     return {
         name: post.title,
         description: post.description,

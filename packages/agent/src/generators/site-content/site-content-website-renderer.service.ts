@@ -5,12 +5,16 @@ import { GitFacadeService } from '../../facades/git.facade';
 import type { Work } from '../../entities/work.entity';
 import type { User } from '../../entities/user.entity';
 import { getWorkOwner } from '../../utils/work.utils';
-import { slugifyText } from '../../utils/text.utils';
 import { throwIfGenerationCancelled } from '../../utils/generation-cancellation.utils';
 import { DataRepository, SITE_CONTENT_FILE } from '../data-generator/data-repository';
 import type { WebsiteTemplateConfig } from '../website-generator/config/website-template.config';
 import { WebsiteTemplateResolverService } from '../website-generator/website-template-resolver.service';
-import { isSiteContentProfile, resolveGenerationProfile } from './generation-profile';
+import {
+    isSiteContentProfile,
+    resolveGenerationProfile,
+    type SiteContentProfile,
+} from './generation-profile';
+import { entrySlug } from './site-content.normalize';
 import { SITE_CONTENT_VERSION, type SiteContent } from './site-content.types';
 import {
     WEB_TEMPLATE_BLOG_DIR,
@@ -24,7 +28,21 @@ import {
 
 export type SiteContentRenderResult =
     | { rendered: true; filesChanged: number; commitSha: string | null }
-    | { rendered: false; reason: 'directory-kind' | 'template-not-supported' | 'no-content' };
+    | { rendered: false; reason: SiteContentSkipReason };
+
+export type SiteContentSkipReason = 'directory-kind' | 'template-not-supported' | 'no-content';
+
+/**
+ * What {@link SiteContentWebsiteRendererService.prepare} read from the data
+ * repository, ready to be written by `apply`: everything that can fail on
+ * the Work's own data has failed by then, before the website is touched.
+ */
+export interface SiteContentRenderPlan {
+    profile: SiteContentProfile;
+    template: Pick<WebsiteTemplateConfig, 'id' | 'branch'>;
+    site: SiteContent | null;
+    posts: RenderablePost[];
+}
 
 /** The `web` template, whether the built-in entry or a catalog copy of its repository. */
 export function isWebTemplate(template: Pick<WebsiteTemplateConfig, 'id' | 'repo'>): boolean {
@@ -42,8 +60,12 @@ export function isWebTemplate(template: Pick<WebsiteTemplateConfig, 'id' | 'repo
  * copy in `site.yml`) and this renders it into the template's default
  * branch each time that branch has just been reset.
  *
+ * Callers {@link prepare} BEFORE the sync and {@link apply} after it, so a
+ * broken `site.yml` or post fails the run while the website still shows its
+ * previous content, instead of after the template's placeholder was pushed.
+ *
  * A directory Work, a template with no renderer and a Work with nothing
- * generated yet are no-ops.
+ * generated yet are no-ops (`prepare` answers null).
  */
 @Injectable()
 export class SiteContentWebsiteRendererService {
@@ -54,14 +76,32 @@ export class SiteContentWebsiteRendererService {
         private readonly websiteTemplateResolver: WebsiteTemplateResolverService,
     ) {}
 
+    /** {@link prepare} then {@link apply}. */
     async render(
         work: Work,
         user: User,
         options: { signal?: AbortSignal } = {},
     ): Promise<SiteContentRenderResult> {
+        const prepared = await this.prepare(work, user, options);
+        if ('skipped' in prepared) {
+            return { rendered: false, reason: prepared.skipped };
+        }
+        return this.apply(work, user, prepared, options);
+    }
+
+    /**
+     * Read and check what the website will show, without touching the
+     * website. Throws on content that cannot be rendered (a `site.yml` or a
+     * post that no longer parses).
+     */
+    async prepare(
+        work: Work,
+        user: User,
+        options: { signal?: AbortSignal } = {},
+    ): Promise<SiteContentRenderPlan | { skipped: SiteContentSkipReason }> {
         const profile = resolveGenerationProfile(work.kind);
         if (!isSiteContentProfile(profile)) {
-            return { rendered: false, reason: 'directory-kind' };
+            return { skipped: 'directory-kind' };
         }
 
         const template = await this.websiteTemplateResolver.resolveForWork(work);
@@ -70,24 +110,39 @@ export class SiteContentWebsiteRendererService {
                 `Work ${work.id} (kind "${work.kind}") uses website template "${template.id}", which has no ` +
                     `content renderer yet; its generated ${profile} content stays in the data repository only.`,
             );
-            return { rendered: false, reason: 'template-not-supported' };
+            return { skipped: 'template-not-supported' };
         }
 
         const workOwner = getWorkOwner(work);
-        const committer = work.resolveCommitter(user);
-        const gitOptions = { userId: workOwner.id, providerId: work.gitProvider, workId: work.id };
-
         const dataDir = await this.gitFacade.cloneOrPull(
-            { owner: work.getRepoOwner(), repo: work.getDataRepo(), committer },
-            gitOptions,
+            {
+                owner: work.getRepoOwner(),
+                repo: work.getDataRepo(),
+                committer: work.resolveCommitter(user),
+            },
+            { userId: workOwner.id, providerId: work.gitProvider, workId: work.id },
         );
         throwIfGenerationCancelled(options.signal);
         const data = await DataRepository.create(dataDir);
         const site = await this.readSiteContent(data);
         const posts = await this.readPosts(data, site);
         if (!site && posts.length === 0) {
-            return { rendered: false, reason: 'no-content' };
+            return { skipped: 'no-content' };
         }
+        return { profile, template: { id: template.id, branch: template.branch }, site, posts };
+    }
+
+    /** Write a prepared plan into the website repository's template branch, commit and push. */
+    async apply(
+        work: Work,
+        user: User,
+        plan: SiteContentRenderPlan,
+        options: { signal?: AbortSignal } = {},
+    ): Promise<SiteContentRenderResult> {
+        const { profile, template, site, posts } = plan;
+        const workOwner = getWorkOwner(work);
+        const committer = work.resolveCommitter(user);
+        const gitOptions = { userId: workOwner.id, providerId: work.gitProvider, workId: work.id };
 
         // A working copy of our own (its own checkout key), cloned fresh on
         // the template's branch: the sync just force-pushed that branch, so a
@@ -160,7 +215,13 @@ export class SiteContentWebsiteRendererService {
         data: DataRepository,
         site: SiteContent | null,
     ): Promise<RenderablePost[]> {
-        const items = (await data.getItems().catch(() => [])) as Array<
+        // A post that no longer parses fails the render: answering "no posts"
+        // would delete every post from the live site.
+        const items = (await data.getItems().catch((error: NodeJS.ErrnoException) => {
+            // No `data/` folder at all: nothing generated as items (a landing page).
+            if (error?.code === 'ENOENT') return [];
+            throw error;
+        })) as Array<
             Record<string, unknown> & {
                 name: string;
                 description?: string;
@@ -172,11 +233,17 @@ export class SiteContentWebsiteRendererService {
         const author = site?.author ?? (site ? `The ${site.name} team` : '');
         const posts: RenderablePost[] = [];
         for (const item of items) {
-            const slug = slugifyText(item.slug || item.name || '');
-            if (!isSafePostSlug(slug)) continue;
+            // The stored slug is the item's folder name; an older item may
+            // carry one the template cannot use as a file name.
+            const slug =
+                item.slug && isSafePostSlug(item.slug) ? item.slug : entrySlug(item.name ?? '');
             // The redacted .md body is the one written for publishing.
             const markdown =
-                (await data.getMarkdown(slug).catch(() => undefined)) ?? item.markdown ?? '';
+                (item.slug
+                    ? await data.getMarkdown(item.slug).catch(() => undefined)
+                    : undefined) ??
+                item.markdown ??
+                '';
             if (!markdown.trim()) continue;
             posts.push({
                 slug,

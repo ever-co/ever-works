@@ -1411,6 +1411,7 @@ export class DataGeneratorService {
             existingCollections: Collection[];
             existingReferences: ReferenceEntry[];
             existingConfig: any;
+            hasSiteContent?: boolean;
         },
         onProgress?: (progress: PipelineProgress) => void,
         tryResume?: boolean,
@@ -1491,26 +1492,23 @@ export class DataGeneratorService {
         // item pipeline below exactly as before.
         const profile = resolveGenerationProfile(work.kind);
         if (isSiteContentProfile(profile)) {
-            if (this.siteContentGenerator) {
-                this.logger.log(
-                    `Work "${work.slug}" is a ${profile}: generating ${profile} content, not directory items`,
-                );
-                return this.siteContentGenerator.generate(
-                    profile,
-                    workRef,
-                    request,
-                    pluginExisting,
-                    {
-                        onProgress,
-                        onLogEntry,
-                        signal,
-                    },
+            // Fail loudly rather than fall back: directory items for a blog is
+            // exactly the wrong output this switch exists to stop.
+            if (!this.siteContentGenerator) {
+                throw new Error(
+                    `Work "${work.slug}" is a ${profile}, but ${profile} generation is not available in ` +
+                        'this runtime (SiteContentGeneratorService is not provided).',
                 );
             }
-            this.logger.error(
-                `Work "${work.slug}" is a ${profile}, but no SiteContentGeneratorService is provided here; ` +
-                    'falling back to the item pipeline.',
+            this.logger.log(
+                `Work "${work.slug}" is a ${profile}: generating ${profile} content, not directory items`,
             );
+            return this.siteContentGenerator.generate(profile, workRef, request, pluginExisting, {
+                hasSiteContent: existing.hasSiteContent,
+                onProgress,
+                onLogEntry,
+                signal,
+            });
         }
 
         // Execute the pipeline - the orchestrator handles plugin resolution
@@ -1645,6 +1643,12 @@ export class DataGeneratorService {
                     data.getConfig().catch(() => null),
                 ]);
 
+            // A content kind writes its copy on an update run when `site.yml`
+            // is missing (or no longer parses). Never read for a directory.
+            const hasSiteContent = isSiteContentProfile(resolveGenerationProfile(work.kind))
+                ? (await data.getSiteContent().catch(() => null)) !== null
+                : undefined;
+
             return {
                 existingItems,
                 existingCategories: categories,
@@ -1652,6 +1656,7 @@ export class DataGeneratorService {
                 existingCollections: collections,
                 existingReferences: references,
                 existingConfig: config,
+                hasSiteContent,
             };
         } catch (error) {
             if (options.requireRuntimeCompatibility) {

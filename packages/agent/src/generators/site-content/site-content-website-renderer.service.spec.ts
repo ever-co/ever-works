@@ -157,6 +157,27 @@ describe('SiteContentWebsiteRendererService', () => {
         expect(gitFacade.push).toHaveBeenCalledWith({ dir: websiteDir }, expect.any(Object));
     });
 
+    it('fails, before cloning the website, when a post no longer parses', async () => {
+        await writeFile(
+            path.join(dataDir, 'data', 'soil-basics', 'soil-basics.yml'),
+            'name: [unclosed\n',
+        );
+
+        await expect(renderer().render(workOf('blog'), user)).rejects.toThrow();
+        // Only the data repository was read; the website was not touched.
+        expect(gitFacade.cloneOrPull).toHaveBeenCalledTimes(1);
+        expect(gitFacade.push).not.toHaveBeenCalled();
+    });
+
+    it('prepare reads without touching the website, and says why it skips', async () => {
+        const plan = await renderer().prepare(workOf('blog'), user);
+        expect(plan).toMatchObject({ profile: 'blog', template: { id: 'web', branch: 'main' } });
+        expect(gitFacade.cloneOrPull).toHaveBeenCalledTimes(1);
+        await expect(renderer().prepare(workOf('directory'), user)).resolves.toEqual({
+            skipped: 'directory-kind',
+        });
+    });
+
     it('does not commit when the website already has the content', async () => {
         gitFacade.getStatus.mockResolvedValue([]);
         await expect(renderer().render(workOf('blog'), user)).resolves.toEqual({

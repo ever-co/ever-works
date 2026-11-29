@@ -116,11 +116,21 @@ describe('WebsiteGeneratorService', () => {
         );
     });
 
-    it('renders a content kind back into the website after the template sync', async () => {
+    const plan = {
+        profile: 'blog',
+        template: { id: 'web', branch: 'main' },
+        site: null,
+        posts: [],
+    };
+
+    it('reads the content before the template sync and writes it back after', async () => {
         const gitFacade = createGitFacadeMock();
         const branchSyncService = createBranchSyncMock();
         const templateResolver = createTemplateResolverMock();
-        const renderer = { render: jest.fn().mockResolvedValue({ rendered: true }) };
+        const renderer = {
+            prepare: jest.fn().mockResolvedValue(plan),
+            apply: jest.fn().mockResolvedValue({ rendered: true }),
+        };
         const service = new WebsiteGeneratorService(
             gitFacade,
             branchSyncService,
@@ -132,18 +142,73 @@ describe('WebsiteGeneratorService', () => {
 
         await service.initialize(work, user, WebsiteRepositoryCreationMethod.CREATE_USING_TEMPLATE);
 
-        expect(renderer.render).toHaveBeenCalledWith(work, user, { signal: undefined });
-        // After the sync that resets the website, and after the default branch is set.
+        expect(renderer.prepare).toHaveBeenCalledWith(work, user, { signal: undefined });
+        expect(renderer.apply).toHaveBeenCalledWith(work, user, plan, { signal: undefined });
+        // Read before anything is pushed; written after the sync that resets the
+        // website, and after the default branch is set.
+        expect(renderer.prepare.mock.invocationCallOrder[0]).toBeLessThan(
+            gitFacade.createRepositoryFromTemplate.mock.invocationCallOrder[0],
+        );
         expect(branchSyncService.syncFromTemplate.mock.invocationCallOrder[0]).toBeLessThan(
-            renderer.render.mock.invocationCallOrder[0],
+            renderer.apply.mock.invocationCallOrder[0],
         );
         expect(gitFacade.updateRepository.mock.invocationCallOrder[0]).toBeLessThan(
-            renderer.render.mock.invocationCallOrder[0],
+            renderer.apply.mock.invocationCallOrder[0],
         );
     });
 
-    it('fails the website step when the content cannot be rendered', async () => {
-        const renderer = { render: jest.fn().mockRejectedValue(new Error('push rejected')) };
+    it('leaves the website untouched when the content cannot be read', async () => {
+        const gitFacade = createGitFacadeMock();
+        const branchSyncService = createBranchSyncMock();
+        const renderer = {
+            prepare: jest.fn().mockRejectedValue(new Error('site.yml is not valid YAML')),
+            apply: jest.fn(),
+        };
+        const service = new WebsiteGeneratorService(
+            gitFacade,
+            branchSyncService,
+            createTemplateResolverMock(),
+            renderer as any,
+        );
+
+        await expect(
+            service.initialize(
+                createWork(),
+                createUser(),
+                WebsiteRepositoryCreationMethod.CREATE_USING_TEMPLATE,
+            ),
+        ).rejects.toThrow('site.yml is not valid YAML');
+        expect(gitFacade.createRepositoryFromTemplate).not.toHaveBeenCalled();
+        expect(gitFacade.push).not.toHaveBeenCalled();
+        expect(branchSyncService.syncFromTemplate).not.toHaveBeenCalled();
+        expect(renderer.apply).not.toHaveBeenCalled();
+    });
+
+    it('writes nothing back for a directory Work (prepare skips)', async () => {
+        const renderer = {
+            prepare: jest.fn().mockResolvedValue({ skipped: 'directory-kind' }),
+            apply: jest.fn(),
+        };
+        const service = new WebsiteGeneratorService(
+            createGitFacadeMock(),
+            createBranchSyncMock(),
+            createTemplateResolverMock(),
+            renderer as any,
+        );
+
+        await service.initialize(
+            createWork(),
+            createUser(),
+            WebsiteRepositoryCreationMethod.CREATE_USING_TEMPLATE,
+        );
+        expect(renderer.apply).not.toHaveBeenCalled();
+    });
+
+    it('fails the website step when the content cannot be written', async () => {
+        const renderer = {
+            prepare: jest.fn().mockResolvedValue(plan),
+            apply: jest.fn().mockRejectedValue(new Error('push rejected')),
+        };
         const service = new WebsiteGeneratorService(
             createGitFacadeMock(),
             createBranchSyncMock(),

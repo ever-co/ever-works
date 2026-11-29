@@ -2,6 +2,7 @@ import { blogPostPlan, blogSiteCopy } from './__tests__/fixtures';
 import {
     buildBlogSiteContent,
     buildPostItem,
+    entrySlug,
     clip,
     selectPlannedPosts,
     taxonomyForPosts,
@@ -78,6 +79,22 @@ describe('site content normalization', () => {
             expect(fallback.name).toBe('Green Notes');
             expect(fallback.author).toBe('The Green Notes team');
             expect(fallback.footer.legal).toBe('© 2026 Green Notes. All rights reserved.');
+        });
+    });
+
+    describe('entrySlug', () => {
+        it('slugifies Latin titles and trims leading and trailing separators', () => {
+            expect(entrySlug('Soil basics: pots & beds')).toBe('soil-basics-pots-beds');
+            expect(entrySlug('🚀 Launch day recap')).toBe('launch-day-recap');
+            expect(entrySlug('Café au lait')).toBe('cafe-au-lait');
+        });
+
+        it('falls back to a stable hash for titles slugify cannot keep', () => {
+            const russian = entrySlug('Как начать бегать');
+            expect(russian).toMatch(/^post-[0-9a-f]{8}$/);
+            expect(entrySlug('Как начать бегать')).toBe(russian);
+            expect(entrySlug('Ελληνική κουζίνα')).not.toBe(russian);
+            expect(entrySlug('初心者のための家庭菜園')).toMatch(/^post-[0-9a-f]{8}$/);
         });
     });
 

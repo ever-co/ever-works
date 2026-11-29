@@ -110,13 +110,11 @@ describe('DataGeneratorService kind switch', () => {
         gitFacade = {
             cloneOrPull: jest.fn().mockResolvedValue('/tmp/rooted-data'),
             repositoryExists: jest.fn().mockResolvedValue(true),
-            createRepository: jest
-                .fn()
-                .mockResolvedValue({
-                    owner: 'ever-works',
-                    name: 'rooted-data',
-                    fullName: 'ever-works/rooted-data',
-                }),
+            createRepository: jest.fn().mockResolvedValue({
+                owner: 'ever-works',
+                name: 'rooted-data',
+                fullName: 'ever-works/rooted-data',
+            }),
             getMainBranch: jest.fn().mockResolvedValue('main'),
             switchBranch: jest.fn().mockResolvedValue('main'),
             addAll: jest.fn(),
@@ -216,7 +214,7 @@ describe('DataGeneratorService kind switch', () => {
         },
     );
 
-    it('falls back to the item pipeline when the host provides no site-content generator', async () => {
+    it('fails loudly, and runs no pipeline, when the host provides no site-content generator', async () => {
         const module = await Test.createTestingModule({
             providers: [
                 DataGeneratorService,
@@ -233,10 +231,38 @@ describe('DataGeneratorService kind switch', () => {
         const bare = module.get(DataGeneratorService);
         jest.spyOn(bare, 'refreshDataCache').mockResolvedValue(null);
 
-        await bare.initialize(workOf('blog'), user, recreate);
-
-        expect(pipelineOrchestrator.execute).toHaveBeenCalledTimes(1);
+        await expect(bare.initialize(workOf('blog'), user, recreate)).rejects.toThrow(
+            /blog generation is not available in this runtime/,
+        );
+        expect(pipelineOrchestrator.execute).not.toHaveBeenCalled();
         expect(siteContentGenerator.generate).not.toHaveBeenCalled();
+    });
+
+    it('tells the generator whether site.yml exists, on an update run of a blog', async () => {
+        dataRepo.assertRuntimeCompatible = jest.fn();
+        dataRepo.getSiteContent = jest.fn().mockResolvedValue(null);
+
+        await service.initialize(workOf('blog'), user, {
+            ...recreate,
+            generation_method: GenerationMethod.CREATE_UPDATE,
+        });
+
+        expect(dataRepo.getSiteContent).toHaveBeenCalled();
+        expect(siteContentGenerator.generate.mock.calls[0][4]).toMatchObject({
+            hasSiteContent: false,
+        });
+    });
+
+    it('never reads site.yml for a directory', async () => {
+        dataRepo.assertRuntimeCompatible = jest.fn();
+        dataRepo.getSiteContent = jest.fn().mockResolvedValue(null);
+
+        await service.initialize(workOf('directory'), user, {
+            ...recreate,
+            generation_method: GenerationMethod.CREATE_UPDATE,
+        });
+
+        expect(dataRepo.getSiteContent).not.toHaveBeenCalled();
     });
 
     it('reports a failed blog generation like a failed pipeline, without touching the repository', async () => {

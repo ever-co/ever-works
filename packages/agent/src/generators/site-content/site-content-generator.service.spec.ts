@@ -145,6 +145,54 @@ describe('SiteContentGeneratorService (blog)', () => {
         expect(result.outputs.items[0].order).toBe(1);
     });
 
+    it('writes the copy on an update run when the blog has posts but no site.yml yet', async () => {
+        const ai = aiDouble();
+        const existing: ExistingItems = {
+            ...empty,
+            items: [
+                {
+                    name: 'Older entry',
+                    slug: 'older-entry',
+                    description: '',
+                    source_url: '',
+                    category: 'x',
+                    tags: [],
+                },
+            ],
+        };
+
+        const result = await new SiteContentGeneratorService(ai).generate(
+            'blog',
+            work,
+            request,
+            existing,
+            {
+                hasSiteContent: false,
+            },
+        );
+
+        expect(result.outputs.extra?.[SITE_CONTENT_OUTPUT_KEY]).toMatchObject({ kind: 'blog' });
+        expect(result.outputs.items).toHaveLength(BLOG_UPDATE_RUN_POSTS);
+    });
+
+    it('gives non-Latin titles distinct, usable slugs', async () => {
+        const titles = [
+            'Как начать бегать',
+            'Ελληνική κουζίνα',
+            '初心者のための家庭菜園',
+            '🚀 Launch day recap',
+        ];
+        const result = await new SiteContentGeneratorService(
+            aiDouble({ planTitles: titles }),
+        ).generate('blog', work, request, empty);
+
+        const slugs = result.outputs.items.map((i) => i.slug);
+        expect(slugs).toHaveLength(4);
+        expect(new Set(slugs).size).toBe(4);
+        for (const slug of slugs) expect(slug).toMatch(/^[a-z0-9][a-z0-9_-]*$/);
+        expect(slugs[3]).toBe('launch-day-recap');
+    });
+
     it('keeps the run when one post fails, and says which', async () => {
         const result = await new SiteContentGeneratorService(
             aiDouble({ failBodyFor: ['Watering'] }),
