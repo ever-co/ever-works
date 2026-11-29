@@ -1,0 +1,39 @@
+import { normalizeWorkKind } from '@ever-works/contracts';
+
+/**
+ * What a generation run produces for a Work, decided by its kind.
+ *
+ *   - `directory` — the item pipeline (`standard-pipeline` or whichever
+ *     pipeline plugin the request names): researched items with categories,
+ *     tags and collections, rendered by a directory template. This is what
+ *     every kind ran before kind-aware generation, and it stays the answer for
+ *     `directory`, `awesome-repo`, the legacy `default` and any kind this build
+ *     does not know.
+ *   - `blog` — a blog: the site's copy plus written posts. Posts are stored as
+ *     the Work's items (the capability registry already calls a blog's items
+ *     "posts"), so the Posts tab, counts and update PRs work unchanged.
+ *
+ * Each content profile is added here only together with its generator, so a
+ * kind is never switched to a profile that cannot run.
+ */
+export type GenerationProfile = 'directory' | 'blog';
+
+/** The profiles that do not run the item pipeline. */
+export type SiteContentProfile = Exclude<GenerationProfile, 'directory'>;
+
+const KIND_GENERATION_PROFILE: Readonly<Partial<Record<string, SiteContentProfile>>> = {
+    blog: 'blog',
+};
+
+/**
+ * The generation profile for a Work kind. Accepts any string (the column is
+ * an open union) and never throws: unknown kinds get `directory`.
+ */
+export function resolveGenerationProfile(kind?: string | null): GenerationProfile {
+    return KIND_GENERATION_PROFILE[normalizeWorkKind(kind)] ?? 'directory';
+}
+
+/** True when a Work of this kind generates site content instead of directory items. */
+export function isSiteContentProfile(profile: GenerationProfile): profile is SiteContentProfile {
+    return profile !== 'directory';
+}

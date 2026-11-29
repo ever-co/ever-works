@@ -43,6 +43,9 @@ import { WorksConfigWriterService } from '@src/works-config/services/works-confi
 import type { ResolvedWorksConfig } from '@src/works-config/services/works-config.service';
 import { redactSecrets } from '../../utils/secret-scan';
 import { PullRequestGateService } from '../../policy/pull-request-gate.service';
+import { SiteContentGeneratorService } from '../site-content/site-content-generator.service';
+import { isSiteContentProfile, resolveGenerationProfile } from '../site-content/generation-profile';
+import { SITE_CONTENT_OUTPUT_KEY } from '../site-content/site-content.types';
 
 const PARALLEL_WRITE_CONCURRENCY = 10;
 
@@ -187,6 +190,10 @@ export class DataGeneratorService {
         // existing positional constructions keep working; absent behaves as
         // `checksPolicy: 'off'`, i.e. the pre-gate behaviour.
         @Optional() private readonly prGate?: PullRequestGateService,
+        // Kind-aware generation — @Optional() and APPENDED LAST for the same
+        // reason. Every module that hosts this service provides it; absent,
+        // every kind runs the item pipeline (the pre-switch behaviour).
+        @Optional() private readonly siteContentGenerator?: SiteContentGeneratorService,
     ) {}
 
     /**
@@ -543,6 +550,12 @@ export class DataGeneratorService {
                 promises.push(
                     data.writeReferences(mergeReferences(existingReferences, generatedReferences)),
                 );
+            }
+
+            // A content kind's site copy (blog, …) — never present for a directory.
+            const siteContent = this.extractSiteContent(work, pipelineResult);
+            if (siteContent) {
+                promises.push(data.writeSiteContent(siteContent));
             }
 
             const { title: prTitle, body: prBody } = this.getPRDetails(work);
@@ -1472,6 +1485,34 @@ export class DataGeneratorService {
                   }
                 : undefined;
 
+        // The kind switch: a content kind (blog, …) generates its own content
+        // instead of directory items. Every other kind — directory,
+        // awesome-repo, the legacy `default`, anything unknown — runs the
+        // item pipeline below exactly as before.
+        const profile = resolveGenerationProfile(work.kind);
+        if (isSiteContentProfile(profile)) {
+            if (this.siteContentGenerator) {
+                this.logger.log(
+                    `Work "${work.slug}" is a ${profile}: generating ${profile} content, not directory items`,
+                );
+                return this.siteContentGenerator.generate(
+                    profile,
+                    workRef,
+                    request,
+                    pluginExisting,
+                    {
+                        onProgress,
+                        onLogEntry,
+                        signal,
+                    },
+                );
+            }
+            this.logger.error(
+                `Work "${work.slug}" is a ${profile}, but no SiteContentGeneratorService is provided here; ` +
+                    'falling back to the item pipeline.',
+            );
+        }
+
         // Execute the pipeline - the orchestrator handles plugin resolution
         return tryResume
             ? this.pipelineOrchestrator.resumeOrExecute(
@@ -1657,6 +1698,19 @@ export class DataGeneratorService {
             );
             return false;
         }
+    }
+
+    /**
+     * The site copy a content-kind generation returned, or null. Read only
+     * for a content kind, so a directory pipeline that happened to put
+     * something under the same `extra` key never writes a `site.yml`.
+     */
+    private extractSiteContent(work: Work, result: PipelineResult): object | null {
+        if (!isSiteContentProfile(resolveGenerationProfile(work.kind))) {
+            return null;
+        }
+        const value = result.outputs.extra?.[SITE_CONTENT_OUTPUT_KEY];
+        return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
     }
 
     private extractPipelineReferences(result: PipelineResult): ReferenceEntry[] {

@@ -116,6 +116,50 @@ describe('WebsiteGeneratorService', () => {
         );
     });
 
+    it('renders a content kind back into the website after the template sync', async () => {
+        const gitFacade = createGitFacadeMock();
+        const branchSyncService = createBranchSyncMock();
+        const templateResolver = createTemplateResolverMock();
+        const renderer = { render: jest.fn().mockResolvedValue({ rendered: true }) };
+        const service = new WebsiteGeneratorService(
+            gitFacade,
+            branchSyncService,
+            templateResolver,
+            renderer as any,
+        );
+        const work = createWork();
+        const user = createUser();
+
+        await service.initialize(work, user, WebsiteRepositoryCreationMethod.CREATE_USING_TEMPLATE);
+
+        expect(renderer.render).toHaveBeenCalledWith(work, user, { signal: undefined });
+        // After the sync that resets the website, and after the default branch is set.
+        expect(branchSyncService.syncFromTemplate.mock.invocationCallOrder[0]).toBeLessThan(
+            renderer.render.mock.invocationCallOrder[0],
+        );
+        expect(gitFacade.updateRepository.mock.invocationCallOrder[0]).toBeLessThan(
+            renderer.render.mock.invocationCallOrder[0],
+        );
+    });
+
+    it('fails the website step when the content cannot be rendered', async () => {
+        const renderer = { render: jest.fn().mockRejectedValue(new Error('push rejected')) };
+        const service = new WebsiteGeneratorService(
+            createGitFacadeMock(),
+            createBranchSyncMock(),
+            createTemplateResolverMock(),
+            renderer as any,
+        );
+
+        await expect(
+            service.initialize(
+                createWork(),
+                createUser(),
+                WebsiteRepositoryCreationMethod.CREATE_USING_TEMPLATE,
+            ),
+        ).rejects.toThrow('push rejected');
+    });
+
     it('does not replace the remote when duplication is cancelled while resolving the clone URL', async () => {
         const gitFacade = createGitFacadeMock();
         const branchSyncService = createBranchSyncMock();

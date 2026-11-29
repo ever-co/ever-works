@@ -191,6 +191,33 @@ describe('WebsiteUpdateService', () => {
             );
         });
 
+        it('renders a content kind back into the website after the template update', async () => {
+            const renderer = { render: jest.fn().mockResolvedValue({ rendered: true }) };
+            service = new WebsiteUpdateService(
+                gitFacade,
+                branchSyncService,
+                websiteTemplateResolver,
+                renderer as any,
+            );
+            const work = makeWork();
+            const user = { id: 'u' } as any;
+            gitFacade.repositoryExists.mockResolvedValue(true);
+            gitFacade.getLatestCommit.mockResolvedValue({ sha: 'abc123' });
+            gitFacade.cloneOrPull.mockResolvedValue('/tmp/dup');
+            gitFacade.getCloneUrl.mockReturnValue(
+                Promise.resolve('https://example.test/owner/repo.git'),
+            );
+            branchSyncService.syncFromTemplate.mockResolvedValue(null);
+            gitFacade.listBranches.mockResolvedValue([{ name: 'main' }]);
+
+            await service.updateRepository(work as any, user);
+
+            expect(renderer.render).toHaveBeenCalledWith(work, user);
+            expect(branchSyncService.syncFromTemplate.mock.invocationCallOrder[0]).toBeLessThan(
+                renderer.render.mock.invocationCallOrder[0],
+            );
+        });
+
         it('falls back to template method when duplicate method fails', async () => {
             const work = makeWork();
             gitFacade.repositoryExists.mockResolvedValue(true);

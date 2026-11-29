@@ -27,6 +27,9 @@ import { CreateItemsGeneratorDto } from '../../items-generator/dto';
 // Mirrors `GitHubSyncService.safeSlugDir`.
 const SAFE_SLUG_PATTERN = /^[a-zA-Z0-9_-]+$/;
 
+/** Where a content-kind Work keeps its site copy (see `generators/site-content`). */
+export const SITE_CONTENT_FILE = 'site.yml';
+
 /**
  * The real, link-free form of `target`: the real path of its deepest existing
  * ancestor with the not-yet-existing tail appended. Answers `null` when a
@@ -1131,6 +1134,31 @@ export class DataRepository {
     async writeItemMarkdown(item: ItemData, markdown: string) {
         const filepath = path.join(this.getItemPath(item.slug), `${item.slug}.md`);
         await fs.writeFile(await this.inRepo(filepath), markdown, 'utf-8');
+    }
+
+    /**
+     * The site copy of a content-kind Work (blog, …), `site.yml` at the
+     * repository root. `null` when the Work has none (every directory Work).
+     */
+    async getSiteContent<T = Record<string, unknown>>(): Promise<T | null> {
+        try {
+            const raw = await fs.readFile(
+                await this.inRepo(path.join(this.dir, SITE_CONTENT_FILE)),
+                'utf-8',
+            );
+            const parsed = yaml.parse(raw);
+            return parsed && typeof parsed === 'object' ? (parsed as T) : null;
+        } catch (err) {
+            if ((err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
+                return null;
+            }
+            throw err;
+        }
+    }
+
+    async writeSiteContent(content: object): Promise<void> {
+        const filepath = path.join(this.dir, SITE_CONTENT_FILE);
+        await fs.writeFile(await this.inRepo(filepath), yaml.stringify(content), 'utf-8');
     }
 
     async writeReadme(content: string) {

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { GitFacadeService } from '../../facades/git.facade';
 import { BranchSyncService } from './branch-sync.service';
 import { WebsiteRepositoryCreationMethod } from '../../items-generator/dto/create-items-generator.dto';
@@ -11,6 +11,7 @@ import { assertCreatedRepositoryTarget } from '../../utils/git-repository.utils'
 import { throwIfGenerationCancelled } from '../../utils/generation-cancellation.utils';
 import { WebsiteTemplateResolverService } from './website-template-resolver.service';
 import { assertNotAppWorkTemplateTarget } from '../../works/repository-work-guard';
+import { SiteContentWebsiteRendererService } from '../site-content/site-content-website-renderer.service';
 
 type WebsiteGenerationOptions = {
     signal?: AbortSignal;
@@ -24,6 +25,10 @@ export class WebsiteGeneratorService {
         private readonly gitFacade: GitFacadeService,
         private readonly branchSyncService: BranchSyncService,
         private readonly websiteTemplateResolver: WebsiteTemplateResolverService,
+        // Kind-aware generation: renders a content kind's posts and copy into
+        // the template after each sync. @Optional() and appended last so
+        // existing positional constructions keep working.
+        @Optional() private readonly siteContentRenderer?: SiteContentWebsiteRendererService,
     ) {}
 
     private async waitForTargetRepository(
@@ -253,6 +258,9 @@ export class WebsiteGeneratorService {
             await this.syncAllBranchesFromTemplate(work, user, true);
             throwIfGenerationCancelled(options.signal);
             await this.ensureTemplateDefaultBranch(work, workOwner.id);
+            // The sync just reset the website to its template: put a content
+            // kind's generated content back (a no-op for directory Works).
+            await this.siteContentRenderer?.render(work, user, { signal: options.signal });
         } finally {
             if (path) {
                 await fs.rm(path, { recursive: true, force: true });
