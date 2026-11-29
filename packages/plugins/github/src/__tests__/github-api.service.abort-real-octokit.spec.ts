@@ -81,8 +81,11 @@ describe('a cancelled GitHub read stops at once (real Octokit)', () => {
 		expect(outcome).not.toBe('retried');
 		expect(outcome).not.toBe('resolved');
 		expect((outcome as Error).name).toBe('AbortError');
-		// One attempt in all: the abort was not handed to plugin-retry.
+		// One attempt in all: plugin-retry scheduled no retry.
 		expect(attempts).toBe(1);
+		// The server saw the one request. This alone would not catch a retry: a
+		// retry reuses the already-aborted signal, so its fetch fails before it
+		// reaches the server. `attempts` above is the guard.
 		expect(requests).toBe(1);
 	}, 10_000);
 });
