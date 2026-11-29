@@ -18,6 +18,8 @@ export default class EverPinlerPlugin implements IResearchProviderPlugin {
 		'list_briefs',
 		'get_dashboard',
 		'list_watchlist',
+		'prepare_keyword_rank_watch',
+		'save_keyword_rank_watch',
 		'list_actions',
 		'list_audit_history',
 		'compare_audit_findings',
