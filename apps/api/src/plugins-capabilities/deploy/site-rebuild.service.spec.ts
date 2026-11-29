@@ -346,17 +346,29 @@ describe('SiteRebuildService', () => {
         expect(deployService.deploy).not.toHaveBeenCalled();
     });
 
-    it('settles a never-deployed site the same way, and still asks for its next data commit', async () => {
-        const { service, deploymentRepository, workRepository, store } = build();
+    it('does not settle a never-deployed site (its first deploy may be building from older data)', async () => {
+        const { service, deploymentRepository, workRepository, cache } = build();
         deploymentRepository.findLatestReadyForWorks.mockResolvedValue(new Map());
 
         await service.onDataRepositoryChanged({ workId: 'work-1', headSha: DATA_SHA } as any);
         await service.onDataRepositoryChanged({ workId: 'work-1', headSha: DATA_SHA } as any);
-        expect(workRepository.findById).toHaveBeenCalledTimes(1);
-        expect(store.get('site-rebuild:data-sha:work-1')).toBe(DATA_SHA);
 
-        await service.onDataRepositoryChanged({ workId: 'work-1', headSha: 'c'.repeat(40) } as any);
         expect(workRepository.findById).toHaveBeenCalledTimes(2);
+        expect(cache.set).not.toHaveBeenCalled();
+    });
+
+    it('does not settle a provider switch either', async () => {
+        const { service, deployService, cache } = build();
+        deployService.describeDeploy.mockResolvedValue({
+            pluginId: 'cloudflare',
+            prebuiltImage: false,
+        });
+
+        await expect(service.requestRebuild('work-1', 'data-change', DATA_SHA)).resolves.toEqual({
+            status: 'skipped',
+            reason: 'provider-changed',
+        });
+        expect(cache.set).not.toHaveBeenCalled();
     });
 
     it('records nothing for a skip when the data commit is not known (a generation)', async () => {

@@ -193,12 +193,16 @@ export class SiteRebuildService {
         );
         const lastLive = live.get(work.id);
         if (!lastLive) {
-            return this.skipCommit(work.id, headSha, 'never-deployed');
+            // Not recorded: a first deploy may be building right now from
+            // older data, and this commit must still be built after it.
+            return { status: 'skipped', reason: 'never-deployed' };
         }
         const ownerId = work.user?.id ?? work.userId;
         const next = await this.deployService.describeDeploy(work.id, ownerId);
         if (lastLive.provider && lastLive.provider !== next.pluginId) {
-            return this.skipCommit(work.id, headSha, 'provider-changed');
+            // Not recorded either: the first deploy on the new provider may be
+            // building right now from older data.
+            return { status: 'skipped', reason: 'provider-changed' };
         }
         if (next.prebuiltImage) {
             this.logger.warn(
@@ -219,10 +223,11 @@ export class SiteRebuildService {
     }
 
     /**
-     * Skip this data commit for good when its HEAD is known: the member's
-     * next deploy builds the data as it is then, so nothing is lost, and the
-     * data sync's repeat announcements (a landing page's, on every poll) stop
-     * at the first cache read instead of reading settings again each time.
+     * Skip this data commit for good when its HEAD is known (a managed site,
+     * which this service never redeploys): the data sync's repeat
+     * announcements (a landing page's, on every poll) then stop at the first
+     * cache read instead of reading the deploy settings, and warning, each
+     * time. The member's next deploy builds the data as it is then.
      */
     private async skipCommit(
         workId: string,
