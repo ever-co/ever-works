@@ -7,8 +7,7 @@ import type { ProvidersDto } from '@ever-works/contracts/api';
 import { Work, type RepositoryTarget } from '@src/entities/work.entity';
 import type { DataRepository } from '@src/generators/data-generator/data-repository';
 import { WorksConfigService, type ResolvedWorksConfig } from './works-config.service';
-import { resolveImportedWorkKind } from '../imported-work-kind';
-import { copyWorksConfigSpec } from '../works-config-spec';
+import { hasWorksConfigSpec, importedSpecForWork } from '../works-config-spec';
 import { WorksYamlRefusedError } from '../works-yaml';
 
 const WORKS_CONFIG_FILEPATH = '.works/works.yml';
@@ -170,7 +169,7 @@ export class WorksConfigWriterService {
         // carried into a data repository whose own file has none, so the
         // setting holds on every later run and not only on the import run. A
         // `spec` already in the file stays as the member wrote it.
-        if (baseRaw.spec === undefined || baseRaw.spec === null) {
+        if (!hasWorksConfigSpec(baseRaw)) {
             const importedSpec = this.resolveImportedSpec(imported, options.work);
             if (importedSpec) {
                 config.spec = importedSpec;
@@ -182,49 +181,20 @@ export class WorksConfigWriterService {
 
     /**
      * The imported `spec` to write into the data repository, or `undefined`
-     * to write none.
-     *
-     * Carried only for the kind it was written for, and only when that is the
-     * Work's kind: its own `kind:`, else the imported file's root `kind:` (a
-     * `spec` need not repeat it). A `spec` that names another kind, or none,
-     * is dropped rather than relabelled, since its keys mean something only
-     * for its own kind (a Repository Work's `tasks.checks` must never become
-     * a blog's settings). It is written with its `kind:` set to the Work's,
-     * so the file says which kind it is for even when the source left it to
-     * the root. A Work of a kind an import does not create (`default`, `repo`,
-     * …) gets none.
-     *
-     * The copy is a plain tree (see `copyWorksConfigSpec`): no prototype keys,
-     * never a `spec` that refers to itself or is larger than a real one.
+     * to write none: `importedSpecForWork` (the rule a run follows too), with
+     * a warning naming why a `spec` that is there is not carried.
      */
     private resolveImportedSpec(
         imported: ResolvedWorksConfig | null | undefined,
         work: Work,
     ): Record<string, unknown> | undefined {
-        if (imported?.spec === undefined || imported.spec === null) {
-            return undefined;
-        }
-        const workKind = resolveImportedWorkKind(work.kind);
-        if (!workKind) {
-            return undefined;
-        }
-        const copied = copyWorksConfigSpec(imported.spec);
-        if (!copied.spec) {
+        const carried = importedSpecForWork(imported, work.kind);
+        if (carried.problem) {
             this.logger.warn(
-                `The imported .works/works.yml spec of "${work.name}" is not carried: ${copied.problem}.`,
+                `The imported .works/works.yml spec of "${work.name}" is not carried: ${carried.problem}.`,
             );
-            return undefined;
         }
-        const { kind: ownKind, ...settings } = copied.spec;
-        const declaredKind = ownKind === undefined || ownKind === null ? imported.kind : ownKind;
-        if (resolveImportedWorkKind(declaredKind) !== workKind) {
-            this.logger.warn(
-                `The imported .works/works.yml spec of "${work.name}" is not carried: it is written for ` +
-                    `kind ${String(JSON.stringify(declaredKind ?? null)).slice(0, 64)}, and the Work is a ${workKind}.`,
-            );
-            return undefined;
-        }
-        return { kind: workKind, ...settings };
+        return carried.spec;
     }
 
     /**

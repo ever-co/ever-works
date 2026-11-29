@@ -729,6 +729,44 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
         });
     });
 
+    it('blog: a re-sync whose source asks for another posts_per_run writes the stored count, as later runs do', async () => {
+        const work = workOf('blog');
+        const worksYmlPath = path.join(dataDir, '.works', 'works.yml');
+        const sourceFile = (postsPerRun: number) =>
+            ({
+                kind: 'blog',
+                spec: { kind: 'blog', generation: { posts_per_run: postsPerRun } },
+            }) as unknown as Parameters<DataGeneratorService['initialize']>[3]['worksConfig'];
+        // What `ImportExecutorService.importFromWorksConfig` hands the generator:
+        // no generation method, on the import and on every re-sync.
+        const worksConfigImport = {
+            name: 'Kiln & Co',
+            prompt: firstRun.prompt,
+            pluginConfig: { generate_category_icons: false },
+        } as Parameters<DataGeneratorService['initialize']>[2];
+        const postsOfRun = () =>
+            model.askJson.mock.calls
+                .map(([prompt]) => /Plan (\d+) new posts/.exec(String(prompt))?.[1])
+                .find(Boolean);
+        const storedSpec = async () => yaml.parse(await readFile(worksYmlPath, 'utf-8')).spec;
+
+        // The import: the source file seeds the new data repository.
+        await generator.initialize(work, user, worksConfigImport, { worksConfig: sourceFile(2) });
+        expect(postsOfRun()).toBe('2');
+        expect(await storedSpec()).toMatchObject({ generation: { posts_per_run: 2 } });
+
+        // A re-sync from a source that now asks for 4: the stored spec stays and is followed.
+        model.askJson.mockClear();
+        await generator.initialize(work, user, worksConfigImport, { worksConfig: sourceFile(4) });
+        expect(postsOfRun()).toBe('2');
+        expect(await storedSpec()).toMatchObject({ generation: { posts_per_run: 2 } });
+
+        // A scheduled run after it: the same count.
+        model.askJson.mockClear();
+        await generator.initialize(work, user, updateRun);
+        expect(postsOfRun()).toBe('2');
+    });
+
     it('store: the pipeline gets the product brief, products carry a price, labels say Products', async () => {
         await generator.initialize(workOf('store'), user, firstRun);
 
