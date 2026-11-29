@@ -237,7 +237,7 @@ const KIND_CASES: KindCase[] = [
 ];
 
 const PLAN_TITLES = [
-    'Getting started',
+    'First steps',
     'Choosing clay',
     'Glazing basics',
     'Firing schedules',
@@ -254,10 +254,14 @@ const PLAN_TITLES = [
  * records every prompt, so a test can tell which kind's prompts ran.
  */
 function modelDouble() {
+    // Each copy call names a new version, so a later run that rewrote the copy
+    // shows in `site.yml` (the first copy is "Kiln & Co", a rewrite "Kiln & Co 2").
+    let copyCalls = 0;
+    const copyName = () => (++copyCalls === 1 ? 'Kiln & Co' : `Kiln & Co ${copyCalls}`);
     const askJson = jest.fn(async (prompt: string, schema: unknown) => {
-        if (schema === siteCopySchema) return { result: blogSiteCopy({ name: 'Kiln & Co' }) };
+        if (schema === siteCopySchema) return { result: blogSiteCopy({ name: copyName() }) };
         if (schema === knowledgeBaseCopySchema) {
-            const { testimonials: _t, plans: _p, ...copy } = blogSiteCopy({ name: 'Kiln & Co' });
+            const { testimonials: _t, plans: _p, ...copy } = blogSiteCopy({ name: copyName() });
             return { result: copy };
         }
         if (schema === entryPlanSchema) {
@@ -367,7 +371,8 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
         };
         model = modelDouble();
         pipelineOrchestrator = {
-            // A later run finds one more item besides the ones it already had.
+            // A later run answers only the one item it found new, so the
+            // existing items on disk must survive on their own.
             execute: jest.fn(
                 async (
                     _work: unknown,
@@ -376,10 +381,10 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
                 ): Promise<PipelineResult> => ({
                     success: true,
                     outputs: {
-                        items: [
-                            ...PIPELINE_ITEMS.map((item) => ({ ...item })),
-                            ...(existing.items.length > 0 ? [{ ...PIPELINE_UPDATE_ITEM }] : []),
-                        ],
+                        items:
+                            existing.items.length > 0
+                                ? [{ ...PIPELINE_UPDATE_ITEM }]
+                                : PIPELINE_ITEMS.map((item) => ({ ...item })),
                         categories: [
                             { id: 'mugs', name: 'Mugs' },
                             { id: 'bowls', name: 'Bowls' },
@@ -601,8 +606,12 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
         },
     );
 
-    /** A later run of the same Work: what a scheduled update or a manual "Generate" does. */
-    const updateRun = { ...firstRun, generation_method: GenerationMethod.CREATE_UPDATE };
+    /**
+     * A later run of the same Work (a scheduled update or a manual "Generate"):
+     * the same create-update request as the first run; the data repository the
+     * first run left on disk is what makes it an update.
+     */
+    const updateRun = firstRun;
 
     it.each(KIND_CASES)(
         '$kind: a later run re-runs its own generation and adds $updateItems',
@@ -644,6 +653,7 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
                 expect(prompts).toHaveLength(1);
                 expect(prompts[0].startsWith(expected.copyPrompt!)).toBe(true);
                 expect(result.siteContentWritten).toBe(true);
+                expect(await readSiteYml()).toMatchObject({ name: 'Kiln & Co 2' });
             } else {
                 // Entries are added after a plan that lists the existing ones; the
                 // stored copy is left alone (no copy prompt, `site.yml` unchanged).
@@ -656,6 +666,7 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
                     expect(prompts[0]).toContain(`- ${String(item.yml.name)}\n`);
                 }
                 expect(await readSiteYml()).toEqual(siteAfterFirstRun);
+                expect(siteAfterFirstRun).toMatchObject({ name: 'Kiln & Co' });
             }
 
             if (!expected.website) return;
