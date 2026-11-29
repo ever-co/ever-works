@@ -20,6 +20,12 @@ export enum DeploymentEnvironment {
 export enum DeploymentTriggerSource {
     MANUAL = 'manual',
     SCHEDULED = 'scheduled',
+    /**
+     * The platform redeployed a site that builds from its data repository
+     * because the data changed (`SiteRebuildService`). The column is a
+     * varchar(20), so a new value needs no migration.
+     */
+    DATA_CHANGE = 'data-change',
 }
 
 /**
