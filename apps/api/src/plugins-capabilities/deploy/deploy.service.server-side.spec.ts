@@ -795,4 +795,37 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
         );
         expect(pushedNames).toContain('K8S_TOKEN');
     });
+
+    describe('appliesPrebuiltImage (resolved as deploy() resolves it, with no side effect)', () => {
+        it.each([
+            ['the managed shared tier', 'k8s', { clusterSource: 'k8s-works-shared' }, true],
+            ['custom-kubeconfig', 'k8s', { clusterSource: 'custom-kubeconfig' }, false],
+        ])('%s → %s', async (_name, deployProvider, settings, expected) => {
+            const plugin = managedPlugin();
+            const { service, githubPlugin, deploymentRepository } = buildService({
+                plugin,
+                deployProvider,
+                settings,
+            });
+
+            await expect(service.appliesPrebuiltImage('work-1', 'user-1')).resolves.toBe(expected);
+
+            expect(plugin.deploy).not.toHaveBeenCalled();
+            expect(githubPlugin.setActionSecret).not.toHaveBeenCalled();
+            expect(githubPlugin.setActionVariable).not.toHaveBeenCalled();
+            expect(githubPlugin.enableDeploymentWorkflows).not.toHaveBeenCalled();
+            expect(githubPlugin.dispatchWorkflow).not.toHaveBeenCalled();
+            expect(deploymentRepository.create).not.toHaveBeenCalled();
+        });
+
+        it('a workflow-built provider (Vercel) → false', async () => {
+            const { service } = buildService({
+                plugin: { id: 'vercel', getWorkflowFilenames: () => ['deploy_vercel.yaml'] },
+                deployProvider: 'vercel',
+                token: 'vercel-token',
+            });
+
+            await expect(service.appliesPrebuiltImage('work-1', 'user-1')).resolves.toBe(false);
+        });
+    });
 });

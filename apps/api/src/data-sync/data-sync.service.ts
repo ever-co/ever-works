@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CacheEntry } from '@ever-works/agent/entities';
@@ -28,6 +29,7 @@ import type {
     SyncReason,
     SyncSource,
 } from './data-sync.types';
+import { DataRepositoryChangedEvent } from './data-repository-changed.event';
 
 /**
  * Owns the per-Work sync run lifecycle for EW-628 (data-repo instant-sync).
@@ -94,6 +96,10 @@ export class DataSyncService {
         // When PostHog isn't configured at runtime, `trackEvent` becomes
         // a no-op upstream, so the absent-binding path is also safe.
         @Optional() private readonly analyticsService?: AnalyticsService,
+        // Tells sites that BUILD from their data repository that it moved
+        // (`SiteRebuildService`). Optional so specs that build the service
+        // without an emitter keep working; absent, nothing is announced.
+        @Optional() private readonly eventEmitter?: EventEmitter2,
     ) {}
 
     /**
@@ -229,6 +235,13 @@ export class DataSyncService {
         const startedAt = Date.now();
         try {
             const headSha = await this.readDataRepoHead(work);
+            // The data moved since the last sync (a data pull request merged, the
+            // member committed, a generation pushed): announce it whatever the
+            // markdown render below does, so a site that builds from the data
+            // repository can be rebuilt.
+            if (headSha && headSha !== work.lastSyncedDataRepoSha) {
+                this.announceDataRepositoryChanged(work.id, headSha);
+            }
             // A poll whose data-repo HEAD has not moved since the last sync
             // has nothing to render (spec §5.2): skip the clone, render and
             // push. Manual and webhook syncs always render — a manual sync is
@@ -329,6 +342,20 @@ export class DataSyncService {
                 `Could not read the data-repo HEAD of work=${work.id}; rendering without the pre-check: ${extractErrorMessage(err)}`,
             );
             return undefined;
+        }
+    }
+
+    /** Never throws: a listener's failure must not fail the sync. */
+    private announceDataRepositoryChanged(workId: string, headSha: string): void {
+        try {
+            this.eventEmitter?.emit(
+                DataRepositoryChangedEvent.EVENT_NAME,
+                new DataRepositoryChangedEvent(workId, headSha),
+            );
+        } catch (err) {
+            this.logger.warn(
+                `Failed to announce the data-repository change of work=${workId}: ${extractErrorMessage(err)}`,
+            );
         }
     }
 

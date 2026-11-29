@@ -545,6 +545,34 @@ export class DeployService {
     }
 
     /**
+     * Whether a deploy of this Work applies an image that is already built
+     * (the server-side path of the managed tiers) instead of running the
+     * website repository's deploy workflow, which builds the site. Resolved
+     * as {@link deploy} resolves it (provider, plugin, settings, cluster
+     * source), with no side effect: nothing is pushed, enabled or dispatched.
+     * A Work whose deploy context is refused throws, as its deploy would.
+     */
+    async appliesPrebuiltImage(workId: string, userId: string): Promise<boolean> {
+        const { plugin, token, work, settings, settingSources } =
+            await this.deployFacade.getPluginAndTokenAndSettings({ userId, workId });
+        const context = this.resolveDeploymentContext(
+            work,
+            plugin.id,
+            work.getRepoOwner('website'),
+            settings ?? {},
+            token,
+            work.user as User,
+            settingSources,
+        );
+        return this.isServerSideManagedDeploy(
+            work.deployProvider,
+            plugin,
+            context.settings,
+            context.token,
+        );
+    }
+
+    /**
      * Batch deploy multiple works
      */
     async deployBatch(

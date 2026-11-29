@@ -31,6 +31,7 @@ jest.mock('@ever-works/agent/config', () => ({
 
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { ActivityActionType, CacheEntry, GenerateStatusType } from '@ever-works/agent/entities';
 import { CACHE_MANAGER, DistributedTaskLockService } from '@ever-works/agent/cache';
@@ -39,6 +40,7 @@ import { WorkRepository } from '@ever-works/agent/database';
 import { MarkdownGeneratorService } from '@ever-works/agent/generators';
 import { AnalyticsService } from '@ever-works/monitoring';
 import { DataSyncService } from './data-sync.service';
+import { DataRepositoryChangedEvent } from './data-repository-changed.event';
 import type { SyncSource } from './data-sync.types';
 
 /**
@@ -63,6 +65,7 @@ describe('DataSyncService (EW-628)', () => {
     let workRepository: { findById: jest.Mock; update: jest.Mock };
     let markdownGenerator: { syncFromDataRepo: jest.Mock; readDataRepoHeadSha: jest.Mock };
     let analyticsService: { track: jest.Mock };
+    let eventEmitter: { emit: jest.Mock };
 
     /**
      * Resolve `runExclusive` for the acquired path: invoke the callback,
@@ -98,6 +101,7 @@ describe('DataSyncService (EW-628)', () => {
             readDataRepoHeadSha: jest.fn().mockResolvedValue(undefined),
         };
         analyticsService = { track: jest.fn() };
+        eventEmitter = { emit: jest.fn() };
 
         const module: TestingModule = await Test.createTestingModule({
             providers: [
@@ -109,6 +113,7 @@ describe('DataSyncService (EW-628)', () => {
                 { provide: WorkRepository, useValue: workRepository },
                 { provide: MarkdownGeneratorService, useValue: markdownGenerator },
                 { provide: AnalyticsService, useValue: analyticsService },
+                { provide: EventEmitter2, useValue: eventEmitter },
             ],
         }).compile();
 
@@ -694,6 +699,105 @@ describe('DataSyncService (EW-628)', () => {
                     );
                 },
             );
+
+            describe('announces a moved data repository (sites that build from it)', () => {
+                const announced = () =>
+                    eventEmitter.emit.mock.calls.filter(
+                        ([name]) => name === DataRepositoryChangedEvent.EVENT_NAME,
+                    );
+
+                it.each<SyncSource>(['poll', 'webhook', 'manual'])(
+                    'HEAD moved (%s): announced with the Work and the new HEAD, and the render runs',
+                    async (source) => {
+                        cacheManager.get.mockResolvedValue(null);
+                        workRepository.findById.mockResolvedValue(syncedWork('work-moved'));
+                        markdownGenerator.readDataRepoHeadSha.mockResolvedValue('sha-new');
+                        markdownGenerator.syncFromDataRepo.mockResolvedValue(renderStats);
+
+                        await expect(
+                            service.runDataSync('work-moved', source),
+                        ).resolves.toMatchObject({
+                            status: 'success',
+                        });
+
+                        expect(announced()).toEqual([
+                            [
+                                DataRepositoryChangedEvent.EVENT_NAME,
+                                new DataRepositoryChangedEvent('work-moved', 'sha-new'),
+                            ],
+                        ]);
+                    },
+                );
+
+                it('first sync (no SHA recorded yet): announced', async () => {
+                    cacheManager.get.mockResolvedValue(null);
+                    workRepository.findById.mockResolvedValue(syncedWork('work-first', null));
+                    markdownGenerator.readDataRepoHeadSha.mockResolvedValue('sha-first');
+                    markdownGenerator.syncFromDataRepo.mockResolvedValue(renderStats);
+
+                    await service.runDataSync('work-first', 'poll');
+
+                    expect(announced()).toHaveLength(1);
+                });
+
+                it('a landing page (no data/ folder, the render skips) is announced too', async () => {
+                    cacheManager.get.mockResolvedValue(null);
+                    workRepository.findById.mockResolvedValue(syncedWork('work-landing'));
+                    markdownGenerator.readDataRepoHeadSha.mockResolvedValue('sha-new');
+                    markdownGenerator.syncFromDataRepo.mockResolvedValue({ skipped: true });
+
+                    await expect(service.runDataSync('work-landing', 'webhook')).resolves.toEqual({
+                        status: 'skipped',
+                        reason: 'data-repo-empty',
+                    });
+                    expect(announced()).toHaveLength(1);
+                });
+
+                it.each<SyncSource>(['poll', 'webhook'])(
+                    'HEAD unchanged (%s): not announced',
+                    async (source) => {
+                        cacheManager.get.mockResolvedValue(null);
+                        workRepository.findById.mockResolvedValue(syncedWork('work-same'));
+                        markdownGenerator.readDataRepoHeadSha.mockResolvedValue('sha-synced');
+                        markdownGenerator.syncFromDataRepo.mockResolvedValue(renderStats);
+
+                        await service.runDataSync('work-same', source);
+
+                        expect(announced()).toEqual([]);
+                    },
+                );
+
+                it('HEAD unknown (read failed): not announced, the render runs as before', async () => {
+                    cacheManager.get.mockResolvedValue(null);
+                    workRepository.findById.mockResolvedValue(syncedWork('work-flaky'));
+                    markdownGenerator.readDataRepoHeadSha.mockRejectedValue(new Error('502'));
+                    markdownGenerator.syncFromDataRepo.mockResolvedValue(renderStats);
+
+                    await expect(service.runDataSync('work-flaky', 'poll')).resolves.toMatchObject({
+                        status: 'success',
+                    });
+                    expect(announced()).toEqual([]);
+                });
+
+                it('a listener that throws does not fail the sync', async () => {
+                    cacheManager.get.mockResolvedValue(null);
+                    workRepository.findById.mockResolvedValue(syncedWork('work-moved'));
+                    markdownGenerator.readDataRepoHeadSha.mockResolvedValue('sha-new');
+                    markdownGenerator.syncFromDataRepo.mockResolvedValue(renderStats);
+                    eventEmitter.emit.mockImplementation(() => {
+                        throw new Error('listener blew up');
+                    });
+                    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+
+                    await expect(service.runDataSync('work-moved', 'poll')).resolves.toMatchObject({
+                        status: 'success',
+                    });
+                    expect(warn).toHaveBeenCalledWith(
+                        expect.stringContaining('Failed to announce the data-repository change'),
+                    );
+                    warn.mockRestore();
+                });
+            });
 
             it('runs after the pipeline-running gate: a generating Work is not even read', async () => {
                 cacheManager.get.mockResolvedValue(null);

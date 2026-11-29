@@ -1,0 +1,359 @@
+jest.mock('@ever-works/agent/cache', () => ({
+    CACHE_MANAGER: 'CACHE_MANAGER',
+    DistributedTaskLockService: class {},
+}));
+jest.mock('@ever-works/agent/database', () => ({
+    WorkRepository: class {},
+    WorkDeploymentRepository: class {},
+}));
+jest.mock('@ever-works/agent/entities', () => ({
+    DeploymentEnvironment: { PRODUCTION: 'production', PREVIEW: 'preview' },
+    DeploymentTriggerSource: {
+        MANUAL: 'manual',
+        SCHEDULED: 'scheduled',
+        DATA_CHANGE: 'data-change',
+    },
+    GenerateStatusType: { GENERATED: 'generated', GENERATING: 'generating', ERROR: 'error' },
+}));
+jest.mock('@ever-works/agent/events', () => ({
+    WorkGenerationCompletedEvent: class {
+        static EVENT_NAME = 'work.generation.completed';
+    },
+}));
+jest.mock('@ever-works/agent/facades', () => ({ GitFacadeService: class {} }));
+jest.mock('@ever-works/agent/generators', () => {
+    const profiles: Record<string, string> = {
+        blog: 'blog',
+        website: 'website',
+        'knowledge-base': 'knowledge-base',
+        'landing-page': 'landing-page',
+        landing: 'landing-page',
+        store: 'store',
+    };
+    return {
+        WebsiteTemplateResolverService: class {},
+        resolveGenerationProfile: (kind?: string) => profiles[kind ?? ''] ?? 'directory',
+        isSiteContentProfile: (p: string) =>
+            ['blog', 'website', 'knowledge-base', 'landing-page'].includes(p),
+        isWebTemplate: (t?: { id?: string; repo?: string }) =>
+            t?.id === 'web' || t?.repo === 'web-template',
+    };
+});
+jest.mock('./deploy.service', () => ({ DeployService: class {} }));
+jest.mock('./tasks/deployment-verifier.service', () => ({ DeploymentVerifierService: class {} }));
+
+import { Logger } from '@nestjs/common';
+import { SiteRebuildService, SITE_REBUILD_ENV } from './site-rebuild.service';
+
+const WEB = { id: 'web', owner: 'ever-works', repo: 'web-template', branch: 'main' };
+const DATA_SHA = 'a'.repeat(40);
+
+describe('SiteRebuildService', () => {
+    const build = (overrides: { kind?: string; status?: string } = {}) => {
+        const work = {
+            id: 'work-1',
+            kind: overrides.kind ?? 'blog',
+            userId: 'owner-1',
+            user: { id: 'owner-1' },
+            gitProvider: 'github',
+            generateStatus: { status: overrides.status ?? 'generated' },
+            getRepoOwner: (role?: string) => (role === 'data' ? 'ever-works' : 'ever-works'),
+            getDataRepo: () => 'rooted-data',
+            getWebsiteRepo: () => 'rooted-website',
+        };
+        const workRepository = { findById: jest.fn().mockResolvedValue(work) };
+        const deploymentRepository = {
+            findLatestReadyForWorks: jest
+                .fn()
+                .mockResolvedValue(new Map([['work-1', { id: 'ready-1', state: 'READY' }]])),
+        };
+        const websiteTemplateResolver = { resolveForWork: jest.fn().mockResolvedValue(WEB) };
+        const gitFacade = {
+            getRepository: jest.fn().mockResolvedValue({ defaultBranch: 'main' }),
+            getLatestCommit: jest.fn(
+                async (
+                    _owner: string,
+                    repo: string,
+                ): Promise<{ sha: string; date: string } | null> =>
+                    repo === 'rooted-data'
+                        ? { sha: DATA_SHA, date: '2026-11-29T15:00:00Z' }
+                        : { sha: 'b'.repeat(40), date: '2026-11-28T09:00:00Z' },
+            ),
+        };
+        const deployService = {
+            appliesPrebuiltImage: jest.fn().mockResolvedValue(false),
+            deploy: jest.fn().mockResolvedValue({ dispatched: true, deploymentId: 'deployment-2' }),
+        };
+        const deploymentVerifier = { startVerification: jest.fn().mockResolvedValue(undefined) };
+        const taskLockService = {
+            runExclusive: jest.fn(
+                async (
+                    _key: string,
+                    fn: () => Promise<unknown>,
+                ): Promise<{ acquired: boolean; result?: unknown }> => ({
+                    acquired: true,
+                    result: await fn(),
+                }),
+            ),
+        };
+        const store = new Map<string, string>();
+        const cache = {
+            get: jest.fn(async (key: string) => store.get(key)),
+            set: jest.fn(async (key: string, value: string) => void store.set(key, value)),
+        };
+        const service = new SiteRebuildService(
+            workRepository as any,
+            deploymentRepository as any,
+            websiteTemplateResolver as any,
+            gitFacade as any,
+            deployService as any,
+            deploymentVerifier as any,
+            taskLockService as any,
+            cache as any,
+        );
+        return {
+            service,
+            work,
+            workRepository,
+            deploymentRepository,
+            websiteTemplateResolver,
+            gitFacade,
+            deployService,
+            deploymentVerifier,
+            taskLockService,
+            cache,
+            store,
+        };
+    };
+
+    afterEach(() => {
+        delete process.env[SITE_REBUILD_ENV];
+        jest.restoreAllMocks();
+    });
+
+    it.each(['blog', 'website', 'knowledge-base', 'landing-page'])(
+        'redeploys a live %s site on the web template after its data repository moved',
+        async (kind) => {
+            const { service, deployService, deploymentVerifier, work } = build({ kind });
+
+            await expect(service.requestRebuild('work-1', 'data-change')).resolves.toEqual({
+                status: 'requested',
+                dataSha: DATA_SHA,
+                deploymentId: 'deployment-2',
+                dispatched: true,
+            });
+            expect(deployService.deploy).toHaveBeenCalledWith('work-1', 'owner-1', {
+                triggerSource: 'data-change',
+            });
+            // Followed to READY / ERROR like a Deploy-button deploy.
+            expect(deploymentVerifier.startVerification).toHaveBeenCalledWith(
+                work,
+                'owner-1',
+                undefined,
+                'deployment-2',
+            );
+        },
+    );
+
+    it('redeploys after a finished generation too', async () => {
+        const { service, deployService } = build();
+
+        await expect(
+            service.onGenerationCompleted({ work: { id: 'work-1' } } as any),
+        ).resolves.toBe(undefined);
+        expect(deployService.deploy).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers the data-sync event with the same request', async () => {
+        const { service, deployService } = build();
+
+        await service.onDataRepositoryChanged({ workId: 'work-1', headSha: DATA_SHA } as any);
+
+        expect(deployService.deploy).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks once per data commit: the generation and the data sync that follows it do not both deploy', async () => {
+        const { service, deployService } = build();
+
+        await service.requestRebuild('work-1', 'generation');
+        const second = await service.requestRebuild('work-1', 'data-change');
+
+        expect(second).toEqual({ status: 'skipped', reason: 'already-requested' });
+        expect(deployService.deploy).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks again for the next data commit', async () => {
+        const { service, deployService, gitFacade } = build();
+        await service.requestRebuild('work-1', 'data-change');
+        gitFacade.getLatestCommit.mockImplementation(async (_owner: string, repo: string) =>
+            repo === 'rooted-data'
+                ? { sha: 'c'.repeat(40), date: '2026-11-29T16:00:00Z' }
+                : { sha: 'b'.repeat(40), date: '2026-11-28T09:00:00Z' },
+        );
+
+        await service.requestRebuild('work-1', 'data-change');
+
+        expect(deployService.deploy).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves it to the website push when the website changed after the data (the renderer pushed)', async () => {
+        const { service, deployService, gitFacade, store } = build();
+        gitFacade.getLatestCommit.mockImplementation(async (_owner: string, repo: string) =>
+            repo === 'rooted-data'
+                ? { sha: DATA_SHA, date: '2026-11-29T15:00:00Z' }
+                : { sha: 'b'.repeat(40), date: '2026-11-29T15:02:00Z' },
+        );
+
+        await expect(service.requestRebuild('work-1', 'generation')).resolves.toEqual({
+            status: 'skipped',
+            reason: 'website-newer',
+        });
+        expect(deployService.deploy).not.toHaveBeenCalled();
+        // Recorded: the data sync that follows is a no-op too.
+        expect(store.get('site-rebuild:data-sha:work-1')).toBe(DATA_SHA);
+    });
+
+    it.each([
+        ['a directory', { kind: 'directory' }, 'not-a-content-kind'],
+        ['a store', { kind: 'store' }, 'not-a-content-kind'],
+        ['an App Work', { kind: 'app' }, 'not-a-content-kind'],
+    ])('does nothing for %s', async (_name, overrides, reason) => {
+        const { service, deployService, gitFacade } = build(overrides);
+
+        await expect(service.requestRebuild('work-1', 'data-change')).resolves.toEqual({
+            status: 'skipped',
+            reason,
+        });
+        expect(deployService.deploy).not.toHaveBeenCalled();
+        expect(gitFacade.getLatestCommit).not.toHaveBeenCalled();
+    });
+
+    it('does nothing for a content kind on another template (classic reads its data at run time)', async () => {
+        const { service, deployService, websiteTemplateResolver } = build();
+        websiteTemplateResolver.resolveForWork.mockResolvedValue({
+            id: 'classic',
+            repo: 'directory-web-template',
+            branch: 'main',
+        });
+
+        await expect(service.requestRebuild('work-1', 'data-change')).resolves.toEqual({
+            status: 'skipped',
+            reason: 'not-web-template',
+        });
+        expect(deployService.deploy).not.toHaveBeenCalled();
+    });
+
+    it.each(['error', 'cancelled', 'generating'])(
+        'does nothing after a generation that ended %s',
+        async (status) => {
+            const { service, deployService } = build({ status });
+
+            await expect(service.requestRebuild('work-1', 'generation')).resolves.toEqual({
+                status: 'skipped',
+                reason: 'generation-not-finished',
+            });
+            expect(deployService.deploy).not.toHaveBeenCalled();
+        },
+    );
+
+    it("never deploys a site that was never live (the first deploy is the member's)", async () => {
+        const { service, deployService, deploymentRepository } = build();
+        deploymentRepository.findLatestReadyForWorks.mockResolvedValue(new Map());
+
+        await expect(service.requestRebuild('work-1', 'data-change')).resolves.toEqual({
+            status: 'skipped',
+            reason: 'never-deployed',
+        });
+        expect(deploymentRepository.findLatestReadyForWorks).toHaveBeenCalledWith(
+            ['work-1'],
+            'production',
+        );
+        expect(deployService.deploy).not.toHaveBeenCalled();
+    });
+
+    it('does not redeploy a managed (prebuilt image) site, which a redeploy cannot rebuild', async () => {
+        const { service, deployService } = build();
+        deployService.appliesPrebuiltImage.mockResolvedValue(true);
+        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+
+        await expect(service.requestRebuild('work-1', 'data-change')).resolves.toEqual({
+            status: 'skipped',
+            reason: 'prebuilt-image',
+        });
+        expect(deployService.appliesPrebuiltImage).toHaveBeenCalledWith('work-1', 'owner-1');
+        expect(deployService.deploy).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('prebuilt image'));
+    });
+
+    it('skips when another request for the Work holds the lock', async () => {
+        const { service, deployService, taskLockService } = build();
+        taskLockService.runExclusive.mockResolvedValue({ acquired: false });
+
+        await expect(service.requestRebuild('work-1', 'data-change')).resolves.toEqual({
+            status: 'skipped',
+            reason: 'in-progress',
+        });
+        expect(deployService.deploy).not.toHaveBeenCalled();
+    });
+
+    it('skips a data repository with no commit to build', async () => {
+        const { service, deployService, gitFacade } = build();
+        gitFacade.getLatestCommit.mockResolvedValue(null);
+
+        await expect(service.requestRebuild('work-1', 'data-change')).resolves.toEqual({
+            status: 'skipped',
+            reason: 'no-data-commit',
+        });
+        expect(deployService.deploy).not.toHaveBeenCalled();
+    });
+
+    it('never throws: a failed deploy is logged, and that commit is not retried on every sync', async () => {
+        const { service, deployService, store } = build();
+        deployService.deploy.mockRejectedValue(new Error('Git provider token not available'));
+        const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+
+        await expect(service.requestRebuild('work-1', 'data-change')).resolves.toEqual({
+            status: 'skipped',
+            reason: 'failed',
+        });
+        expect(error).toHaveBeenCalledWith(
+            expect.stringContaining('Git provider token not available'),
+        );
+        expect(store.get('site-rebuild:data-sha:work-1')).toBe(DATA_SHA);
+        await service.requestRebuild('work-1', 'data-change');
+        expect(deployService.deploy).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not start verification when the dispatch failed', async () => {
+        const { service, deployService, deploymentVerifier } = build();
+        deployService.deploy.mockResolvedValue({ dispatched: false, deploymentId: 'deployment-3' });
+
+        await expect(service.requestRebuild('work-1', 'data-change')).resolves.toMatchObject({
+            status: 'requested',
+            dispatched: false,
+        });
+        expect(deploymentVerifier.startVerification).not.toHaveBeenCalled();
+    });
+
+    it('is off with SITE_REBUILD_ON_DATA_CHANGE=false', async () => {
+        process.env[SITE_REBUILD_ENV] = 'false';
+        const { service, deployService, workRepository } = build();
+
+        await expect(service.requestRebuild('work-1', 'data-change')).resolves.toEqual({
+            status: 'skipped',
+            reason: 'disabled',
+        });
+        expect(workRepository.findById).not.toHaveBeenCalled();
+        expect(deployService.deploy).not.toHaveBeenCalled();
+    });
+
+    it('skips a Work that no longer exists', async () => {
+        const { service, workRepository } = build();
+        workRepository.findById.mockResolvedValue(null);
+
+        await expect(service.requestRebuild('work-1', 'data-change')).resolves.toEqual({
+            status: 'skipped',
+            reason: 'work-not-found',
+        });
+    });
+});
