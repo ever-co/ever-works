@@ -1,3 +1,4 @@
+import { WORK_KINDS } from '@ever-works/contracts';
 import {
     appDelete,
     appLineage,
@@ -166,16 +167,52 @@ describe('apps mirror — what an operation carries', () => {
         const kindOf = (kind: string | null) => dataOf(appUpsert(fullWork({ kind }), LINK, 1, NOW));
         expect(kindOf('app')).toMatchObject({ kind: 'app' });
         expect(kindOf('app')).not.toHaveProperty('work_kind');
-        expect(kindOf('landing-page')).toMatchObject({ kind: 'work', work_kind: 'website' });
+        expect(kindOf('landing-page')).toMatchObject({ kind: 'work', work_kind: 'landing_page' });
         expect(kindOf('awesome-repo')).toMatchObject({ kind: 'work', work_kind: 'awesome' });
+        expect(kindOf('knowledge-base')).toMatchObject({
+            kind: 'work',
+            work_kind: 'knowledge_base',
+        });
+        expect(kindOf('store')).toMatchObject({ kind: 'work', work_kind: 'store' });
+        expect(kindOf('repo')).toMatchObject({ kind: 'work', work_kind: 'repository' });
+        expect(kindOf('project')).toMatchObject({ kind: 'work', work_kind: 'project' });
         expect(kindOf('company')).toMatchObject({ kind: 'work', work_kind: 'company' });
         expect(kindOf('campaign')).toMatchObject({ kind: 'work', work_kind: 'campaign' });
         expect(kindOf(null)).toMatchObject({ kind: 'work', work_kind: 'default' });
         // A kind Ever Platform has no word for is sent without one.
-        expect(kindOf('repo')).toMatchObject({ kind: 'work' });
-        expect(kindOf('repo')).not.toHaveProperty('work_kind');
-        expect(kindOf('project')).not.toHaveProperty('work_kind');
+        expect(kindOf('constructor')).toMatchObject({ kind: 'work' });
         expect(kindOf('constructor')).not.toHaveProperty('work_kind');
+        expect(kindOf('some-future-kind')).not.toHaveProperty('work_kind');
+    });
+
+    it("every Work kind the product knows has a word in Ever Platform's vocabulary (or is an App)", () => {
+        // `p_registry.app.work_kind` (Ever Platform `crates/modules/registry/src/mirror/mapping.rs`):
+        // a word outside this list answers `schema_violation` for the whole operation.
+        const PLATFORM_WORDS = new Set([
+            'website',
+            'blog',
+            'directory',
+            'knowledge_base',
+            'awesome',
+            'company',
+            'store',
+            'campaign',
+            'default',
+            'repository',
+            'project',
+            'landing_page',
+        ]);
+        const unworded: string[] = [];
+        for (const kind of WORK_KINDS) {
+            const data = dataOf(appUpsert(fullWork({ kind }), LINK, 1, NOW));
+            if (kind === 'app') {
+                expect(data).not.toHaveProperty('work_kind');
+                continue;
+            }
+            if (!PLATFORM_WORDS.has(String(data.work_kind)))
+                unworded.push(`${kind} → ${String(data.work_kind)}`);
+        }
+        expect(unworded).toEqual([]);
     });
 
     it("every lifecycle status of a Work is told in Ever Platform's words; any other word is not sent", () => {

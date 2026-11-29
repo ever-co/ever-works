@@ -191,15 +191,22 @@ const DEPLOYMENT_STATUSES: Readonly<Record<string, string>> = {
 };
 
 /**
- * A Work's kind in Ever Platform's vocabulary. A kind it has no word for is
- * sent without one rather than under another kind's name.
+ * A Work's kind in Ever Platform's vocabulary (`p_registry.app.work_kind`,
+ * whose words are only ever added). A kind it has no word for is sent without
+ * one rather than under another kind's name. `knowledge_base` and `store` were
+ * in the first list; `landing_page`, `repository` and `project` joined it
+ * later for the Works kinds that were sent as `website` or without a kind.
  */
 const WORK_KINDS: Readonly<Record<string, string>> = {
     website: 'website',
-    'landing-page': 'website',
+    'landing-page': 'landing_page',
     blog: 'blog',
     directory: 'directory',
     'awesome-repo': 'awesome',
+    'knowledge-base': 'knowledge_base',
+    store: 'store',
+    repo: 'repository',
+    project: 'project',
     company: 'company',
     campaign: 'campaign',
     default: 'default',
