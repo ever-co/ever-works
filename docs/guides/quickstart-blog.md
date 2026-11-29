@@ -260,15 +260,14 @@ The blog kind is **partial**. Here is the exact line between what ships and what
 - The persisted `kind: "blog"` and its entry in the capability registry — the **Posts** label, taxonomy, deploy, knowledge base, and the metric tiles.
 - The `web` website template as the kind default, resolved at first website generation.
 - The `.works/works.yml` schema-v2 `spec` block for `blog`, validated strictly.
+- A blog writer of its own: each run writes the home-page copy (first run) and new posts (five on the first run, three on each later one), and the platform renders both into the `web` template. `spec.generation.posts_per_run` sets how many posts every run writes (1 to 12). See [Work Kinds](../features/work-kinds.md).
 - Everything generic: the items workbench, the Memory tab, tasks, pull requests, deploys, custom domains, schedules, budgets and Agents.
 
 **What does not exist yet:**
 
-- **There is no dedicated blog-post writer.** The pipeline a Blog Work runs is the same items pipeline every Work runs, and its writer (`DataRepository`) produces items, categories, tags, collections, references and comparisons. The **Posts** tab is that items surface with a different label.
-- **The `web` template's marketing copy comes from the template, not from your prompt.** No generator writes into the template's `site.config.ts`.
-- **The blog `spec` fields are stored, not yet consumed.** `spec.generation.topics_prompt`, `spec.generation.posts_per_run`, `spec.generation.cadence`, `spec.feed.enabled` and `spec.content_dir` are validated by `packages/agent/src/works-config/schema/works-config.schema.ts` and round-trip intact in your repository — `posts_per_run: "three"` is rejected as an error — but no runtime reads them to commission posts today.
+- **Most blog `spec` fields are stored, not yet consumed.** `spec.generation.topics_prompt`, `spec.generation.cadence`, `spec.feed.enabled` and `spec.content_dir` are validated by `packages/agent/src/works-config/schema/works-config.schema.ts` and round-trip intact in your repository, but no runtime reads them yet. `spec.generation.posts_per_run` is the one that is read (above); `posts_per_run: "three"` is rejected by `works validate` and ignored by a run.
 - **The blog blueprint is a placeholder.** In the Work Templates catalog the `blog` entry is non-selectable and hidden by the picker; Blog Works use the `web` Website Template instead. See [Work Blueprints](../features/work-blueprints.md).
-- **A scheduled cadence refreshes content; it does not publish on a calendar.** It re-runs the pipeline described above.
+- **A scheduled cadence refreshes content; it does not publish on a calendar.** It re-runs the blog's generation, which adds new posts.
 - **Adding a post by hand requires a Source URL**, because the Add Item form is the directory form.
 - **No CSV/Excel import or export of posts, no community-PR intake, no source validation, no comparisons** — all four are off for `blog` in the capability registry. The **Comparisons** sub-tab under Worker still renders for editors, because that sub-tab is gated on your role rather than on the kind; on a Blog Work it has nothing to generate.
 

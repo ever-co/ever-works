@@ -18,6 +18,7 @@ import {
     siteCopySchema,
 } from './site-content.schemas';
 import { SITE_CONTENT_OUTPUT_KEY, type SiteContent } from './site-content.types';
+import { MAX_ENTRIES_PER_RUN } from './entries-per-run';
 
 const work: WorkReference = {
     id: 'work-1',
@@ -182,6 +183,66 @@ describe('SiteContentGeneratorService (blog)', () => {
 
         expect(result.outputs.extra?.[SITE_CONTENT_OUTPUT_KEY]).toMatchObject({ kind: 'blog' });
         expect(result.outputs.items).toHaveLength(BLOG_UPDATE_RUN_POSTS);
+    });
+
+    it('writes the number of posts the run asks for (works.yml posts_per_run), first run or not', async () => {
+        const firstAi = aiDouble();
+        const first = await new SiteContentGeneratorService(firstAi).generate(
+            'blog',
+            work,
+            request,
+            empty,
+            { entriesPerRun: 2 },
+        );
+        expect(first.outputs.items.map((i) => i.slug)).toEqual(['soil-basics', 'herb-walls']);
+        expect(first.outputs.extra?.[SITE_CONTENT_OUTPUT_KEY]).toMatchObject({ kind: 'blog' });
+        // Site copy + plan + 2 posts, and the plan asks for 2.
+        expect(firstAi.askJson).toHaveBeenCalledTimes(4);
+        expect(firstAi.askJson.mock.calls[1][0]).toContain('Plan 2 new posts');
+
+        const updateAi = aiDouble();
+        const existing: ExistingItems = {
+            ...empty,
+            items: [
+                {
+                    name: 'Soil basics',
+                    slug: 'soil-basics',
+                    description: '',
+                    source_url: '',
+                    category: 'x',
+                    tags: [],
+                },
+            ],
+        };
+        const update = await new SiteContentGeneratorService(updateAi).generate(
+            'blog',
+            work,
+            request,
+            existing,
+            { entriesPerRun: 5 },
+        );
+        expect(update.outputs.items).toHaveLength(5);
+        expect(updateAi.askJson.mock.calls[0][0]).toContain('Plan 5 new posts');
+    });
+
+    it('caps the posts a run asks for, and ignores a count that is not a whole number', async () => {
+        const capped = aiDouble();
+        await new SiteContentGeneratorService(capped).generate('blog', work, request, empty, {
+            entriesPerRun: 500,
+        });
+        expect(capped.askJson.mock.calls[1][0]).toContain(`Plan ${MAX_ENTRIES_PER_RUN} new posts`);
+
+        for (const entriesPerRun of [0, -1, 2.5, Number.NaN]) {
+            const ai = aiDouble();
+            const result = await new SiteContentGeneratorService(ai).generate(
+                'blog',
+                work,
+                request,
+                empty,
+                { entriesPerRun },
+            );
+            expect(result.outputs.items).toHaveLength(BLOG_FIRST_RUN_POSTS);
+        }
     });
 
     it('gives non-Latin titles distinct, usable slugs', async () => {

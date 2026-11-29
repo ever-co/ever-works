@@ -17,6 +17,7 @@ import {
     throwIfGenerationCancelled,
 } from '../../utils/generation-cancellation.utils';
 import type { SiteContentProfile } from './generation-profile';
+import { MAX_ENTRIES_PER_RUN } from './entries-per-run';
 import {
     entryBodySchema,
     entryPlanSchema,
@@ -151,6 +152,13 @@ export interface SiteContentGenerationOptions {
      * from before kind-aware generation has posts but no copy yet.
      */
     hasSiteContent?: boolean;
+    /**
+     * How many posts, pages or articles this run writes, in place of the
+     * built-in first-run / update-run count: a blog's `works.yml`
+     * `spec.generation.posts_per_run` (`readEntriesPerRun`). Capped at
+     * {@link MAX_ENTRIES_PER_RUN}; ignored by a landing page.
+     */
+    entriesPerRun?: number;
     onProgress?: (progress: PipelineProgress) => void;
     onLogEntry?: (log: GenerationStepLog) => void;
     signal?: AbortSignal;
@@ -292,7 +300,10 @@ export class SiteContentGeneratorService {
         const existingEntries = existing.items ?? [];
         const isFirstRun = existingEntries.length === 0;
         const writeCopy = isFirstRun || options.hasSiteContent === false;
-        const entryCount = isFirstRun ? spec.firstRunEntries : spec.updateRunEntries;
+        const entryCount = boundedEntryCount(
+            options.entriesPerRun,
+            isFirstRun ? spec.firstRunEntries : spec.updateRunEntries,
+        );
         // Site copy, plan, then one step per entry.
         const totalSteps = (writeCopy ? 1 : 0) + 1 + entryCount;
         const report = this.reporter(totalSteps, options);
@@ -515,6 +526,14 @@ export class SiteContentGeneratorService {
             },
         };
     }
+}
+
+/** A requested entry count when it is a whole number of at least 1 (capped), else the default. */
+function boundedEntryCount(requested: number | undefined, fallback: number): number {
+    if (typeof requested !== 'number' || !Number.isInteger(requested) || requested < 1) {
+        return fallback;
+    }
+    return Math.min(requested, MAX_ENTRIES_PER_RUN);
 }
 
 function errorMessage(error: unknown): string {

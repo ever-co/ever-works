@@ -497,6 +497,105 @@ describe('DataGeneratorService kind switch', () => {
         });
     });
 
+    describe('works.yml spec.generation.posts_per_run', () => {
+        const blogWorksYml = (postsPerRun: unknown) => ({
+            kind: 'blog',
+            spec: { kind: 'blog', generation: { cadence: 'weekly', posts_per_run: postsPerRun } },
+        });
+        const entriesPerRunOfRun = () =>
+            siteContentGenerator.generate.mock.calls[0][4].entriesPerRun;
+
+        beforeEach(() => {
+            dataRepo.assertRuntimeCompatible = jest.fn();
+            dataRepo.getSiteContent = jest.fn().mockResolvedValue(siteContent);
+        });
+
+        it('an update run of a blog writes the posts its works.yml asks for', async () => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue(blogWorksYml(2));
+
+            await service.initialize(workOf('blog'), user, {
+                ...recreate,
+                generation_method: GenerationMethod.CREATE_UPDATE,
+            });
+
+            expect(entriesPerRunOfRun()).toBe(2);
+        });
+
+        it('a recreate reads the works.yml it replaces', async () => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue(blogWorksYml(4));
+
+            await service.initialize(workOf('blog'), user, recreate);
+
+            expect(entriesPerRunOfRun()).toBe(4);
+        });
+
+        it('an import reads the imported works.yml before the stored one', async () => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue(blogWorksYml(2));
+
+            await service.initialize(
+                workOf('blog'),
+                user,
+                { ...recreate, generation_method: GenerationMethod.CREATE_UPDATE },
+                {
+                    worksConfig: {
+                        kind: 'blog',
+                        spec: { generation: { posts_per_run: 6 } },
+                    },
+                },
+            );
+
+            expect(entriesPerRunOfRun()).toBe(6);
+        });
+
+        it('keeps the built-in counts without the setting, or with one that is not a count', async () => {
+            await service.initialize(workOf('blog'), user, {
+                ...recreate,
+                generation_method: GenerationMethod.CREATE_UPDATE,
+            });
+            expect(entriesPerRunOfRun()).toBeUndefined();
+
+            siteContentGenerator.generate.mockClear();
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue(blogWorksYml('three'));
+            await service.initialize(workOf('blog'), user, {
+                ...recreate,
+                generation_method: GenerationMethod.CREATE_UPDATE,
+            });
+            expect(entriesPerRunOfRun()).toBeUndefined();
+        });
+
+        it('is a blog setting: a website run keeps its own counts, even with a blog spec', async () => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue(blogWorksYml(2));
+
+            await service.initialize(workOf('website'), user, {
+                ...recreate,
+                generation_method: GenerationMethod.CREATE_UPDATE,
+            });
+
+            expect(entriesPerRunOfRun()).toBeUndefined();
+        });
+
+        it('never changes a directory run', async () => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue({
+                kind: 'directory',
+                spec: { generation: { posts_per_run: 2 } },
+            });
+
+            await service.initialize(workOf('directory'), user, {
+                ...recreate,
+                generation_method: GenerationMethod.CREATE_UPDATE,
+            });
+
+            expect(siteContentGenerator.generate).not.toHaveBeenCalled();
+            expect(pipelineOrchestrator.execute).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 'work-1' }),
+                expect.not.objectContaining({ entriesPerRun: expect.anything() }),
+                expect.objectContaining({ items: [] }),
+                undefined,
+                expect.any(Function),
+            );
+        });
+    });
+
     it('never reads site.yml for a directory', async () => {
         dataRepo.assertRuntimeCompatible = jest.fn();
         dataRepo.getSiteContent = jest.fn().mockResolvedValue(null);

@@ -49,6 +49,7 @@ import { redactSecrets } from '../../utils/secret-scan';
 import { PullRequestGateService } from '../../policy/pull-request-gate.service';
 import { SiteContentGeneratorService } from '../site-content/site-content-generator.service';
 import { isSiteContentProfile, resolveGenerationProfile } from '../site-content/generation-profile';
+import { readEntriesPerRun, type EntriesPerRunSource } from '../site-content/entries-per-run';
 import { SITE_CONTENT_OUTPUT_KEY } from '../site-content/site-content.types';
 import { STORE_DATA_CONFIG, withStoreCatalogBrief, withStorePrices } from './store-catalog';
 
@@ -276,6 +277,9 @@ export class DataGeneratorService {
             existingConfig: null,
         };
         let existingItemsBeforeGeneration: ItemData[] = [];
+        // The data repository's `.works/works.yml` as it stood before this run
+        // (a recreate reads it too, though it then generates from nothing).
+        let storedWorksConfig: EntriesPerRunSource | null = null;
 
         // Get existing data if available. Generation must use the strict YAML
         // contract of the generated website even though ordinary legacy reads
@@ -286,11 +290,13 @@ export class DataGeneratorService {
                     requireRuntimeCompatibility: true,
                 });
                 existingItemsBeforeGeneration = existingData.existingItems;
+                storedWorksConfig = existingData.existingConfig;
             } else if (createItemsGeneratorDto.generation_method === GenerationMethod.RECREATE) {
                 // Recreate intentionally replaces the old corpus, so retain
                 // tolerant reads here to keep it available as a repair path.
-                existingItemsBeforeGeneration = (await this.getExistingData(work, user))
-                    .existingItems;
+                const previous = await this.getExistingData(work, user);
+                existingItemsBeforeGeneration = previous.existingItems;
+                storedWorksConfig = previous.existingConfig;
             }
         } catch (error) {
             this.logger.error('Data repository failed runtime YAML certification', error);
@@ -312,6 +318,13 @@ export class DataGeneratorService {
 
         const logCollector = options?.logCollector;
 
+        // A content kind's per-run count from `works.yml`: an imported file's
+        // when this run imports one, else the data repository's own.
+        const profile = resolveGenerationProfile(work.kind);
+        const entriesPerRun = isSiteContentProfile(profile)
+            ? readEntriesPerRun(profile, options?.worksConfig ?? storedWorksConfig)
+            : undefined;
+
         // Execute pipeline to generate items
         const pipelineResult = await this.executePipeline(
             work,
@@ -324,6 +337,7 @@ export class DataGeneratorService {
             options?.tryResume,
             logCollector ? (entry) => logCollector.log(entry) : undefined,
             options?.signal,
+            entriesPerRun,
         );
 
         if (!pipelineResult) {
@@ -1450,6 +1464,7 @@ export class DataGeneratorService {
         tryResume?: boolean,
         onLogEntry?: (log: import('@ever-works/contracts/api').GenerationStepLog) => void,
         signal?: AbortSignal,
+        entriesPerRun?: number,
     ): Promise<PipelineResult> {
         // Handle existing data reset for RECREATE mode
         let existing = { ...existingData };
@@ -1538,6 +1553,7 @@ export class DataGeneratorService {
             );
             return this.siteContentGenerator.generate(profile, workRef, request, pluginExisting, {
                 hasSiteContent: existing.hasSiteContent,
+                entriesPerRun,
                 onProgress,
                 onLogEntry,
                 signal,
