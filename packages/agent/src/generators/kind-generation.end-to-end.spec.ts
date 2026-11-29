@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import * as yaml from 'yaml';
 import { Test, TestingModule } from '@nestjs/testing';
-import { WORK_KIND_CAPABILITIES, normalizeWorkKind } from '@ever-works/contracts';
+import {
+    USER_SELECTABLE_WORK_KINDS,
+    WORK_KIND_CAPABILITIES,
+    normalizeWorkKind,
+} from '@ever-works/contracts';
 import type { PipelineResult } from '@ever-works/plugin';
 import { AiFacadeService } from '../facades/ai.facade';
 import { GitFacadeService } from '../facades/git.facade';
@@ -288,7 +292,12 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
         pluginConfig: { generate_category_icons: false },
     } as any;
 
+    // The system default template (`classic`) can be overridden by the
+    // environment; these cases pin the shipped default.
+    const savedDefaultTemplate = process.env.WEBSITE_TEMPLATE_DEFAULT_ID;
+
     beforeEach(async () => {
+        delete process.env.WEBSITE_TEMPLATE_DEFAULT_ID;
         root = await mkdtemp(path.join(tmpdir(), 'kind-generation-e2e-'));
         dataDir = path.join(root, 'data');
         websiteDir = path.join(root, 'website');
@@ -392,6 +401,11 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
 
     afterEach(async () => {
         jest.restoreAllMocks();
+        if (savedDefaultTemplate === undefined) {
+            delete process.env.WEBSITE_TEMPLATE_DEFAULT_ID;
+        } else {
+            process.env.WEBSITE_TEMPLATE_DEFAULT_ID = savedDefaultTemplate;
+        }
         await rm(root, { recursive: true, force: true });
     });
 
@@ -425,20 +439,17 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
     }
 
     it('covers every user-selectable kind that generates a website, with canonical kind strings', () => {
-        expect(KIND_CASES.map((c) => c.kind).sort()).toEqual(
-            [
-                'awesome-repo',
-                'blog',
-                'directory',
-                'knowledge-base',
-                'landing-page',
-                'store',
-                'website',
-            ].sort(),
-        );
+        // A kind generates a website when it has both a data repository (what
+        // the generation writes) and a website repository (what is published):
+        // `repo` has no website and `app` publishes the member's own code.
+        // A new kind of that shape fails here until it has a case below.
+        const generated = USER_SELECTABLE_WORK_KINDS.filter((kind) => {
+            const { repos } = WORK_KIND_CAPABILITIES[kind];
+            return repos.data && repos.website;
+        });
+        expect(KIND_CASES.map((c) => c.kind).sort()).toEqual([...generated].sort());
         for (const { kind } of KIND_CASES) {
             expect(normalizeWorkKind(kind)).toBe(kind);
-            expect(WORK_KIND_CAPABILITIES[normalizeWorkKind(kind)].repos.website).toBe(true);
         }
     });
 
@@ -464,12 +475,11 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
             const failure = (result as { error?: { message: string; cause?: unknown } }).error;
             if (!result.success) throw failure?.cause ?? new Error(failure?.message);
             expect(result).toMatchObject({ success: true, hasExistingItems: false });
+            // `newItemsCount` and `siteContentWritten` are what the website step
+            // after a first generation is gated on (`WorkGenerationService`, Trigger
+            // worker): items for the item pipeline, site copy for every content kind
+            // (a landing page has no items), both pinned below.
             expect(result.stats?.newItemsCount).toBe(expected.items);
-            // The website step runs after a first generation only when the run
-            // produced items or wrote site copy (`WorkGenerationService`, Trigger worker).
-            expect(
-                (result.stats?.newItemsCount ?? 0) > 0 || result.siteContentWritten === true,
-            ).toBe(true);
 
             const copyPrompts = model.askJson.mock.calls.map(([prompt]) => String(prompt));
             if (expected.generator === 'item-pipeline') {
@@ -578,13 +588,16 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
             const request = pipelineOrchestrator.execute.mock.calls[0][1];
             expect(request.prompt).toBe(firstRun.prompt);
             expect(request).not.toHaveProperty('itemBrief');
-            for (const item of await writtenItems()) {
+            const items = await writtenItems();
+            // The pipeline double's mug says "Price: $24.00" in its description.
+            expect(items).toHaveLength(PIPELINE_ITEMS.length);
+            for (const item of items) {
                 expect(item.yml).not.toHaveProperty('price');
             }
             const worksYml = yaml.parse(
                 await readFile(path.join(dataDir, '.works', 'works.yml'), 'utf-8'),
             );
-            expect(worksYml.item_name).not.toBe('Product');
+            expect(worksYml).toMatchObject({ item_name: 'Item', items_name: 'Items' });
         },
     );
 

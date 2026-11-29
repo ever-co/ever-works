@@ -87,7 +87,10 @@ describe('chip -> Work kind, for every kind with its own generation', () => {
 
     it('chips without a generated kind of their own leave the kind to the platform', () => {
         for (const type of ['mission', 'idea', 'company', 'agent', 'task', 'repo', 'app']) {
-            expect(readPromptHandoff(handoffUrl(type))?.kind).toBeUndefined();
+            const handoff = readPromptHandoff(handoffUrl(type));
+            // The prompt is still handed off; only the kind is left out.
+            expect(handoff).not.toBeNull();
+            expect(handoff?.kind).toBeUndefined();
         }
     });
 });
