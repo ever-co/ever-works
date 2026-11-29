@@ -83,7 +83,7 @@ describe('McpClientService', () => {
             nowSpy.mockRestore();
         });
 
-        it.each(['ever-sift', 'external-seo'] as const)(
+        it.each(['ever-pinler', 'external-seo'] as const)(
             'scrubs a literal research token from discovery and results for %s',
             async (source) => {
                 const token = 'sample-provider-token';
@@ -111,7 +111,7 @@ describe('McpClientService', () => {
                 .mockResolvedValueOnce({ tools: [{ name: 'get_run' }], nextCursor: 'more' })
                 .mockResolvedValueOnce({ tools: [{ name: 'list_briefs' }] });
             const { service } = makeService(makeClient({ listTools }));
-            const tools = await service.listTools(makeConnection({ source: 'ever-sift' }));
+            const tools = await service.listTools(makeConnection({ source: 'ever-pinler' }));
             expect(tools.map((tool) => tool.name)).toEqual(['get_run', 'list_briefs']);
             expect(listTools.mock.calls[1][0]).toEqual({ cursor: 'more' });
         });

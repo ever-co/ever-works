@@ -124,7 +124,7 @@ describe('McpConnectionsService', () => {
     });
 
     describe('create', () => {
-        it.each(['ever-sift', 'external-seo'] as const)(
+        it.each(['ever-pinler', 'external-seo'] as const)(
             'stores %s as the provider and masks its credentials',
             async (researchProvider) => {
                 const { service } = makeHarness([]);

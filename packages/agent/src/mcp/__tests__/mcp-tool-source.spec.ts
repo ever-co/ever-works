@@ -4,7 +4,7 @@ import type { McpClientService, McpToolInfo } from '../mcp-client.service';
 import type { McpServerConnection } from '../../entities/mcp-server-connection.entity';
 import type { AgentMcpServerBinding } from '../../entities/agent-mcp-server-binding.entity';
 import type { Agent } from '../../entities/agent.entity';
-import EverSiftPlugin from '../../../../plugins/ever-sift/src';
+import EverPinlerPlugin from '../../../../plugins/ever-pinler/src';
 import ExternalSeoPlugin from '../../../../plugins/external-seo/src';
 import { WorkflowGraphExecutorService } from '../../agents/workflow-graph-executor.service';
 import { WorkflowNodeRunnerService } from '../../agents/workflow-node.runner';
@@ -205,7 +205,7 @@ describe('McpToolSource', () => {
     });
 
     describe('research providers', () => {
-        const native = makeConnection({ id: 'local', name: 'sift', source: 'ever-sift' });
+        const native = makeConnection({ id: 'local', name: 'pinler', source: 'ever-pinler' });
         const external = makeConnection({
             id: 'service',
             name: 'research',
@@ -226,7 +226,7 @@ describe('McpToolSource', () => {
             ]),
         );
         const registrations = [
-            { plugin: new EverSiftPlugin() },
+            { plugin: new EverPinlerPlugin() },
             { plugin: new ExternalSeoPlugin() },
         ];
 
@@ -247,7 +247,7 @@ describe('McpToolSource', () => {
                 'u1',
             );
             expect(tools.map(({ name }) => name)).toEqual([
-                'mcp__sift__get_run',
+                'mcp__pinler__get_run',
                 'mcp__research__research_keywords',
             ]);
             const args = { query: 'time tracking' };

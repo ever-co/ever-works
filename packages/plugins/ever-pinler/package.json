@@ -1,7 +1,7 @@
 {
-	"name": "@ever-works/ever-sift-plugin",
+	"name": "@ever-works/ever-pinler-plugin",
 	"version": "1.0.0",
-	"description": "Bring project research, evidence and briefs from your Ever Sift server into agent runs.",
+	"description": "Bring project research, evidence and briefs from your Ever Pinler server into agent runs.",
 	"author": {
 		"name": "Ever Co. LTD",
 		"email": "ever@ever.co",
@@ -35,14 +35,14 @@
 	},
 	"everworks": {
 		"plugin": {
-			"id": "ever-sift",
-			"name": "Ever Sift",
+			"id": "ever-pinler",
+			"name": "Ever Pinler",
 			"version": "1.0.0",
 			"category": "data-source",
 			"capabilities": [
 				"search-research"
 			],
-			"description": "Bring project research, evidence and briefs from your Ever Sift server into agent runs.",
+			"description": "Bring project research, evidence and briefs from your Ever Pinler server into agent runs.",
 			"author": {
 				"name": "Ever Works Team"
 			},

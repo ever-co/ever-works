@@ -5,7 +5,7 @@ import { createServer, type AddressInfo } from 'node:net';
 import { setTimeout as pause } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import EverSiftPlugin from '../../../../plugins/ever-sift/src';
+import EverPinlerPlugin from '../../../../plugins/ever-pinler/src';
 import type { Agent } from '../../entities/agent.entity';
 import type { McpServerConnection } from '../../entities/mcp-server-connection.entity';
 import { McpClientService } from '../mcp-client.service';
@@ -29,7 +29,7 @@ async function startService(
     children: ChildProcess[],
 ) {
     const child = spawn(process.execPath, [entry], {
-        cwd: process.env.WORKS_SIFT_ACCEPTANCE_ROOT,
+        cwd: process.env.WORKS_PINLER_ACCEPTANCE_ROOT,
         env,
         stdio: 'ignore',
         windowsHide: true,
@@ -44,13 +44,13 @@ async function startService(
         if (ready) return;
         await pause(150);
     }
-    throw new Error('Local Sift service did not start: ' + entry);
+    throw new Error('Local Pinler service did not start: ' + entry);
 }
 
-// Set this to a built Sift checkout to exercise both applications together.
+// Set this to a built Pinler checkout to exercise both applications together.
 // Ports and credentials belong to this test. The database lives entirely in memory.
-const describeWire = process.env.WORKS_SIFT_ACCEPTANCE_ROOT ? describe : describe.skip;
-describeWire('Ever Works research provider with the Ever Sift MCP and API', () => {
+const describeWire = process.env.WORKS_PINLER_ACCEPTANCE_ROOT ? describe : describe.skip;
+describeWire('Ever Works research provider with the Ever Pinler MCP and API', () => {
     const children: ChildProcess[] = [];
     afterAll(async () => {
         for (const child of children.reverse()) {
@@ -70,13 +70,13 @@ describeWire('Ever Works research provider with the Ever Sift MCP and API', () =
         const env = {
             PATH: process.env.PATH,
             SystemRoot: process.env.SystemRoot,
-            SIFT_DATA_DIR: 'memory://',
-            SIFT_API_KEYS: JSON.stringify({ works: token }),
-            SIFT_API_HOST: '127.0.0.1',
-            SIFT_API_PORT: String(apiPort),
-            SIFT_API_URL: api + '/v1',
-            SIFT_MCP_HOST: '127.0.0.1',
-            SIFT_MCP_PORT: String(mcpPort),
+            PINLER_DATA_DIR: 'memory://',
+            PINLER_API_KEYS: JSON.stringify({ works: token }),
+            PINLER_API_HOST: '127.0.0.1',
+            PINLER_API_PORT: String(apiPort),
+            PINLER_API_URL: api + '/v1',
+            PINLER_MCP_HOST: '127.0.0.1',
+            PINLER_MCP_PORT: String(mcpPort),
         };
         await startService('apps/api/dist/main.js', api + '/health', env, children);
         await startService('apps/mcp/dist/main.js', mcp + '/health', env, children);
@@ -94,11 +94,11 @@ describeWire('Ever Works research provider with the Ever Sift MCP and API', () =
         const { id: projectId } = (await response.json()) as { id: string };
         const url = mcp + '/mcp';
         const connection: McpServerConnection = {
-            id: 'sift',
-            name: 'sift',
+            id: 'pinler',
+            name: 'pinler',
             userId: 'owner',
             enabled: true,
-            source: 'ever-sift',
+            source: 'ever-pinler',
             url,
             transport: 'streamable-http',
             authHeaders: { Authorization: 'Bearer ' + token },
@@ -120,7 +120,7 @@ describeWire('Ever Works research provider with the Ever Sift MCP and API', () =
                 return sdk as unknown as McpSdkClient;
             },
         });
-        const plugin = new EverSiftPlugin();
+        const plugin = new EverPinlerPlugin();
         const source = new McpToolSource(
             { resolveEffectiveConnections: async () => [connection] } as never,
             client,
@@ -136,10 +136,10 @@ describeWire('Ever Works research provider with the Ever Sift MCP and API', () =
         } as Agent;
         const tools = await source.buildTools(agent, { runId: 'acceptance' });
         expect(tools.map((t) => t.name).sort()).toEqual(
-            plugin.researchTools.map((n) => 'mcp__sift__' + n).sort(),
+            plugin.researchTools.map((n) => 'mcp__pinler__' + n).sort(),
         );
         async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-            const tool = tools.find((t) => t.name === 'mcp__sift__' + name);
+            const tool = tools.find((t) => t.name === 'mcp__pinler__' + name);
             if (!tool) throw new Error('Missing research tool: ' + name);
             const result = (await tool.invoke(args)) as {
                 isError?: boolean;

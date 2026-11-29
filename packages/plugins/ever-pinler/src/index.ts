@@ -1,8 +1,8 @@
 import type { IResearchProviderPlugin } from '@ever-works/plugin';
 
-export default class EverSiftPlugin implements IResearchProviderPlugin {
-	readonly id = 'ever-sift';
-	readonly name = 'Ever Sift';
+export default class EverPinlerPlugin implements IResearchProviderPlugin {
+	readonly id = 'ever-pinler';
+	readonly name = 'Ever Pinler';
 	readonly version = '1.0.0';
 	readonly category = 'data-source';
 	readonly capabilities = ['search-research'] as const;
