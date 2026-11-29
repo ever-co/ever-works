@@ -28,6 +28,31 @@ describe('WorksConfigWriterService', () => {
             scheduledCadence: 'weekly',
         }) as any;
 
+    it('writes a fresh file over an existing one with a recursive alias, with a warning', async () => {
+        const repoDir = await fs.mkdtemp(path.join(os.tmpdir(), 'works-config-writer-'));
+        await writeExistingConfig(repoDir, '%YAML 1.1\n---\nname: Old\nspec: &a {<<: *a}\n');
+        const service = new WorksConfigWriterService(new WorksConfigService({} as any));
+        const warn = jest
+            .spyOn((service as unknown as { logger: { warn: () => void } }).logger, 'warn')
+            .mockImplementation(() => undefined);
+
+        await service.writeToDataRepository({
+            work: createWork(),
+            dataRepository: { dir: repoDir } as any,
+            request: { name: 'Compare Cloud Pricing', prompt: 'Track cloud pricing' },
+        });
+
+        const text = await fs.readFile(path.join(repoDir, '.works/works.yml'), 'utf-8');
+        expect(text).not.toContain('*a');
+        expect(yaml.parse(text)).toMatchObject({
+            name: 'Compare Cloud Pricing',
+            initial_prompt: 'Track cloud pricing',
+        });
+        expect(yaml.parse(text)).not.toHaveProperty('spec');
+        expect(warn).toHaveBeenCalledWith(expect.stringMatching(/recursive alias.*fresh file/));
+        await fs.rm(repoDir, { recursive: true, force: true });
+    });
+
     it('writes generation state to .works/works.yml without using data config parsing', async () => {
         const repoDir = await fs.mkdtemp(path.join(os.tmpdir(), 'works-config-writer-'));
         const service = new WorksConfigWriterService(new WorksConfigService({} as any));

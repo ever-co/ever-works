@@ -82,6 +82,7 @@ import {
 } from '@ever-works/contracts';
 import { z } from 'zod/v4';
 import { isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml';
+import { assertWorksYamlTree, WORKS_YAML_OPTIONS } from '../works-yaml';
 import { scanForSecrets } from '../../utils/secret-scan';
 import { describeIssue, suggestKey, type AppSpecIssueParams } from './app-spec.issues';
 import {
@@ -1813,7 +1814,10 @@ export function validateAppSpecDocument(
     const counter = new LineCounter();
     let document: ReturnType<typeof parseDocument>;
     try {
+        // Read as every `works.yml` is (`WORKS_YAML_OPTIONS`): a `%YAML 1.1`
+        // merge key that points into its own anchor expands forever in `toJS`.
         document = parseDocument(text, {
+            ...WORKS_YAML_OPTIONS,
             uniqueKeys: true,
             lineCounter: counter,
         });
@@ -1892,6 +1896,21 @@ export function validateAppSpecDocument(
                 options,
             );
         }
+        return runPipeline(
+            { specBlock: null, lookup, rootKind, fatal: yamlSyntaxFinding(error), leading: [] },
+            options,
+        );
+    }
+
+    // ── a recursive alias ───────────────────────────────────────────────────
+    // An alias that points into its own anchor builds an object that contains
+    // itself; every walk below would never end. Refused as a YAML problem.
+    try {
+        assertWorksYamlTree(raw, '.works/works.yml', {
+            maxDepth: Number.POSITIVE_INFINITY,
+            stripPrototypeKeys: false,
+        });
+    } catch (error) {
         return runPipeline(
             { specBlock: null, lookup, rootKind, fatal: yamlSyntaxFinding(error), leading: [] },
             options,

@@ -59,6 +59,7 @@
  * `# ever-works:` comment next to the kept value.
  */
 import * as yaml from 'yaml';
+import { parseWorksYaml, WORKS_YAML_OPTIONS } from '../works-config/works-yaml';
 
 /** One step of a merge path: a map key, or the `name` of an element of a named array. */
 export type AppSpecMergePathSegment = string | { readonly name: string };
@@ -707,7 +708,7 @@ export function renderMergedAppSpecText(
         return plain();
     }
     try {
-        const doc = yaml.parseDocument(oursText);
+        const doc = yaml.parseDocument(oursText, WORKS_YAML_OPTIONS);
         if (doc.errors.length > 0 || !yaml.isMap(doc.contents)) {
             return plain();
         }
@@ -721,7 +722,7 @@ export function renderMergedAppSpecText(
             }
         }
         const text = doc.toString({ lineWidth: 0 });
-        return same(sanitize(yaml.parse(text)), merged) ? text : plain();
+        return same(sanitize(parseWorksYaml(text)), merged) ? text : plain();
     } catch {
         return plain();
     }

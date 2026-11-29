@@ -1,4 +1,5 @@
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { parseWorksYaml } from '../works-config/works-yaml';
 import { neutralizeUntrustedLine } from '../utils/untrusted-content';
 
 /**
@@ -421,7 +422,7 @@ export function draftAppSpecDocument(
     detection: AppRepositoryDetection,
     context: AppSpecDraftContext,
 ): string {
-    const existing = parseExisting(context.existingText);
+    const existing = parseExistingSpec(context.existingText);
     const effective = record(context.effectiveSpec) ?? null;
     const spec: Record<string, unknown> = {};
     if (effective) {
@@ -650,6 +651,16 @@ function parseExisting(text: string | null | undefined): Record<string, unknown>
     if (!text) return null;
     try {
         return record(parseYaml(text));
+    } catch {
+        return null;
+    }
+}
+
+/** The existing `.works/works.yml`, read as every `works.yml` is (`parseWorksYaml`). */
+function parseExistingSpec(text: string | null | undefined): Record<string, unknown> | null {
+    if (!text) return null;
+    try {
+        return record(parseWorksYaml(text));
     } catch {
         return null;
     }

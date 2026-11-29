@@ -9,6 +9,7 @@ import type { DataRepository } from '@src/generators/data-generator/data-reposit
 import { WorksConfigService, type ResolvedWorksConfig } from './works-config.service';
 import { resolveImportedWorkKind } from '../imported-work-kind';
 import { copyWorksConfigSpec } from '../works-config-spec';
+import { WorksYamlRefusedError } from '../works-yaml';
 
 const WORKS_CONFIG_FILEPATH = '.works/works.yml';
 
@@ -362,6 +363,12 @@ export class WorksConfigWriterService {
             return this.worksConfigService.parse(content).raw;
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+                return {};
+            }
+            // A file that refers to itself (or nests beyond any real one) is
+            // written afresh, as `DataRepository` reads it: absent.
+            if (error instanceof WorksYamlRefusedError) {
+                this.logger.warn(`${error.message}; writing a fresh file in its place.`);
                 return {};
             }
 

@@ -349,6 +349,23 @@ describe('the four inputs that stop the rule set', () => {
         expect(result.issues[0].params?.skippedRules).toBe('all');
     });
 
+    it.each([
+        [
+            'an alias into its own anchor',
+            'version: 2\nkind: app\nspec: &a\n    name: x\n    self: *a\n',
+        ],
+        [
+            'a YAML 1.1 merge key into its own anchor',
+            '%YAML 1.1\n---\nkind: app\nspec: &a {<<: *a}\n',
+        ],
+    ])('%s reports one yaml_syntax error instead of overflowing', (_label, text) => {
+        const result = validateAppSpecDocument(text);
+        expect(result.issues).toHaveLength(1);
+        expect(result.issues[0].code).toBe('yaml_syntax');
+        expect(result.issues[0].params).toMatchObject({ reason: 'RECURSIVE_ALIAS' });
+        expect(result.rulesRan).toBe(false);
+    });
+
     it('accepts 99 aliases, so the alias case is the limit and not a blanket refusal', () => {
         const result = validateAppSpecDocument(aliasDocument(99));
         expect(codesOf(result)).not.toContain('yaml_alias_limit');

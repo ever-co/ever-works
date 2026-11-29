@@ -16,6 +16,7 @@ import type {
 } from '@ever-works/contracts';
 import type { ReferenceEntry } from '@ever-works/plugin';
 import { CreateItemsGeneratorDto } from '../../items-generator/dto';
+import { parseWorksYaml, WorksYamlRefusedError } from '../../works-config/works-yaml';
 
 // Security (path-traversal hardening): item/comparison slugs are used verbatim
 // as directory names under the cloned data repo, and the value reaching the
@@ -282,19 +283,25 @@ const mergeUniqueArray = (existing: unknown[], incoming: unknown[]): unknown[] =
 // `works.yml` carries an own `__proto__`/`constructor`/`prototype` key.
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-const stripPrototypePollution = <T>(value: T): T => {
-    if (Array.isArray(value)) {
-        value.forEach((entry) => stripPrototypePollution(entry));
+// `seen` keeps the walk finite on a value that refers to itself: a config
+// handed to `mergeConfig` by a caller is not always read through
+// `parseWorksYaml` (which refuses such a file), and a YAML alias that points
+// into its own anchor builds exactly that. Each object is stripped once.
+const stripPrototypePollution = <T>(value: T, seen: WeakSet<object> = new WeakSet()): T => {
+    if (!value || typeof value !== 'object' || seen.has(value)) {
         return value;
     }
-    if (value && typeof value === 'object') {
-        for (const key of Object.keys(value as Record<string, unknown>)) {
-            if (DANGEROUS_KEYS.has(key)) {
-                delete (value as Record<string, unknown>)[key];
-                continue;
-            }
-            stripPrototypePollution((value as Record<string, unknown>)[key]);
+    seen.add(value);
+    if (Array.isArray(value)) {
+        value.forEach((entry) => stripPrototypePollution(entry, seen));
+        return value;
+    }
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+        if (DANGEROUS_KEYS.has(key)) {
+            delete (value as Record<string, unknown>)[key];
+            continue;
         }
+        stripPrototypePollution((value as Record<string, unknown>)[key], seen);
     }
     return value;
 };
@@ -510,12 +517,23 @@ export class DataRepository {
         for (const filePath of [...this.configFallbackPaths].reverse().concat(this.configPath)) {
             try {
                 const config = await fs.readFile(await this.inRepo(filePath), 'utf-8');
-                const parsed = yaml.parse(config);
+                const parsed = parseWorksYaml(config, path.relative(this.dir, filePath));
                 if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
                     mergedConfig = mergeDataConfig(mergedConfig ?? {}, parsed);
                 }
             } catch (err) {
                 if ((err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
+                    continue;
+                }
+                // A file that refers to itself (or nests beyond any real one)
+                // would fail every run that reads the settings: it is read as
+                // absent, so the run goes on with the default settings and
+                // writes a fresh file in its place.
+                if (err instanceof WorksYamlRefusedError) {
+                    DataRepository.logger.warn(
+                        `${err.message}; it is ignored, so this run uses the default settings and ` +
+                            `writes a fresh file in its place.`,
+                    );
                     continue;
                 }
                 throw err;
@@ -1158,11 +1176,12 @@ export class DataRepository {
         // placeholder copy back on the live site.
         let parsed: unknown;
         try {
-            parsed = yaml.parse(raw);
+            parsed = parseWorksYaml(raw, SITE_CONTENT_FILE);
         } catch (err) {
             throw new Error(
-                `${SITE_CONTENT_FILE} in the data repository is not valid YAML, so the site copy ` +
-                    `cannot be rendered. Fix or regenerate it: ${(err as Error).message}`,
+                `${SITE_CONTENT_FILE} in the data repository ${
+                    err instanceof WorksYamlRefusedError ? 'cannot be read' : 'is not valid YAML'
+                }, so the site copy cannot be rendered. Fix or regenerate it: ${(err as Error).message}`,
             );
         }
         return parsed && typeof parsed === 'object' && !Array.isArray(parsed)

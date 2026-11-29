@@ -42,6 +42,87 @@ describe('DataRepository', () => {
                 /site\.yml in the data repository is not valid YAML/,
             );
         });
+
+        it.each([
+            ['an alias into its own anchor', 'version: 1\nname: Kiln\nhero: &a\n  self: *a\n'],
+            [
+                'a YAML 1.1 merge key into its own anchor',
+                '%YAML 1.1\n---\nversion: 1\nhero: &a {<<: *a}\n',
+            ],
+        ])(
+            'refuses a site.yml with %s, naming the reason, without overflowing',
+            async (_label, text) => {
+                await expect((await repoWith(text)).getSiteContent()).rejects.toThrow(
+                    /site\.yml in the data repository cannot be read.*recursive alias/,
+                );
+            },
+        );
+    });
+
+    describe('settings (.works/works.yml)', () => {
+        const repoWithConfig = async (content: string) => {
+            const repoDir = await fs.mkdtemp(path.join(os.tmpdir(), 'data-repository-config-'));
+            await fs.mkdir(path.join(repoDir, '.works'), { recursive: true });
+            await fs.writeFile(path.join(repoDir, '.works', 'works.yml'), content, 'utf-8');
+            return { repoDir, repository: await DataRepository.create(repoDir) };
+        };
+
+        it.each([
+            ['an alias into its own anchor', 'name: Kiln\nspec: &a\n  kind: blog\n  self: *a\n'],
+            [
+                'a YAML 1.1 merge key into its own anchor',
+                '%YAML 1.1\n---\nname: Kiln\nspec: &a {<<: *a}\n',
+            ],
+        ])(
+            'ignores a works.yml with %s, with a warning: the run goes on with the default settings',
+            async (_label, text) => {
+                const warn = jest
+                    .spyOn(
+                        (DataRepository as unknown as { logger: { warn: () => void } }).logger,
+                        'warn',
+                    )
+                    .mockImplementation(() => undefined);
+                const { repoDir, repository } = await repoWithConfig(text);
+
+                const config = await repository.getConfig();
+
+                expect(config).not.toHaveProperty('spec');
+                expect(config).not.toHaveProperty('name', 'Kiln');
+                expect(warn).toHaveBeenCalledWith(
+                    expect.stringMatching(
+                        /^\.works[\\/]works\.yml has a YAML alias that refers to its own anchor.*default settings/,
+                    ),
+                );
+                // A fresh file replaces it, so the next run reads settings again.
+                const rewritten = await fs.readFile(
+                    path.join(repoDir, '.works', 'works.yml'),
+                    'utf-8',
+                );
+                expect(rewritten).not.toContain('*a');
+                await expect(
+                    DataRepository.create(repoDir).then((r) => r.getConfig()),
+                ).resolves.toEqual(config);
+            },
+        );
+
+        it('still fails on a works.yml that is not YAML at all', async () => {
+            const { repository } = await repoWithConfig('name: [unclosed\n');
+
+            await expect(repository.getConfig()).rejects.toThrow();
+        });
+
+        it('merges a config that refers to itself without overflowing', async () => {
+            const { repository } = await repoWithConfig('name: Kiln\n');
+            const cyclic: Record<string, unknown> = { company_name: 'Kiln' };
+            cyclic.self = cyclic;
+
+            await expect(
+                repository.mergeConfig(
+                    cyclic as unknown as Parameters<DataRepository['mergeConfig']>[0],
+                ),
+            ).resolves.toBeUndefined();
+            await expect(repository.getConfig()).resolves.toMatchObject({ company_name: 'Kiln' });
+        });
     });
 
     it('parses item YAML with duplicate keys by keeping the last value', async () => {
