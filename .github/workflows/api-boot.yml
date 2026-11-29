@@ -16,9 +16,9 @@ name: API boot
 # (`scripts/check-migrations-load.cjs`): the boot runs on `synchronize`, so it cannot
 # see a loader that silently finds no migration (prod from 2026-11-07, #3107).
 # After the boots it runs the unit suites no other pull request check runs, each only when
-# the change touches its code: the agent's App spec, App runtime, App Works and generator
-# suites, the k8s plugin's suites, and the API's Ever Connect, website deploy and data-sync
-# suites (see "Decide which unit suites").
+# the change touches its code: the agent's App spec, App runtime, App Works, generator and
+# Work import suites, the k8s plugin's suites, and the API's Ever Connect, website deploy and
+# data-sync suites (see "Decide which unit suites").
 on:
   pull_request:
     branches: [develop, stage, main]
@@ -203,6 +203,9 @@ jobs:
       #   connect: the API's Ever Connect suites (Jest)
       #   sites:   the API's website deploy and data-sync suites (Jest): what a site's build is
       #            given (secrets, variables) and when the platform rebuilds a site
+      #   import:  the agent's Work import suites (Jest): importing a Work from a data repository,
+      #            a works.yml or an awesome README, linking existing repositories, and syncing a
+      #            Work from its source again; also run when the works.yml reader changes
       # The change is the diff from the pull request's base (a push: the commit before it, or
       # the first parent). Fails SAFE: an event without a base (workflow_dispatch), a base that
       # cannot be fetched, or a diff that fails or comes back empty runs every suite. Changing
@@ -216,7 +219,7 @@ jobs:
           set -u
           all() {
             echo "-> $1: running every suite."
-            { echo "agent=true"; echo "appworks=true"; echo "generators=true"; echo "k8s=true"; echo "connect=true"; echo "sites=true"; } >> "$GITHUB_OUTPUT"
+            { echo "agent=true"; echo "appworks=true"; echo "generators=true"; echo "k8s=true"; echo "connect=true"; echo "sites=true"; echo "import=true"; } >> "$GITHUB_OUTPUT"
             exit 0
           }
           [ "$EVENT_NAME" = "workflow_dispatch" ] && all "manual run"
@@ -244,6 +247,7 @@ jobs:
           decide k8s '^packages/plugins/k8s/'
           decide connect '^apps/api/(src/ever-connect/|jest\.config\.js$|package\.json$)'
           decide sites '^apps/api/(src/plugins-capabilities/deploy/|src/data-sync/|jest\.config\.js$|package\.json$)'
+          decide import '^packages/agent/(src/import/|src/(services/(__tests__/)?|tasks/)work-import|src/dto/import-work\.dto\.ts$|src/works-config/|jest\.config\.js$|package\.json$)'
 
       - name: 'Unit suites: agent App spec and App runtime (Jest)'
         if: steps.suites.outputs.agent == 'true'
@@ -278,3 +282,8 @@ jobs:
         if: steps.suites.outputs.sites == 'true'
         working-directory: apps/api
         run: node node_modules/jest/bin/jest.js --ci --maxWorkers=2 src/plugins-capabilities/deploy/ src/data-sync/
+
+      - name: 'Unit suites: agent Work import (Jest)'
+        if: steps.suites.outputs.import == 'true'
+        working-directory: packages/agent
+        run: npx jest --ci --maxWorkers=2 src/import/ src/services/__tests__/work-import
