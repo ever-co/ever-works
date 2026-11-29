@@ -13,7 +13,9 @@ describe('UserRepository case-insensitive email lookups (better-sqlite3)', () =>
     let users: UserRepository;
 
     const add = (username: string, email: string | null) =>
-        dataSource.getRepository(User).insert({ username, slug: username, email, password: 'x' } as never);
+        dataSource
+            .getRepository(User)
+            .insert({ username, slug: username, email, password: 'x' } as never);
 
     beforeAll(async () => {
         dataSource = new DataSource({

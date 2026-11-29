@@ -113,7 +113,9 @@ describe("the Ever products' App Blueprint drafts", () => {
         it("forwards the upstream Caddyfile's API paths to the api component, and nothing else", () => {
             expect(env('GAUZY_API_INTERNAL_URL')?.from).toBe('components.api.internalUrl');
             const conf = env('GAUZY_WEB_NGINX_CONF')?.value ?? '';
-            const location = /location ~ (\S+) \{\s*proxy_pass \$\{GAUZY_API_INTERNAL_URL\};/.exec(conf);
+            const location = /location ~ (\S+) \{\s*proxy_pass \$\{GAUZY_API_INTERNAL_URL\};/.exec(
+                conf,
+            );
             expect(location).not.toBeNull();
             const api = new RegExp(location?.[1] ?? '$^');
             for (const path of [
@@ -128,11 +130,19 @@ describe("the Ever products' App Blueprint drafts", () => {
             ]) {
                 expect({ path, api: api.test(path) }).toEqual({ path, api: true });
             }
-            for (const path of ['/', '/index.html', '/main-ABCD1234.js', '/assets/i18n/en.json', '/apiary']) {
+            for (const path of [
+                '/',
+                '/index.html',
+                '/main-ABCD1234.js',
+                '/assets/i18n/en.json',
+                '/apiary',
+            ]) {
                 expect({ path, api: api.test(path) }).toEqual({ path, api: false });
             }
             // The web component substitutes only that one variable into the configuration.
-            expect(component('web')?.args?.join(' ')).toContain("envsubst '${GAUZY_API_INTERNAL_URL}'");
+            expect(component('web')?.args?.join(' ')).toContain(
+                "envsubst '${GAUZY_API_INTERNAL_URL}'",
+            );
         });
 
         it('one public address for the API and the web app, which a domain change restarts', () => {
@@ -159,7 +169,10 @@ describe("the Ever products' App Blueprint drafts", () => {
             expect(env('DEMO_SUPER_ADMIN_EMAIL')?.prompt).toBeDefined();
             expect(env('DEMO_SUPER_ADMIN_PASSWORD')?.secret).toBe(true);
             expect(env('DEMO_SUPER_ADMIN_PASSWORD')?.prompt).toBeDefined();
-            expect(env('DEMO_SUPER_ADMIN_PASSWORD')?.validate).toEqual({ minLength: 12, maxLength: 50 });
+            expect(env('DEMO_SUPER_ADMIN_PASSWORD')?.validate).toEqual({
+                minLength: 12,
+                maxLength: 50,
+            });
             for (const name of ['DEMO_ADMIN_PASSWORD', 'DEMO_EMPLOYEE_PASSWORD']) {
                 expect(env(name)?.generate).toBeDefined();
             }

@@ -61,7 +61,10 @@ describe('pinRecordedComponentImage (§5.8 / FR-34: a redeploy never re-resolves
             pinRecordedComponentImage('ghcr.io/acme/web:1.2.3', `ghcr.io/acme/web@${DIGEST_B}`),
         ).toBe(`ghcr.io/acme/web@${DIGEST_B}`);
         expect(
-            pinRecordedComponentImage(`ghcr.io/acme/web@${DIGEST_C}`, `ghcr.io/acme/web@${DIGEST_B}`),
+            pinRecordedComponentImage(
+                `ghcr.io/acme/web@${DIGEST_C}`,
+                `ghcr.io/acme/web@${DIGEST_B}`,
+            ),
         ).toBe(`ghcr.io/acme/web@${DIGEST_B}`);
     });
 

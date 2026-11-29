@@ -59,24 +59,26 @@ const { privateKey } = generateKeyPairSync('ed25519');
  */
 function document(linkId: string, exp: number, features: Record<string, boolean>): string {
     const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-    const input = `${encode({ alg: 'EdDSA', typ: 'ever-entitlement+jwt', kid: 'test-key' })}.${encode({
-        iss: 'https://api.ever.test',
-        aud: 'ever-connect',
-        sub: linkEntitlementSubject(linkId),
-        iat: exp - 7 * DAY_S,
-        nbf: exp - 7 * DAY_S,
-        exp,
-        ever: {
-            schema: 'ever.entitlement.v1',
-            seq: 1,
-            tier: 'paid',
-            plan: { code: 'selfhosted:works:small_business', source: 'staff' },
-            features: { ...FEATURES_OFF, ...features },
-            limits: {},
-            grace_s: GRACE_S,
-            refresh_after_s: 21_600,
+    const input = `${encode({ alg: 'EdDSA', typ: 'ever-entitlement+jwt', kid: 'test-key' })}.${encode(
+        {
+            iss: 'https://api.ever.test',
+            aud: 'ever-connect',
+            sub: linkEntitlementSubject(linkId),
+            iat: exp - 7 * DAY_S,
+            nbf: exp - 7 * DAY_S,
+            exp,
+            ever: {
+                schema: 'ever.entitlement.v1',
+                seq: 1,
+                tier: 'paid',
+                plan: { code: 'selfhosted:works:small_business', source: 'staff' },
+                features: { ...FEATURES_OFF, ...features },
+                limits: {},
+                grace_s: GRACE_S,
+                refresh_after_s: 21_600,
+            },
         },
-    })}`;
+    )}`;
     return `${input}.${sign(null, Buffer.from(input), privateKey).toString('base64url')}`;
 }
 
