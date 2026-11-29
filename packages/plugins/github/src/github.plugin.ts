@@ -841,6 +841,12 @@ export class GitHubPlugin implements IPlugin, IGitProviderPlugin, IOAuthPlugin, 
 		return this.actionsService.setActionSecret(data, publicKey, token, settings.apiBaseUrl);
 	}
 
+	/** `true` when the secret was deleted, `false` when the repository had none by that name. */
+	async deleteActionSecret(data: { key: string; repo: string; owner: string }, token: string): Promise<boolean> {
+		const settings = await this.getSettings();
+		return this.actionsService.deleteActionSecret(data, token, settings.apiBaseUrl);
+	}
+
 	async setActionVariable(
 		data: { key: string; value: string; repo: string; owner: string },
 		token: string

@@ -1393,6 +1393,7 @@ export class DeployService {
                         `Pushed ${entries.length} plugin-specific secrets for ${plugin.id} to ${ctx.owner}/${ctx.repo}`,
                     );
                 }
+                await this.deleteClearedPluginSecrets(ctx, plugin, extras);
             } catch (error: any) {
                 this.logger.error(
                     `Failed to push plugin-specific secrets for ${plugin.id} on ${ctx.owner}/${ctx.repo}: ${
@@ -1400,6 +1401,49 @@ export class DeployService {
                     }`,
                 );
             }
+        }
+    }
+
+    /**
+     * Delete the plugin's optional secrets (`getOptionalDeploymentSecretNames`)
+     * that this deploy's push left out, so a setting the member cleared (the
+     * k8s kube context, say) stops reaching the workflow: without this the
+     * value from an earlier deploy stays in the repository and keeps being
+     * used. Idempotent (an absent secret is not an error) and best effort, like
+     * the push: a failed delete is logged and the deploy goes on.
+     */
+    private async deleteClearedPluginSecrets(
+        ctx: RepoContext,
+        plugin: IDeploymentPlugin,
+        pushed: Record<string, string>,
+    ): Promise<void> {
+        const optional = plugin.getOptionalDeploymentSecretNames?.() ?? [];
+        const cleared = optional.filter((name) => !Object.hasOwn(pushed, name));
+        if (cleared.length === 0) {
+            return;
+        }
+        const results = await Promise.allSettled(
+            cleared.map((key) =>
+                this.deleteActionSecret({ key, owner: ctx.owner, repo: ctx.repo }, ctx.token),
+            ),
+        );
+        const deleted: string[] = [];
+        results.forEach((result, index) => {
+            if (result.status === 'fulfilled') {
+                if (result.value) deleted.push(cleared[index]);
+                return;
+            }
+            const reason = result.reason;
+            this.logger.error(
+                `Failed to delete cleared ${plugin.id} secret ${cleared[index]} on ${ctx.owner}/${ctx.repo}: ${
+                    reason instanceof Error ? reason.message : String(reason)
+                }`,
+            );
+        });
+        if (deleted.length > 0) {
+            this.logger.log(
+                `Deleted ${deleted.length} cleared ${plugin.id} secrets on ${ctx.owner}/${ctx.repo}: ${deleted.join(', ')}`,
+            );
         }
     }
 
@@ -2741,6 +2785,15 @@ export class DeployService {
     ): Promise<void> {
         const plugin = this.getGitHubPlugin();
         return plugin.setActionSecret(data, publicKey, token);
+    }
+
+    /** `true` when the secret was deleted, `false` when the repository had none by that name. */
+    private async deleteActionSecret(
+        data: { key: string; owner: string; repo: string },
+        token: string,
+    ): Promise<boolean> {
+        const plugin = this.getGitHubPlugin();
+        return plugin.deleteActionSecret(data, token);
     }
 
     private async setActionVariable(
