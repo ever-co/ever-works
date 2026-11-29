@@ -4932,6 +4932,7 @@
                 "posts": "Дописи",
                 "pages": "Сторінки",
                 "articles": "Статті",
+                "products": "Товари",
                 "pullRequests": "Pull requests",
                 "builds": "Збірки"
             },
@@ -10657,6 +10658,7 @@
             "repo": "Репозиторій",
             "app": "Застосунок",
             "knowledge-base": "База знань",
+            "store": "Магазин",
             "company": "Company",
             "campaign": "Кампанія",
             "project": "Проєкт",

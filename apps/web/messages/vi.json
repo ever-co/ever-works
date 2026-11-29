@@ -4932,6 +4932,7 @@
                 "posts": "Bài viết",
                 "pages": "Trang",
                 "articles": "Bài viết",
+                "products": "Sản phẩm",
                 "pullRequests": "Pull requests",
                 "builds": "Bản dựng"
             },
@@ -10657,6 +10658,7 @@
             "repo": "Kho mã",
             "app": "Ứng dụng",
             "knowledge-base": "Cơ sở tri thức",
+            "store": "Cửa hàng",
             "company": "Company",
             "campaign": "Chiến dịch",
             "project": "Dự án",

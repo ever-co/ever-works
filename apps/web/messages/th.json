@@ -4932,6 +4932,7 @@
                 "posts": "โพสต์",
                 "pages": "หน้า",
                 "articles": "บทความ",
+                "products": "สินค้า",
                 "pullRequests": "Pull requests",
                 "builds": "บิลด์"
             },
@@ -10657,6 +10658,7 @@
             "repo": "รีโพซิทอรี",
             "app": "แอป",
             "knowledge-base": "ฐานความรู้",
+            "store": "ร้านค้า",
             "company": "Company",
             "campaign": "แคมเปญ",
             "project": "โปรเจกต์",

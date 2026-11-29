@@ -5006,6 +5006,7 @@
                 "posts": "Публикации",
                 "pages": "Страници",
                 "articles": "Статии",
+                "products": "Продукти",
                 "pullRequests": "Pull requests",
                 "builds": "Билдове"
             },
@@ -10687,6 +10688,7 @@
             "repo": "Хранилище",
             "app": "Приложение",
             "knowledge-base": "База знания",
+            "store": "Магазин",
             "company": "Company",
             "campaign": "Кампания",
             "project": "Проект",

@@ -5006,6 +5006,7 @@
                 "posts": "פוסטים",
                 "pages": "עמודים",
                 "articles": "מאמרים",
+                "products": "מוצרים",
                 "pullRequests": "Pull requests",
                 "builds": "בניות"
             },
@@ -10687,6 +10688,7 @@
             "repo": "מאגר",
             "app": "אפליקציה",
             "knowledge-base": "מאגר ידע",
+            "store": "חנות",
             "company": "Company",
             "campaign": "קמפיין",
             "project": "פרויקט",

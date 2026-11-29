@@ -118,7 +118,7 @@ export class QuickCreateWorkDto {
     @ApiPropertyOptional({
         description:
             'Work kind the user picked at creation (website, landing-page, blog, directory, awesome-repo, repo, ' +
-            'knowledge-base). ' +
+            'knowledge-base, store). ' +
             'Forwarded into CreateWorkDto so the kind-aware default website template applies. ' +
             'Unknown values are coerced to "default"; omitted keeps the column default. ' +
             '`repo` needs a `repositoryUrl`, which quick-create does not carry, and has nothing to generate — ' +

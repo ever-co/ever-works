@@ -4932,6 +4932,7 @@
                 "posts": "Gönderiler",
                 "pages": "Sayfalar",
                 "articles": "Makaleler",
+                "products": "Ürünler",
                 "pullRequests": "Pull requests",
                 "builds": "Derlemeler"
             },
@@ -10657,6 +10658,7 @@
             "repo": "Depo",
             "app": "Uygulama",
             "knowledge-base": "Bilgi Bankası",
+            "store": "Mağaza",
             "company": "Company",
             "campaign": "Kampanya",
             "project": "Proje",

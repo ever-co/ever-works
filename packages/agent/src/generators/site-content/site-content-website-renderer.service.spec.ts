@@ -412,7 +412,7 @@ describe('SiteContentWebsiteRendererService', () => {
         expect(gitFacade.push).not.toHaveBeenCalled();
     });
 
-    it.each(['directory', 'default', 'awesome-repo', undefined])(
+    it.each(['directory', 'default', 'awesome-repo', 'store', undefined])(
         'is a no-op for a %p Work',
         async (kind) => {
             await expect(renderer().render(workOf(kind as string), user)).resolves.toEqual({

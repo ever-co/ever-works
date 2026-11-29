@@ -15,6 +15,7 @@ describe('generation profile (the kind switch)', () => {
         ['directory-website', 'directory', 'classic', 'directory'],
         ['directory', 'directory', 'classic', 'directory'],
         ['awesome-repo', 'awesome-repo', 'classic', 'directory'],
+        ['store', 'store', 'classic', 'store'],
         ['landing-page', 'landing-page', 'web', 'landing-page'],
         ['landing', 'landing', 'web', 'landing-page'],
         ['website', 'website', 'web', 'website'],
@@ -49,5 +50,6 @@ describe('generation profile (the kind switch)', () => {
         expect(isSiteContentProfile('website')).toBe(true);
         expect(isSiteContentProfile('knowledge-base')).toBe(true);
         expect(isSiteContentProfile('directory')).toBe(false);
+        expect(isSiteContentProfile('store')).toBe(false);
     });
 });
