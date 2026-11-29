@@ -187,6 +187,49 @@ describe('DataGeneratorService kind switch', () => {
         expect(gitFacade.push).toHaveBeenCalled();
     });
 
+    it('generates a landing page: site.yml, no items, and says so for the website step', async () => {
+        const landing = { version: 1, kind: 'landing-page', name: 'Acre' };
+        siteContentGenerator.generate.mockResolvedValue({
+            ...resultWith({ [SITE_CONTENT_OUTPUT_KEY]: landing }),
+            outputs: {
+                items: [],
+                categories: [],
+                tags: [],
+                collections: [],
+                brands: [],
+                extra: { [SITE_CONTENT_OUTPUT_KEY]: landing },
+            },
+        });
+
+        const result = await service.initialize(workOf('landing-page'), user, recreate);
+
+        expect(result).toMatchObject({
+            success: true,
+            siteContentWritten: true,
+            stats: { newItemsCount: 0, totalItemsCount: 0 },
+        });
+        expect(siteContentGenerator.generate.mock.calls[0][0]).toBe('landing-page');
+        expect(pipelineOrchestrator.execute).not.toHaveBeenCalled();
+        // Zero items no longer stops before the repository is written.
+        expect(gitFacade.createRepository).toHaveBeenCalled();
+        expect(dataRepo.writeSiteContent).toHaveBeenCalledWith(landing);
+        expect(dataRepo.writeItem).not.toHaveBeenCalled();
+        expect(gitFacade.push).toHaveBeenCalled();
+    });
+
+    it('still stops early on a directory run with no items, and does not claim site content', async () => {
+        pipelineOrchestrator.execute.mockResolvedValue({
+            ...resultWith(),
+            outputs: { items: [], categories: [], tags: [], collections: [], brands: [] },
+        });
+
+        const result = await service.initialize(workOf('directory'), user, recreate);
+
+        expect(result).toMatchObject({ success: true, stats: { newItemsCount: 0 } });
+        expect(result).not.toHaveProperty('siteContentWritten');
+        expect(gitFacade.createRepository).not.toHaveBeenCalled();
+    });
+
     it.each(['directory', 'default', 'awesome-repo', undefined, 'no-such-kind'])(
         'runs the item pipeline unchanged for a %p Work and writes no site.yml',
         async (kind) => {
@@ -208,6 +251,7 @@ describe('DataGeneratorService kind switch', () => {
                 expect.any(Function),
             );
             expect(dataRepo.writeSiteContent).not.toHaveBeenCalled();
+            expect(result).not.toHaveProperty('siteContentWritten');
             expect(dataRepo.writeItem).toHaveBeenCalledWith(
                 expect.objectContaining({ slug: 'soil-basics' }),
             );

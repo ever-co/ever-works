@@ -15,9 +15,10 @@ describe('generation profile (the kind switch)', () => {
         ['directory-website', 'directory', 'classic', 'directory'],
         ['directory', 'directory', 'classic', 'directory'],
         ['awesome-repo', 'awesome-repo', 'classic', 'directory'],
-        // Not switched yet: their content generators ship separately.
+        ['landing-page', 'landing-page', 'web', 'landing-page'],
+        ['landing', 'landing', 'web', 'landing-page'],
+        // Not switched yet: its content generator ships separately.
         ['website', 'website', 'web', 'directory'],
-        ['landing-page', 'landing-page', 'web', 'directory'],
     ])('chip %s → kind %s → template %s → %s generation', (_chip, kind, template, profile) => {
         expect(getWebsiteTemplateIdWithoutSavedDefault(kind)).toBe(template);
         expect(resolveGenerationProfile(kind)).toBe(profile);
@@ -44,6 +45,7 @@ describe('generation profile (the kind switch)', () => {
 
     it('marks only content profiles as site content', () => {
         expect(isSiteContentProfile('blog')).toBe(true);
+        expect(isSiteContentProfile('landing-page')).toBe(true);
         expect(isSiteContentProfile('directory')).toBe(false);
     });
 });

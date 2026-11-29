@@ -1,7 +1,7 @@
-import type { BlogPostPlan, BlogSiteCopy } from '../site-content.schemas';
+import type { BlogPostPlan, SiteCopy } from '../site-content.schemas';
 
 /** What a model might answer for a blog's site copy, with the usual imperfections. */
-export function blogSiteCopy(overrides: Partial<BlogSiteCopy> = {}): BlogSiteCopy {
+export function blogSiteCopy(overrides: Partial<SiteCopy> = {}): SiteCopy {
     return {
         name: 'Rooted',
         tagline: 'Small-space gardening, one season at a time.',
@@ -13,7 +13,7 @@ export function blogSiteCopy(overrides: Partial<BlogSiteCopy> = {}): BlogSiteCop
             highlight: 'less space',
             subtitle: 'Tested advice for balcony and container gardeners.',
         },
-        topics: {
+        features: {
             eyebrow: 'Topics',
             title: 'What you will find here',
             subtitle: 'The questions small-space growers ask most.',

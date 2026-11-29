@@ -162,6 +162,12 @@ export type InitializeResult =
           stats: GenerationStats;
           hasExistingItems: boolean;
           warnings?: string[];
+          /**
+           * A content kind's site copy was written (`site.yml`). A landing page
+           * has no items, so this — not an item count — is what tells the
+           * orchestrators its website needs generating.
+           */
+          siteContentWritten?: boolean;
       }
     | {
           success: false;
@@ -347,8 +353,12 @@ export class DataGeneratorService {
 
         throwIfCancelled();
 
-        // If no items were generated, we don't need to do anything else
-        if (pipelineResult.outputs.items.length === 0) {
+        // A content kind's site copy (landing page, blog, …) — never present for a directory.
+        const siteContent = this.extractSiteContent(work, pipelineResult);
+
+        // If no items were generated, we don't need to do anything else — unless
+        // the run wrote site copy (a landing page has no items at all).
+        if (pipelineResult.outputs.items.length === 0 && !siteContent) {
             const generatedReferences = this.extractPipelineReferences(pipelineResult);
             if (generatedReferences.length > 0) {
                 await this.persistReferencesToExistingDataRepository(
@@ -552,8 +562,6 @@ export class DataGeneratorService {
                 );
             }
 
-            // A content kind's site copy (blog, …) — never present for a directory.
-            const siteContent = this.extractSiteContent(work, pipelineResult);
             if (siteContent) {
                 promises.push(data.writeSiteContent(siteContent));
             }
@@ -826,13 +834,17 @@ export class DataGeneratorService {
                 );
             }
 
-            return {
+            const result: InitializeResult = {
                 success: true,
                 prUpdate,
                 stats,
                 hasExistingItems: existed,
                 warnings,
             };
+            if (siteContent) {
+                result.siteContentWritten = true;
+            }
+            return result;
         } catch (err) {
             this.logger.error('Failed to initialize data repository', err);
             return {

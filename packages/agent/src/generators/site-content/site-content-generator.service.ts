@@ -17,17 +17,19 @@ import {
     throwIfGenerationCancelled,
 } from '../../utils/generation-cancellation.utils';
 import type { SiteContentProfile } from './generation-profile';
-import { blogPostBodySchema, blogPostPlanSchema, blogSiteCopySchema } from './site-content.schemas';
+import { blogPostBodySchema, blogPostPlanSchema, siteCopySchema } from './site-content.schemas';
 import {
     buildBlogPostBodyPrompt,
     buildBlogPostPlanPrompt,
     buildBlogSiteCopyPrompt,
-    type BlogPromptContext,
+    buildLandingSiteCopyPrompt,
+    type SitePromptContext,
 } from './site-content.prompts';
 import {
     buildBlogSiteContent,
     buildPostItem,
     entrySlug,
+    buildSiteContent,
     selectPlannedPosts,
     taxonomyForPosts,
     type PlannedPost,
@@ -95,10 +97,80 @@ export class SiteContentGeneratorService {
         switch (profile) {
             case 'blog':
                 return this.generateBlog(work, request, existing, options);
+            case 'landing-page':
+                return this.generateLandingPage(work, request, options);
             default: {
                 const unknown: never = profile;
                 throw new Error(`No site-content generator for profile "${String(unknown)}"`);
             }
+        }
+    }
+
+    /**
+     * A landing page is its copy: one model call for every section, stored as
+     * `site.yml`. It has no items, so every run (first or update) rewrites the
+     * copy from the current brief.
+     */
+    private async generateLandingPage(
+        work: WorkReference,
+        request: GenerationRequest,
+        options: SiteContentGenerationOptions,
+    ): Promise<PipelineResult> {
+        const startedAt = Date.now();
+        const totalSteps = 1;
+        const report = this.reporter(totalSteps, options);
+        const facadeOptions: FacadeOptions = { userId: work.user?.id, workId: work.id };
+        const context: SitePromptContext = {
+            prompt: request.prompt,
+            workName: request.name || work.name,
+            workDescription: work.description,
+        };
+        const name = 'Landing page copy';
+        try {
+            report.start(0, name, 'Writing the landing page');
+            const copy = await this.ask(
+                buildLandingSiteCopyPrompt(context, SITE_FEATURE_ICONS),
+                siteCopySchema,
+                request,
+                facadeOptions,
+                'complex',
+            );
+            const siteContent = buildSiteContent(
+                'landing-page',
+                copy,
+                context.workName || work.slug,
+            );
+            report.done(0, name, `Landing page written for "${siteContent.name}"`, startedAt);
+            return {
+                success: true,
+                outputs: {
+                    items: [],
+                    categories: [],
+                    tags: [],
+                    collections: [],
+                    brands: [],
+                    extra: { [SITE_CONTENT_OUTPUT_KEY]: siteContent },
+                },
+                duration: Date.now() - startedAt,
+                stepsCompleted: totalSteps,
+                totalSteps,
+                warnings: [],
+            };
+        } catch (error) {
+            if (isGenerationCancelledError(error)) throw error;
+            this.logger.error(
+                `Landing page generation failed for work "${work.slug}": ${errorMessage(error)}`,
+            );
+            return {
+                success: false,
+                outputs: { items: [], categories: [], tags: [], collections: [], brands: [] },
+                duration: Date.now() - startedAt,
+                stepsCompleted: 0,
+                totalSteps,
+                failedStep: 'site-copy',
+                error: error instanceof Error ? error : new Error(String(error)),
+                warnings: [],
+            };
         }
     }
 
@@ -118,7 +190,7 @@ export class SiteContentGeneratorService {
         const totalSteps = (writeCopy ? 1 : 0) + 1 + postCount;
         const report = this.reporter(totalSteps, options);
         const facadeOptions: FacadeOptions = { userId: work.user?.id, workId: work.id };
-        const context: BlogPromptContext = {
+        const context: SitePromptContext = {
             prompt: request.prompt,
             workName: request.name || work.name,
             workDescription: work.description,
@@ -135,7 +207,7 @@ export class SiteContentGeneratorService {
                 report.start(stepIndex, name, 'Writing the blog home page');
                 const copy = await this.ask(
                     buildBlogSiteCopyPrompt(context, SITE_FEATURE_ICONS),
-                    blogSiteCopySchema,
+                    siteCopySchema,
                     request,
                     facadeOptions,
                     'medium',

@@ -2,6 +2,7 @@ import { blogPostPlan, blogSiteCopy } from './__tests__/fixtures';
 import {
     buildBlogSiteContent,
     buildPostItem,
+    buildSiteContent,
     entrySlug,
     clip,
     selectPlannedPosts,
@@ -79,6 +80,54 @@ describe('site content normalization', () => {
             expect(fallback.name).toBe('Green Notes');
             expect(fallback.author).toBe('The Green Notes team');
             expect(fallback.footer.legal).toBe('© 2026 Green Notes. All rights reserved.');
+        });
+    });
+
+    describe('buildSiteContent for a landing page', () => {
+        const site = buildSiteContent(
+            'landing-page',
+            blogSiteCopy({ name: 'Acre' }),
+            'Fallback',
+            2026,
+        );
+
+        it('stores a landing-page contract with product navigation and no blog link', () => {
+            expect(site).toMatchObject({ kind: 'landing-page', name: 'Acre' });
+            expect(site.nav.map((l) => l.href)).toEqual([
+                '/#features',
+                '/#how-it-works',
+                '/pricing',
+                '/about',
+            ]);
+            expect(site.cta).toEqual({ label: 'Get started', href: '/contact' });
+            expect(site.hero.secondary).toEqual({
+                label: 'See how it works',
+                href: '/#how-it-works',
+            });
+            expect(site.footer.columns.map((c) => c.title)).toEqual(['Product', 'Acre']);
+        });
+
+        it('links only to routes the web template has', () => {
+            const links = [
+                ...site.nav,
+                site.cta,
+                site.hero.primary,
+                site.hero.secondary!,
+                site.finalCta.primary,
+                ...site.pricing.plans.map((p) => p.cta),
+                ...site.footer.columns.flatMap((c) => c.links),
+            ];
+            for (const link of links) {
+                expect(WEB_TEMPLATE_ROUTES.has(link.href)).toBe(true);
+                expect(link.href).not.toBe('/blog');
+            }
+        });
+
+        it('sends every plan to contact', () => {
+            expect(site.pricing.plans.map((p) => p.cta)).toEqual([
+                { label: 'Get started', href: '/contact' },
+                { label: 'Contact us', href: '/contact' },
+            ]);
         });
     });
 
