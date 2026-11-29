@@ -204,7 +204,8 @@ jobs:
       #   sites:   the API's website deploy and data-sync suites (Jest): what a site's build is
       #            given (secrets, variables) and when the platform rebuilds a site
       #   import:  the agent's Work import suites (Jest): importing a Work from a data repository,
-      #            a works.yml or an awesome README, and syncing it from that source again
+      #            a works.yml or an awesome README, linking existing repositories, and syncing a
+      #            Work from its source again; also run when the works.yml reader changes
       # The change is the diff from the pull request's base (a push: the commit before it, or
       # the first parent). Fails SAFE: an event without a base (workflow_dispatch), a base that
       # cannot be fetched, or a diff that fails or comes back empty runs every suite. Changing
@@ -246,7 +247,7 @@ jobs:
           decide k8s '^packages/plugins/k8s/'
           decide connect '^apps/api/(src/ever-connect/|jest\.config\.js$|package\.json$)'
           decide sites '^apps/api/(src/plugins-capabilities/deploy/|src/data-sync/|jest\.config\.js$|package\.json$)'
-          decide import '^packages/agent/(src/import/|src/services/(__tests__/)?work-import|jest\.config\.js$|package\.json$)'
+          decide import '^packages/agent/(src/import/|src/(services/(__tests__/)?|tasks/)work-import|src/dto/import-work\.dto\.ts$|src/works-config/|jest\.config\.js$|package\.json$)'
 
       - name: 'Unit suites: agent App spec and App runtime (Jest)'
         if: steps.suites.outputs.agent == 'true'
