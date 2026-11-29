@@ -4932,6 +4932,7 @@
                 "posts": "Postingan",
                 "pages": "Halaman",
                 "articles": "Artikel",
+                "products": "Produk",
                 "pullRequests": "Pull requests",
                 "builds": "Build"
             },
@@ -10657,6 +10658,7 @@
             "repo": "Repositori",
             "app": "Aplikasi",
             "knowledge-base": "Basis Pengetahuan",
+            "store": "Toko",
             "company": "Company",
             "campaign": "Kampanye",
             "project": "Proyek",

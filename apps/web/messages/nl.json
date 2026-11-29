@@ -4932,6 +4932,7 @@
                 "posts": "Berichten",
                 "pages": "Pagina's",
                 "articles": "Artikelen",
+                "products": "Producten",
                 "pullRequests": "Pull requests",
                 "builds": "Builds"
             },
@@ -10657,6 +10658,7 @@
             "repo": "Repository",
             "app": "App",
             "knowledge-base": "Kennisbank",
+            "store": "Winkel",
             "company": "Company",
             "campaign": "Campagne",
             "project": "Project",

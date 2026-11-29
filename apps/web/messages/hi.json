@@ -4932,6 +4932,7 @@
                 "posts": "पोस्ट",
                 "pages": "पृष्ठ",
                 "articles": "लेख",
+                "products": "उत्पाद",
                 "pullRequests": "Pull requests",
                 "builds": "बिल्ड"
             },
@@ -10657,6 +10658,7 @@
             "repo": "रिपॉज़िटरी",
             "app": "ऐप",
             "knowledge-base": "ज्ञानकोष",
+            "store": "स्टोर",
             "company": "Company",
             "campaign": "अभियान",
             "project": "परियोजना",

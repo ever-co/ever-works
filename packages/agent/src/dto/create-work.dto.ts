@@ -149,7 +149,7 @@ export class CreateWorkDto {
     @ApiPropertyOptional({
         description:
             'Work kind the user picked at creation (website, landing-page, blog, directory, awesome-repo, repo, ' +
-            'app, knowledge-base). Drives the kind-aware default website template. Unknown values are coerced to "default"; ' +
+            'app, knowledge-base, store). Drives the kind-aware default website template. Unknown values are coerced to "default"; ' +
             'omitted keeps the column default. `repo` registers an existing code repository (see `repositoryUrl`) ' +
             'and never provisions a website template, a provider repository or a deployment. `app` turns any ' +
             'GitHub repository into a runnable App Work: it needs `repositoryUrl` and `repositoryMode`, and ' +

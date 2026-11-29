@@ -50,6 +50,7 @@ import { PullRequestGateService } from '../../policy/pull-request-gate.service';
 import { SiteContentGeneratorService } from '../site-content/site-content-generator.service';
 import { isSiteContentProfile, resolveGenerationProfile } from '../site-content/generation-profile';
 import { SITE_CONTENT_OUTPUT_KEY } from '../site-content/site-content.types';
+import { STORE_DATA_CONFIG, withStoreCatalogBrief } from './store-catalog';
 
 const PARALLEL_WRITE_CONCURRENCY = 10;
 
@@ -126,6 +127,8 @@ export type RefreshedDataCache = {
 
 const getWorkDefaultDataConfig = (work: Work): Partial<IDataConfig> => ({
     company_name: work.name || work.slug,
+    // A store's items are products (labels the directory template shows).
+    ...(resolveGenerationProfile(work.kind) === 'store' ? STORE_DATA_CONFIG : {}),
 });
 
 /**
@@ -1532,18 +1535,25 @@ export class DataGeneratorService {
             });
         }
 
+        // A store runs the same pipeline with a product-catalog brief after
+        // the member's prompt; every other kind gets the request unchanged.
+        const pipelineRequest = profile === 'store' ? withStoreCatalogBrief(request) : request;
+        if (profile === 'store') {
+            this.logger.log(`Work "${work.slug}" is a store: generating its products`);
+        }
+
         // Execute the pipeline - the orchestrator handles plugin resolution
         return tryResume
             ? this.pipelineOrchestrator.resumeOrExecute(
                   workRef,
-                  request,
+                  pipelineRequest,
                   pluginExisting,
                   pipelineOptions,
                   onProgress,
               )
             : this.pipelineOrchestrator.execute(
                   workRef,
-                  request,
+                  pipelineRequest,
                   pluginExisting,
                   pipelineOptions,
                   onProgress,

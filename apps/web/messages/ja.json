@@ -4932,6 +4932,7 @@
                 "posts": "投稿",
                 "pages": "ページ",
                 "articles": "記事",
+                "products": "商品",
                 "pullRequests": "Pull requests",
                 "builds": "ビルド"
             },
@@ -10657,6 +10658,7 @@
             "repo": "リポジトリ",
             "app": "アプリ",
             "knowledge-base": "ナレッジベース",
+            "store": "ストア",
             "company": "Company",
             "campaign": "キャンペーン",
             "project": "プロジェクト",

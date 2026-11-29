@@ -36,8 +36,13 @@ export function workKindKey(stored: string): WorksStatsWorkKindKey {
  * - `project` — the repo-less Project Work (EW-P2-4), behind the default-off
  *   `EVER_WORKS_PROJECT_WORKS_ENABLED` switch.
  * - `knowledge-base` — the generated help centre.
+ * - `store` — the generated product catalog.
  */
-export const WORK_KINDS_WITHOUT_STATS_KEY: readonly string[] = ['project', 'knowledge-base'];
+export const WORK_KINDS_WITHOUT_STATS_KEY: readonly string[] = [
+    'project',
+    'knowledge-base',
+    'store',
+];
 
 /** Every Work kind the product knows, as schema keys — the guard test checks none is `other` (bar {@link WORK_KINDS_WITHOUT_STATS_KEY}). */
 export function knownWorkKindKeys(): Array<{ kind: string; key: WorksStatsWorkKindKey }> {

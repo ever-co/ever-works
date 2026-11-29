@@ -5006,6 +5006,7 @@
                 "posts": "المقالات",
                 "pages": "الصفحات",
                 "articles": "المقالات",
+                "products": "المنتجات",
                 "pullRequests": "Pull requests",
                 "builds": "عمليات البناء"
             },
@@ -10687,6 +10688,7 @@
             "repo": "مستودع",
             "app": "تطبيق",
             "knowledge-base": "قاعدة المعرفة",
+            "store": "متجر",
             "company": "Company",
             "campaign": "حملة",
             "project": "مشروع",

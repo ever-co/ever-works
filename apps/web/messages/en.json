@@ -7114,6 +7114,7 @@
                 "posts": "Posts",
                 "pages": "Pages",
                 "articles": "Articles",
+                "products": "Products",
                 "pullRequests": "Pull requests",
                 "builds": "Builds"
             },
@@ -13024,6 +13025,7 @@
             "repo": "Repository",
             "app": "App",
             "knowledge-base": "Knowledge Base",
+            "store": "Store",
             "company": "Company",
             "campaign": "Campaign",
             "project": "Project",

@@ -5006,6 +5006,7 @@
                 "posts": "Beiträge",
                 "pages": "Seiten",
                 "articles": "Artikel",
+                "products": "Produkte",
                 "pullRequests": "Pull requests",
                 "builds": "Builds"
             },
@@ -10687,6 +10688,7 @@
             "repo": "Repository",
             "app": "App",
             "knowledge-base": "Wissensdatenbank",
+            "store": "Shop",
             "company": "Company",
             "campaign": "Kampagne",
             "project": "Projekt",

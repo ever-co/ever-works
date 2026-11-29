@@ -9,6 +9,7 @@ import {
     Globe,
     Library,
     Megaphone,
+    ShoppingBag,
     Star,
     ClipboardList,
 } from 'lucide-react';
@@ -106,6 +107,11 @@ export const WORK_KIND_PRESENTATION: Record<WorkKindValue, WorkKindPresentation>
     'knowledge-base': {
         icon: Library,
         tone: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-300',
+    },
+    /** A product catalog. `yellow` is a tone no other kind uses. */
+    store: {
+        icon: ShoppingBag,
+        tone: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300',
     },
     /**
      * EW-P2-4 — a repo-less Project Work (plain project tracking, the Ever
