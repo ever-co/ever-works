@@ -11,6 +11,7 @@ export default class EverPinlerPlugin implements IResearchProviderPlugin {
 		'list_projects',
 		'list_providers',
 		'list_runs',
+		'estimate_research',
 		'run_research',
 		'get_run',
 		'create_brief',

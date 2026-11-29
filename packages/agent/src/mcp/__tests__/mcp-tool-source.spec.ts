@@ -260,6 +260,7 @@ describe('McpToolSource', () => {
 
         it('discovers project planning operations through the native research connection', async () => {
             const offered = [
+                'estimate_research',
                 'list_reports',
                 'get_saved_view',
                 'apply_research_pack',
@@ -277,6 +278,7 @@ describe('McpToolSource', () => {
             });
             const tools = await source.buildTools(makeAgent({ workId: 'work-1' }), RUN);
             expect(tools.map((tool) => tool.name)).toEqual([
+                'mcp__pinler__estimate_research',
                 'mcp__pinler__list_reports',
                 'mcp__pinler__get_saved_view',
                 'mcp__pinler__apply_research_pack',

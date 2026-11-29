@@ -151,6 +151,16 @@ describeWire('Ever Works research provider with the Ever Pinler MCP and API', ()
         expect(await call('list_projects')).toContainEqual(
             expect.objectContaining({ id: projectId }),
         );
+        const usageBeforeEstimate = await call('get_usage');
+        expect(
+            await call('estimate_research', {
+                projectId,
+                providerId: 'searchapi',
+                capability: 'keywords',
+                input: { keyword: 'search measurement' },
+            }),
+        ).toMatchObject({ plannedCalls: 1, meteredRuns: 1, cost: null });
+        expect(await call('get_usage')).toEqual(usageBeforeEstimate);
         const { id: runId } = await call<{ id: string }>('run_research', {
             projectId,
             providerId: 'page-audit',
