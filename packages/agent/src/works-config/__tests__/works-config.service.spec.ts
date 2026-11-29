@@ -29,6 +29,31 @@ providers:
         });
     });
 
+    it.each([
+        ['an alias into its own anchor', 'name: Kiln\nspec: &a\n  kind: blog\n  self: *a\n'],
+        [
+            'a YAML 1.1 merge key into its own anchor',
+            '%YAML 1.1\n---\nname: Kiln\nspec: &a {<<: *a}\n',
+        ],
+    ])('refuses a works.yml with %s, naming the reason', (_label, text) => {
+        expect(() => service.parse(text)).toThrow(
+            /^\.works\/works\.yml has a YAML alias that refers to its own anchor/,
+        );
+    });
+
+    it('refuses an imported works.yml with a recursive alias as an invalid works config', async () => {
+        const reader = new WorksConfigService({
+            getFileContent: jest.fn().mockResolvedValue({
+                content: '%YAML 1.1\n---\nkind: blog\nspec: &a {<<: *a}\n',
+                encoding: 'utf-8',
+            }),
+        } as unknown as ConstructorParameters<typeof WorksConfigService>[0]);
+
+        await expect(reader.loadFromRepository('ever-works', 'kiln-data')).rejects.toThrow(
+            /^Invalid works config at \.works\/works\.yml: \.works\/works\.yml has a YAML alias/,
+        );
+    });
+
     it('parses a .works/works.yml with deployProvider: k8s', () => {
         const result = service.parse(`
 name: My Site
