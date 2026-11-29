@@ -1305,6 +1305,41 @@ describe('WorkImportService.initiateImport — the imported Work keeps its kind'
     }
 
     it.each([
+        [
+            'a YAML 1.1 merge key',
+            '%YAML 1.1\n---\nkind: blog\ninitial_prompt: Write\nspec: &a {<<: *a}\n',
+        ],
+        ['an alias', 'kind: blog\ninitial_prompt: Write\nmetadata: &a\n  self: *a\n'],
+    ])(
+        'refuses a source works.yml with %s into its own anchor, naming the reason, and creates no Work',
+        async (_label, content) => {
+            const { service, workRepository, worksConfigService, dispatchImportTask } =
+                createService({
+                    worksConfig: null,
+                });
+            // The real reader, over a source repository that holds this file.
+            const reader = new WorksConfigService({
+                getFileContent: jest.fn().mockResolvedValue({ content, encoding: 'utf-8' }),
+            } as unknown as ConstructorParameters<typeof WorksConfigService>[0]);
+            worksConfigService.loadFromRepository.mockImplementation(
+                (owner: string, repo: string) => reader.loadFromRepository(owner, repo),
+            );
+
+            const result = await service.initiateImport(
+                importDto(ImportSourceTypeEnum.WORKS_CONFIG),
+                user,
+            );
+
+            expect(result).toMatchObject({ status: 'error' });
+            expect((result as { message: string }).message).toMatch(
+                /^Invalid works config at \.works\/works\.yml: .*recursive alias/,
+            );
+            expect(workRepository.create).not.toHaveBeenCalled();
+            expect(dispatchImportTask).not.toHaveBeenCalled();
+        },
+    );
+
+    it.each([
         [ImportSourceTypeEnum.WORKS_CONFIG, 'blog'],
         [ImportSourceTypeEnum.WORKS_CONFIG, 'landing-page'],
         [ImportSourceTypeEnum.DATA_REPO, 'website'],
