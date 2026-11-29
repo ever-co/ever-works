@@ -264,6 +264,8 @@ export class SiteContentWebsiteRendererService {
                 date: postDate(item.updated_at, today),
                 author,
                 markdown,
+                // A website's planned page order; the template sorts pages by it.
+                ...(typeof item.order === 'number' ? { order: item.order } : {}),
             });
         }
         return posts;

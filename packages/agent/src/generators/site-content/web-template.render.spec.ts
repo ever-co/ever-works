@@ -5,6 +5,7 @@ import * as yaml from 'yaml';
 import { blogSiteCopy } from './__tests__/fixtures';
 import { buildBlogSiteContent } from './site-content.normalize';
 import {
+    detectWebTemplateFeatures,
     isSafePostSlug,
     postDate,
     renderPageFile,
@@ -16,6 +17,15 @@ import {
 /** `apps/web/lib/site.config.ts` of ever-works/web-template `main` (8343b15a). */
 const TEMPLATE_SITE_CONFIG = readFileSync(
     path.join(__dirname, '__fixtures__', 'web-template.site.config.ts.txt'),
+    'utf-8',
+);
+
+/**
+ * The same file on `develop` (d520d34): `SiteConfig` gains the optional
+ * `about?: AboutPage` (web-template #8).
+ */
+const DEVELOP_SITE_CONFIG = readFileSync(
+    path.join(__dirname, '__fixtures__', 'web-template-develop.site.config.ts.txt'),
     'utf-8',
 );
 
@@ -103,6 +113,75 @@ describe('web template rendering', () => {
 
         it('is idempotent: rendering a rendered file gives the same file', () => {
             expect(renderSiteConfigSource(rendered, site)).toBe(rendered);
+        });
+    });
+
+    describe('About copy', () => {
+        it('is written when the template declares SiteConfig.about, and type-checks there', () => {
+            expect(site.about).toBeDefined();
+            const out = renderSiteConfigSource(DEVELOP_SITE_CONFIG, site);
+            expect(typeErrors(out)).toEqual([]);
+            expect(out).toContain('"about": {');
+            expect(out).toContain('"title": "Gardening for people without gardens"');
+            // In the template's key order: after finalCta, before footer.
+            expect(out.indexOf('"finalCta"')).toBeLessThan(out.indexOf('"about"'));
+            expect(out.indexOf('"about"')).toBeLessThan(out.indexOf('"footer"'));
+        });
+
+        it('is left out for a template without it, so that site still type-checks', () => {
+            const out = renderSiteConfigSource(TEMPLATE_SITE_CONFIG, site);
+            expect(out).not.toContain('"about"');
+            expect(typeErrors(out)).toEqual([]);
+        });
+
+        it('is left out when the copy has none, and the template keeps its own story', () => {
+            const { about: _about, ...withoutAbout } = site;
+            const out = renderSiteConfigSource(DEVELOP_SITE_CONFIG, withoutAbout);
+            expect(out).not.toContain('"about"');
+            expect(typeErrors(out)).toEqual([]);
+        });
+
+        it('detects the optional keys from the SiteConfig interface only', () => {
+            expect(detectWebTemplateFeatures(TEMPLATE_SITE_CONFIG)).toEqual({ about: false });
+            expect(detectWebTemplateFeatures(DEVELOP_SITE_CONFIG)).toEqual({ about: true });
+            // An "about" nav label in the literal is not a declaration.
+            expect(
+                detectWebTemplateFeatures(`${TEMPLATE_SITE_CONFIG}\n// about: nothing\n`),
+            ).toEqual({ about: false });
+            // Nor is a nested member called "about".
+            const nested = TEMPLATE_SITE_CONFIG.replace(
+                /(export interface SiteConfig \{\r?\n)/,
+                '$1  meta: {\n    about: string;\n  };\n',
+            );
+            expect(nested).toContain('    about: string;');
+            expect(detectWebTemplateFeatures(nested)).toEqual({ about: false });
+        });
+
+        it('a rendered develop file re-renders to itself', () => {
+            const once = renderSiteConfigSource(DEVELOP_SITE_CONFIG, site);
+            expect(renderSiteConfigSource(once, site)).toBe(once);
+        });
+    });
+
+    describe('renderPageFile', () => {
+        it('writes the numeric order the template sorts pages by', () => {
+            expect(
+                renderPageFile({
+                    title: 'Care',
+                    description: 'How we care.',
+                    markdown: 'Body.',
+                    order: 2,
+                }),
+            ).toBe('---\ntitle: "Care"\ndescription: "How we care."\norder: 2\n---\n\nBody.\n');
+        });
+
+        it('leaves order out when the page has none, and parses back', () => {
+            const file = renderPageFile({ title: 'Care', description: 'd', markdown: 'B' });
+            expect(file).not.toContain('order:');
+            const [, frontMatter] = /^---\n([\s\S]*?)\n---/.exec(
+                renderPageFile({ title: 'Care', description: 'd', markdown: 'B', order: 0 }),
+            )!;
+            expect(yaml.parse(frontMatter)).toEqual({ title: 'Care', description: 'd', order: 0 });
         });
     });
 
