@@ -8,6 +8,42 @@ describe('DataRepository', () => {
         jest.restoreAllMocks();
     });
 
+    describe('site content (site.yml)', () => {
+        const repoWith = async (content?: string) => {
+            const repoDir = await fs.mkdtemp(path.join(os.tmpdir(), 'data-repository-site-'));
+            if (content !== undefined) {
+                await fs.writeFile(path.join(repoDir, 'site.yml'), content, 'utf-8');
+            }
+            return DataRepository.create(repoDir);
+        };
+
+        it('answers null when the Work has no site copy (every directory Work)', async () => {
+            await expect((await repoWith()).getSiteContent()).resolves.toBeNull();
+        });
+
+        it('round-trips what it writes', async () => {
+            const repository = await repoWith();
+            await repository.writeSiteContent({ version: 1, kind: 'blog', name: 'Rooted' });
+            await expect(repository.getSiteContent()).resolves.toEqual({
+                version: 1,
+                kind: 'blog',
+                name: 'Rooted',
+            });
+        });
+
+        it('answers null for a file that is not a mapping', async () => {
+            await expect(
+                (await repoWith('- just\n- a list\n')).getSiteContent(),
+            ).resolves.toBeNull();
+        });
+
+        it('fails loudly, naming the file, when site.yml no longer parses', async () => {
+            await expect((await repoWith('name: [unclosed\n')).getSiteContent()).rejects.toThrow(
+                /site\.yml in the data repository is not valid YAML/,
+            );
+        });
+    });
+
     it('parses item YAML with duplicate keys by keeping the last value', async () => {
         const repoDir = await fs.mkdtemp(path.join(os.tmpdir(), 'data-repository-spec-'));
         const itemDir = path.join(repoDir, 'data', 'box');

@@ -1,0 +1,277 @@
+import { createHash } from 'node:crypto';
+import type { Category, ItemData, Tag } from '@ever-works/contracts';
+import { slugifyText } from '../../utils/text.utils';
+import type { BlogPostPlan, BlogSiteCopy } from './site-content.schemas';
+import {
+    SITE_CONTENT_VERSION,
+    SITE_FEATURE_ICONS,
+    type SiteContent,
+    type SiteLink,
+    type SitePricingPlan,
+} from './site-content.types';
+
+/**
+ * Deterministic shaping of LLM output into the stored contract.
+ *
+ * The model writes copy; everything structural (links, nav, footer) is
+ * decided here, so every link points at a route the `web` template has
+ * (`/`, `/#features`, `/#how-it-works`, `/blog`, `/about`, `/pricing`,
+ * `/contact`), and list sizes stay what its sections are laid out for.
+ */
+
+const LIMITS = {
+    name: 60,
+    short: 80,
+    title: 120,
+    line: 200,
+    paragraph: 400,
+} as const;
+
+/** Trim, collapse whitespace and cut at a word boundary under `max` characters. */
+export function clip(value: string | undefined | null, max: number): string {
+    const text = String(value ?? '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (text.length <= max) return text;
+    const cut = text.slice(0, max - 1);
+    const lastSpace = cut.lastIndexOf(' ');
+    return `${(lastSpace > max / 2 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
+
+/** Keep the first entry per key (case-insensitive) and at most `max` entries. */
+function uniqueBy<T>(items: readonly T[], key: (item: T) => string, max: number): T[] {
+    const seen = new Set<string>();
+    const out: T[] = [];
+    for (const item of items) {
+        const k = key(item).toLowerCase();
+        if (!k || seen.has(k)) continue;
+        seen.add(k);
+        out.push(item);
+        if (out.length >= max) break;
+    }
+    return out;
+}
+
+function featureIcon(icon: string | undefined): string {
+    const match = SITE_FEATURE_ICONS.find(
+        (name) => name.toLowerCase() === icon?.trim().toLowerCase(),
+    );
+    return match ?? 'Sparkles';
+}
+
+const BLOG_LINK: SiteLink = { label: 'Blog', href: '/blog' };
+const TOPICS_LINK: SiteLink = { label: 'Topics', href: '/#features' };
+const ABOUT_LINK: SiteLink = { label: 'About', href: '/about' };
+const CONTACT_LINK: SiteLink = { label: 'Contact', href: '/contact' };
+const START_READING: SiteLink = { label: 'Start reading', href: '/blog' };
+
+function blogPlanCta(price: string): SiteLink {
+    return /^\s*free\s*$/i.test(price)
+        ? START_READING
+        : { label: 'Get in touch', href: '/contact' };
+}
+
+/**
+ * The stored {@link SiteContent} for a blog.
+ *
+ * @param fallbackName - used when the model returns no usable name (the Work's name).
+ * @param year - copyright year, injectable for tests.
+ */
+export function buildBlogSiteContent(
+    copy: BlogSiteCopy,
+    fallbackName: string,
+    year: number = new Date().getFullYear(),
+): SiteContent {
+    const name = clip(copy.name, LIMITS.name) || clip(fallbackName, LIMITS.name) || 'Blog';
+
+    const plans: SitePricingPlan[] = uniqueBy(copy.plans.items, (p) => p.name, 3).map((plan) => {
+        const price = clip(plan.price, 24) || 'Free';
+        const result: SitePricingPlan = {
+            name: clip(plan.name, LIMITS.short),
+            price,
+            description: clip(plan.description, LIMITS.line),
+            features: uniqueBy(
+                plan.features.map((f) => clip(f, LIMITS.short)),
+                (f) => f,
+                6,
+            ),
+            cta: blogPlanCta(price),
+        };
+        const period = clip(plan.period, 16);
+        if (period) result.period = period;
+        if (plan.highlighted) result.highlighted = true;
+        return result;
+    });
+
+    const hero: SiteContent['hero'] = {
+        title: clip(copy.hero.title, LIMITS.short),
+        highlight: clip(copy.hero.highlight, LIMITS.short),
+        subtitle: clip(copy.hero.subtitle, LIMITS.paragraph),
+        primary: { label: 'Read the latest posts', href: '/blog' },
+        secondary: { label: 'What we cover', href: '/#features' },
+    };
+    const badge = clip(copy.hero.badge, 48);
+    if (badge) hero.badge = badge;
+
+    return {
+        version: SITE_CONTENT_VERSION,
+        kind: 'blog',
+        name,
+        domain: '',
+        tagline: clip(copy.tagline, LIMITS.title),
+        description: clip(copy.description, LIMITS.paragraph),
+        author: clip(copy.author, LIMITS.short) || `The ${name} team`,
+        nav: [BLOG_LINK, TOPICS_LINK, ABOUT_LINK],
+        cta: START_READING,
+        hero,
+        logos: [],
+        features: {
+            eyebrow: clip(copy.topics.eyebrow, 40),
+            title: clip(copy.topics.title, LIMITS.title),
+            subtitle: clip(copy.topics.subtitle, LIMITS.line),
+            items: uniqueBy(copy.topics.items, (t) => t.title, 6).map((topic) => ({
+                icon: featureIcon(topic.icon),
+                title: clip(topic.title, LIMITS.short),
+                description: clip(topic.description, LIMITS.line),
+            })),
+        },
+        steps: {
+            eyebrow: clip(copy.steps.eyebrow, 40),
+            title: clip(copy.steps.title, LIMITS.title),
+            subtitle: clip(copy.steps.subtitle, LIMITS.line),
+            items: uniqueBy(copy.steps.items, (s) => s.title, 3).map((step) => ({
+                title: clip(step.title, LIMITS.short),
+                description: clip(step.description, LIMITS.line),
+            })),
+        },
+        pricing: {
+            eyebrow: clip(copy.plans.eyebrow, 40),
+            title: clip(copy.plans.title, LIMITS.title),
+            subtitle: clip(copy.plans.subtitle, LIMITS.line),
+            plans,
+        },
+        testimonials: {
+            eyebrow: clip(copy.testimonials.eyebrow, 40),
+            title: clip(copy.testimonials.title, LIMITS.title),
+            items: uniqueBy(copy.testimonials.items, (t) => t.quote, 3).map((t) => ({
+                quote: clip(t.quote, LIMITS.paragraph),
+                author: clip(t.author, LIMITS.short),
+                role: clip(t.role, LIMITS.short),
+            })),
+        },
+        faq: {
+            title: clip(copy.faq.title, LIMITS.title),
+            items: uniqueBy(copy.faq.items, (f) => f.question, 6).map((f) => ({
+                question: clip(f.question, LIMITS.line),
+                answer: clip(f.answer, 600),
+            })),
+        },
+        finalCta: {
+            title: clip(copy.finalCta.title, LIMITS.title),
+            subtitle: clip(copy.finalCta.subtitle, LIMITS.line),
+            primary: START_READING,
+        },
+        footer: {
+            columns: [
+                { title: 'Read', links: [BLOG_LINK, TOPICS_LINK] },
+                { title: name, links: [ABOUT_LINK, CONTACT_LINK] },
+            ],
+            social: [],
+            legal: `© ${year} ${name}. All rights reserved.`,
+        },
+    };
+}
+
+/**
+ * The slug of a post (or page): `slugifyText` of its title, trimmed of the
+ * dashes and underscores it can start or end with, so it is a usable file
+ * name (`isSafePostSlug`). `slugifyText` drops every non-ASCII character, so
+ * a title in Cyrillic, Greek, CJK, … would collapse to `-` or nothing; such
+ * a title gets `post-<8 hex of its hash>`, stable for the same title.
+ */
+export function entrySlug(title: string): string {
+    const slug = slugifyText(title)
+        .replace(/^[-_]+|[-_]+$/g, '')
+        .replace(/[-_]{2,}/g, '-');
+    if (/^[a-z0-9][a-z0-9_-]*$/.test(slug)) return slug;
+    const hash = createHash('sha256').update(title.trim().normalize('NFC')).digest('hex');
+    return `post-${hash.slice(0, 8)}`;
+}
+
+export interface PlannedPost {
+    title: string;
+    description: string;
+    category: string;
+    tags: string[];
+}
+
+/**
+ * The planned posts, cleaned: clipped, unique by title and by slug, none
+ * matching an existing post's slug, at most `max`.
+ */
+export function selectPlannedPosts(
+    plan: BlogPostPlan,
+    existingSlugs: ReadonlySet<string>,
+    max: number,
+): PlannedPost[] {
+    const cleaned = plan.posts
+        .map((post) => ({
+            title: clip(post.title, LIMITS.title),
+            description: clip(post.description, LIMITS.line),
+            category: clip(post.category, 48) || 'General',
+            tags: uniqueBy(
+                (post.tags ?? []).map((t) => clip(t, 32)).filter(Boolean),
+                (t) => slugifyText(t),
+                4,
+            ),
+        }))
+        .filter((post) => post.title && !existingSlugs.has(entrySlug(post.title)));
+    return uniqueBy(cleaned, (post) => entrySlug(post.title), max);
+}
+
+/**
+ * A written post as a Work item (a blog's items are its posts). Category and
+ * tags are stored as slug ids, as the item pipeline stores them
+ * (`category-processing.step.ts`), with the names in {@link taxonomyForPosts}.
+ */
+export function buildPostItem(post: PlannedPost, markdown: string, order: number): ItemData {
+    const slug = entrySlug(post.title);
+    return {
+        name: post.title,
+        description: post.description,
+        slug,
+        // A post has no external source; its canonical place is its own page.
+        source_url: `/blog/${slug}`,
+        category: slugifyText(post.category),
+        tags: post.tags.map((tag) => slugifyText(tag)),
+        order,
+        markdown: stripLeadingTitle(markdown.trim(), post.title),
+    };
+}
+
+/** Drop a leading "# Title" the model added despite being told not to. */
+function stripLeadingTitle(markdown: string, title: string): string {
+    const match = /^#\s+(.+)\n+/.exec(markdown);
+    if (match && slugifyText(match[1]) === slugifyText(title)) {
+        return markdown.slice(match[0].length).trimStart();
+    }
+    return markdown;
+}
+
+/** Categories and tags (slug id + display name) for the planned posts. */
+export function taxonomyForPosts(posts: readonly PlannedPost[]): {
+    categories: Category[];
+    tags: Tag[];
+} {
+    const categories = uniqueBy(
+        posts.map((p) => p.category),
+        (name) => slugifyText(name),
+        Number.MAX_SAFE_INTEGER,
+    ).map((name) => ({ id: slugifyText(name), name }));
+    const tags = uniqueBy(
+        posts.flatMap((p) => p.tags),
+        (name) => slugifyText(name),
+        Number.MAX_SAFE_INTEGER,
+    ).map((name) => ({ id: slugifyText(name), name }));
+    return { categories, tags };
+}

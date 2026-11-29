@@ -5,6 +5,7 @@ import { BranchSyncService } from './branch-sync.service';
 import { FacadesModule } from '../../facades/facades.module';
 import { DatabaseModule } from '../../database/database.module';
 import { WebsiteTemplateResolverService } from './website-template-resolver.service';
+import { SiteContentWebsiteRendererService } from '../site-content/site-content-website-renderer.service';
 
 @Module({
     imports: [FacadesModule, DatabaseModule],
@@ -13,6 +14,7 @@ import { WebsiteTemplateResolverService } from './website-template-resolver.serv
         WebsiteUpdateService,
         BranchSyncService,
         WebsiteTemplateResolverService,
+        SiteContentWebsiteRendererService,
     ],
     exports: [
         WebsiteGeneratorService,

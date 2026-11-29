@@ -1,0 +1,82 @@
+import { z } from 'zod';
+
+/**
+ * Structured-output schemas for the content-kind LLM calls.
+ *
+ * They are deliberately lenient (no length caps, small minimums): a model
+ * that writes one feature too many or a long subtitle must not fail a whole
+ * generation. `site-content.normalize.ts` clips and fills afterwards.
+ */
+
+const text = () => z.string().trim().min(1);
+
+const section = <T extends z.ZodTypeAny>(item: T) =>
+    z.object({
+        eyebrow: text(),
+        title: text(),
+        subtitle: text(),
+        items: z.array(item).min(1),
+    });
+
+/** The copy of a blog's site: identity, home sections and the post byline. */
+export const blogSiteCopySchema = z.object({
+    name: text(),
+    tagline: text(),
+    description: text(),
+    author: text(),
+    hero: z.object({
+        badge: z.string().trim().optional(),
+        title: text(),
+        highlight: text(),
+        subtitle: text(),
+    }),
+    topics: section(
+        z.object({ icon: z.string().trim().optional(), title: text(), description: text() }),
+    ),
+    steps: section(z.object({ title: text(), description: text() })),
+    testimonials: z.object({
+        eyebrow: text(),
+        title: text(),
+        items: z.array(z.object({ quote: text(), author: text(), role: text() })).min(1),
+    }),
+    plans: section(
+        z.object({
+            name: text(),
+            price: text(),
+            period: z.string().trim().optional(),
+            description: text(),
+            features: z.array(text()).min(1),
+            highlighted: z.boolean().optional(),
+        }),
+    ),
+    faq: z.object({
+        title: text(),
+        items: z.array(z.object({ question: text(), answer: text() })).min(1),
+    }),
+    finalCta: z.object({ title: text(), subtitle: text() }),
+});
+
+export type BlogSiteCopy = z.infer<typeof blogSiteCopySchema>;
+
+/** The editorial plan: which posts to write. */
+export const blogPostPlanSchema = z.object({
+    posts: z
+        .array(
+            z.object({
+                title: text(),
+                description: text(),
+                category: text(),
+                tags: z.array(text()).default([]),
+            }),
+        )
+        .min(1),
+});
+
+export type BlogPostPlan = z.infer<typeof blogPostPlanSchema>;
+
+/** One written post. */
+export const blogPostBodySchema = z.object({
+    markdown: text(),
+});
+
+export type BlogPostBody = z.infer<typeof blogPostBodySchema>;
