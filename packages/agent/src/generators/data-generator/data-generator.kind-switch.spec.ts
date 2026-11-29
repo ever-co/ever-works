@@ -596,6 +596,76 @@ describe('DataGeneratorService kind switch', () => {
         });
     });
 
+    describe('site.yml kind on a run that keeps the stored copy', () => {
+        const update = { ...recreate, generation_method: GenerationMethod.CREATE_UPDATE };
+        // An update run: new entries, no new copy (the stored copy stays as written).
+        const keepCopy = () => {
+            dataRepo.assertRuntimeCompatible = jest.fn();
+            siteContentGenerator.generate.mockResolvedValue(resultWith());
+        };
+
+        it.each([
+            ['blog', 'website'],
+            ['website', 'blog'],
+            ['knowledge-base', 'website'],
+            ['website', undefined],
+            ['blog', 'landing'],
+        ])(
+            "rewrites a %s Work's stored kind %p to the Work's kind, keeping every other key",
+            async (kind, storedKind) => {
+                keepCopy();
+                const stored = {
+                    version: 1,
+                    ...(storedKind === undefined ? {} : { kind: storedKind }),
+                    name: 'Rooted',
+                    tagline: 'Edited by the member',
+                };
+                dataRepo.getSiteContent = jest.fn().mockResolvedValue(stored);
+
+                await service.initialize(workOf(kind), user, update);
+
+                expect(dataRepo.writeSiteContent).toHaveBeenCalledTimes(1);
+                expect(dataRepo.writeSiteContent).toHaveBeenCalledWith({ ...stored, kind });
+                expect(gitFacade.push).toHaveBeenCalled();
+            },
+        );
+
+        it.each(['blog', 'website', 'knowledge-base'])(
+            "leaves a %s Work's site.yml untouched when its kind already matches",
+            async (kind) => {
+                keepCopy();
+                dataRepo.getSiteContent = jest
+                    .fn()
+                    .mockResolvedValue({ version: 1, kind, name: 'Rooted' });
+
+                await service.initialize(workOf(kind), user, update);
+
+                expect(dataRepo.writeSiteContent).not.toHaveBeenCalled();
+            },
+        );
+
+        it('writes nothing when the data repository has no site.yml to align', async () => {
+            keepCopy();
+            dataRepo.getSiteContent = jest.fn().mockResolvedValue(null);
+            // No site.yml makes the run write a copy; this run's generator wrote none.
+            await service.initialize(workOf('blog'), user, update);
+
+            expect(dataRepo.writeSiteContent).not.toHaveBeenCalled();
+        });
+
+        it('never touches site.yml on a directory update', async () => {
+            dataRepo.assertRuntimeCompatible = jest.fn();
+            dataRepo.getSiteContent = jest
+                .fn()
+                .mockResolvedValue({ version: 1, kind: 'blog', name: 'Rooted' });
+
+            await service.initialize(workOf('directory'), user, update);
+
+            expect(dataRepo.getSiteContent).not.toHaveBeenCalled();
+            expect(dataRepo.writeSiteContent).not.toHaveBeenCalled();
+        });
+    });
+
     it('never reads site.yml for a directory', async () => {
         dataRepo.assertRuntimeCompatible = jest.fn();
         dataRepo.getSiteContent = jest.fn().mockResolvedValue(null);
