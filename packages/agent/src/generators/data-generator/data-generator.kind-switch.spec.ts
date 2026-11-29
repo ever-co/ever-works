@@ -550,6 +550,32 @@ describe('DataGeneratorService kind switch', () => {
             expect(entriesPerRunOfRun()).toBe(2);
         });
 
+        it('a works_config re-sync (no generation method) reads the stored spec too', async () => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue(blogWorksYml(2));
+            // As `ImportExecutorService.importFromWorksConfig` builds it.
+            const { generation_method: _none, ...resync } = {
+                ...recreate,
+                generation_method: undefined,
+            };
+
+            await service.initialize(workOf('blog'), user, resync, importing(6));
+
+            expect(entriesPerRunOfRun()).toBe(2);
+        });
+
+        it('an imported spec for no kind seeds nothing (the writer does not carry it)', async () => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue({ kind: 'blog' });
+
+            await service.initialize(
+                workOf('blog'),
+                user,
+                { ...recreate, generation_method: GenerationMethod.CREATE_UPDATE },
+                { worksConfig: { spec: { generation: { posts_per_run: 6 } } } },
+            );
+
+            expect(entriesPerRunOfRun()).toBeUndefined();
+        });
+
         it.each([
             ['no works.yml', null],
             ['a works.yml without a spec', { kind: 'blog' }],

@@ -325,15 +325,18 @@ export class DataGeneratorService {
         // imported file's only to seed one without (so a re-sync whose source
         // says otherwise writes the same count as the runs before and after it).
         const profile = resolveGenerationProfile(work.kind);
-        const entriesPerRun = isSiteContentProfile(profile)
-            ? readEntriesPerRun(
-                  profile,
-                  worksConfigSpecSource<EntriesPerRunSource>(
-                      storedWorksConfig,
-                      options?.worksConfig,
-                  ),
-              )
-            : undefined;
+        let entriesPerRun: number | undefined;
+        if (isSiteContentProfile(profile)) {
+            // A works_config import or re-sync runs without a generation method,
+            // so nothing above read the stored file; the rule still needs it.
+            if (options?.worksConfig && !createItemsGeneratorDto.generation_method) {
+                storedWorksConfig = (await this.getExistingData(work, user)).existingConfig;
+            }
+            entriesPerRun = readEntriesPerRun(
+                profile,
+                worksConfigSpecSource(storedWorksConfig, options?.worksConfig, work.kind),
+            );
+        }
 
         // Execute pipeline to generate items
         const pipelineResult = await this.executePipeline(
