@@ -30,10 +30,10 @@ export type SiteRebuildSkipReason =
     | 'not-web-template'
     | 'generation-not-finished'
     | 'never-deployed'
+    | 'provider-changed'
     | 'prebuilt-image'
     | 'no-data-commit'
     | 'already-requested'
-    | 'website-newer'
     | 'in-progress'
     | 'failed';
 
@@ -45,7 +45,11 @@ export type SiteRebuildOutcome =
 export const SITE_REBUILD_ENV = 'SITE_REBUILD_ON_DATA_CHANGE';
 /** One rebuild request per data commit: the last commit a rebuild was requested for. */
 const LAST_REQUESTED_KEY = (workId: string) => `site-rebuild:data-sha:${workId}`;
-const LAST_REQUESTED_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+/**
+ * Long on purpose: an entry that expires makes the next sync of an unchanged
+ * data repository (a landing page's sync never records its HEAD) redeploy it.
+ */
+const LAST_REQUESTED_TTL_MS = 365 * 24 * 60 * 60 * 1000;
 const LOCK_TTL_MS = 5 * 60 * 1000;
 
 /**
@@ -73,21 +77,22 @@ const LOCK_TTL_MS = 5 * 60 * 1000;
  *
  * - the Work is a content kind (blog, website, knowledge base, landing page)
  *   on the `web` template: other templates read their data at run time;
- * - its production site is live: it has a `READY` production deployment, so
- *   a member who never deployed is never deployed for;
+ * - its production site is live: it has a `READY` production deployment
+ *   made with the provider its next deploy would use, so a member who never
+ *   deployed (or just switched provider) is never deployed for;
  * - its deploys build in the website repository's workflow. A managed
  *   (server-side) deploy applies an image that is already built, so a
  *   redeploy cannot bring new data; those sites need their image rebuilt
  *   first;
- * - this data commit was not handled already, and the website repository has
- *   not changed since it. A push to the website repository builds the site
- *   by itself (the `deploy_prod.yaml` contract the platform's templates
- *   follow), and that build reads the data as it is: while the renderer
- *   still runs, it pushes after every generation, so the generation needs no
- *   second build.
+ * - this data commit was not handled already: the generation and the data
+ *   sync that follows it ask for one build, not two. While the renderer
+ *   still runs, a provider that also builds on a website push may build once
+ *   more after a generation; that goes away with the renderer.
  *
- * Never throws: a failed request is logged and the next data commit tries
- * again. `SITE_REBUILD_ON_DATA_CHANGE=false` turns it off.
+ * It deploys as the Work's owner, as the Deploy button does for every member.
+ * Never throws: a failed request is logged, and that data commit counts as
+ * handled (the next data commit tries again; a broken site is not redeployed
+ * on every sync). `SITE_REBUILD_ON_DATA_CHANGE=false` turns it off.
  */
 @Injectable()
 export class SiteRebuildService {
@@ -112,13 +117,22 @@ export class SiteRebuildService {
 
     @OnEvent(DataRepositoryChangedEvent.EVENT_NAME, { async: true })
     async onDataRepositoryChanged(event: DataRepositoryChangedEvent): Promise<void> {
-        if (event?.workId) await this.requestRebuild(event.workId, 'data-change');
+        if (event?.workId) await this.requestRebuild(event.workId, 'data-change', event.headSha);
     }
 
-    /** Rebuild the Work's site if its data moved past what the site was built from. */
-    async requestRebuild(workId: string, reason: SiteRebuildReason): Promise<SiteRebuildOutcome> {
+    /**
+     * Rebuild the Work's site if its data moved past what the site was built
+     * from. `headSha`, when the caller knows the data repository's HEAD, lets
+     * a repeat of an already handled commit stop before any other read (the
+     * data sync announces a landing page's HEAD on every poll).
+     */
+    async requestRebuild(
+        workId: string,
+        reason: SiteRebuildReason,
+        headSha?: string,
+    ): Promise<SiteRebuildOutcome> {
         try {
-            const outcome = await this.decideAndRebuild(workId, reason);
+            const outcome = await this.decideAndRebuild(workId, reason, headSha);
             if (outcome.status === 'requested') {
                 this.logger.log(
                     `Site rebuild requested for work ${workId} after a ${reason} (data ${outcome.dataSha.slice(0, 12)}, ` +
@@ -146,9 +160,13 @@ export class SiteRebuildService {
     private async decideAndRebuild(
         workId: string,
         reason: SiteRebuildReason,
+        headSha?: string,
     ): Promise<SiteRebuildOutcome> {
         if ((process.env[SITE_REBUILD_ENV] || '').trim().toLowerCase() === 'false') {
             return { status: 'skipped', reason: 'disabled' };
+        }
+        if (headSha && (await this.cache.get<string>(LAST_REQUESTED_KEY(workId))) === headSha) {
+            return { status: 'skipped', reason: 'already-requested' };
         }
         const work = await this.workRepository.findById(workId);
         if (!work) {
@@ -161,7 +179,8 @@ export class SiteRebuildService {
         if (!isWebTemplate(template)) {
             return { status: 'skipped', reason: 'not-web-template' };
         }
-        // A failed or cancelled run wrote nothing worth building.
+        // A failed or cancelled run is not built on its own account (what it
+        // pushed to the default branch is built by the data sync's request).
         if (
             reason === 'generation' &&
             work.generateStatus?.status !== GenerateStatusType.GENERATED
@@ -172,11 +191,16 @@ export class SiteRebuildService {
             [work.id],
             DeploymentEnvironment.PRODUCTION,
         );
-        if (!live.get(work.id)) {
+        const lastLive = live.get(work.id);
+        if (!lastLive) {
             return { status: 'skipped', reason: 'never-deployed' };
         }
         const ownerId = work.user?.id ?? work.userId;
-        if (await this.deployService.appliesPrebuiltImage(work.id, ownerId)) {
+        const next = await this.deployService.describeDeploy(work.id, ownerId);
+        if (lastLive.provider && lastLive.provider !== next.pluginId) {
+            return { status: 'skipped', reason: 'provider-changed' };
+        }
+        if (next.prebuiltImage) {
             this.logger.warn(
                 `Work ${work.id}: its site deploys a prebuilt image (managed tier), so a redeploy cannot ` +
                     `show its new data; the image must be rebuilt first. No rebuild requested.`,
@@ -186,7 +210,7 @@ export class SiteRebuildService {
 
         const lock = await this.taskLockService.runExclusive(
             `site-rebuild:${work.id}`,
-            () => this.rebuildIfDataMoved(work, ownerId, template.branch),
+            () => this.rebuildIfDataMoved(work, ownerId),
             { ttlMs: LOCK_TTL_MS },
         );
         return lock.acquired
@@ -194,11 +218,7 @@ export class SiteRebuildService {
             : { status: 'skipped', reason: 'in-progress' };
     }
 
-    private async rebuildIfDataMoved(
-        work: Work,
-        ownerId: string,
-        websiteBranch: string,
-    ): Promise<SiteRebuildOutcome> {
+    private async rebuildIfDataMoved(work: Work, ownerId: string): Promise<SiteRebuildOutcome> {
         const gitOptions = { userId: ownerId, providerId: work.gitProvider, workId: work.id };
         const dataOwner = work.getRepoOwner('data');
         const dataRepo = work.getDataRepo();
@@ -215,21 +235,6 @@ export class SiteRebuildService {
         const lastKey = LAST_REQUESTED_KEY(work.id);
         if ((await this.cache.get<string>(lastKey)) === data.sha) {
             return { status: 'skipped', reason: 'already-requested' };
-        }
-
-        // The website repository changed after the data did: its own push
-        // build already reads this data.
-        const website = await this.gitFacade.getLatestCommit(
-            work.getRepoOwner('website'),
-            work.getWebsiteRepo(),
-            websiteBranch,
-            gitOptions,
-        );
-        const websiteTime = Date.parse(website?.date ?? '');
-        const dataTime = Date.parse(data.date ?? '');
-        if (Number.isFinite(websiteTime) && Number.isFinite(dataTime) && websiteTime >= dataTime) {
-            await this.cache.set(lastKey, data.sha, LAST_REQUESTED_TTL_MS);
-            return { status: 'skipped', reason: 'website-newer' };
         }
 
         // Claimed before the deploy: one request per data commit, even when

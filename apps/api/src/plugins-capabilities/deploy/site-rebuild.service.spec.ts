@@ -65,7 +65,9 @@ describe('SiteRebuildService', () => {
         const deploymentRepository = {
             findLatestReadyForWorks: jest
                 .fn()
-                .mockResolvedValue(new Map([['work-1', { id: 'ready-1', state: 'READY' }]])),
+                .mockResolvedValue(
+                    new Map([['work-1', { id: 'ready-1', state: 'READY', provider: 'vercel' }]]),
+                ),
         };
         const websiteTemplateResolver = { resolveForWork: jest.fn().mockResolvedValue(WEB) };
         const gitFacade = {
@@ -75,13 +77,13 @@ describe('SiteRebuildService', () => {
                     _owner: string,
                     repo: string,
                 ): Promise<{ sha: string; date: string } | null> =>
-                    repo === 'rooted-data'
-                        ? { sha: DATA_SHA, date: '2026-11-29T15:00:00Z' }
-                        : { sha: 'b'.repeat(40), date: '2026-11-28T09:00:00Z' },
+                    repo === 'rooted-data' ? { sha: DATA_SHA, date: '2026-11-29T15:00:00Z' } : null,
             ),
         };
         const deployService = {
-            appliesPrebuiltImage: jest.fn().mockResolvedValue(false),
+            describeDeploy: jest
+                .fn()
+                .mockResolvedValue({ pluginId: 'vercel', prebuiltImage: false }),
             deploy: jest.fn().mockResolvedValue({ dispatched: true, deploymentId: 'deployment-2' }),
         };
         const deploymentVerifier = { startVerification: jest.fn().mockResolvedValue(undefined) };
@@ -185,32 +187,54 @@ describe('SiteRebuildService', () => {
     it('asks again for the next data commit', async () => {
         const { service, deployService, gitFacade } = build();
         await service.requestRebuild('work-1', 'data-change');
-        gitFacade.getLatestCommit.mockImplementation(async (_owner: string, repo: string) =>
-            repo === 'rooted-data'
-                ? { sha: 'c'.repeat(40), date: '2026-11-29T16:00:00Z' }
-                : { sha: 'b'.repeat(40), date: '2026-11-28T09:00:00Z' },
-        );
+        gitFacade.getLatestCommit.mockResolvedValue({
+            sha: 'c'.repeat(40),
+            date: '2026-11-29T16:00:00Z',
+        });
 
         await service.requestRebuild('work-1', 'data-change');
 
         expect(deployService.deploy).toHaveBeenCalledTimes(2);
     });
 
-    it('leaves it to the website push when the website changed after the data (the renderer pushed)', async () => {
-        const { service, deployService, gitFacade, store } = build();
-        gitFacade.getLatestCommit.mockImplementation(async (_owner: string, repo: string) =>
-            repo === 'rooted-data'
-                ? { sha: DATA_SHA, date: '2026-11-29T15:00:00Z' }
-                : { sha: 'b'.repeat(40), date: '2026-11-29T15:02:00Z' },
-        );
+    it('reads only the data repository: the website repository has no say', async () => {
+        const { service, gitFacade } = build();
 
-        await expect(service.requestRebuild('work-1', 'generation')).resolves.toEqual({
-            status: 'skipped',
-            reason: 'website-newer',
-        });
-        expect(deployService.deploy).not.toHaveBeenCalled();
-        // Recorded: the data sync that follows is a no-op too.
+        await service.requestRebuild('work-1', 'generation');
+
+        expect(gitFacade.getLatestCommit).toHaveBeenCalledTimes(1);
+        expect(gitFacade.getLatestCommit).toHaveBeenCalledWith(
+            'ever-works',
+            'rooted-data',
+            'main',
+            { userId: 'owner-1', providerId: 'github', workId: 'work-1' },
+        );
+    });
+
+    it('stops a repeat of a handled data commit before any other read (the sync repeats a landing page)', async () => {
+        const { service, deployService, workRepository, store } = build({ kind: 'landing-page' });
+        await service.onDataRepositoryChanged({ workId: 'work-1', headSha: DATA_SHA } as any);
         expect(store.get('site-rebuild:data-sha:work-1')).toBe(DATA_SHA);
+        workRepository.findById.mockClear();
+
+        for (let i = 0; i < 3; i++) {
+            await service.onDataRepositoryChanged({ workId: 'work-1', headSha: DATA_SHA } as any);
+        }
+
+        expect(workRepository.findById).not.toHaveBeenCalled();
+        expect(deployService.deploy).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the handled commit a year, so an unchanged data repository is not redeployed monthly', async () => {
+        const { service, cache } = build();
+
+        await service.requestRebuild('work-1', 'data-change');
+
+        expect(cache.set).toHaveBeenCalledWith(
+            'site-rebuild:data-sha:work-1',
+            DATA_SHA,
+            365 * 24 * 60 * 60 * 1000,
+        );
     });
 
     it.each([
@@ -272,17 +296,34 @@ describe('SiteRebuildService', () => {
     });
 
     it('does not redeploy a managed (prebuilt image) site, which a redeploy cannot rebuild', async () => {
-        const { service, deployService } = build();
-        deployService.appliesPrebuiltImage.mockResolvedValue(true);
+        const { service, deployService, deploymentRepository } = build();
+        deployService.describeDeploy.mockResolvedValue({ pluginId: 'k8s', prebuiltImage: true });
+        deploymentRepository.findLatestReadyForWorks.mockResolvedValue(
+            new Map([['work-1', { id: 'ready-1', state: 'READY', provider: 'k8s' }]]),
+        );
         const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
 
         await expect(service.requestRebuild('work-1', 'data-change')).resolves.toEqual({
             status: 'skipped',
             reason: 'prebuilt-image',
         });
-        expect(deployService.appliesPrebuiltImage).toHaveBeenCalledWith('work-1', 'owner-1');
+        expect(deployService.describeDeploy).toHaveBeenCalledWith('work-1', 'owner-1');
         expect(deployService.deploy).not.toHaveBeenCalled();
         expect(warn).toHaveBeenCalledWith(expect.stringContaining('prebuilt image'));
+    });
+
+    it('does not deploy with a provider the site was never live on (the member just switched)', async () => {
+        const { service, deployService } = build();
+        deployService.describeDeploy.mockResolvedValue({
+            pluginId: 'cloudflare',
+            prebuiltImage: false,
+        });
+
+        await expect(service.requestRebuild('work-1', 'data-change')).resolves.toEqual({
+            status: 'skipped',
+            reason: 'provider-changed',
+        });
+        expect(deployService.deploy).not.toHaveBeenCalled();
     });
 
     it('skips when another request for the Work holds the lock', async () => {

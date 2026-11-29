@@ -545,14 +545,19 @@ export class DeployService {
     }
 
     /**
-     * Whether a deploy of this Work applies an image that is already built
-     * (the server-side path of the managed tiers) instead of running the
-     * website repository's deploy workflow, which builds the site. Resolved
-     * as {@link deploy} resolves it (provider, plugin, settings, cluster
-     * source), with no side effect: nothing is pushed, enabled or dispatched.
-     * A Work whose deploy context is refused throws, as its deploy would.
+     * What a deploy of this Work would use, without deploying: the deployment
+     * plugin's id (what the deployment row records as `provider`), and whether
+     * it applies an image that is already built (the server-side path of the
+     * managed tiers) instead of running the website repository's deploy
+     * workflow, which builds the site. Resolved as {@link deploy} resolves it
+     * (provider, plugin, settings, cluster source), with no side effect:
+     * nothing is pushed, enabled or dispatched. A Work whose deploy context is
+     * refused throws, as its deploy would.
      */
-    async appliesPrebuiltImage(workId: string, userId: string): Promise<boolean> {
+    async describeDeploy(
+        workId: string,
+        userId: string,
+    ): Promise<{ pluginId: string; prebuiltImage: boolean }> {
         const { plugin, token, work, settings, settingSources } =
             await this.deployFacade.getPluginAndTokenAndSettings({ userId, workId });
         const context = this.resolveDeploymentContext(
@@ -564,12 +569,15 @@ export class DeployService {
             work.user as User,
             settingSources,
         );
-        return this.isServerSideManagedDeploy(
-            work.deployProvider,
-            plugin,
-            context.settings,
-            context.token,
-        );
+        return {
+            pluginId: plugin.id,
+            prebuiltImage: this.isServerSideManagedDeploy(
+                work.deployProvider,
+                plugin,
+                context.settings,
+                context.token,
+            ),
+        };
     }
 
     /**
