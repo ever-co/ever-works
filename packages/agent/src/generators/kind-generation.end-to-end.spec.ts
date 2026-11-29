@@ -28,9 +28,12 @@ import type { UserTemplatePreferenceRepository } from '../database/repositories/
 import { blogPostPlan, blogSiteCopy } from './site-content/__tests__/fixtures';
 import {
     BLOG_FIRST_RUN_POSTS,
+    BLOG_UPDATE_RUN_POSTS,
     KNOWLEDGE_BASE_FIRST_RUN_ARTICLES,
+    KNOWLEDGE_BASE_UPDATE_RUN_ARTICLES,
     SiteContentGeneratorService,
     WEBSITE_FIRST_RUN_PAGES,
+    WEBSITE_UPDATE_RUN_PAGES,
 } from './site-content/site-content-generator.service';
 import { SiteContentWebsiteRendererService } from './site-content/site-content-website-renderer.service';
 import {
@@ -121,10 +124,23 @@ const PIPELINE_ITEMS = [
     },
 ];
 
+/** The one new item the item-pipeline double finds on a later run. */
+const PIPELINE_UPDATE_ITEM = {
+    name: 'Bud vase',
+    description: 'A small vase. Price: $18.00',
+    slug: 'bud-vase',
+    source_url: 'https://kiln.example/vase',
+    category: 'vases',
+    tags: ['stoneware'],
+    markdown: 'A vase for one stem.',
+};
+
 type Generator = 'site-content' | 'item-pipeline';
 
 interface KindCase {
     kind: string;
+    /** Items a later (update) run adds to the first run's. */
+    updateItems: number;
     /** The website template a new Work of this kind gets. */
     template: 'web' | 'classic';
     generator: Generator;
@@ -143,6 +159,7 @@ interface KindCase {
 const KIND_CASES: KindCase[] = [
     {
         kind: 'directory',
+        updateItems: 1,
         template: 'classic',
         generator: 'item-pipeline',
         itemsLabel: 'items',
@@ -153,6 +170,7 @@ const KIND_CASES: KindCase[] = [
     },
     {
         kind: 'awesome-repo',
+        updateItems: 1,
         template: 'classic',
         generator: 'item-pipeline',
         itemsLabel: 'items',
@@ -163,6 +181,7 @@ const KIND_CASES: KindCase[] = [
     },
     {
         kind: 'store',
+        updateItems: 1,
         template: 'classic',
         generator: 'item-pipeline',
         itemsLabel: 'products',
@@ -173,6 +192,7 @@ const KIND_CASES: KindCase[] = [
     },
     {
         kind: 'blog',
+        updateItems: BLOG_UPDATE_RUN_POSTS,
         template: 'web',
         generator: 'site-content',
         itemsLabel: 'posts',
@@ -183,6 +203,7 @@ const KIND_CASES: KindCase[] = [
     },
     {
         kind: 'website',
+        updateItems: WEBSITE_UPDATE_RUN_PAGES,
         template: 'web',
         generator: 'site-content',
         itemsLabel: 'pages',
@@ -193,6 +214,7 @@ const KIND_CASES: KindCase[] = [
     },
     {
         kind: 'landing-page',
+        updateItems: 0,
         template: 'web',
         generator: 'site-content',
         itemsLabel: null,
@@ -203,6 +225,7 @@ const KIND_CASES: KindCase[] = [
     },
     {
         kind: 'knowledge-base',
+        updateItems: KNOWLEDGE_BASE_UPDATE_RUN_ARTICLES,
         template: 'web',
         generator: 'site-content',
         itemsLabel: 'articles',
@@ -214,13 +237,16 @@ const KIND_CASES: KindCase[] = [
 ];
 
 const PLAN_TITLES = [
-    'Getting started',
+    'First steps',
     'Choosing clay',
     'Glazing basics',
     'Firing schedules',
     'Fixing cracks',
     'Studio safety',
     'Glossary',
+    'Trimming feet',
+    'Pulling handles',
+    'Kiln maintenance',
 ];
 
 /**
@@ -228,14 +254,21 @@ const PLAN_TITLES = [
  * records every prompt, so a test can tell which kind's prompts ran.
  */
 function modelDouble() {
+    // Each copy call names a new version, so a later run that rewrote the copy
+    // shows in `site.yml` (the first copy is "Kiln & Co", a rewrite "Kiln & Co 2").
+    let copyCalls = 0;
+    const copyName = () => (++copyCalls === 1 ? 'Kiln & Co' : `Kiln & Co ${copyCalls}`);
     const askJson = jest.fn(async (prompt: string, schema: unknown) => {
-        if (schema === siteCopySchema) return { result: blogSiteCopy({ name: 'Kiln & Co' }) };
+        if (schema === siteCopySchema) return { result: blogSiteCopy({ name: copyName() }) };
         if (schema === knowledgeBaseCopySchema) {
-            const { testimonials: _t, plans: _p, ...copy } = blogSiteCopy({ name: 'Kiln & Co' });
+            const { testimonials: _t, plans: _p, ...copy } = blogSiteCopy({ name: copyName() });
             return { result: copy };
         }
         if (schema === entryPlanSchema) {
-            const plan = blogPostPlan(PLAN_TITLES);
+            // Like a model told what already exists, plan only titles the
+            // prompt does not list (an update run lists every earlier entry).
+            const fresh = PLAN_TITLES.filter((title) => !prompt.includes(`- ${title}\n`));
+            const plan = blogPostPlan(fresh);
             // Two sections, so a knowledge base's grouping is visible.
             plan.entries.forEach((entry, index) => {
                 entry.category = index < 3 ? 'Getting started' : 'Reference';
@@ -338,11 +371,20 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
         };
         model = modelDouble();
         pipelineOrchestrator = {
+            // A later run answers only the one item it found new, so the
+            // existing items on disk must survive on their own.
             execute: jest.fn(
-                async (): Promise<PipelineResult> => ({
+                async (
+                    _work: unknown,
+                    _request: unknown,
+                    existing: { items: unknown[] },
+                ): Promise<PipelineResult> => ({
                     success: true,
                     outputs: {
-                        items: PIPELINE_ITEMS.map((item) => ({ ...item })),
+                        items:
+                            existing.items.length > 0
+                                ? [{ ...PIPELINE_UPDATE_ITEM }]
+                                : PIPELINE_ITEMS.map((item) => ({ ...item })),
                         categories: [
                             { id: 'mugs', name: 'Mugs' },
                             { id: 'bowls', name: 'Bowls' },
@@ -563,6 +605,108 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
             }
         },
     );
+
+    /**
+     * A later run of the same Work (a scheduled update or a manual "Generate"):
+     * the same create-update request as the first run; the data repository the
+     * first run left on disk is what makes it an update.
+     */
+    const updateRun = firstRun;
+
+    it.each(KIND_CASES)(
+        '$kind: a later run re-runs its own generation and adds $updateItems',
+        async (expected) => {
+            const work = workOf(expected.kind);
+            await generator.initialize(work, user, firstRun);
+            const siteAfterFirstRun = await readSiteYml();
+            const firstItems = await writtenItems();
+            model.askJson.mockClear();
+            pipelineOrchestrator.execute.mockClear();
+
+            const result = (await generator.initialize(work, user, updateRun)) as {
+                success: boolean;
+                hasExistingItems?: boolean;
+                stats?: { newItemsCount: number };
+                siteContentWritten?: boolean;
+                error?: { message: string; cause?: unknown };
+            };
+            if (!result.success) throw result.error?.cause ?? new Error(result.error?.message);
+            // The website step after an update runs on `hasExistingItems`.
+            expect(result).toMatchObject({ success: true, hasExistingItems: true });
+            expect(result.stats?.newItemsCount).toBe(expected.updateItems);
+
+            const items = (await writtenItems()).map((item) => item.slug);
+            expect(items).toHaveLength(expected.items + expected.updateItems);
+            expect(items).toEqual(expect.arrayContaining(firstItems.map((item) => item.slug)));
+
+            const prompts = model.askJson.mock.calls.map(([prompt]) => String(prompt));
+            if (expected.generator === 'item-pipeline') {
+                expect(model.askJson).not.toHaveBeenCalled();
+                expect(pipelineOrchestrator.execute).toHaveBeenCalledTimes(1);
+                // The pipeline is told what the Work already has.
+                expect(pipelineOrchestrator.execute.mock.calls[0][2].items).toHaveLength(
+                    expected.items,
+                );
+                expect(await readSiteYml()).toBeNull();
+            } else if (expected.kind === 'landing-page') {
+                // A landing page has nothing but its copy, so every run rewrites it.
+                expect(prompts).toHaveLength(1);
+                expect(prompts[0].startsWith(expected.copyPrompt!)).toBe(true);
+                expect(result.siteContentWritten).toBe(true);
+                expect(await readSiteYml()).toMatchObject({ name: 'Kiln & Co 2' });
+            } else {
+                // Entries are added after a plan that lists the existing ones; the
+                // stored copy is left alone (no copy prompt, `site.yml` unchanged).
+                expect(pipelineOrchestrator.execute).not.toHaveBeenCalled();
+                expect(prompts).toHaveLength(1 + expected.updateItems);
+                expect(prompts.some((prompt) => prompt.startsWith(expected.copyPrompt!))).toBe(
+                    false,
+                );
+                for (const item of firstItems) {
+                    expect(prompts[0]).toContain(`- ${String(item.yml.name)}\n`);
+                }
+                expect(await readSiteYml()).toEqual(siteAfterFirstRun);
+                expect(siteAfterFirstRun).toMatchObject({ name: 'Kiln & Co' });
+            }
+
+            if (!expected.website) return;
+            await renderer.render(work, user);
+            const published = [
+                ...(await markdownFiles(WEB_TEMPLATE_BLOG_DIR)),
+                ...(await markdownFiles(WEB_TEMPLATE_PAGES_DIR)),
+            ].map((file) => file.replace(/\.md$/, ''));
+            expect(published.sort()).toEqual([...items].sort());
+        },
+    );
+
+    it('blog: works.yml posts_per_run sets how many posts a later run writes', async () => {
+        const work = workOf('blog');
+        await generator.initialize(work, user, firstRun);
+
+        // The member edits the data repository's works.yml.
+        const worksYmlPath = path.join(dataDir, '.works', 'works.yml');
+        const worksYml = yaml.parse(await readFile(worksYmlPath, 'utf-8'));
+        await writeFile(
+            worksYmlPath,
+            yaml.stringify({
+                ...worksYml,
+                spec: { kind: 'blog', generation: { cadence: 'weekly', posts_per_run: 2 } },
+            }),
+        );
+        model.askJson.mockClear();
+
+        const result = (await generator.initialize(work, user, updateRun)) as {
+            stats?: { newItemsCount: number };
+        };
+
+        expect(result.stats?.newItemsCount).toBe(2);
+        expect(await writtenItems()).toHaveLength(BLOG_FIRST_RUN_POSTS + 2);
+        expect(String(model.askJson.mock.calls[0][0])).toContain('Plan 2 new posts');
+        // The setting is still in the file the run wrote back.
+        expect(yaml.parse(await readFile(worksYmlPath, 'utf-8')).spec).toMatchObject({
+            generation: { posts_per_run: 2 },
+        });
+    });
 
     it('store: the pipeline gets the product brief, products carry a price, labels say Products', async () => {
         await generator.initialize(workOf('store'), user, firstRun);
