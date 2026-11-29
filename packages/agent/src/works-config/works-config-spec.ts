@@ -39,8 +39,9 @@ class SpecCopyRefused extends Error {}
  * Copy `value`, a `spec` block, into a plain tree of mappings, lists and
  * scalars. Never throws: a value that is not a mapping, refers to itself, or
  * is too deep or too large gives `{ problem }` (a sentence for a warning)
- * instead of a copy. Values YAML does not produce from text (functions,
- * class instances) are left out.
+ * instead of a copy. A date (a YAML 1.1 timestamp) becomes its ISO string;
+ * any other value that is not a mapping, list or scalar (a YAML 1.1 `!!set`
+ * or `!!omap`, a function) is left out.
  */
 export function copyWorksConfigSpec(value: unknown): WorksConfigSpecCopy {
     if (!isPlainMapping(value)) {
@@ -69,6 +70,9 @@ export function copyWorksConfigSpec(value: unknown): WorksConfigSpecCopy {
         }
         if (typeof node !== 'object') {
             return undefined;
+        }
+        if (node instanceof Date) {
+            return Number.isNaN(node.getTime()) ? undefined : node.toISOString();
         }
         if (depth >= MAX_SPEC_DEPTH) {
             throw new SpecCopyRefused(`spec is nested deeper than ${MAX_SPEC_DEPTH} levels`);

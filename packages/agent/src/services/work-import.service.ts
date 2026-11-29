@@ -31,6 +31,7 @@ import {
 } from '@src/works-config/services/works-config.service';
 import { WorksConfigRestoreService } from '@src/works-config/services/works-config-restore.service';
 import { resolveImportedWorkKind } from '@src/works-config/imported-work-kind';
+import { withoutWorkKindAndSpec } from '@src/works-config/works-config-data';
 import {
     AnalyzeRepositoryDto,
     AnalyzeRepositoryResponseDto,
@@ -998,10 +999,20 @@ export class WorkImportService {
             const tags = await sourceData.getTags().catch(() => []);
             const config = await sourceData.getConfig().catch(() => ({}));
 
+            // Like the import, the sync merges the source's config without its
+            // `kind` and `spec`: the writer keeps the Work's kind, and carries
+            // the source's `spec` only for that kind and only into a file
+            // without one, so a member's own `spec` is not overwritten.
             const syncResult = await this.dataGenerator.updateWithImportedData(
                 work,
                 user,
-                { items, categories, tags, config: config as Record<string, any>, worksConfig },
+                {
+                    items,
+                    categories,
+                    tags,
+                    config: withoutWorkKindAndSpec(config as Record<string, any>),
+                    worksConfig,
+                },
                 { updateWithPullRequest: true },
             );
 

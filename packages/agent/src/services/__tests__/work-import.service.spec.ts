@@ -13,6 +13,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { ImportSourceTypeEnum, ImportWorkDto } from '@src/dto/import-work.dto';
 import { WorksConfigService } from '@src/works-config/services/works-config.service';
+import { DataRepository } from '@src/generators/data-generator/data-repository';
 
 function createWorksConfigRestoreServiceMock() {
     return {
@@ -1426,5 +1427,103 @@ describe('WorkImportService.initiateImport — the imported Work keeps its kind'
 
         expect(worksConfigService.loadFromRepository).toHaveBeenCalled();
         expect(createdWork(workRepository)).not.toHaveProperty('kind');
+    });
+});
+
+// A data_repo sync merges the source's config into the Work's data
+// repository. Like the import, it leaves out the source's `kind` and `spec`:
+// the writer keeps the Work's kind and carries the source's `spec` only for
+// that kind, into a file without one.
+describe('WorkImportService sync from a data repository — the source kind and spec', () => {
+    type ServiceArgs = ConstructorParameters<typeof WorkImportService>;
+
+    afterEach(() => {
+        jest.restoreAllMocks();
+    });
+
+    it("merges the source's config without its kind and spec, and hands the writer the source summary", async () => {
+        const sourceConfig = {
+            kind: 'repo',
+            spec: { kind: 'repo', tasks: { checks: ['pnpm test'] } },
+            company_name: 'Acme',
+            metadata: { initial_prompt: 'Write about Acme' },
+        };
+        const sourceData = {
+            getItems: jest.fn().mockResolvedValue([{ name: 'First post', slug: 'first-post' }]),
+            getCategories: jest.fn().mockResolvedValue([]),
+            getTags: jest.fn().mockResolvedValue([]),
+            getConfig: jest.fn().mockResolvedValue(sourceConfig),
+        };
+        jest.spyOn(DataRepository, 'create').mockResolvedValue(
+            sourceData as unknown as DataRepository,
+        );
+        const resolvedSource = {
+            kind: 'blog',
+            spec: { kind: 'blog', generation: { posts_per_run: 3 } },
+        };
+        const dataGenerator = {
+            updateWithImportedData: jest.fn().mockResolvedValue({
+                success: true,
+                prUpdate: null,
+                stats: { newItemsCount: 0, updatedItemsCount: 0, totalItemsCount: 1 },
+            }),
+        };
+        const restore = createWorksConfigRestoreServiceMock();
+        const args: ServiceArgs = [
+            { update: jest.fn().mockResolvedValue(undefined) } as unknown as ServiceArgs[0],
+            {} as unknown as ServiceArgs[1],
+            dataGenerator as unknown as ServiceArgs[2],
+            {} as unknown as ServiceArgs[3],
+            {} as unknown as ServiceArgs[4],
+            {
+                hasValidCredentials: jest.fn().mockResolvedValue(true),
+                getAccessToken: jest.fn().mockResolvedValue('token'),
+                getWebUrl: jest
+                    .fn()
+                    .mockResolvedValue('https://github.com/ever-works/acme-blog-data'),
+                cloneOrPull: jest.fn().mockResolvedValue('/tmp/acme-blog-data'),
+            } as unknown as ServiceArgs[5],
+            {} as unknown as ServiceArgs[6],
+            {} as unknown as ServiceArgs[7],
+            {
+                loadFromRepository: jest.fn().mockResolvedValue(resolvedSource),
+            } as unknown as ServiceArgs[8],
+            restore as unknown as ServiceArgs[9],
+            {} as unknown as ServiceArgs[10],
+            {} as unknown as ServiceArgs[11],
+            { emit: jest.fn() } as unknown as ServiceArgs[12],
+        ];
+        const service = new WorkImportService(...args);
+        const work = {
+            id: 'work-1',
+            kind: 'blog',
+            gitProvider: 'github',
+            resolveCommitter: jest.fn(),
+        };
+
+        const syncFromDataRepo = (
+            service as unknown as {
+                syncFromDataRepo: (
+                    work: unknown,
+                    user: unknown,
+                    source: { owner: string; repo: string },
+                ) => Promise<{ success: boolean }>;
+            }
+        ).syncFromDataRepo.bind(service);
+        const result = await syncFromDataRepo(
+            work,
+            { id: 'user-1', username: 'ever-works' },
+            { owner: 'ever-works', repo: 'acme-blog-data' },
+        );
+
+        expect(result.success).toBe(true);
+        const [, , importedData] = dataGenerator.updateWithImportedData.mock.calls[0];
+        expect(importedData.config).toEqual({
+            company_name: 'Acme',
+            metadata: { initial_prompt: 'Write about Acme' },
+        });
+        expect(importedData.worksConfig).toBe(resolvedSource);
+        // The source's own config object is left as it was.
+        expect(sourceConfig).toHaveProperty('kind', 'repo');
     });
 });

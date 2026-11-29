@@ -43,8 +43,10 @@ describe('copyWorksConfigSpec', () => {
             generation: { posts_per_run: 2, list: [{ ok: 1 }] },
         });
         expect(Object.prototype.hasOwnProperty.call(copied.spec, '__proto__')).toBe(false);
+        // Assigned rather than skipped, a `__proto__` key would have become the
+        // copy's prototype (which `toEqual` does not see).
         expect(Object.getPrototypeOf(copied.spec)).toBe(Object.prototype);
-        expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+        expect(Object.getPrototypeOf(copied.spec?.generation)).toBe(Object.prototype);
     });
 
     it('drops a YAML __proto__ key as yaml.parse surfaces it (an own property)', () => {
@@ -126,10 +128,24 @@ describe('copyWorksConfigSpec', () => {
         },
     );
 
-    it('leaves out values YAML does not produce from text', () => {
+    it('keeps a YAML 1.1 timestamp as its ISO string', () => {
+        const spec = (
+            yaml.parse('%YAML 1.1\n---\nspec:\n  kind: blog\n  since: 2026-01-01\n') as {
+                spec: Record<string, unknown>;
+            }
+        ).spec;
+        expect(spec.since).toBeInstanceOf(Date);
+
+        expect(copyWorksConfigSpec(spec).spec).toEqual({
+            kind: 'blog',
+            since: '2026-01-01T00:00:00.000Z',
+        });
+    });
+
+    it('leaves out values that are not mappings, lists, scalars or dates', () => {
         const spec = {
             kind: 'blog',
-            when: new Date('2026-11-29T00:00:00.000Z'),
+            when: new Date(Number.NaN),
             lookup: new Map([['a', 1]]),
             run: () => 'x',
             list: [1, () => 'x', 2],

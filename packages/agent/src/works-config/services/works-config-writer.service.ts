@@ -26,10 +26,9 @@ const WORKS_CONFIG_FILEPATH = '.works/works.yml';
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 //
-// `seen` makes the walk safe on a file whose YAML alias points into its own
-// anchor (`spec: &a { self: *a }`): `yaml.parse` resolves that into an object
-// that refers to itself, and a walk without it never ends (a stack overflow
-// that failed the whole write).
+// `seen` keeps this walk finite on a file whose YAML alias points into its
+// own anchor (`metadata: &a { self: *a }`): `yaml.parse` resolves that into an
+// object that refers to itself, and the walk overflowed the stack on it.
 const stripPrototypePollution = <T>(value: T, seen: WeakSet<object> = new WeakSet()): T => {
     if (!value || typeof value !== 'object' || seen.has(value)) {
         return value;
@@ -220,7 +219,7 @@ export class WorksConfigWriterService {
         if (resolveImportedWorkKind(declaredKind) !== workKind) {
             this.logger.warn(
                 `The imported .works/works.yml spec of "${work.name}" is not carried: it is written for ` +
-                    `kind ${JSON.stringify(declaredKind ?? null)}, and the Work is a ${workKind}.`,
+                    `kind ${String(JSON.stringify(declaredKind ?? null)).slice(0, 64)}, and the Work is a ${workKind}.`,
             );
             return undefined;
         }

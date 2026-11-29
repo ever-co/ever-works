@@ -38,7 +38,16 @@ describe('an imported works.yml spec', () => {
             scheduledUpdatesEnabled: false,
         }) as unknown as WriteOptions['work'];
 
-    const tmpRepo = () => fs.mkdtemp(path.join(os.tmpdir(), 'works-config-imported-spec-'));
+    const tmpDirs: string[] = [];
+    const tmpRepo = async () => {
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'works-config-imported-spec-'));
+        tmpDirs.push(dir);
+        return dir;
+    };
+
+    afterAll(async () => {
+        await Promise.all(tmpDirs.map((dir) => fs.rm(dir, { recursive: true, force: true })));
+    });
 
     /** Write the data repository's file (after `existing`, when given) and return it parsed. */
     const write = async (options: {
@@ -204,7 +213,7 @@ describe('an imported works.yml spec', () => {
 
             expect(parsed.spec).toEqual({ kind: 'blog', generation: { posts_per_run: 2 } });
             expect(text).not.toMatch(/__proto__|constructor|polluted/);
-            expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+            expect(Object.getPrototypeOf(parsed.spec)).toBe(Object.prototype);
         });
 
         it('rewrites a data repository file whose YAML alias points into itself instead of overflowing', async () => {
@@ -252,8 +261,8 @@ describe('an imported works.yml spec', () => {
         });
     });
 
-    describe('a data_repo import', () => {
-        it('copies the source config without its kind and spec, so the writer decides both', async () => {
+    describe('a source config copied as a data_repo import or sync copies it', () => {
+        it('leaves a default Work without the source kind and spec, so the writer decides both', async () => {
             const sourceConfig = yaml.parse(
                 [
                     'kind: repo',
