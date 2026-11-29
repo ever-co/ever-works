@@ -125,7 +125,10 @@ export class SiteContentWebsiteRendererService {
         throwIfGenerationCancelled(options.signal);
         const data = await DataRepository.create(dataDir);
         const site = await this.readSiteContent(data);
-        const posts = await this.readPosts(data, site);
+        // Only a blog has posts. A landing page's leftover items (from before it
+        // had its own generation) are not read, so they can neither be published
+        // nor fail the render.
+        const posts = profile === 'blog' ? await this.readPosts(data, site) : [];
         if (!site && posts.length === 0) {
             return { skipped: 'no-content' };
         }

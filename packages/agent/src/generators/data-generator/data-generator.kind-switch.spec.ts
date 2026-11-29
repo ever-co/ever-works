@@ -187,6 +187,81 @@ describe('DataGeneratorService kind switch', () => {
         expect(gitFacade.push).toHaveBeenCalled();
     });
 
+    it('redacts secret-like values from the site copy before it is written', async () => {
+        // Built at runtime so no credential-shaped literal sits in the source.
+        const fakeKey = ['AK', 'IA', 'X'.repeat(16)].join('');
+        siteContentGenerator.generate.mockResolvedValue(
+            resultWith({
+                [SITE_CONTENT_OUTPUT_KEY]: {
+                    ...siteContent,
+                    faq: { items: [{ question: 'Key?', answer: `Use ${fakeKey} to sign in` }] },
+                },
+            }),
+        );
+
+        await service.initialize(workOf('blog'), user, recreate);
+
+        const written = JSON.stringify((dataRepo.writeSiteContent as jest.Mock).mock.calls[0][0]);
+        expect(written).not.toContain(fakeKey);
+        expect(written).toContain('"name":"Rooted"');
+    });
+
+    it('treats a site.yml that cannot be read as missing, so the run rewrites it', async () => {
+        dataRepo.assertRuntimeCompatible = jest.fn();
+        dataRepo.getSiteContent = jest.fn().mockRejectedValue(new Error('not valid YAML'));
+
+        await service.initialize(workOf('blog'), user, {
+            ...recreate,
+            generation_method: GenerationMethod.CREATE_UPDATE,
+        });
+
+        expect(siteContentGenerator.generate.mock.calls[0][4]).toMatchObject({
+            hasSiteContent: false,
+        });
+    });
+
+    it('updates an existing landing page through a pull request, keeping README and LICENSE', async () => {
+        const landing = { version: 1, kind: 'landing-page', name: 'Acre' };
+        siteContentGenerator.generate.mockResolvedValue({
+            ...resultWith(),
+            outputs: {
+                items: [],
+                categories: [],
+                tags: [],
+                collections: [],
+                brands: [],
+                extra: { [SITE_CONTENT_OUTPUT_KEY]: landing },
+            },
+        });
+        dataRepo.assertRuntimeCompatible = jest.fn();
+        dataRepo.getSiteContent = jest.fn().mockResolvedValue(landing);
+        gitFacade.createPullRequest = jest
+            .fn()
+            .mockResolvedValue({ number: 7, url: 'https://pr/7' });
+        (workOperations as Record<string, jest.Mock>).updateLastPullRequest = jest.fn();
+
+        const result = await service.initialize(workOf('landing-page'), user, {
+            ...recreate,
+            generation_method: GenerationMethod.CREATE_UPDATE,
+            update_with_pull_request: true,
+        });
+
+        expect(result).toMatchObject({
+            success: true,
+            hasExistingItems: true,
+            prUpdate: { number: 7 },
+        });
+        expect(gitFacade.switchBranch).toHaveBeenCalledWith(
+            'github',
+            '/tmp/rooted-data',
+            expect.stringMatching(/^update-\d+$/),
+            true,
+        );
+        expect(dataRepo.writeSiteContent).toHaveBeenCalledWith(landing);
+        expect(dataRepo.writeReadme).not.toHaveBeenCalled();
+        expect(dataRepo.writeLicense).not.toHaveBeenCalled();
+    });
+
     it('generates a landing page: site.yml, no items, and says so for the website step', async () => {
         const landing = { version: 1, kind: 'landing-page', name: 'Acre' };
         siteContentGenerator.generate.mockResolvedValue({

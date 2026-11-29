@@ -157,6 +157,25 @@ describe('SiteContentWebsiteRendererService', () => {
         expect(gitFacade.push).toHaveBeenCalledWith({ dir: websiteDir }, expect.any(Object));
     });
 
+    it('does not publish, or even parse, items a landing page kept from before', async () => {
+        await writeFile(
+            path.join(dataDir, 'site.yml'),
+            yaml.stringify(
+                buildSiteContent('landing-page', blogSiteCopy({ name: 'Acre' }), 'Acre', 2026),
+            ),
+        );
+        // A leftover directory item that no longer parses.
+        await writeFile(
+            path.join(dataDir, 'data', 'soil-basics', 'soil-basics.yml'),
+            'name: [unclosed\n',
+        );
+
+        await expect(renderer().render(workOf('landing-page'), user)).resolves.toMatchObject({
+            rendered: true,
+        });
+        expect(await readdir(path.join(websiteDir, WEB_TEMPLATE_BLOG_DIR))).toEqual(['notes.txt']);
+    });
+
     it('renders a landing page: its copy, and none of the template sample posts', async () => {
         await writeFile(
             path.join(dataDir, 'site.yml'),
