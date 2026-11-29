@@ -256,6 +256,36 @@ describe('SiteContentWebsiteRendererService', () => {
         );
     });
 
+    it('writes each website page with its planned order', async () => {
+        await writeFile(
+            path.join(dataDir, 'site.yml'),
+            yaml.stringify(
+                buildSiteContent('website', blogSiteCopy({ name: 'Mend' }), 'Mend', 2026),
+            ),
+        );
+        await writeFile(
+            path.join(dataDir, 'data', 'soil-basics', 'soil-basics.yml'),
+            yaml.stringify({
+                name: 'Soil basics',
+                description: 'What goes in a pot.',
+                category: 'services',
+                tags: [],
+                source_url: '/pages/soil-basics',
+                order: 3,
+                updated_at: '2026-11-28 10:00',
+            }),
+        );
+
+        await renderer().render(workOf('website'), user);
+
+        expect(
+            await readFile(
+                path.join(websiteDir, WEB_TEMPLATE_PAGES_DIR, 'soil-basics.md'),
+                'utf-8',
+            ),
+        ).toContain('\norder: 3\n---');
+    });
+
     it('does not commit when the website already has the content', async () => {
         gitFacade.getStatus.mockResolvedValue([]);
         await expect(renderer().render(workOf('blog'), user)).resolves.toEqual({

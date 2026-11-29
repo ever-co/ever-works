@@ -2,6 +2,7 @@ import { blogPostPlan, blogSiteCopy } from './__tests__/fixtures';
 import {
     buildBlogSiteContent,
     buildEntryItem,
+    buildSiteAbout,
     buildSiteContent,
     entrySlug,
     clip,
@@ -144,6 +145,50 @@ describe('site content normalization', () => {
             expect(entrySlug('Как начать бегать')).toBe(russian);
             expect(entrySlug('Ελληνική κουζίνα')).not.toBe(russian);
             expect(entrySlug('初心者のための家庭菜園')).toMatch(/^post-[0-9a-f]{8}$/);
+        });
+    });
+
+    describe('About page copy', () => {
+        it('keeps the paragraphs and unique value cards the template shows', () => {
+            expect(buildBlogSiteContent(blogSiteCopy(), 'Rooted', 2026).about).toEqual({
+                eyebrow: 'Why Rooted',
+                title: 'Gardening for people without gardens',
+                body: ['Most advice assumes a backyard.', 'This blog starts from a balcony.'],
+                values: [
+                    { title: 'Tested', description: 'Every tip was tried in a pot first.' },
+                    { title: 'Plain', description: 'No jargon.' },
+                ],
+            });
+        });
+
+        it('is left out when the model wrote none, or no paragraph survives', () => {
+            expect(buildSiteAbout(undefined)).toBeUndefined();
+            expect(buildSiteAbout({ title: 'About', body: ['  ', ''] })).toBeUndefined();
+            const site = buildBlogSiteContent(blogSiteCopy({ about: undefined }), 'Rooted', 2026);
+            expect(site).not.toHaveProperty('about');
+        });
+
+        it('caps paragraphs and value cards, and drops cards missing a half', () => {
+            const about = buildSiteAbout({
+                title: '',
+                body: ['1', '2', '3', '4', '5'],
+                values: [
+                    { title: 'A', description: 'a' },
+                    { title: 'B', description: '' },
+                    { title: 'C', description: 'c' },
+                    { title: 'D', description: 'd' },
+                    { title: 'E', description: 'e' },
+                ],
+            });
+            expect(about).toEqual({
+                title: '',
+                body: ['1', '2', '3', '4'],
+                values: [
+                    { title: 'A', description: 'a' },
+                    { title: 'C', description: 'c' },
+                    { title: 'D', description: 'd' },
+                ],
+            });
         });
     });
 

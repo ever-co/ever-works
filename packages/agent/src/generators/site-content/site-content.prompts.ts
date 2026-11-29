@@ -15,6 +15,7 @@ export interface SitePromptContext {
 const SHARED_RULES = [
     'Write in the language of the brief.',
     'Never invent facts about real people, companies, prices or statistics.',
+    'In the About copy, do not invent a founding year, founders, team size, locations or customer numbers.',
     'Do not use emojis.',
 ];
 
@@ -45,6 +46,7 @@ export function buildBlogSiteCopyPrompt(
         '- plans: ways to follow the blog (for example free reading and a newsletter). eyebrow, title, subtitle and 1 to 3 items with name, price ("Free" unless the brief states a price), optional period, description, features, optional highlighted.',
         '- faq: title and 3 to 6 questions a new reader would ask, with answers.',
         '- finalCta: title and subtitle inviting readers to start reading.',
+        '- about: the About page of the blog. Optional short eyebrow, title, body (2 or 3 short paragraphs: why the blog exists and who it is for), values (3 items with title and description: what readers can expect from it).',
         '',
         ...SHARED_RULES,
     ].join('\n');
@@ -67,6 +69,7 @@ export function buildLandingSiteCopyPrompt(
         '- plans: 1 to 3 plans with name, price, optional period, description, features, optional highlighted. Use the prices the brief states; without them, use "Free" for an entry plan and "Contact us" for the others.',
         '- faq: title and 3 to 6 questions a visitor would ask before signing up, with answers.',
         '- finalCta: title and subtitle for the closing call to action.',
+        '- about: the About page. Optional short eyebrow, title, body (2 or 3 short paragraphs: the problem it solves and for whom), values (3 items with title and description: what it stands for).',
         '',
         ...SHARED_RULES,
     ].join('\n');
@@ -89,6 +92,7 @@ export function buildWebsiteSiteCopyPrompt(
         '- plans: 1 to 3 packages with name, price, optional period, description, features, optional highlighted. Use the prices the brief states; without them, use "Contact us".',
         '- faq: title and 3 to 6 questions a prospective client would ask, with answers.',
         '- finalCta: title and subtitle inviting the visitor to get in touch.',
+        '- about: the About page of the business. Optional short eyebrow, title, body (2 or 3 short paragraphs: what the business does, how and for whom), values (3 items with title and description: what clients can count on).',
         '',
         ...SHARED_RULES,
     ].join('\n');

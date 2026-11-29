@@ -57,6 +57,18 @@ export const siteCopySchema = z.object({
         items: z.array(z.object({ question: text(), answer: text() })).min(1),
     }),
     finalCta: z.object({ title: text(), subtitle: text() }),
+    // Optional: a model that leaves it out must not fail the run; the
+    // template then shows its built-in About story.
+    about: z
+        .object({
+            eyebrow: z.string().trim().optional(),
+            title: z.string().trim().default(''),
+            body: z.array(z.string()).default([]),
+            values: z
+                .array(z.object({ title: z.string().trim(), description: z.string().trim() }))
+                .optional(),
+        })
+        .optional(),
 });
 
 export type SiteCopy = z.infer<typeof siteCopySchema>;

@@ -235,6 +235,7 @@ describe('SiteContentGeneratorService (landing page)', () => {
         expect(ai.askJson.mock.calls[0][2]).toEqual({ routing: { complexity: 'complex' } });
         const site = result.outputs.extra?.[SITE_CONTENT_OUTPUT_KEY] as SiteContent;
         expect(site).toMatchObject({ kind: 'landing-page', name: 'Rooted' });
+        expect(site.about).toMatchObject({ title: 'Gardening for people without gardens' });
         expect(onLogEntry).toHaveBeenCalledWith(
             expect.objectContaining({ event: 'step_completed', stepName: 'Landing page copy' }),
         );

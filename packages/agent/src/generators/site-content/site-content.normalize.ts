@@ -6,6 +6,7 @@ import type { SiteContentProfile } from './generation-profile';
 import {
     SITE_CONTENT_VERSION,
     SITE_FEATURE_ICONS,
+    type SiteAbout,
     type SiteContent,
     type SiteLink,
     type SitePricingPlan,
@@ -236,12 +237,50 @@ export function buildSiteContent(
             subtitle: clip(copy.finalCta.subtitle, LIMITS.line),
             primary: layout.finalCta,
         },
+        ...withAbout(copy.about),
         footer: {
             columns: layout.footer(name),
             social: [],
             legal: `© ${year} ${name}. All rights reserved.`,
         },
     };
+}
+
+/**
+ * The About page copy, or undefined when the model wrote none worth showing
+ * (no paragraph left after cleaning): the template then keeps its own story.
+ * At most 4 paragraphs and 3 value cards, unique by title.
+ */
+export function buildSiteAbout(about: SiteCopy['about']): SiteAbout | undefined {
+    if (!about) return undefined;
+    const body = (about.body ?? [])
+        .map((paragraph) => clip(paragraph, 700))
+        .filter(Boolean)
+        .slice(0, 4);
+    if (body.length === 0) return undefined;
+    const result: SiteAbout = { title: clip(about.title, LIMITS.title), body };
+    const eyebrow = clip(about.eyebrow, 40);
+    if (eyebrow) result.eyebrow = eyebrow;
+    const values = uniqueBy(
+        (about.values ?? [])
+            .map((value) => ({
+                title: clip(value.title, LIMITS.short),
+                description: clip(value.description, LIMITS.line),
+            }))
+            .filter((value) => value.title && value.description),
+        (value) => value.title,
+        3,
+    );
+    if (values.length > 0) result.values = values;
+    return result;
+}
+
+/** `{ about }` when the copy has an About page worth showing, else nothing (no `about: undefined` key). */
+function withAbout(about: SiteCopy['about']): { about?: SiteAbout } {
+    const built = buildSiteAbout(about);
+    const result: { about?: SiteAbout } = {};
+    if (built) result.about = built;
+    return result;
 }
 
 /** The stored {@link SiteContent} for a blog. */
