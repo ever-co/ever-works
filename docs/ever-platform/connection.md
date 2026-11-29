@@ -371,8 +371,9 @@ the Organization's link.
 With `EVER_CONNECT_APPS_WRITE_ENABLED=true` **and a list of the apps that may
 write** (`EVER_ID_TRUSTED_CLIENT_IDS`, at least one client ID), another Ever app
 (such as app.ever.co) can create an App here, and start a deployment of one,
-**for a person who allowed it there**. Off by default: unset, both routes below
-answer `404`.
+**for a person who allowed it there**; before a create, it can read what the
+create will ask of the person. Off by default: unset, the routes below answer
+`404`.
 
 **The list is required.** A write changes things in a person's name (a
 repository in their Git account, a deployment), so it is never open to every
@@ -432,15 +433,55 @@ refused, and nothing is confirmed on anyone's behalf. The deployment is recorded
 as asked for by the person (a manual deployment); which app asked is on the
 Activity row.
 
+### `POST /api/ever-connect/apps/preview`
+
+What creating an App from a Blueprint asks of the person, before anything is
+created: the values the Blueprint prompts for (what `app_env` may answer) and
+the targets offered to the person (what `target` may name). The calling app
+shows its create form from it.
+
+|         |                                                                        |
+| ------- | ---------------------------------------------------------------------- |
+| Headers | `Authorization: Bearer <token with apps:write>`                        |
+| Body    | `{ "link_id": "<link ID>", "blueprint_id": "<Blueprint ID>" }`         |
+| `200`   | The preview below; nothing is created or kept, and no key is asked for |
+
+```json
+{
+	"blueprint_id": "cal",
+	"name": "Cal (community build)",
+	"version": "0.1.0",
+	"prompts": [
+		{
+			"name": "APP_BOOTSTRAP_ADMIN_EMAIL",
+			"description": "Email address of the first administrator",
+			"required": true
+		}
+	],
+	"targets": {
+		"none": { "available": true },
+		"your-cluster": { "available": false, "reason": "cluster_target_unavailable" },
+		"ever-works-apps": { "available": true }
+	},
+	"existing_app_id": "<the person's own App from the same repository, when there is one>"
+}
+```
+
+`name`, `version`, a prompt's `description` and `existing_app_id` are left out
+when there is nothing to say. The checks of a create run first, with the same
+refusals: the link and the membership, App Works on, the Blueprint in the
+catalog, a way for the repository to become the person's App. A refusal of the
+inspection that carries no code of its own is passed on with `preview_refused`.
+
 ### `POST /api/ever-connect/apps`
 
 Creates an App from a Blueprint of this installation's Apps catalog.
 
-|         |                                                                                           |
-| ------- | ----------------------------------------------------------------------------------------- |
-| Headers | `Authorization: Bearer <token with apps:write>`, `Idempotency-Key: <1 to 128 characters>` |
-| `201`   | `{ "id": "<the App's ID here>", "name": "…", "url": "<the App's page in Ever Works>" }`   |
-| `200`   | The same body, for an identical App the person already has                                |
+|         |                                                                                                        |
+| ------- | ------------------------------------------------------------------------------------------------------ |
+| Headers | `Authorization: Bearer <token with apps:write>`, `Idempotency-Key: <1 to 128 characters>`              |
+| `201`   | `{ "id": "<the App's ID here>", "name": "…", "url": "<the App's page in Ever Works>", "target": "…" }` |
+| `200`   | The same body, for an identical App the person already has                                             |
 
 The body is a JSON object of these fields and no other:
 
@@ -451,6 +492,8 @@ The body is a JSON object of these fields and no other:
 | `blueprint_id`   | yes      | The ID of a Blueprint of the Apps catalog here                                                                                      |
 | `install_id`     | no       | Ever Platform's ID of the marketplace install the App is for (26 characters, upper case)                                            |
 | `auto_provision` | no       | `true`: start the automatic work on the new App's repository at once, as a signed-in person's create does. Default `false`: do not. |
+| `target`         | no       | Where the App runs: `ever-works-apps` (Ever Works Apps), `your-cluster` (the person's own cluster) or `none`. Default `none`.       |
+| `app_env`        | no       | The person's answers to the Blueprint's prompts: an object of at most 50 answers, each a name the Blueprint asks for and its text   |
 
 The repository is the one the catalog names for the Blueprint; it becomes the
 App's own as the create form does it before a person changes anything (the mode
@@ -460,38 +503,61 @@ repository in). `install_id` is kept on the App, as a claim
 member of, and Ever Platform decides whether it holds). `id` is the ID the
 [apps mirror](#apps-on-ever-platform) reports the App under.
 
+`target` is chosen as on the create form: the App is created with the deploy
+provider this installation offers the person for that target, and the answer's
+`target` says where the App runs (for an App the person already had, the target
+it was created with). With `none`, every deployment of the App is refused with
+`target_none` until a target is chosen in Ever Works. `your-cluster` records the
+choice only: the cluster is connected, and checked, in Ever Works by the App's
+owner, and until then a deployment is refused with `target_not_checked`.
+
+`app_env` carries what the create form asks the person for when a Blueprint
+has prompts (an administrator's email address and password, for instance).
+Each name must be one the Blueprint asks for (an App env name, such as
+`APP_BOOTSTRAP_ADMIN_EMAIL`); each answer is text of at most 64 KiB, and an
+empty answer is no answer. The answers are handed to the App's environment,
+write-only, as a signed-in person's are: no answer, log or Activity row holds a
+value (the Activity row names the prompts answered). A required prompt left
+unanswered does not refuse the create: the App's deployments are refused with
+`env_required_unset` until it is set in Ever Works.
+
 The same `Idempotency-Key` with the same body answers the App made before, with
 the header `Idempotent-Replayed: true`, for 24 hours; a key belongs to the
-person. A field left out, `null`, and for `auto_provision` also `false`, are the
-same body. A refused request keeps nothing, so the same key can be sent again
-once the cause is gone.
+person. A field left out, `null`, for `auto_provision` also `false` and for
+`target` also `none`, are the same body. For `app_env` only the names answered
+make the request, never the values: nothing derived from a secret is kept with
+the key, so a retry with the same key and other values answers the App made
+before and stores none of the new values. A refused request keeps nothing, so
+the same key can be sent again once the cause is gone.
 
 Every refusal is `{ "status": "error", "code": "…", "message": "…" }`:
 
-| Status | `code`                                                               | When                                                                                                                                                                  |
-| ------ | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `400`  | `validation`                                                         | A header or a field is missing or not spelled as it must be (`details.field` names it); a field outside the five above                                                |
-| `400`  | `token_in_query`                                                     | A token was sent in the address                                                                                                                                       |
-| `400`  | `app_works_disabled`                                                 | App Works are off on this installation                                                                                                                                |
-| `400`  | `provider_not_connected`                                             | The person has no connected GitHub account                                                                                                                            |
-| `400`  | `target_owner_unavailable`, `not_found`, `blueprint_mismatch`, …     | The repository cannot become an App for this person: the code the create form shows for the same case                                                                 |
-| `401`  | (none)                                                               | The token does not verify, names no app (`azp`), or was issued to an app that is not in `EVER_ID_TRUSTED_CLIENT_IDS`                                                  |
-| `403`  | `insufficient_scope`                                                 | The token does not carry `apps:write`                                                                                                                                 |
-| `403`  | `no_linked_identity`                                                 | The token is valid, but the person has no Ever ID connected to an account here                                                                                        |
-| `403`  | `delegated_token_required`                                           | The caller is not a delegated token (a session, an API key)                                                                                                           |
-| `404`  | (the answer of an unknown address)                                   | The routes are off: the switch is unset, or `EVER_ID_TRUSTED_CLIENT_IDS` names no app                                                                                 |
-| `404`  | `link_not_found`                                                     | No link with this ID here, **or** the person is not a member of the Organization the link is for (the same answer, so a link's existence is told to its members only) |
-| `404`  | `blueprint_not_found`                                                | The Apps catalog here does not have the Blueprint                                                                                                                     |
-| `409`  | `not_connected`                                                      | The installation is not connected to Ever Platform                                                                                                                    |
-| `409`  | `link_not_active`                                                    | The link was removed (told to a member of its Organization only)                                                                                                      |
-| `409`  | `idempotency_key_reused_with_different_body`                         | The key was used with other values                                                                                                                                    |
-| `409`  | `request_in_progress`                                                | A request with this key is still running                                                                                                                              |
-| `409`  | `app_work_exists`, `create_in_progress`, `in_use_by_another_account` | The App, or its repository, already exists (`details.workId` names the person's own)                                                                                  |
-| `422`  | `blueprint_required`                                                 | No `blueprint_id`: an App is started from a Blueprint                                                                                                                 |
-| `422`  | `blueprint_not_available`                                            | The Blueprint is listed but cannot start an App yet                                                                                                                   |
-| `422`  | `slug_unavailable`                                                   | No address could be made from the name                                                                                                                                |
-| `503`  | `catalog_unavailable`                                                | The Apps catalog cannot be read right now                                                                                                                             |
-| `503`  | `rate_limited`                                                       | GitHub is rate-limiting the person's account (`details.retryAfter`)                                                                                                   |
+| Status | `code`                                                               | When                                                                                                                                                                      |
+| ------ | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | `validation`                                                         | A header or a field is missing or not spelled as it must be (`details.field` names it); a field outside the seven above; an `app_env` name the Blueprint does not ask for |
+| `400`  | `token_in_query`                                                     | A token was sent in the address                                                                                                                                           |
+| `400`  | `app_works_disabled`                                                 | App Works are off on this installation                                                                                                                                    |
+| `400`  | `provider_not_connected`                                             | The person has no connected GitHub account                                                                                                                                |
+| `400`  | `managed_hosting_unavailable`, `cluster_target_unavailable`          | The `target` is not offered to the person here: Ever Works Apps is not open, or the person has no cluster deploy provider (`details.field` is `target`)                   |
+| `400`  | `target_unavailable`                                                 | The `target` is not offered here for another reason (`details.field` is `target`)                                                                                         |
+| `400`  | `target_owner_unavailable`, `not_found`, `blueprint_mismatch`, …     | The repository cannot become an App for this person: the code the create form shows for the same case                                                                     |
+| `401`  | (none)                                                               | The token does not verify, names no app (`azp`), or was issued to an app that is not in `EVER_ID_TRUSTED_CLIENT_IDS`                                                      |
+| `403`  | `insufficient_scope`                                                 | The token does not carry `apps:write`                                                                                                                                     |
+| `403`  | `no_linked_identity`                                                 | The token is valid, but the person has no Ever ID connected to an account here                                                                                            |
+| `403`  | `delegated_token_required`                                           | The caller is not a delegated token (a session, an API key)                                                                                                               |
+| `404`  | (the answer of an unknown address)                                   | The routes are off: the switch is unset, or `EVER_ID_TRUSTED_CLIENT_IDS` names no app                                                                                     |
+| `404`  | `link_not_found`                                                     | No link with this ID here, **or** the person is not a member of the Organization the link is for (the same answer, so a link's existence is told to its members only)     |
+| `404`  | `blueprint_not_found`                                                | The Apps catalog here does not have the Blueprint                                                                                                                         |
+| `409`  | `not_connected`                                                      | The installation is not connected to Ever Platform                                                                                                                        |
+| `409`  | `link_not_active`                                                    | The link was removed (told to a member of its Organization only)                                                                                                          |
+| `409`  | `idempotency_key_reused_with_different_body`                         | The key was used with other values                                                                                                                                        |
+| `409`  | `request_in_progress`                                                | A request with this key is still running                                                                                                                                  |
+| `409`  | `app_work_exists`, `create_in_progress`, `in_use_by_another_account` | The App, or its repository, already exists (`details.workId` names the person's own)                                                                                      |
+| `422`  | `blueprint_required`                                                 | No `blueprint_id`: an App is started from a Blueprint                                                                                                                     |
+| `422`  | `blueprint_not_available`                                            | The Blueprint is listed but cannot start an App yet                                                                                                                       |
+| `422`  | `slug_unavailable`                                                   | No address could be made from the name                                                                                                                                    |
+| `503`  | `catalog_unavailable`                                                | The Apps catalog cannot be read right now                                                                                                                                 |
+| `503`  | `rate_limited`                                                       | GitHub is rate-limiting the person's account (`details.retryAfter`)                                                                                                       |
 
 A refusal of the creation path that carries no code of its own is passed on
 under its status with `create_refused`.

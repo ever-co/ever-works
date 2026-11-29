@@ -3,6 +3,7 @@ import {
     Controller,
     Header,
     Headers,
+    HttpCode,
     Param,
     Post,
     Request,
@@ -27,6 +28,7 @@ import {
     type DelegatedCaller,
     type EverConnectAppCreated,
     type EverConnectAppDeployRequested,
+    type EverConnectAppPreview,
 } from './ever-connect-apps.service';
 
 /** Answers `Idempotent-Replayed: true` on the stored answer of an earlier request. */
@@ -55,8 +57,11 @@ const callerOf = (request: DelegatedRequest): DelegatedCaller => ({
  * on, so both routes answer 404 otherwise. No answer is cached, and neither
  * route is offered to agents.
  *
- * - `POST /apps {link_id, name, blueprint_id, install_id?, auto_provision?}` with
- *   `Idempotency-Key`: create an App in the Organization the link is for.
+ * - `POST /apps {link_id, name, blueprint_id, install_id?, auto_provision?, target?,
+ *   app_env?}` with `Idempotency-Key`: create an App in the Organization the link is for.
+ * - `POST /apps/preview {link_id, blueprint_id}`: what creating an App from a
+ *   Blueprint asks of the person (its prompts, the targets offered), before
+ *   anything is created.
  * - `POST /apps/:workId/deploy {link_id, environment?}`: start a deployment of
  *   one.
  *
@@ -104,6 +109,22 @@ export class EverConnectAppsController {
                     description:
                         'Start the agent run that works out how to run the repository at once. Off unless `true`.',
                 },
+                target: {
+                    type: 'string',
+                    enum: ['none', 'your-cluster', 'ever-works-apps'],
+                    nullable: true,
+                    default: 'none',
+                    description:
+                        'Where the App runs, as on the create form. `none` (the default): nothing is deployed until a target is chosen in Ever Works.',
+                },
+                app_env: {
+                    type: 'object',
+                    nullable: true,
+                    maxProperties: 50,
+                    additionalProperties: { type: 'string' },
+                    description:
+                        "The person's answers to the Blueprint's prompts, by name (write-only, never echoed). Only names the Blueprint asks for; an empty answer is no answer.",
+                },
             },
         },
     })
@@ -116,11 +137,11 @@ export class EverConnectAppsController {
         status: 200,
         description: 'An identical App the person already has: the same answer',
     })
-    @ApiResponse({ status: 201, description: '`{ id, name, url }`' })
+    @ApiResponse({ status: 201, description: '`{ id, name, url, target }`' })
     @ApiResponse({
         status: 400,
         description:
-            '`validation` (with `details.field`), `token_in_query`, `app_works_disabled`, or a refusal of the repository (`provider_not_connected`, `not_found`, `target_owner_unavailable`, `blueprint_mismatch`, …)',
+            '`validation` (with `details.field`), `token_in_query`, `app_works_disabled`, a target that is not offered (`managed_hosting_unavailable`, `cluster_target_unavailable`, `target_unavailable`), or a refusal of the repository (`provider_not_connected`, `not_found`, `target_owner_unavailable`, `blueprint_mismatch`, …)',
     })
     @ApiResponse({ status: 401, description: 'The token does not verify' })
     @ApiResponse({
@@ -152,6 +173,61 @@ export class EverConnectAppsController {
         reply.status(answer.status);
         if (answer.replayed) reply.setHeader(IDEMPOTENT_REPLAYED_HEADER, 'true');
         return answer.body;
+    }
+
+    @Post('preview')
+    @DelegatedWrite('apps:write')
+    @Header('Cache-Control', 'no-store')
+    @Throttle({ long: { limit: 20, ttl: 60_000 } })
+    @HttpCode(200)
+    @ApiBody({
+        schema: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['link_id', 'blueprint_id'],
+            properties: {
+                link_id: {
+                    type: 'string',
+                    description: "Ever Platform's id of the link of the Organization (a ULID).",
+                },
+                blueprint_id: {
+                    type: 'string',
+                    description:
+                        'The id of a Blueprint of the Apps catalog the App would start from.',
+                },
+            },
+        },
+    })
+    @ApiOperation({
+        summary:
+            'What creating an App from a Blueprint asks of a person, before anything is created',
+        description:
+            "For the app that creates the App (`POST /apps`): the Blueprint's prompts, which `app_env` may answer, and the targets offered to the person, which `target` may name. The same checks as the create run first, with the same refusals. Nothing is created or kept.",
+    })
+    @ApiResponse({
+        status: 200,
+        description:
+            '`{ blueprint_id, name?, version?, prompts: [{ name, description?, required }], targets: { none, your-cluster, ever-works-apps: { available, reason? } }, existing_app_id? }`',
+    })
+    @ApiResponse({
+        status: 400,
+        description:
+            '`validation`, `token_in_query`, `app_works_disabled`, or a refusal of the repository (`provider_not_connected`, `not_found`, `target_owner_unavailable`, …)',
+    })
+    @ApiResponse({ status: 401, description: 'The token does not verify' })
+    @ApiResponse({
+        status: 403,
+        description: '`insufficient_scope`, `no_linked_identity`, `delegated_token_required`',
+    })
+    @ApiResponse({ status: 404, description: '`link_not_found`, `blueprint_not_found`' })
+    @ApiResponse({ status: 409, description: '`not_connected`, `link_not_active`' })
+    @ApiResponse({ status: 422, description: '`blueprint_not_available`' })
+    @ApiResponse({ status: 503, description: '`catalog_unavailable`, `rate_limited`' })
+    async preview(
+        @Request() request: DelegatedRequest,
+        @Body() body: Record<string, unknown>,
+    ): Promise<EverConnectAppPreview> {
+        return this.apps.preview(callerOf(request), body);
     }
 
     @Post(':workId/deploy')
