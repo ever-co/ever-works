@@ -1141,19 +1141,33 @@ export class DataRepository {
      * repository root. `null` when the Work has none (every directory Work).
      */
     async getSiteContent<T = Record<string, unknown>>(): Promise<T | null> {
+        let raw: string;
         try {
-            const raw = await fs.readFile(
+            raw = await fs.readFile(
                 await this.inRepo(path.join(this.dir, SITE_CONTENT_FILE)),
                 'utf-8',
             );
-            const parsed = yaml.parse(raw);
-            return parsed && typeof parsed === 'object' ? (parsed as T) : null;
         } catch (err) {
             if ((err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
                 return null;
             }
             throw err;
         }
+        // A hand-edited file that no longer parses fails loudly, naming the
+        // file: answering "no copy" instead would quietly put the template's
+        // placeholder copy back on the live site.
+        let parsed: unknown;
+        try {
+            parsed = yaml.parse(raw);
+        } catch (err) {
+            throw new Error(
+                `${SITE_CONTENT_FILE} in the data repository is not valid YAML, so the site copy ` +
+                    `cannot be rendered. Fix or regenerate it: ${(err as Error).message}`,
+            );
+        }
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+            ? (parsed as T)
+            : null;
     }
 
     async writeSiteContent(content: object): Promise<void> {
