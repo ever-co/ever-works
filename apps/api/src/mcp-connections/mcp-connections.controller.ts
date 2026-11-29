@@ -75,6 +75,7 @@ export class McpConnectionsController {
             url: body.url,
             transport: body.transport,
             authHeaders: body.authHeaders,
+            researchProvider: body.researchProvider,
         };
         const organizationId = this.scope?.getOrganizationId() ?? null;
         return organizationId

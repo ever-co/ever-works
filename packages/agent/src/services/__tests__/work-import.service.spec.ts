@@ -12,6 +12,10 @@ import { WorkImportService, linkedRepositoryRoles } from '../work-import.service
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { ImportSourceTypeEnum, ImportWorkDto } from '@src/dto/import-work.dto';
+import { WorksConfigService } from '@src/works-config/services/works-config.service';
+import { DataRepository } from '@src/generators/data-generator/data-repository';
+import { buildSiteContent } from '@src/generators/site-content/site-content.normalize';
+import { blogSiteCopy } from '@src/generators/site-content/__tests__/fixtures';
 
 function createWorksConfigRestoreServiceMock() {
     return {
@@ -1204,4 +1208,439 @@ describe('linked repository roles', () => {
         const [, update] = workRepository.update.mock.calls[0];
         expect(update.sourceRepository).not.toHaveProperty('relatedRepositories');
     });
+});
+
+// An imported Work keeps the kind its source's `.works/works.yml` declares
+// (`kind:`), for the imports that copy (`data_repo`) or generate
+// (`works_config`) that kind's data repository. Anything else keeps the
+// column default, as every import did before.
+describe('WorkImportService.initiateImport — the imported Work keeps its kind', () => {
+    type ServiceArgs = ConstructorParameters<typeof WorkImportService>;
+
+    const user = { id: 'user-1', username: 'ever-works' } as unknown as Parameters<
+        WorkImportService['initiateImport']
+    >[1];
+
+    // The real parser, so a test can hand the import exactly what a file gives.
+    const parseWorksConfig = (content: string) =>
+        new WorksConfigService(
+            {} as unknown as ConstructorParameters<typeof WorksConfigService>[0],
+        ).parse(content);
+
+    function createService(options: { worksConfig: unknown; templateId?: string | null }) {
+        const workRepository = {
+            findByOwnerAndSlug: jest.fn().mockResolvedValue(null),
+            create: jest.fn().mockImplementation(async (input: Record<string, unknown>) => ({
+                id: `work-${String(input.slug)}`,
+                ...input,
+            })),
+            update: jest.fn().mockResolvedValue(undefined),
+        };
+        const worksConfigService = {
+            loadFromRepository: jest.fn().mockResolvedValue(options.worksConfig),
+        };
+        const templateCatalog = {
+            getWebsiteTemplateIdForNewWork: jest.fn().mockResolvedValue(options.templateId ?? null),
+        };
+        // Each collaborator typed as the parameter it fills, so a change to the
+        // constructor's order fails the type check instead of passing silently.
+        const args: ServiceArgs = [
+            workRepository as unknown as ServiceArgs[0],
+            {
+                createEntry: jest.fn().mockResolvedValue({
+                    id: 'history-1',
+                    startedAt: new Date('2026-11-29T00:00:00.000Z'),
+                }),
+            } as unknown as ServiceArgs[1],
+            {} as unknown as ServiceArgs[2],
+            {} as unknown as ServiceArgs[3],
+            {} as unknown as ServiceArgs[4],
+            // No token: slug-conflict checks are skipped, as in the other suites.
+            { getAccessToken: jest.fn().mockResolvedValue(undefined) } as unknown as ServiceArgs[5],
+            {
+                parseGitUrl: jest.fn().mockImplementation((sourceUrl: string) => {
+                    const [, owner, repo] = new URL(sourceUrl).pathname.split('/');
+                    return { owner, repo, provider: 'github' };
+                }),
+            } as unknown as ServiceArgs[6],
+            {} as unknown as ServiceArgs[7],
+            worksConfigService as unknown as ServiceArgs[8],
+            createWorksConfigRestoreServiceMock() as unknown as ServiceArgs[9],
+            {} as unknown as ServiceArgs[10],
+            {
+                validateSelectedProviders: jest.fn().mockResolvedValue(undefined),
+            } as unknown as ServiceArgs[11],
+            { emit: jest.fn() } as unknown as ServiceArgs[12],
+            undefined,
+            undefined,
+            templateCatalog as unknown as ServiceArgs[15],
+        ];
+        const service = new WorkImportService(...args);
+        const dispatchImportTask = jest.fn().mockResolvedValue(undefined);
+        (service as unknown as { dispatchImportTask: jest.Mock }).dispatchImportTask =
+            dispatchImportTask;
+
+        return { service, workRepository, worksConfigService, templateCatalog, dispatchImportTask };
+    }
+
+    function importDto(
+        sourceType: ImportSourceTypeEnum,
+        extra: Partial<ImportWorkDto> = {},
+    ): ImportWorkDto {
+        return {
+            sourceUrl: 'https://github.com/ever-works/acme-blog-data',
+            sourceType,
+            name: 'Acme Blog',
+            owner: 'ever-works',
+            organization: true,
+            sync: false,
+            gitProvider: 'github',
+            ...extra,
+        } as ImportWorkDto;
+    }
+
+    function createdWork(workRepository: { create: jest.Mock }): Record<string, unknown> {
+        expect(workRepository.create).toHaveBeenCalledTimes(1);
+        return workRepository.create.mock.calls[0][0];
+    }
+
+    it.each([
+        [
+            'a YAML 1.1 merge key',
+            '%YAML 1.1\n---\nkind: blog\ninitial_prompt: Write\nspec: &a {<<: *a}\n',
+        ],
+        ['an alias', 'kind: blog\ninitial_prompt: Write\nmetadata: &a\n  self: *a\n'],
+    ])(
+        'refuses a source works.yml with %s into its own anchor, naming the reason, and creates no Work',
+        async (_label, content) => {
+            const { service, workRepository, worksConfigService, dispatchImportTask } =
+                createService({
+                    worksConfig: null,
+                });
+            // The real reader, over a source repository that holds this file.
+            const reader = new WorksConfigService({
+                getFileContent: jest.fn().mockResolvedValue({ content, encoding: 'utf-8' }),
+            } as unknown as ConstructorParameters<typeof WorksConfigService>[0]);
+            worksConfigService.loadFromRepository.mockImplementation(
+                (owner: string, repo: string) => reader.loadFromRepository(owner, repo),
+            );
+
+            const result = await service.initiateImport(
+                importDto(ImportSourceTypeEnum.WORKS_CONFIG),
+                user,
+            );
+
+            expect(result).toMatchObject({ status: 'error' });
+            expect((result as { message: string }).message).toMatch(
+                /^Invalid works config at \.works\/works\.yml: .*recursive alias/,
+            );
+            expect(workRepository.create).not.toHaveBeenCalled();
+            expect(dispatchImportTask).not.toHaveBeenCalled();
+        },
+    );
+
+    it.each([
+        [ImportSourceTypeEnum.WORKS_CONFIG, 'blog'],
+        [ImportSourceTypeEnum.WORKS_CONFIG, 'landing-page'],
+        [ImportSourceTypeEnum.DATA_REPO, 'website'],
+        [ImportSourceTypeEnum.DATA_REPO, 'knowledge-base'],
+        [ImportSourceTypeEnum.DATA_REPO, 'store'],
+        [ImportSourceTypeEnum.DATA_REPO, 'directory'],
+        [ImportSourceTypeEnum.DATA_REPO, 'awesome-repo'],
+    ])(
+        'a %s import of a file with kind %s creates a Work of that kind',
+        async (sourceType, kind) => {
+            const { service, workRepository, dispatchImportTask } = createService({
+                worksConfig: { initialPrompt: 'Write about Acme', kind },
+            });
+
+            await expect(
+                service.initiateImport(importDto(sourceType), user),
+            ).resolves.toMatchObject({
+                status: 'success',
+            });
+
+            expect(createdWork(workRepository).kind).toBe(kind);
+            // The import run gets the Work as created, kind included.
+            expect(dispatchImportTask.mock.calls[0][0]).toMatchObject({ kind });
+        },
+    );
+
+    it('reads the kind the way the parser gives it: casing and the landing alias', async () => {
+        const { service, workRepository } = createService({
+            worksConfig: parseWorksConfig('kind: Landing\ninitial_prompt: Launch Acme\n'),
+        });
+
+        await service.initiateImport(importDto(ImportSourceTypeEnum.WORKS_CONFIG), user);
+
+        expect(createdWork(workRepository).kind).toBe('landing-page');
+    });
+
+    it('pins a retired saved default to the template the imported kind gets', async () => {
+        const { service, workRepository, templateCatalog } = createService({
+            worksConfig: { initialPrompt: 'Write about Acme', kind: 'blog' },
+            templateId: 'web',
+        });
+
+        await service.initiateImport(importDto(ImportSourceTypeEnum.WORKS_CONFIG), user);
+
+        expect(templateCatalog.getWebsiteTemplateIdForNewWork).toHaveBeenCalledWith(
+            'user-1',
+            'blog',
+        );
+        expect(createdWork(workRepository)).toMatchObject({
+            kind: 'blog',
+            websiteTemplateId: 'web',
+        });
+    });
+
+    it.each([['repo'], ['app'], ['company'], ['campaign'], ['project'], ['default']])(
+        'keeps the column default for kind %s, a kind an import may not create',
+        async (kind) => {
+            const { service, workRepository, templateCatalog } = createService({
+                worksConfig: parseWorksConfig(`kind: ${kind}\ninitial_prompt: Build it\n`),
+            });
+
+            await expect(
+                service.initiateImport(importDto(ImportSourceTypeEnum.DATA_REPO), user),
+            ).resolves.toMatchObject({ status: 'success' });
+
+            expect(createdWork(workRepository)).not.toHaveProperty('kind');
+            expect(templateCatalog.getWebsiteTemplateIdForNewWork).toHaveBeenCalledWith(
+                'user-1',
+                undefined,
+            );
+        },
+    );
+
+    it('keeps the column default for a kind this build does not know, and still imports', async () => {
+        const { service, workRepository } = createService({
+            worksConfig: parseWorksConfig('kind: storefront\ninitial_prompt: Build it\n'),
+        });
+
+        await expect(
+            service.initiateImport(importDto(ImportSourceTypeEnum.WORKS_CONFIG), user),
+        ).resolves.toMatchObject({ status: 'success' });
+
+        expect(createdWork(workRepository)).not.toHaveProperty('kind');
+    });
+
+    it.each([
+        ['no .works/works.yml', null],
+        ['a file without a kind', { initialPrompt: 'Build it' }],
+    ])('keeps the column default when the source has %s', async (_label, worksConfig) => {
+        const { service, workRepository } = createService({ worksConfig });
+
+        await service.initiateImport(importDto(ImportSourceTypeEnum.DATA_REPO), user);
+
+        expect(createdWork(workRepository)).not.toHaveProperty('kind');
+    });
+
+    it('keeps the column default when restoring the .works/works.yml settings is off', async () => {
+        const { service, workRepository, worksConfigService } = createService({
+            worksConfig: { initialPrompt: 'Write about Acme', kind: 'blog' },
+        });
+
+        await service.initiateImport(
+            importDto(ImportSourceTypeEnum.DATA_REPO, { restoreWorksConfig: false }),
+            user,
+        );
+
+        expect(worksConfigService.loadFromRepository).not.toHaveBeenCalled();
+        expect(createdWork(workRepository)).not.toHaveProperty('kind');
+    });
+
+    it('keeps the column default for an awesome README import, which always builds a directory', async () => {
+        const { service, workRepository, worksConfigService } = createService({
+            worksConfig: { kind: 'blog' },
+        });
+
+        await service.initiateImport(
+            importDto(ImportSourceTypeEnum.AWESOME_README, {
+                sourceUrl: 'https://github.com/ever-works/awesome-acme',
+            }),
+            user,
+        );
+
+        expect(worksConfigService.loadFromRepository).toHaveBeenCalled();
+        expect(createdWork(workRepository)).not.toHaveProperty('kind');
+    });
+});
+
+// A data_repo sync merges the source's config into the Work's data
+// repository. Like the import, it leaves out the source's `kind` and `spec`:
+// the writer keeps the Work's kind and carries the source's `spec` only for
+// that kind, into a file without one.
+describe('WorkImportService sync from a data repository — the source kind and spec', () => {
+    type ServiceArgs = ConstructorParameters<typeof WorkImportService>;
+
+    afterEach(() => {
+        jest.restoreAllMocks();
+    });
+
+    it("merges the source's config without its kind and spec, and hands the writer the source summary", async () => {
+        const sourceConfig = {
+            kind: 'repo',
+            spec: { kind: 'repo', tasks: { checks: ['pnpm test'] } },
+            company_name: 'Acme',
+            metadata: { initial_prompt: 'Write about Acme' },
+        };
+        const sourceData = {
+            getItems: jest.fn().mockResolvedValue([{ name: 'First post', slug: 'first-post' }]),
+            getCategories: jest.fn().mockResolvedValue([]),
+            getTags: jest.fn().mockResolvedValue([]),
+            getConfig: jest.fn().mockResolvedValue(sourceConfig),
+            getSiteContent: jest.fn().mockResolvedValue(null),
+        };
+        jest.spyOn(DataRepository, 'create').mockResolvedValue(
+            sourceData as unknown as DataRepository,
+        );
+        const resolvedSource = {
+            kind: 'blog',
+            spec: { kind: 'blog', generation: { posts_per_run: 3 } },
+        };
+        const dataGenerator = {
+            updateWithImportedData: jest.fn().mockResolvedValue({
+                success: true,
+                prUpdate: null,
+                stats: { newItemsCount: 0, updatedItemsCount: 0, totalItemsCount: 1 },
+            }),
+        };
+        const restore = createWorksConfigRestoreServiceMock();
+        const args: ServiceArgs = [
+            { update: jest.fn().mockResolvedValue(undefined) } as unknown as ServiceArgs[0],
+            {} as unknown as ServiceArgs[1],
+            dataGenerator as unknown as ServiceArgs[2],
+            {} as unknown as ServiceArgs[3],
+            {} as unknown as ServiceArgs[4],
+            {
+                hasValidCredentials: jest.fn().mockResolvedValue(true),
+                getAccessToken: jest.fn().mockResolvedValue('token'),
+                getWebUrl: jest
+                    .fn()
+                    .mockResolvedValue('https://github.com/ever-works/acme-blog-data'),
+                cloneOrPull: jest.fn().mockResolvedValue('/tmp/acme-blog-data'),
+            } as unknown as ServiceArgs[5],
+            {} as unknown as ServiceArgs[6],
+            {} as unknown as ServiceArgs[7],
+            {
+                loadFromRepository: jest.fn().mockResolvedValue(resolvedSource),
+            } as unknown as ServiceArgs[8],
+            restore as unknown as ServiceArgs[9],
+            {} as unknown as ServiceArgs[10],
+            {} as unknown as ServiceArgs[11],
+            { emit: jest.fn() } as unknown as ServiceArgs[12],
+        ];
+        const service = new WorkImportService(...args);
+        const work = {
+            id: 'work-1',
+            kind: 'blog',
+            gitProvider: 'github',
+            resolveCommitter: jest.fn(),
+        };
+
+        const syncFromDataRepo = (
+            service as unknown as {
+                syncFromDataRepo: (
+                    work: unknown,
+                    user: unknown,
+                    source: { owner: string; repo: string },
+                ) => Promise<{ success: boolean }>;
+            }
+        ).syncFromDataRepo.bind(service);
+        const result = await syncFromDataRepo(
+            work,
+            { id: 'user-1', username: 'ever-works' },
+            { owner: 'ever-works', repo: 'acme-blog-data' },
+        );
+
+        expect(result.success).toBe(true);
+        const [, , importedData] = dataGenerator.updateWithImportedData.mock.calls[0];
+        expect(importedData.config).toEqual({
+            company_name: 'Acme',
+            metadata: { initial_prompt: 'Write about Acme' },
+        });
+        expect(importedData.worksConfig).toBe(resolvedSource);
+        // The source's own config object is left as it was.
+        expect(sourceConfig).toHaveProperty('kind', 'repo');
+    });
+
+    it.each([true, false])(
+        'hands a landing page sync its source site copy; a copy-only change (written: %s) waits in the pull request',
+        async (siteContentWritten) => {
+            const kind = 'landing-page';
+            const siteCopy = buildSiteContent(kind, blogSiteCopy({ name: 'Kiln' }), 'Kiln');
+            const sourceData = {
+                // A landing page's data repository has no `data/` folder.
+                getItems: jest
+                    .fn()
+                    .mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' })),
+                getSiteContent: jest.fn().mockResolvedValue(siteCopy),
+                getCategories: jest.fn().mockResolvedValue([]),
+                getTags: jest.fn().mockResolvedValue([]),
+                getConfig: jest.fn().mockResolvedValue({}),
+            };
+            jest.spyOn(DataRepository, 'create').mockResolvedValue(
+                sourceData as unknown as DataRepository,
+            );
+            const dataGenerator = {
+                updateWithImportedData: jest.fn().mockResolvedValue({
+                    success: true,
+                    prUpdate: null,
+                    stats: { newItemsCount: 0, updatedItemsCount: 0, totalItemsCount: 0 },
+                    ...(siteContentWritten ? { siteContentWritten: true } : {}),
+                }),
+            };
+            const markdownGenerator = { initialize: jest.fn().mockResolvedValue(undefined) };
+            const websiteGenerator = { initialize: jest.fn().mockResolvedValue(undefined) };
+            const args: ServiceArgs = [
+                { update: jest.fn().mockResolvedValue(undefined) } as unknown as ServiceArgs[0],
+                {} as unknown as ServiceArgs[1],
+                dataGenerator as unknown as ServiceArgs[2],
+                markdownGenerator as unknown as ServiceArgs[3],
+                websiteGenerator as unknown as ServiceArgs[4],
+                {
+                    hasValidCredentials: jest.fn().mockResolvedValue(true),
+                    getAccessToken: jest.fn().mockResolvedValue('token'),
+                    getWebUrl: jest
+                        .fn()
+                        .mockResolvedValue('https://github.com/ever-works/kiln-data'),
+                    cloneOrPull: jest.fn().mockResolvedValue('/tmp/kiln-data'),
+                } as unknown as ServiceArgs[5],
+                {} as unknown as ServiceArgs[6],
+                {} as unknown as ServiceArgs[7],
+                {
+                    loadFromRepository: jest.fn().mockResolvedValue(null),
+                } as unknown as ServiceArgs[8],
+                createWorksConfigRestoreServiceMock() as unknown as ServiceArgs[9],
+                {} as unknown as ServiceArgs[10],
+                {} as unknown as ServiceArgs[11],
+                { emit: jest.fn() } as unknown as ServiceArgs[12],
+            ];
+            const service = new WorkImportService(...args);
+            const syncFromDataRepo = (
+                service as unknown as {
+                    syncFromDataRepo: (
+                        work: unknown,
+                        user: unknown,
+                        source: { owner: string; repo: string },
+                    ) => Promise<{ success: boolean }>;
+                }
+            ).syncFromDataRepo.bind(service);
+
+            const result = await syncFromDataRepo(
+                { id: 'work-1', kind, gitProvider: 'github', resolveCommitter: jest.fn() },
+                { id: 'user-1', username: 'ever-works' },
+                { owner: 'ever-works', repo: 'kiln-data' },
+            );
+
+            expect(result.success).toBe(true);
+            const [, , importedData] = dataGenerator.updateWithImportedData.mock.calls[0];
+            expect(importedData).toMatchObject({ items: [], siteContent: siteCopy });
+            // The sync commits on a pull request branch; the website renders the
+            // default branch, which does not have the new copy until it is merged.
+            expect(markdownGenerator.initialize).not.toHaveBeenCalled();
+            expect(websiteGenerator.initialize).not.toHaveBeenCalled();
+        },
+    );
 });

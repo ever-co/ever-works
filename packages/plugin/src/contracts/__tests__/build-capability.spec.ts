@@ -169,7 +169,8 @@ const LATER_CAPABILITIES: readonly string[] = [
 	// FL-17 (cloud computers).
 	'machine-provider',
 	// FL-18 (Actions runners on computers) — appends a capability, no category.
-	'actions-runners'
+	'actions-runners',
+	'search-research'
 ];
 const LATER_CATEGORIES: readonly PluginCategory[] = ['identity', 'machine-provider'];
 

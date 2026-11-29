@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import type { PipelineResult } from '@ever-works/plugin';
 import { GitFacadeService } from '../../facades/git.facade';
@@ -494,6 +495,270 @@ describe('DataGeneratorService kind switch', () => {
         expect(dataRepo.getSiteContent).toHaveBeenCalled();
         expect(siteContentGenerator.generate.mock.calls[0][4]).toMatchObject({
             hasSiteContent: false,
+        });
+    });
+
+    describe('works.yml spec.generation.posts_per_run', () => {
+        const blogWorksYml = (postsPerRun: unknown) => ({
+            kind: 'blog',
+            spec: { kind: 'blog', generation: { cadence: 'weekly', posts_per_run: postsPerRun } },
+        });
+        const entriesPerRunOfRun = () =>
+            siteContentGenerator.generate.mock.calls[0][4].entriesPerRun;
+
+        beforeEach(() => {
+            dataRepo.assertRuntimeCompatible = jest.fn();
+            dataRepo.getSiteContent = jest.fn().mockResolvedValue(siteContent);
+        });
+
+        it('an update run of a blog writes the posts its works.yml asks for', async () => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue(blogWorksYml(2));
+
+            await service.initialize(workOf('blog'), user, {
+                ...recreate,
+                generation_method: GenerationMethod.CREATE_UPDATE,
+            });
+
+            expect(entriesPerRunOfRun()).toBe(2);
+        });
+
+        it('a recreate reads the works.yml it replaces', async () => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue(blogWorksYml(4));
+
+            await service.initialize(workOf('blog'), user, recreate);
+
+            expect(entriesPerRunOfRun()).toBe(4);
+        });
+
+        const importing = (postsPerRun: number) => ({
+            worksConfig: {
+                kind: 'blog' as const,
+                spec: { generation: { posts_per_run: postsPerRun } },
+            },
+        });
+
+        it('a re-sync follows the stored spec, not the source file, as every later run does', async () => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue(blogWorksYml(2));
+
+            await service.initialize(
+                workOf('blog'),
+                user,
+                { ...recreate, generation_method: GenerationMethod.CREATE_UPDATE },
+                importing(6),
+            );
+
+            expect(entriesPerRunOfRun()).toBe(2);
+        });
+
+        it('a works_config re-sync (no generation method) reads the stored spec too', async () => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue(blogWorksYml(2));
+            // As `ImportExecutorService.importFromWorksConfig` builds it.
+            const { generation_method: _none, ...resync } = {
+                ...recreate,
+                generation_method: undefined,
+            };
+
+            await service.initialize(workOf('blog'), user, resync, importing(6));
+
+            expect(entriesPerRunOfRun()).toBe(2);
+        });
+
+        it('an imported spec for no kind seeds nothing (the writer does not carry it)', async () => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue({ kind: 'blog' });
+
+            await service.initialize(
+                workOf('blog'),
+                user,
+                { ...recreate, generation_method: GenerationMethod.CREATE_UPDATE },
+                { worksConfig: { spec: { generation: { posts_per_run: 6 } } } },
+            );
+
+            expect(entriesPerRunOfRun()).toBeUndefined();
+        });
+
+        it.each([
+            ['no works.yml', null],
+            ['a works.yml without a spec', { kind: 'blog' }],
+            ['an empty spec', { kind: 'blog', spec: null }],
+        ])('an import seeds a data repository with %s from its file', async (_label, stored) => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue(stored);
+
+            await service.initialize(
+                workOf('blog'),
+                user,
+                { ...recreate, generation_method: GenerationMethod.CREATE_UPDATE },
+                importing(6),
+            );
+
+            expect(entriesPerRunOfRun()).toBe(6);
+        });
+
+        it('keeps the built-in counts without the setting, or with one that is not a count', async () => {
+            await service.initialize(workOf('blog'), user, {
+                ...recreate,
+                generation_method: GenerationMethod.CREATE_UPDATE,
+            });
+            expect(entriesPerRunOfRun()).toBeUndefined();
+
+            siteContentGenerator.generate.mockClear();
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue(blogWorksYml('three'));
+            await service.initialize(workOf('blog'), user, {
+                ...recreate,
+                generation_method: GenerationMethod.CREATE_UPDATE,
+            });
+            expect(entriesPerRunOfRun()).toBeUndefined();
+        });
+
+        it('is a blog setting: a website run keeps its own counts, even with a blog spec', async () => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue(blogWorksYml(2));
+
+            await service.initialize(workOf('website'), user, {
+                ...recreate,
+                generation_method: GenerationMethod.CREATE_UPDATE,
+            });
+
+            expect(entriesPerRunOfRun()).toBeUndefined();
+        });
+
+        it('never changes a directory run', async () => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue({
+                kind: 'directory',
+                spec: { generation: { posts_per_run: 2 } },
+            });
+
+            await service.initialize(workOf('directory'), user, {
+                ...recreate,
+                generation_method: GenerationMethod.CREATE_UPDATE,
+            });
+
+            expect(siteContentGenerator.generate).not.toHaveBeenCalled();
+            expect(pipelineOrchestrator.execute).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 'work-1' }),
+                expect.not.objectContaining({ entriesPerRun: expect.anything() }),
+                expect.objectContaining({ items: [] }),
+                undefined,
+                expect.any(Function),
+            );
+        });
+    });
+
+    describe('site.yml kind on a run that keeps the stored copy', () => {
+        const update = { ...recreate, generation_method: GenerationMethod.CREATE_UPDATE };
+        // An update run: new entries, no new copy (the stored copy stays as written).
+        const keepCopy = () => {
+            dataRepo.assertRuntimeCompatible = jest.fn();
+            siteContentGenerator.generate.mockResolvedValue(resultWith());
+        };
+
+        it.each([
+            ['blog', 'website'],
+            ['website', 'blog'],
+            ['knowledge-base', 'website'],
+            ['website', undefined],
+            ['blog', 'landing'],
+        ])(
+            "rewrites a %s Work's stored kind %p to the Work's kind, keeping every other key",
+            async (kind, storedKind) => {
+                keepCopy();
+                const stored = {
+                    version: 1,
+                    ...(storedKind === undefined ? {} : { kind: storedKind }),
+                    name: 'Rooted',
+                    tagline: 'Edited by the member',
+                };
+                dataRepo.getSiteContent = jest.fn().mockResolvedValue(stored);
+
+                await service.initialize(workOf(kind), user, update);
+
+                expect(dataRepo.writeSiteContent).toHaveBeenCalledTimes(1);
+                expect(dataRepo.writeSiteContent).toHaveBeenCalledWith({ ...stored, kind });
+                expect(gitFacade.push).toHaveBeenCalled();
+            },
+        );
+
+        it.each(['blog', 'website', 'knowledge-base'])(
+            "leaves a %s Work's site.yml untouched when its kind already matches",
+            async (kind) => {
+                keepCopy();
+                dataRepo.getSiteContent = jest
+                    .fn()
+                    .mockResolvedValue({ version: 1, kind, name: 'Rooted' });
+
+                await service.initialize(workOf(kind), user, update);
+
+                expect(dataRepo.writeSiteContent).not.toHaveBeenCalled();
+            },
+        );
+
+        it('writes nothing when the data repository has no site.yml to align', async () => {
+            keepCopy();
+            dataRepo.getSiteContent = jest.fn().mockResolvedValue(null);
+            // No site.yml makes the run write a copy; this run's generator wrote none.
+            await service.initialize(workOf('blog'), user, update);
+
+            expect(dataRepo.writeSiteContent).not.toHaveBeenCalled();
+        });
+
+        it('never touches site.yml on a directory update', async () => {
+            dataRepo.assertRuntimeCompatible = jest.fn();
+            dataRepo.getSiteContent = jest
+                .fn()
+                .mockResolvedValue({ version: 1, kind: 'blog', name: 'Rooted' });
+
+            await service.initialize(workOf('directory'), user, update);
+
+            expect(dataRepo.getSiteContent).not.toHaveBeenCalled();
+            expect(dataRepo.writeSiteContent).not.toHaveBeenCalled();
+        });
+
+        it('rewrites the kind on the pull-request branch of a PR-mode update', async () => {
+            keepCopy();
+            const stored = { version: 1, kind: 'blog', name: 'Rooted' };
+            dataRepo.getSiteContent = jest.fn().mockResolvedValue(stored);
+            gitFacade.createPullRequest = jest
+                .fn()
+                .mockResolvedValue({ number: 8, url: 'https://pr/8' });
+            (workOperations as Record<string, jest.Mock>).updateLastPullRequest = jest.fn();
+
+            const result = await service.initialize(workOf('website'), user, {
+                ...update,
+                update_with_pull_request: true,
+            });
+
+            expect(result).toMatchObject({ success: true, prUpdate: { number: 8 } });
+            expect(gitFacade.switchBranch).toHaveBeenCalledWith(
+                'github',
+                '/tmp/rooted-data',
+                expect.stringMatching(/^update-\d+$/),
+                true,
+            );
+            expect(dataRepo.writeSiteContent).toHaveBeenCalledWith({ ...stored, kind: 'website' });
+        });
+
+        it('a site.yml that cannot be read is left for the next copy run, and the run goes on', async () => {
+            keepCopy();
+            dataRepo.getSiteContent = jest.fn().mockRejectedValue(new Error('not valid YAML'));
+
+            await expect(service.initialize(workOf('blog'), user, update)).resolves.toMatchObject({
+                success: true,
+            });
+            expect(dataRepo.writeSiteContent).not.toHaveBeenCalled();
+            expect(gitFacade.push).toHaveBeenCalled();
+        });
+
+        it('a failed kind rewrite is logged and does not fail the run', async () => {
+            keepCopy();
+            dataRepo.getSiteContent = jest
+                .fn()
+                .mockResolvedValue({ version: 1, kind: 'website', name: 'Rooted' });
+            (dataRepo.writeSiteContent as jest.Mock).mockRejectedValue(new Error('EACCES'));
+            const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+
+            await expect(service.initialize(workOf('blog'), user, update)).resolves.toMatchObject({
+                success: true,
+            });
+            expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not be rewritten'));
+            expect(gitFacade.push).toHaveBeenCalled();
         });
     });
 

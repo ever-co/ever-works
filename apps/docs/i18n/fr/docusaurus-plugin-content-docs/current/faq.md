@@ -13,9 +13,9 @@ sidebar_position: 12
 
 La **Plateforme Ever Works** est l'infrastructure backend qui alimente les sites web d'annuaires générés par IA. Elle comprend une API NestJS, un tableau de bord web Next.js, des outils CLI, des agents IA et un système de plugins — le tout organisé sous forme de monorepo Turborepo + pnpm workspaces.
 
-### Qu'est-ce que Pinler.com ?
+### Où puis-je utiliser la version hébergée d’Ever Works ?
 
-[Pinler.com](https://pinler.com) est un service SaaS d'annuaires construit sur la plateforme Ever Works. Il démontre un déploiement en production de la pile complète.
+Connectez-vous à [Ever Works](https://app.ever.works) pour gérer vos espaces de travail, vos agents et vos pipelines.
 
 ## Architecture
 

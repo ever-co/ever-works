@@ -103,6 +103,7 @@ const CAPABILITY_PROPERTY_REQUIREMENTS: Record<string, string[]> = {
     [PLUGIN_CAPABILITIES.GIT_PROVIDER]: ['providerName'],
     [PLUGIN_CAPABILITIES.SCREENSHOT]: ['providerName'],
     [PLUGIN_CAPABILITIES.SEARCH]: ['providerName'],
+    [PLUGIN_CAPABILITIES.SEARCH_RESEARCH]: ['researchTools'],
     [PLUGIN_CAPABILITIES.CONTENT_EXTRACTOR]: ['providerName'],
     [PLUGIN_CAPABILITIES.DEPLOYMENT]: ['providerName'],
     [PLUGIN_CAPABILITIES.DATA_SOURCE]: ['sourceName'],

@@ -17,7 +17,11 @@ import NewWorkClient, { type CreationMode } from './new-work-client';
 // plain value across a client boundary receives a client reference, not the
 // array, which threw `TypeError: a.filter is not a function` in the server
 // render of this page.
-import { ALL_WORK_KIND_CHIP_VALUES } from '@/lib/work-kinds/chip-values';
+import {
+    ALL_WORK_KIND_CHIP_VALUES,
+    WORK_KIND_ORDER,
+    type InitialWorkKind,
+} from '@/lib/work-kinds/chip-values';
 import { getDisabledWorkKinds } from '@/lib/feature-flags/work-kinds';
 import { fetchWorkTemplateCatalog } from '@/lib/api/work-templates.server';
 import type { WorkBlueprintEntry } from '@/lib/api/work-templates';
@@ -78,27 +82,14 @@ async function currentWorkspace(): Promise<WorkspaceScope> {
 
 const KUBERNETES_DEPLOY_PROVIDER_ID = 'k8s';
 const VALID_CREATION_MODES: CreationMode[] = ['ai', 'manual', 'import'];
-const VALID_WORK_KINDS = [
-    'website',
-    'landing-page',
-    'blog',
-    'directory',
-    'awesome-repo',
-    'knowledge-base',
-    'repo',
-    // APW-01 T23 — `?kind=app` (from the `/new` App chip). A disabled App kind
-    // still degrades through `safeInitialKind` below, exactly like any other.
-    'app',
-    // `?kind=store` while `works-store` is off degrades the same way.
-    'store',
-] as const;
-type InitialWorkKind = (typeof VALID_WORK_KINDS)[number];
-
 export default async function NewWorkPage({ searchParams }: NewWorkPageProps) {
     const params = await searchParams;
     const proposalId = params.proposal;
     const initialPrompt = (params.prompt ?? '').trim().slice(0, 4000);
-    const initialKind = (VALID_WORK_KINDS as readonly string[]).includes(params.kind ?? '')
+    // `?kind=` accepts exactly the kinds this page offers, so a kind a `/new`
+    // chip sends is never dropped here (and the Work created as the default
+    // kind). A flag-disabled kind still degrades through `safeInitialKind` below.
+    const initialKind = (WORK_KIND_ORDER as readonly string[]).includes(params.kind ?? '')
         ? (params.kind as InitialWorkKind)
         : null;
     // A Blueprint hand-off opens the App form whatever `mode` says (an App has one form).

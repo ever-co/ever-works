@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { ZOD3_ERROR_MESSAGES } from '@ever-works/plugin/helpers';
-import * as yaml from 'yaml';
+import { parseWorksYaml } from '../works-config/works-yaml';
 import type { ManifestValidationError, WorksManifestV1 } from '@ever-works/contracts/api';
 
 const SLUG_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
@@ -183,7 +183,7 @@ export class WorksManifestService {
 
         let parsed: unknown;
         try {
-            parsed = yaml.parse(rawYaml);
+            parsed = parseWorksYaml(rawYaml);
         } catch (err) {
             return {
                 kind: 'failure',

@@ -20,6 +20,7 @@ import { WorkDeploymentOrphanReportCronService } from './tasks/work-deployment-o
 import { ManagedSubdomainService } from './managed-subdomain.service';
 import { SiteGitTokenController } from './site-git-token.controller';
 import { SiteGitTokenService } from './site-git-token.service';
+import { SiteRebuildService } from './site-rebuild.service';
 
 @Module({
     imports: [
@@ -42,6 +43,9 @@ import { SiteGitTokenService } from './site-git-token.service';
         // broker behind `POST /api/sites/:workId/git-token`).
         SiteGitTokenService,
         DeploymentVerifierService,
+        // Redeploys a live site that builds from its data repository when the
+        // data changes (a generation, a merged data pull request).
+        SiteRebuildService,
         // The daily REPORT of website deployments no Work accounts for (what a
         // skipped or failed Work-delete teardown left running). Logs only;
         // one replica per day under the task lock.

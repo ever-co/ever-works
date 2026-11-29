@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
+import { isDeepStrictEqual } from 'node:util';
 import { GitFacadeService } from '../../facades/git.facade';
 import { Work } from '../../entities/work.entity';
 import { User } from '../../entities/user.entity';
@@ -44,12 +45,14 @@ import type { WorkHistoryChangeEntry } from '@ever-works/contracts/api';
 import type { GenerationLogCollector } from './generation-log-collector';
 import { throwIfGenerationCancelled } from '@src/utils';
 import { WorksConfigWriterService } from '@src/works-config/services/works-config-writer.service';
+import { worksConfigSpecSource } from '@src/works-config/works-config-spec';
 import type { ResolvedWorksConfig } from '@src/works-config/services/works-config.service';
 import { redactSecrets } from '../../utils/secret-scan';
 import { PullRequestGateService } from '../../policy/pull-request-gate.service';
 import { SiteContentGeneratorService } from '../site-content/site-content-generator.service';
 import { isSiteContentProfile, resolveGenerationProfile } from '../site-content/generation-profile';
-import { SITE_CONTENT_OUTPUT_KEY } from '../site-content/site-content.types';
+import { readEntriesPerRun, type EntriesPerRunSource } from '../site-content/entries-per-run';
+import { SITE_CONTENT_OUTPUT_KEY, type SiteContent } from '../site-content/site-content.types';
 import { STORE_DATA_CONFIG, withStoreCatalogBrief, withStorePrices } from './store-catalog';
 
 const PARALLEL_WRITE_CONCURRENCY = 10;
@@ -276,6 +279,9 @@ export class DataGeneratorService {
             existingConfig: null,
         };
         let existingItemsBeforeGeneration: ItemData[] = [];
+        // The data repository's `.works/works.yml` as it stood before this run
+        // (a recreate reads it too, though it then generates from nothing).
+        let storedWorksConfig: EntriesPerRunSource | null = null;
 
         // Get existing data if available. Generation must use the strict YAML
         // contract of the generated website even though ordinary legacy reads
@@ -286,11 +292,13 @@ export class DataGeneratorService {
                     requireRuntimeCompatibility: true,
                 });
                 existingItemsBeforeGeneration = existingData.existingItems;
+                storedWorksConfig = existingData.existingConfig;
             } else if (createItemsGeneratorDto.generation_method === GenerationMethod.RECREATE) {
                 // Recreate intentionally replaces the old corpus, so retain
                 // tolerant reads here to keep it available as a repair path.
-                existingItemsBeforeGeneration = (await this.getExistingData(work, user))
-                    .existingItems;
+                const previous = await this.getExistingData(work, user);
+                existingItemsBeforeGeneration = previous.existingItems;
+                storedWorksConfig = previous.existingConfig;
             }
         } catch (error) {
             this.logger.error('Data repository failed runtime YAML certification', error);
@@ -312,6 +320,24 @@ export class DataGeneratorService {
 
         const logCollector = options?.logCollector;
 
+        // A content kind's per-run count from `works.yml`, by the rule the writer
+        // keeps the file by: the data repository's own `spec` once it has one, an
+        // imported file's only to seed one without (so a re-sync whose source
+        // says otherwise writes the same count as the runs before and after it).
+        const profile = resolveGenerationProfile(work.kind);
+        let entriesPerRun: number | undefined;
+        if (isSiteContentProfile(profile)) {
+            // A works_config import or re-sync runs without a generation method,
+            // so nothing above read the stored file; the rule still needs it.
+            if (options?.worksConfig && !createItemsGeneratorDto.generation_method) {
+                storedWorksConfig = (await this.getExistingData(work, user)).existingConfig;
+            }
+            entriesPerRun = readEntriesPerRun(
+                profile,
+                worksConfigSpecSource(storedWorksConfig, options?.worksConfig, work.kind),
+            );
+        }
+
         // Execute pipeline to generate items
         const pipelineResult = await this.executePipeline(
             work,
@@ -324,6 +350,7 @@ export class DataGeneratorService {
             options?.tryResume,
             logCollector ? (entry) => logCollector.log(entry) : undefined,
             options?.signal,
+            entriesPerRun,
         );
 
         if (!pipelineResult) {
@@ -576,6 +603,10 @@ export class DataGeneratorService {
 
             if (siteContent) {
                 promises.push(data.writeSiteContent(this.redactSiteContent(work, siteContent)));
+            } else {
+                // A run that keeps the stored copy (an update of a blog, website or
+                // knowledge base) still keeps its `kind` in step with the Work.
+                promises.push(this.alignStoredSiteContentKind(work, data));
             }
 
             const { title: prTitle, body: prBody } = this.getPRDetails(work);
@@ -1450,6 +1481,7 @@ export class DataGeneratorService {
         tryResume?: boolean,
         onLogEntry?: (log: import('@ever-works/contracts/api').GenerationStepLog) => void,
         signal?: AbortSignal,
+        entriesPerRun?: number,
     ): Promise<PipelineResult> {
         // Handle existing data reset for RECREATE mode
         let existing = { ...existingData };
@@ -1538,6 +1570,7 @@ export class DataGeneratorService {
             );
             return this.siteContentGenerator.generate(profile, workRef, request, pluginExisting, {
                 hasSiteContent: existing.hasSiteContent,
+                entriesPerRun,
                 onProgress,
                 onLogEntry,
                 signal,
@@ -1772,6 +1805,78 @@ export class DataGeneratorService {
     }
 
     /**
+     * Write the `site.yml` a `data_repo` import or sync copied from its source,
+     * rebuilt for the Work by `readImportedDataRepositoryContent`, with its
+     * `kind` the Work's generation profile (the `web` template decides from it
+     * whether the entries are posts, pages or sections) and secret-like values
+     * redacted, as generated copy is. A Work that is not a content kind writes
+     * nothing. Answers whether the stored copy changed.
+     */
+    private async writeImportedSiteContent(
+        work: Work,
+        data: DataRepository,
+        site: SiteContent | null | undefined,
+    ): Promise<boolean> {
+        const profile = resolveGenerationProfile(work.kind);
+        if (!site || !isSiteContentProfile(profile)) {
+            return false;
+        }
+        const content = this.redactSiteContent(work, { ...site, kind: profile });
+        // Unreadable counts as different: the copy is written over it.
+        const stored = await data.getSiteContent().catch(() => null);
+        if (stored && isDeepStrictEqual(stored, content)) {
+            return false;
+        }
+        await data.writeSiteContent(content);
+        return true;
+    }
+
+    /**
+     * Rewrite the stored `site.yml`'s `kind` to the Work's generation profile
+     * when the two differ, leaving every other key as stored (the member may
+     * have edited the copy). The `web` template decides from `site.yml` `kind`
+     * whether the entries are posts, pages or sections, while the website
+     * renderer goes by the Work's kind, so a stale `kind` (a hand edit, a kind
+     * changed in the database) would make the two publish different sites.
+     * A Work that is not a content kind, or has no readable `site.yml`, is
+     * left alone.
+     */
+    private async alignStoredSiteContentKind(work: Work, data: DataRepository): Promise<void> {
+        const profile = resolveGenerationProfile(work.kind);
+        if (!isSiteContentProfile(profile)) {
+            return;
+        }
+        let stored: Record<string, unknown> | null;
+        try {
+            stored = await data.getSiteContent<Record<string, unknown>>();
+        } catch {
+            // Unreadable: the next run that writes the copy replaces it whole.
+            return;
+        }
+        if (!stored || typeof stored !== 'object' || Array.isArray(stored)) {
+            return;
+        }
+        if (stored.kind === profile) {
+            return;
+        }
+        this.logger.warn(
+            `${SITE_CONTENT_FILE} of "${work.slug}" has kind ${JSON.stringify(stored.kind ?? null)}; ` +
+                `writing "${profile}", the Work's kind, so the website shows its entries as that kind.`,
+        );
+        try {
+            await data.writeSiteContent({ ...stored, kind: profile });
+        } catch (error) {
+            // A fix-up, not the run's purpose: the run's own writes go on, and
+            // the next run tries again. Never rejects (the caller awaits it later).
+            this.logger.warn(
+                `${SITE_CONTENT_FILE} of "${work.slug}" could not be rewritten with kind "${profile}": ${
+                    error instanceof Error ? error.message : String(error)
+                }`,
+            );
+        }
+    }
+
+    /**
      * The site copy with live-looking credentials redacted from every string,
      * as item markdown is before it is committed: the copy is model output
      * written from the member's brief and is published on the website.
@@ -2003,6 +2108,8 @@ export class DataGeneratorService {
             collections?: Identifiable[];
             config?: Record<string, any>;
             worksConfig?: ResolvedWorksConfig | null;
+            /** The source's `site.yml` rebuilt for the Work (a content kind only; `readImportedDataRepositoryContent`). */
+            siteContent?: SiteContent | null;
             importRequest?: {
                 sourceUrl: string;
                 sourceType: string;
@@ -2102,6 +2209,13 @@ export class DataGeneratorService {
                 importedWorksConfig: importedData.worksConfig,
                 initialPrompt: configData.metadata.initial_prompt,
             });
+            // A content kind's copy, so its website shows its own name and copy
+            // on the import's website step instead of the template's sample.
+            const siteContentWritten = await this.writeImportedSiteContent(
+                work,
+                data,
+                importedData.siteContent,
+            );
 
             // Write README and LICENSE
             await data.writeReadme(await this.getDefaultReadme(work));
@@ -2125,18 +2239,22 @@ export class DataGeneratorService {
                 slug: item.slug || slugifyText(item.name),
             }));
 
-            await pMap(itemsWithSlugs, (item) => this.writeItemToDisk(data, item), {
-                concurrency: PARALLEL_WRITE_CONCURRENCY,
-            });
+            // A landing page (and a content kind whose source has only its copy)
+            // imports no items: there is no second commit to make.
+            if (itemsWithSlugs.length > 0) {
+                await pMap(itemsWithSlugs, (item) => this.writeItemToDisk(data, item), {
+                    concurrency: PARALLEL_WRITE_CONCURRENCY,
+                });
 
-            // Commit items
-            await this.gitFacade.addAll(work.gitProvider, data.dir);
-            await this.gitFacade.commit(
-                work.gitProvider,
-                data.dir,
-                `add ${itemsWithSlugs.length} imported items`,
-                committer,
-            );
+                // Commit items
+                await this.gitFacade.addAll(work.gitProvider, data.dir);
+                await this.gitFacade.commit(
+                    work.gitProvider,
+                    data.dir,
+                    `add ${itemsWithSlugs.length} imported items`,
+                    committer,
+                );
+            }
 
             // Push to remote
             await this.gitFacade.push(
@@ -2145,10 +2263,11 @@ export class DataGeneratorService {
             );
 
             this.logger.log(
-                `Successfully initialized data repo with ${itemsWithSlugs.length} imported items`,
+                `Successfully initialized data repo with ${itemsWithSlugs.length} imported items` +
+                    (siteContentWritten ? ` and its ${SITE_CONTENT_FILE}` : ''),
             );
 
-            return {
+            const result: InitializeResult = {
                 success: true,
                 prUpdate: null,
                 hasExistingItems: false,
@@ -2158,6 +2277,10 @@ export class DataGeneratorService {
                     totalItemsCount: itemsWithSlugs.length,
                 },
             };
+            if (siteContentWritten) {
+                result.siteContentWritten = true;
+            }
+            return result;
         } catch (error) {
             this.logger.error('Failed to initialize with imported data', error);
             return {
@@ -2187,6 +2310,8 @@ export class DataGeneratorService {
             collections?: Identifiable[];
             config?: Record<string, any>;
             worksConfig?: ResolvedWorksConfig | null;
+            /** The source's `site.yml` rebuilt for the Work (a content kind only; `readImportedDataRepositoryContent`). */
+            siteContent?: SiteContent | null;
         },
         options: {
             updateWithPullRequest: boolean;
@@ -2298,6 +2423,13 @@ export class DataGeneratorService {
             await pMap(itemsWithSlugs, (item) => this.writeItemToDisk(data, item), {
                 concurrency: PARALLEL_WRITE_CONCURRENCY,
             });
+            // The source's copy replaces the stored one, as its items do (the
+            // sync's pull request shows the change); none in the source keeps it.
+            const siteContentWritten = await this.writeImportedSiteContent(
+                work,
+                data,
+                importedData.siteContent,
+            );
             await this.worksConfigWriter.writeToDataRepository({
                 work,
                 dataRepository: data,
@@ -2326,7 +2458,8 @@ export class DataGeneratorService {
             await this.gitFacade.addAll(provider, data.dir);
             const commitMsg =
                 options.commitMessage ||
-                `sync: ${newItemsCount} new, ${updatedItemsCount} updated items`;
+                `sync: ${newItemsCount} new, ${updatedItemsCount} updated items` +
+                    (siteContentWritten ? `, ${SITE_CONTENT_FILE}` : '');
 
             await this.gitFacade.commit(provider, data.dir, commitMsg, committer);
 
@@ -2361,7 +2494,11 @@ export class DataGeneratorService {
                         head: newBranchName,
                         base: defaultBranch,
                         title: `Sync with source - ${format(new Date(), 'MM/dd/yyyy')}`,
-                        body: `Automated sync from source repository.\n\nNew items: ${newItemsCount}\nUpdated items: ${updatedItemsCount}`,
+                        body:
+                            `Automated sync from source repository.\n\nNew items: ${newItemsCount}\nUpdated items: ${updatedItemsCount}` +
+                            (siteContentWritten
+                                ? `\nSite copy (${SITE_CONTENT_FILE}): updated`
+                                : ''),
                     },
                     {
                         userId: user.id,
@@ -2383,12 +2520,16 @@ export class DataGeneratorService {
                 });
             }
 
-            return {
+            const result: InitializeResult = {
                 success: true,
                 hasExistingItems: existingItems.length > 0,
                 prUpdate,
                 stats,
             };
+            if (siteContentWritten) {
+                result.siteContentWritten = true;
+            }
+            return result;
         } catch (error) {
             this.logger.error('Failed to sync with imported data', error);
             return {

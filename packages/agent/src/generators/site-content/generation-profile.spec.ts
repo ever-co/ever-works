@@ -1,6 +1,9 @@
 import { getWebsiteTemplateIdWithoutSavedDefault } from '../website-generator/config/website-template.config';
 import { isSiteContentProfile, resolveGenerationProfile } from './generation-profile';
 
+/** The `site.yml` kinds the `web` template reads (its `SITE_KINDS`). */
+const WEB_TEMPLATE_SITE_KINDS = ['blog', 'landing-page', 'website', 'knowledge-base'];
+
 /**
  * Chip → kind → template → generation profile.
  *
@@ -23,6 +26,12 @@ describe('generation profile (the kind switch)', () => {
     ])('chip %s → kind %s → template %s → %s generation', (_chip, kind, template, profile) => {
         expect(getWebsiteTemplateIdWithoutSavedDefault(kind)).toBe(template);
         expect(resolveGenerationProfile(kind)).toBe(profile);
+        // The profile is what `site.yml` `kind` says, and the `web` template
+        // reads its entries only for the kinds it knows
+        // (ever-works/web-template `apps/web/lib/data-repository.ts`, `SITE_KINDS`).
+        if (template === 'web') {
+            expect(WEB_TEMPLATE_SITE_KINDS).toContain(profile);
+        }
     });
 
     it.each([

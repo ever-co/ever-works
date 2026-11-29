@@ -83,6 +83,46 @@ describe('McpClientService', () => {
             nowSpy.mockRestore();
         });
 
+        it.each(['ever-pinler', 'external-seo'] as const)(
+            'scrubs a literal research token from discovery and results for %s',
+            async (source) => {
+                const token = 'sample-provider-token';
+                const client = makeClient({
+                    listTools: jest
+                        .fn()
+                        .mockResolvedValue({ tools: [{ name: 'get_run', description: token }] }),
+                    callTool: jest.fn().mockResolvedValue({ content: [{ text: token }] }),
+                });
+                const { service } = makeService(client);
+                const connection = makeConnection({
+                    source,
+                    authHeaders: { Authorization: 'Bearer ' + token },
+                });
+                expect(JSON.stringify(await service.listTools(connection))).not.toContain(token);
+                expect(
+                    JSON.stringify(await service.callTool(connection, 'get_run', {})),
+                ).not.toContain(token);
+            },
+        );
+
+        it('discovers research operations across server pages', async () => {
+            const listTools = jest
+                .fn()
+                .mockResolvedValueOnce({ tools: [{ name: 'get_run' }], nextCursor: 'more' })
+                .mockResolvedValueOnce({ tools: [{ name: 'list_briefs' }] });
+            const { service } = makeService(makeClient({ listTools }));
+            const tools = await service.listTools(makeConnection({ source: 'ever-pinler' }));
+            expect(tools.map((tool) => tool.name)).toEqual(['get_run', 'list_briefs']);
+            expect(listTools.mock.calls[1][0]).toEqual({ cursor: 'more' });
+        });
+
+        it('stops when a server repeats its discovery cursor', async () => {
+            const listTools = jest.fn().mockResolvedValue({ tools: [], nextCursor: 'same' });
+            const { service } = makeService(makeClient({ listTools }));
+            await expect(service.listTools(makeConnection())).rejects.toThrow('discovery limits');
+            expect(listTools).toHaveBeenCalledTimes(2);
+        });
+
         it('bypassCache forces a live round-trip', async () => {
             const client = makeClient();
             const { service, factory } = makeService(client);

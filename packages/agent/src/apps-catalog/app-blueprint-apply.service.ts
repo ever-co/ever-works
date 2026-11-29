@@ -48,6 +48,7 @@ import type {
     BlueprintMatchSource,
 } from '@ever-works/contracts';
 import * as yaml from 'yaml';
+import { parseWorksYaml } from '../works-config/works-yaml';
 import { ActivityLogService } from '../activity-log/activity-log.service';
 import { ActivityStatus, type ActivityActionType } from '../entities/activity-log.types';
 import { WorkRepository } from '../database/repositories/work.repository';
@@ -322,7 +323,7 @@ export class AppBlueprintApplyService implements AppBlueprintInlineApplyCapabili
 
         let parsed: unknown;
         try {
-            parsed = yaml.parse(read.text);
+            parsed = parseWorksYaml(read.text);
         } catch {
             return { status: 'refused', code: APP_BLUEPRINT_APPLY_CODES.blueprintUnparseable };
         }

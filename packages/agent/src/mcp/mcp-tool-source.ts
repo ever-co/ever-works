@@ -1,4 +1,7 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { isResearchProviderId } from '@ever-works/contracts';
+import { isResearchProviderPlugin, PLUGIN_CAPABILITIES } from '@ever-works/plugin';
+import { PluginRegistryService } from '../plugins/services/plugin-registry.service';
 import type { Agent } from '../entities/agent.entity';
 import type { McpServerConnection } from '../entities/mcp-server-connection.entity';
 import type { AgentToolDescriptor, AgentToolParameterSchema } from '../agents/agent-tool.service';
@@ -82,6 +85,7 @@ export class McpToolSource implements AgentMcpToolSource {
         @Optional()
         @Inject(MCP_STDIO_LAUNCHER)
         private readonly stdioLauncher?: McpStdioLauncher,
+        @Optional() private readonly plugins?: PluginRegistryService,
     ) {}
 
     /**
@@ -169,9 +173,30 @@ export class McpToolSource implements AgentMcpToolSource {
         }
         if (effective.length === 0) return [];
 
+        const researchTools = new Map<string, ReadonlySet<string>>();
+        if (effective.some((row) => isResearchProviderId(row.source)) && this.plugins) {
+            try {
+                const enabled = await this.plugins.getEnabledPluginsScoped(
+                    PLUGIN_CAPABILITIES.SEARCH_RESEARCH,
+                    agent.workId ?? undefined,
+                    agent.userId,
+                );
+                for (const { plugin } of enabled) {
+                    if (isResearchProviderPlugin(plugin))
+                        researchTools.set(plugin.id, new Set(plugin.researchTools));
+                }
+            } catch {
+                this.logger.warn(
+                    `Agent ${agent.id}: research provider activation could not be resolved.`,
+                );
+            }
+        }
+
         const out: AgentToolDescriptor[] = [];
         const seen = new Set<string>();
         for (const connection of effective) {
+            const allowedTools = researchTools.get(connection.source);
+            if (isResearchProviderId(connection.source) && !allowedTools) continue;
             let tools: McpToolInfo[];
             // For a stdio connection this SPAWNS the server and keeps the
             // client for the whole run; for a remote one it is null and the
@@ -204,6 +229,7 @@ export class McpToolSource implements AgentMcpToolSource {
                 continue;
             }
             for (const tool of tools) {
+                if (allowedTools && !allowedTools.has(tool.name)) continue;
                 const descriptor = this.toDescriptor(agent, connection, tool, run, session);
                 if (!descriptor) continue;
                 if (seen.has(descriptor.name)) {
