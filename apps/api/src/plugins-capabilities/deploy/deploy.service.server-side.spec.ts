@@ -21,6 +21,8 @@ jest.mock('@ever-works/agent/facades', () => ({
     GitFacadeService: class {},
 }));
 jest.mock('@ever-works/agent/generators', () => ({
+    isWebTemplate: (t?: { id?: string; repo?: string }) =>
+        t?.id === 'web' || t?.repo === 'web-template',
     WebsiteUpdateService: class {},
     getWebsiteTemplateBranch: () => 'main',
     getWebsiteTemplateConfig: () => ({ branch: 'main' }),
@@ -254,6 +256,7 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
             subdomainAllocator,
             customDomainRepository,
             workRuntimeEnvService,
+            websiteTemplateResolver,
         };
     };
 
@@ -309,6 +312,37 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
         expect(config.options.kubeContextOverride).toBeNull();
         // No workflow dispatch on the managed path.
         expect(githubPlugin.dispatchWorkflow).not.toHaveBeenCalled();
+    });
+
+    it('managed tier → a web-template site still gets its data repository URL as a variable (the in-cluster build reads variables only)', async () => {
+        const plugin = managedPlugin();
+        const { service, githubPlugin, work, websiteTemplateResolver } = buildService({
+            plugin,
+            settings: { clusterSource: 'k8s-works-shared' },
+        });
+        work.getDataRepo = () => 'my-site-data';
+        websiteTemplateResolver.resolveForWork.mockResolvedValue({
+            id: 'web',
+            repo: 'web-template',
+            branch: 'main',
+        });
+
+        await service.deploy('work-1', 'user-1');
+
+        expect(plugin.deploy).toHaveBeenCalledTimes(1);
+        const variables = githubPlugin.setActionVariable.mock.calls.map((c: any[]) => c[0]);
+        expect(variables).toContainEqual(
+            expect.objectContaining({
+                key: 'DATA_REPOSITORY_URL',
+                value: 'https://github.com/acme/my-site-data',
+                owner: 'acme',
+                repo: 'acme-site',
+            }),
+        );
+        // The runtime env the server-side path applies names the same URL.
+        expect(plugin.deploy.mock.calls[0][0].options.runtimeEnv.DATA_REPOSITORY).toBe(
+            'https://github.com/acme/my-site-data',
+        );
     });
 
     it('internal managed tier derives its namespace when ever-works is only the schema default', async () => {
@@ -760,5 +794,44 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
             (c: unknown[]) => (c[0] as { key: string }).key,
         );
         expect(pushedNames).toContain('K8S_TOKEN');
+    });
+
+    describe('describeDeploy (resolved as deploy() resolves it, with no side effect)', () => {
+        it.each([
+            ['the managed shared tier', 'k8s', { clusterSource: 'k8s-works-shared' }, true],
+            ['custom-kubeconfig', 'k8s', { clusterSource: 'custom-kubeconfig' }, false],
+        ])('%s → %s', async (_name, deployProvider, settings, expected) => {
+            const plugin = managedPlugin();
+            const { service, githubPlugin, deploymentRepository } = buildService({
+                plugin,
+                deployProvider,
+                settings,
+            });
+
+            await expect(service.describeDeploy('work-1', 'user-1')).resolves.toEqual({
+                pluginId: 'k8s',
+                prebuiltImage: expected,
+            });
+
+            expect(plugin.deploy).not.toHaveBeenCalled();
+            expect(githubPlugin.setActionSecret).not.toHaveBeenCalled();
+            expect(githubPlugin.setActionVariable).not.toHaveBeenCalled();
+            expect(githubPlugin.enableDeploymentWorkflows).not.toHaveBeenCalled();
+            expect(githubPlugin.dispatchWorkflow).not.toHaveBeenCalled();
+            expect(deploymentRepository.create).not.toHaveBeenCalled();
+        });
+
+        it('a workflow-built provider (Vercel) → no prebuilt image', async () => {
+            const { service } = buildService({
+                plugin: { id: 'vercel', getWorkflowFilenames: () => ['deploy_vercel.yaml'] },
+                deployProvider: 'vercel',
+                token: 'vercel-token',
+            });
+
+            await expect(service.describeDeploy('work-1', 'user-1')).resolves.toEqual({
+                pluginId: 'vercel',
+                prebuiltImage: false,
+            });
+        });
     });
 });

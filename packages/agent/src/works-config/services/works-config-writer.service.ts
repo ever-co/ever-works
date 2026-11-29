@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as yaml from 'yaml';
@@ -7,6 +7,8 @@ import type { ProvidersDto } from '@ever-works/contracts/api';
 import { Work, type RepositoryTarget } from '@src/entities/work.entity';
 import type { DataRepository } from '@src/generators/data-generator/data-repository';
 import { WorksConfigService, type ResolvedWorksConfig } from './works-config.service';
+import { hasWorksConfigSpec, importedSpecForWork } from '../works-config-spec';
+import { WorksYamlRefusedError } from '../works-yaml';
 
 const WORKS_CONFIG_FILEPATH = '.works/works.yml';
 
@@ -23,19 +25,25 @@ const WORKS_CONFIG_FILEPATH = '.works/works.yml';
 // `__proto__`/`constructor`/`prototype` key.
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-const stripPrototypePollution = <T>(value: T): T => {
-    if (Array.isArray(value)) {
-        value.forEach((entry) => stripPrototypePollution(entry));
+//
+// `seen` keeps this walk finite on a file whose YAML alias points into its
+// own anchor (`metadata: &a { self: *a }`): `yaml.parse` resolves that into an
+// object that refers to itself, and the walk overflowed the stack on it.
+const stripPrototypePollution = <T>(value: T, seen: WeakSet<object> = new WeakSet()): T => {
+    if (!value || typeof value !== 'object' || seen.has(value)) {
         return value;
     }
-    if (value && typeof value === 'object') {
-        for (const key of Object.keys(value as Record<string, unknown>)) {
-            if (DANGEROUS_KEYS.has(key)) {
-                delete (value as Record<string, unknown>)[key];
-                continue;
-            }
-            stripPrototypePollution((value as Record<string, unknown>)[key]);
+    seen.add(value);
+    if (Array.isArray(value)) {
+        value.forEach((entry) => stripPrototypePollution(entry, seen));
+        return value;
+    }
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+        if (DANGEROUS_KEYS.has(key)) {
+            delete (value as Record<string, unknown>)[key];
+            continue;
         }
+        stripPrototypePollution((value as Record<string, unknown>)[key], seen);
     }
     return value;
 };
@@ -65,6 +73,8 @@ export type WriteWorksConfigOptions = {
 
 @Injectable()
 export class WorksConfigWriterService {
+    private readonly logger = new Logger(WorksConfigWriterService.name);
+
     constructor(private readonly worksConfigService: WorksConfigService) {}
 
     async writeToDataRepository(options: WriteWorksConfigOptions): Promise<void> {
@@ -142,7 +152,7 @@ export class WorksConfigWriterService {
         const activitySyncBlock =
             activitySyncMode !== undefined ? { mode: activitySyncMode } : undefined;
 
-        return this.withoutUndefined({
+        const config = this.withoutUndefined({
             ...baseRaw,
             name: request.name || imported?.name || options.work.name,
             kind: this.resolveKind(baseRaw.kind, options.work.kind),
@@ -154,6 +164,37 @@ export class WorksConfigWriterService {
             deployProvider,
             activity_sync: activitySyncBlock,
         });
+
+        // An imported file's `spec` (a blog's `generation.posts_per_run`, …) is
+        // carried into a data repository whose own file has none, so the
+        // setting holds on every later run and not only on the import run. A
+        // `spec` already in the file stays as the member wrote it.
+        if (!hasWorksConfigSpec(baseRaw)) {
+            const importedSpec = this.resolveImportedSpec(imported, options.work);
+            if (importedSpec) {
+                config.spec = importedSpec;
+            }
+        }
+
+        return config;
+    }
+
+    /**
+     * The imported `spec` to write into the data repository, or `undefined`
+     * to write none: `importedSpecForWork` (the rule a run follows too), with
+     * a warning naming why a `spec` that is there is not carried.
+     */
+    private resolveImportedSpec(
+        imported: ResolvedWorksConfig | null | undefined,
+        work: Work,
+    ): Record<string, unknown> | undefined {
+        const carried = importedSpecForWork(imported, work.kind);
+        if (carried.problem) {
+            this.logger.warn(
+                `The imported .works/works.yml spec of "${work.name}" is not carried: ${carried.problem}.`,
+            );
+        }
+        return carried.spec;
     }
 
     /**
@@ -289,9 +330,24 @@ export class WorksConfigWriterService {
     private async readExistingRaw(filePath: string): Promise<Record<string, unknown>> {
         try {
             const content = await fs.readFile(filePath, 'utf-8');
-            return this.worksConfigService.parse(content).raw;
+            // As `DataRepository` reads it: an alias into its own anchor is left
+            // out, so the member's other settings are carried into the new file.
+            return this.worksConfigService.parse(content, {
+                recursiveAliases: 'drop',
+                onDropped: (paths) =>
+                    this.logger.warn(
+                        `${WORKS_CONFIG_FILEPATH} has a YAML alias that refers to its own anchor at ` +
+                            `${paths.join(', ')}; writing the file without it.`,
+                    ),
+            }).raw;
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+                return {};
+            }
+            // A file that nests or expands beyond any real one is written afresh,
+            // as `DataRepository` reads it: absent.
+            if (error instanceof WorksYamlRefusedError) {
+                this.logger.warn(`${error.message}; writing a fresh file in its place.`);
                 return {};
             }
 

@@ -23,6 +23,8 @@ jest.mock('@ever-works/agent/facades', () => ({
     GitFacadeService: class {},
 }));
 jest.mock('@ever-works/agent/generators', () => ({
+    isWebTemplate: (t?: { id?: string; repo?: string }) =>
+        t?.id === 'web' || t?.repo === 'web-template',
     WebsiteUpdateService: class {},
     getWebsiteTemplateBranch: () => 'main',
     getWebsiteTemplateConfig: () => ({ branch: 'main' }),

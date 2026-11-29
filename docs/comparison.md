@@ -167,7 +167,7 @@ While the Platform and Template are designed to work together, they can also ope
 ### Use Both When...
 
 - You want the full Ever Works experience: AI-generated content flowing into a production website
-- You are building a SaaS product on top of Ever Works (like [Pinler.com](https://pinler.com))
+- You are building a SaaS product on top of Ever Works
 - You need automated content generation AND a polished frontend with authentication and payments
 - You want to scale from a single work to multiple works managed by the same backend
 

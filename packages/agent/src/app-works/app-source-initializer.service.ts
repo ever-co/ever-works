@@ -11,6 +11,7 @@ import {
 } from '@ever-works/contracts';
 import { GitProviderRequestError } from '@ever-works/plugin';
 import * as yaml from 'yaml';
+import { parseWorksYaml } from '../works-config/works-yaml';
 import { APP_LICENSE_SERVICE } from '../app-runtime/app-license-gate';
 import { AppSpecService } from '../app-spec/app-spec.service';
 import { ActivityLogService } from '../activity-log/activity-log.service';
@@ -1689,7 +1690,7 @@ export function recordsBlueprint(current: string, blueprintId: string): boolean 
     }
     let document: unknown;
     try {
-        document = yaml.parse(current);
+        document = parseWorksYaml(current);
     } catch {
         return false;
     }
@@ -1714,8 +1715,8 @@ export function branchCarries(current: string, composed: string): boolean {
         return false;
     }
     try {
-        const left = yaml.parse(current) as unknown;
-        const right = yaml.parse(composed) as unknown;
+        const left = parseWorksYaml(current);
+        const right = parseWorksYaml(composed);
         if (!isRecord(left) || !isRecord(right)) {
             return false;
         }

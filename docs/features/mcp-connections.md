@@ -26,6 +26,18 @@ The two are independent. Adding a connection here does not change what the Ever 
 The registry lives at **Settings → Connections** (`/settings/connections`). The per-Agent switches live on an Agent's **MCP Servers** tab (`/agents/:id/mcp-servers`) and are mirrored in the **MCP Connections** section of its [**Capabilities**](./agent-capabilities.md) tab (`/agents/:id/capabilities`).
 :::
 
+## Search research providers
+
+[Ever Pinler](https://pinler.com) measures search rankings and AI answer visibility. Its research briefs link recommended changes to observations. Ever Works agents can use those briefs as input to a content pipeline.
+
+Enable **Ever Pinler** or **External SEO Research** from the plugin catalog for the Work that will use it. You can enable both. Under **Settings → Connections → Add Connection**, select the matching connection type, enter your provider's HTTPS MCP endpoint, and paste its research account token into **Access token**. Choose a distinct connection name for each account or project. Use **Test** to check the endpoint, then bind the connection to the intended agent.
+
+A research run requires the plugin to be active in the current Work or user scope, the connection to be enabled and bound, and the agent to have external tools permission and the relevant tool grants. The plugin intersects its supported research operations with the tools the server actually advertises. A provider can expose a different subset depending on its version or your account. Two connections can run the same operation under different namespaces.
+
+For example, an agent with a connection named `pinler` can select a project with `mcp__pinler__list_projects`, inspect a completed measurement with `mcp__pinler__get_run`, and request its evidence-linked plan with `mcp__pinler__create_brief`. A connection named `research` can expose `mcp__research__research_keywords` and `mcp__research__get_backlinks_overview` when those operations are available. Follow the discovered input schema for the selected tool. Running new measurements can consume provider credits.
+
+To use the findings in a Works workflow, pass the selected results as the workflow's `input`. Include the provider, project, run, source URLs and proposed changes. The `ai.ask` step takes the mapped input alongside its instructions, so editorial review or writing stays in the Works workflow. A team can also attach the evidence to a Task. [Workflow execution](./tasks.md)
+
 ## What a connection holds
 
 | Field             | Notes                                                                                                                                               |
@@ -35,7 +47,7 @@ The registry lives at **Settings → Connections** (`/settings/connections`). Th
 | `transport`       | `streamable-http` (**Streamable HTTP**, the default) or `sse` (**SSE (legacy)**).                                                                   |
 | `authHeaders`     | Up to 10 `{header: value}` pairs, encrypted at rest, injected at connect time. **Write-only** — see below.                                          |
 | `enabled`         | The workspace-wide master switch. Disabled contributes no tools to any Agent, whatever the bindings say.                                            |
-| `source`          | `manual` for everything you add here. Rows created by an installed Agent Plugins package carry `package` — see [Agent Plugins](./agent-plugins.md). |
+| `source`          | Standard connections use `manual`. Research connections use `ever-pinler` or `external-seo`. Installed agent packages supply `package`. [Agent Plugins](./agent-plugins.md) |
 | `lastConnectedAt` | Stamped on every successful connect, from a **Test** or from a run.                                                                                 |
 | `lastError`       | The classified message from the last failure, shown on the row.                                                                                     |
 

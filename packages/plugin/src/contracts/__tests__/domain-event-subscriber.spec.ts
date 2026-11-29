@@ -24,7 +24,7 @@ describe('the domain-event-subscriber capability (EW-P1-1)', () => {
 		const keys = Object.keys(PLUGIN_CAPABILITIES);
 		// Appended last in ITS change; later epics append behind it (FL-17's
 		// `MACHINE_PROVIDER`, FL-18's `ACTIONS_RUNNERS`), so the position is pinned net of those.
-		const appendedLater = ['MACHINE_PROVIDER', 'ACTIONS_RUNNERS'];
+		const appendedLater = ['MACHINE_PROVIDER', 'ACTIONS_RUNNERS', 'SEARCH_RESEARCH'];
 		expect(keys.indexOf('DOMAIN_EVENT_SUBSCRIBER')).toBe(keys.length - 1 - appendedLater.length);
 		expect(keys.slice(keys.length - appendedLater.length)).toEqual(appendedLater);
 		expect(ALL_PLUGIN_CAPABILITIES.filter((value) => value === 'domain-event-subscriber')).toHaveLength(1);

@@ -178,11 +178,9 @@ Task isolation is the one control that is off until you switch it on, so turn it
 <!--
   OPERATOR NOTE — do not delete the questions below; verify them before launch.
   The "Template" answers (Next.js 15 / HeroUI / Prisma / Supabase / NextAuth /
-  Stripe + LemonSqueezy + Polar) and the "What is Pinler.com?" answer describe
-  repositories and a deployment that are NOT part of this monorepo, so nothing
-  in this checkout can confirm or refute them. Check them against
-  ever-works/directory-web-template and ever-works/web-template (and with the
-  site owner for Pinler), then correct or keep them as written. Everything
+  Stripe + LemonSqueezy + Polar) describe repositories maintained separately.
+  Check the answers against ever-works/directory-web-template and
+  ever-works/web-template, then correct or keep them as written. Everything
   under "Launch questions" above is backed by code in this repository.
 -->
 
@@ -196,9 +194,9 @@ The **Template** is a standalone, production-ready Next.js website you can clone
 
 Yes. The Template works independently as a self-contained Next.js application with its own API routes, authentication, and database.
 
-### What is Pinler.com?
+### Where can I use hosted Ever Works?
 
-[Pinler.com](https://pinler.com) is a SaaS work service built on top of the Ever Works Platform and Template. It demonstrates a production deployment of the full Ever Works stack.
+Sign in to [Ever Works](https://app.ever.works) to manage your Works, agents and pipelines.
 
 ## Template
 

@@ -145,7 +145,8 @@ const LATER_CAPABILITY_ENTRIES: ReadonlyArray<[string, string]> = [
 	// Cloud computers (FL-17).
 	['MACHINE_PROVIDER', 'machine-provider'],
 	// Actions runners on computers (FL-18).
-	['ACTIONS_RUNNERS', 'actions-runners']
+	['ACTIONS_RUNNERS', 'actions-runners'],
+	['SEARCH_RESEARCH', 'search-research']
 ];
 
 /**

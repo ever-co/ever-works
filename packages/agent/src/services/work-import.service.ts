@@ -15,6 +15,7 @@ import { WorkRepository } from '@src/database/repositories/work.repository';
 import { WorkGenerationHistoryRepository } from '@src/database/repositories/work-generation-history.repository';
 import { DataGeneratorService } from '@src/generators/data-generator/data-generator.service';
 import { DataRepository } from '@src/generators/data-generator/data-repository';
+import { readImportedDataRepositoryContent } from '@src/generators/site-content/imported-site-content';
 import { MarkdownGeneratorService } from '@src/generators/markdown-generator/markdown-generator.service';
 import { WebsiteGeneratorService } from '@src/generators/website-generator/website-generator.service';
 import { GitFacadeService } from '@src/facades/git.facade';
@@ -30,6 +31,8 @@ import {
     type ResolvedWorksConfig,
 } from '@src/works-config/services/works-config.service';
 import { WorksConfigRestoreService } from '@src/works-config/services/works-config-restore.service';
+import { resolveImportedWorkKind } from '@src/works-config/imported-work-kind';
+import { withoutWorkKindAndSpec } from '@src/works-config/works-config-data';
 import {
     AnalyzeRepositoryDto,
     AnalyzeRepositoryResponseDto,
@@ -169,14 +172,41 @@ export class WorkImportService {
      * `null` to store none and inherit the user's saved default as always.
      * An imported Work names no template, so when the saved default is a
      * RETIRED row (an App Blueprint) it would otherwise generate or update its
-     * website from the Blueprint (templates-catalog FR-5 f).
+     * website from the Blueprint (templates-catalog FR-5 f). `workKind` is the
+     * kind the Work is created with (`undefined`: the column default), so the
+     * pinned template is the one that kind gets.
      */
-    private async getWebsiteTemplateIdForNewWork(userId: string): Promise<string | null> {
+    private async getWebsiteTemplateIdForNewWork(
+        userId: string,
+        workKind?: string,
+    ): Promise<string | null> {
         if (!this.templateCatalogService) {
             return null;
         }
-        // Imported Works take the column's default kind.
-        return this.templateCatalogService.getWebsiteTemplateIdForNewWork(userId, undefined);
+        return this.templateCatalogService.getWebsiteTemplateIdForNewWork(userId, workKind);
+    }
+
+    /**
+     * The kind an import creates its Work with: the `kind:` the source's
+     * `.works/works.yml` declares, for an import that copies the source's items
+     * (`data_repo`; a blog's posts, a website's pages) or generates the data
+     * repository from the file (`works_config`).
+     * `undefined` keeps the column default, as every import did before: no
+     * restored file, a kind an import may not create (`resolveImportedWorkKind`),
+     * or an `awesome_readme` import, which always builds a directory from a
+     * README list (a `blog` kind would switch its run to writing posts).
+     */
+    private resolveImportedKind(
+        sourceType: ImportWorkDto['sourceType'],
+        worksConfig: ParsedWorksConfig | null,
+    ): ReturnType<typeof resolveImportedWorkKind> {
+        if (
+            sourceType !== ImportSourceTypeEnum.WORKS_CONFIG &&
+            sourceType !== ImportSourceTypeEnum.DATA_REPO
+        ) {
+            return undefined;
+        }
+        return resolveImportedWorkKind(worksConfig?.kind);
     }
 
     /**
@@ -432,7 +462,17 @@ export class WorkImportService {
                 gitProvider: dto.gitProvider,
                 deployProvider: dto.deployProvider,
             };
-            const pinnedWebsiteTemplateId = await this.getWebsiteTemplateIdForNewWork(user.id);
+            // The imported Work keeps the kind its `.works/works.yml` declares
+            // (a blog stays a blog), so generation, the website template and the
+            // `kind:` written to the new data repository follow it.
+            const importedKind = this.resolveImportedKind(dto.sourceType, worksConfig);
+            if (importedKind) {
+                workData.kind = importedKind;
+            }
+            const pinnedWebsiteTemplateId = await this.getWebsiteTemplateIdForNewWork(
+                user.id,
+                importedKind,
+            );
             if (pinnedWebsiteTemplateId) {
                 workData.websiteTemplateId = pinnedWebsiteTemplateId;
             }
@@ -955,15 +995,31 @@ export class WorkImportService {
             );
 
             const sourceData = await DataRepository.create(sourceDir);
-            const items = await sourceData.getItems();
+            // As the import: a content kind also syncs its `site.yml`.
+            const { items, siteContent } = await readImportedDataRepositoryContent(
+                sourceData,
+                work,
+                this.logger,
+            );
             const categories = await sourceData.getCategories().catch(() => []);
             const tags = await sourceData.getTags().catch(() => []);
             const config = await sourceData.getConfig().catch(() => ({}));
 
+            // Like the import, the sync merges the source's config without its
+            // `kind` and `spec`: the writer keeps the Work's kind, and carries
+            // the source's `spec` only for that kind and only into a file
+            // without one, so a member's own `spec` is not overwritten.
             const syncResult = await this.dataGenerator.updateWithImportedData(
                 work,
                 user,
-                { items, categories, tags, config: config as Record<string, any>, worksConfig },
+                {
+                    items,
+                    categories,
+                    tags,
+                    config: withoutWorkKindAndSpec(config as Record<string, any>),
+                    worksConfig,
+                    siteContent,
+                },
                 { updateWithPullRequest: true },
             );
 
@@ -976,7 +1032,9 @@ export class WorkImportService {
                 };
             }
 
-            // Regenerate markdown and website if there were changes
+            // Regenerate markdown and website if there were changes. A change to
+            // the site copy alone waits in the sync's pull request: the website
+            // renders the default branch, which does not have it yet.
             if (syncResult.stats.newItemsCount > 0 || syncResult.stats.updatedItemsCount > 0) {
                 await this.markdownGenerator.initialize(work, user, {
                     generation_method: GenerationMethod.CREATE_UPDATE,

@@ -1,5 +1,5 @@
 import { forwardRef, Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import * as yaml from 'yaml';
+import { parseWorksYaml } from '../works-config/works-yaml';
 import { DomainEventPublisher } from '../domain-events/domain-event-publisher.service';
 import type {
     FleetRunEnvFileRef,
@@ -795,7 +795,7 @@ export class TaskWorkspaceService {
 
         let parsed: unknown;
         try {
-            parsed = yaml.parse(file.content);
+            parsed = parseWorksYaml(file.content, WORKS_CONFIG_FILEPATH);
         } catch (error) {
             throw new RepoDeclaredCommandsError(
                 `${WORKS_CONFIG_FILEPATH} in ${owner}/${repo}@${input.workspace.baseRef} is not valid YAML: ${

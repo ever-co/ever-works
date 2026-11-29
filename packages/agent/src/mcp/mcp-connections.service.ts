@@ -11,6 +11,7 @@ import {
     isConnectionHealthErrorCode,
     type ConnectionHealth,
     type ConnectionHealthErrorCode,
+    type ResearchProviderId,
 } from '@ever-works/contracts';
 import {
     MCP_CONNECTION_NAME_PATTERN,
@@ -127,6 +128,7 @@ export class McpConnectionsService {
             url: string;
             transport: McpConnectionTransport;
             authHeaders?: Record<string, string>;
+            researchProvider?: ResearchProviderId;
         },
         /**
          * The organization the new row will be stamped with, when the caller
@@ -155,7 +157,7 @@ export class McpConnectionsService {
             transport: input.transport,
             authHeaders: input.authHeaders ?? null,
             enabled: true,
-            source: 'manual',
+            source: input.researchProvider ?? 'manual',
         });
 
         // Tenant-level inherit row: every agent gets the connection until

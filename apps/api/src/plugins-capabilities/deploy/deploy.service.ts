@@ -49,6 +49,7 @@ import { matchPlatformRootDomain } from '@ever-works/agent/utils';
 import {
     WebsiteUpdateService,
     getWebsiteTemplateBranch,
+    isWebTemplate,
     WebsiteTemplateResolverService,
 } from '@ever-works/agent/generators';
 import { DeploymentDispatchedEvent } from '@ever-works/agent/events';
@@ -81,6 +82,13 @@ const EVER_WORKS_DEPLOY_PROVIDER_ID = 'ever-works';
  * via the new method; this fallback covers everything else.
  */
 const DEFAULT_WORKFLOW_FILES: readonly string[] = ['deploy_prod.yaml'];
+
+/**
+ * Actions VARIABLE carrying the data repository's https clone URL, for the
+ * sites whose BUILD reads the data repository (the `web` template). See
+ * {@link DeployService.setSiteBuildDataRepository}.
+ */
+export const SITE_BUILD_DATA_REPOSITORY_VARIABLE = 'DATA_REPOSITORY_URL';
 
 interface RepoContext {
     owner: string;
@@ -406,9 +414,12 @@ export class DeployService {
             effectiveDeployToken,
         );
 
+        const template = await this.websiteTemplateResolver.resolveForWork(work);
+
         await this.setRequiredSecrets(ctx, effectiveDeployToken, work, plugin, deploySettings, {
             omitDeployToken: serverSide,
         });
+        await this.setSiteBuildDataRepository(ctx, work, template);
         await this.setKubernetesGhcrPullSecret(ctx, work, userId, plugin);
         // GH_TOKEN pushed to the website repo is the SITE's data-repo
         // credential (build-time clone + runtime env on the workflow path),
@@ -436,7 +447,6 @@ export class DeployService {
         await this.ensureRuntimeEnv(ctx, work, plugin);
         await this.pushWorkRuntimeEnvSecrets(ctx, work);
 
-        const template = await this.websiteTemplateResolver.resolveForWork(work);
         const targetBranch = env.branch ?? template.branch;
 
         const deployment = await this.deploymentRepository.create({
@@ -532,6 +542,42 @@ export class DeployService {
         }
 
         return { dispatched, deploymentId: deployment.id };
+    }
+
+    /**
+     * What a deploy of this Work would use, without deploying: the deployment
+     * plugin's id (what the deployment row records as `provider`), and whether
+     * it applies an image that is already built (the server-side path of the
+     * managed tiers) instead of running the website repository's deploy
+     * workflow, which builds the site. Resolved as {@link deploy} resolves it
+     * (provider, plugin, settings, cluster source), with no side effect:
+     * nothing is pushed, enabled or dispatched. A Work whose deploy context is
+     * refused throws, as its deploy would.
+     */
+    async describeDeploy(
+        workId: string,
+        userId: string,
+    ): Promise<{ pluginId: string; prebuiltImage: boolean }> {
+        const { plugin, token, work, settings, settingSources } =
+            await this.deployFacade.getPluginAndTokenAndSettings({ userId, workId });
+        const context = this.resolveDeploymentContext(
+            work,
+            plugin.id,
+            work.getRepoOwner('website'),
+            settings ?? {},
+            token,
+            work.user as User,
+            settingSources,
+        );
+        return {
+            pluginId: plugin.id,
+            prebuiltImage: this.isServerSideManagedDeploy(
+                work.deployProvider,
+                plugin,
+                context.settings,
+                context.token,
+            ),
+        };
     }
 
     /**
@@ -1230,6 +1276,12 @@ export class DeployService {
         await Promise.all([
             this.setSecret(ctx, 'TENANT_ID', work.id),
             this.setSecret(ctx, 'WORK_ID', work.id),
+            // The BARE repository name, on purpose: the classic template's
+            // `deploy_vercel.yaml` and `deploy_k8s.yaml` compose
+            // `https://github.com/<owner>/<this secret>` themselves, so a URL
+            // here would break every classic site. A template whose build
+            // wants a URL reads `DATA_REPOSITORY_URL` instead
+            // (`setSiteBuildDataRepository`).
             this.setSecret(ctx, 'DATA_REPOSITORY', work.getDataRepo()),
             ...(options?.omitDeployToken
                 ? []
@@ -1714,6 +1766,84 @@ export class DeployService {
     }
 
     /**
+     * The Work's data repository as an https clone URL: the stored value when
+     * it is already a URL (`https://`, `http://`, `git@`), else
+     * `https://github.com/<data repo owner, lower case>/<data repo>`.
+     */
+    static dataRepositoryCloneUrl(work: Work): string {
+        const dataRepo = work.getDataRepo();
+        const alreadyQualified =
+            dataRepo.startsWith('https://') ||
+            dataRepo.startsWith('http://') ||
+            dataRepo.startsWith('git@');
+        return alreadyQualified
+            ? dataRepo
+            : `https://github.com/${work.getRepoOwner('data').toLowerCase()}/${dataRepo}`;
+    }
+
+    /**
+     * `url` without a user name or password: an Actions variable is plain
+     * text, and the build's credential travels separately (`GH_TOKEN`). A
+     * value that is not a URL (`git@host:owner/repo`) is returned as it is.
+     */
+    static withoutUrlCredentials(url: string): string {
+        let parsed: URL;
+        try {
+            parsed = new URL(url);
+        } catch {
+            return url;
+        }
+        if (!parsed.username && !parsed.password) {
+            return url;
+        }
+        parsed.username = '';
+        parsed.password = '';
+        return parsed.toString();
+    }
+
+    /**
+     * Tell the site's BUILD where its data repository is, for a template that
+     * reads it while it builds: the `web` template fetches its copy, posts and
+     * pages from the data repository at build time
+     * (ever-works/web-template `apps/web/scripts/clone.cjs`, which takes an
+     * https clone URL or `owner/repo`, never a bare name).
+     *
+     * Pushed as the Actions VARIABLE {@link SITE_BUILD_DATA_REPOSITORY_VARIABLE},
+     * not as the `DATA_REPOSITORY` secret: that secret stays the bare name the
+     * classic template's workflows expect. A variable because the value grants
+     * nothing (the template passes it to the build as a build-arg) and because
+     * an in-cluster builder can read a repository's variables but not its
+     * Actions secrets. The read credential is the site's `GH_TOKEN` (and, with
+     * the broker on, its URL + secret), pushed for every site on this path.
+     *
+     * Only for the `web` template: every other template's repository gets
+     * exactly what it got before. Best effort, like `SITE_URL`: a failure is
+     * logged and the deploy goes on (the build then shows the committed files).
+     */
+    private async setSiteBuildDataRepository(
+        ctx: RepoContext,
+        work: Work,
+        template: { id: string; repo: string },
+    ): Promise<void> {
+        if (!isWebTemplate(template)) {
+            return;
+        }
+        try {
+            await this.setVariable(
+                ctx,
+                SITE_BUILD_DATA_REPOSITORY_VARIABLE,
+                DeployService.withoutUrlCredentials(DeployService.dataRepositoryCloneUrl(work)),
+            );
+        } catch (error: unknown) {
+            this.logger.error(
+                `Failed to push ${SITE_BUILD_DATA_REPOSITORY_VARIABLE} for work ${work.id} on ${ctx.owner}/${ctx.repo}: ${
+                    error instanceof Error ? error.message : String(error)
+                }`,
+            );
+        }
+    }
+
+    /**
      * The core runtime environment for a server-side deploy — the same values
      * the GitHub Actions path pushed as repo secrets for the workflow to copy
      * into the cluster, assembled from their sources of truth instead.
@@ -1730,19 +1860,10 @@ export class DeployService {
         // ("DATA_REPOSITORY=https://github.com/<owner>/<repo>"); the running app
         // parses it with zod .url().catch(undefined), so a bare name is silently
         // discarded and the site renders an empty directory while reporting Ready.
-        const dataRepo = work.getDataRepo();
-        const alreadyQualified =
-            dataRepo.startsWith('https://') ||
-            dataRepo.startsWith('http://') ||
-            dataRepo.startsWith('git@');
-        const dataRepositoryUrl = alreadyQualified
-            ? dataRepo
-            : `https://github.com/${work.getRepoOwner('data').toLowerCase()}/${dataRepo}`;
-
         const env: Record<string, string> = {
             TENANT_ID: work.id,
             WORK_ID: work.id,
-            DATA_REPOSITORY: dataRepositoryUrl,
+            DATA_REPOSITORY: DeployService.dataRepositoryCloneUrl(work),
             COOKIE_SECURE: 'true',
         };
         // GH_TOKEN is not optional: item.repository.ts throws
