@@ -518,6 +518,42 @@ describe('SiteContentGeneratorService (knowledge base)', () => {
         expect(planPrompt).toContain('- How to wedge clay');
     });
 
+    it('keeps sections written in other scripts apart', async () => {
+        const askJson = jest.fn(async (prompt: string, schema: unknown) => {
+            if (schema === knowledgeBaseCopySchema) {
+                const { testimonials: _t, plans: _p, ...copy } = blogSiteCopy();
+                return { result: copy };
+            }
+            if (schema === entryPlanSchema) {
+                return {
+                    result: {
+                        entries: ['Как замесить глину', 'Как глазуровать', 'Конусы печи'].map(
+                            (title, index) => ({
+                                title,
+                                description: `О теме ${index}.`,
+                                category: index < 2 ? 'Начало работы' : 'Справочник',
+                                tags: [],
+                            }),
+                        ),
+                    },
+                };
+            }
+            return { result: { markdown: 'Текст.' } };
+        });
+        const result = await new SiteContentGeneratorService({
+            askJson,
+        } as unknown as AiFacadeService).generate('knowledge-base', work, request, empty);
+
+        const ids = result.outputs.categories.map((c) => c.id);
+        expect(result.outputs.categories.map((c) => c.name)).toEqual([
+            'Начало работы',
+            'Справочник',
+        ]);
+        expect(new Set(ids).size).toBe(2);
+        for (const id of ids) expect(id).toMatch(/^section-[0-9a-f]{8}$/);
+        expect(result.outputs.items.map((i) => i.category)).toEqual([ids[0], ids[0], ids[1]]);
+    });
+
     it('leaves the website plan prompt as it was (no section list)', async () => {
         const ai = aiDouble();
         await new SiteContentGeneratorService(ai).generate('website', work, request, {

@@ -6,6 +6,7 @@ import {
     buildSiteContent,
     entrySlug,
     clip,
+    sectionId,
     selectPlannedEntries,
     taxonomyForEntries,
 } from './site-content.normalize';
@@ -145,6 +146,43 @@ describe('site content normalization', () => {
             expect(entrySlug('Как начать бегать')).toBe(russian);
             expect(entrySlug('Ελληνική κουζίνα')).not.toBe(russian);
             expect(entrySlug('初心者のための家庭菜園')).toMatch(/^post-[0-9a-f]{8}$/);
+        });
+    });
+
+    describe('sectionId (knowledge-base categories)', () => {
+        it('keeps the slug of a Latin section name', () => {
+            expect(sectionId('Getting started')).toBe('getting-started');
+            expect(sectionId('How-to guides')).toBe('how-to-guides');
+        });
+
+        it('gives sections in other scripts distinct, stable ids', () => {
+            const start = sectionId('Начало работы');
+            const reference = sectionId('Справочник');
+            expect(start).toMatch(/^section-[0-9a-f]{8}$/);
+            expect(reference).toMatch(/^section-[0-9a-f]{8}$/);
+            expect(start).not.toBe(reference);
+            expect(sectionId('入门指南')).not.toBe(sectionId('参考'));
+            // Stable across runs, and case-insensitive like the template's grouping.
+            expect(sectionId('  начало работы ')).toBe(start);
+        });
+
+        it('is used only where it is passed: blog and website keep slugifyText', () => {
+            const [entry] = selectPlannedEntries(
+                {
+                    entries: [
+                        { title: 'Как начать', description: 'd', category: 'Начало', tags: [] },
+                    ],
+                },
+                new Set(),
+                1,
+            );
+            expect(buildEntryItem(entry, 'Body.', 0, '/pages').category).toBe('');
+            expect(buildEntryItem(entry, 'Body.', 0, '/pages', sectionId).category).toBe(
+                sectionId('Начало'),
+            );
+            expect(taxonomyForEntries([entry], sectionId).categories).toEqual([
+                { id: sectionId('Начало'), name: 'Начало' },
+            ]);
         });
     });
 

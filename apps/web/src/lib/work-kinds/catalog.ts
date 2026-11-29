@@ -100,10 +100,6 @@ export const WORK_KIND_PRESENTATION: Record<WorkKindValue, WorkKindPresentation>
         tone: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300',
     },
     /**
-     * EW-P2-4 — a repo-less Project Work (plain project tracking, the Ever
-     * Works side of a Gauzy project). `lime` is a tone no other kind uses.
-     */
-    /**
      * A generated help centre: how-to and reference articles in sections.
      * `cyan` is a tone no other kind uses.
      */
@@ -111,6 +107,10 @@ export const WORK_KIND_PRESENTATION: Record<WorkKindValue, WorkKindPresentation>
         icon: Library,
         tone: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-300',
     },
+    /**
+     * EW-P2-4 — a repo-less Project Work (plain project tracking, the Ever
+     * Works side of a Gauzy project). `lime` is a tone no other kind uses.
+     */
     project: {
         icon: ClipboardList,
         tone: 'bg-lime-100 text-lime-700 dark:bg-lime-900/30 dark:text-lime-300',

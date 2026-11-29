@@ -41,8 +41,10 @@ import {
     buildEntryItem,
     entrySlug,
     buildSiteContent,
+    sectionId,
     selectPlannedEntries,
     taxonomyForEntries,
+    type CategoryIdOf,
     type PlannedEntry,
 } from './site-content.normalize';
 import {
@@ -92,6 +94,10 @@ interface EntrySpec {
         existingSections: readonly string[],
     ) => string;
     bodyPrompt: (context: SitePromptContext, entry: PlannedEntry) => string;
+    /** How a category name becomes its id (default `slugifyText`). */
+    categoryId?: CategoryIdOf;
+    /** Tell the plan prompt the categories the Work already has, to reuse them. */
+    reuseCategories?: boolean;
 }
 
 const ENTRY_SPECS: Record<EntryProfile, EntrySpec> = {
@@ -132,6 +138,9 @@ const ENTRY_SPECS: Record<EntryProfile, EntrySpec> = {
         copySchema: knowledgeBaseCopySchema,
         planPrompt: buildKnowledgeBaseArticlePlanPrompt,
         bodyPrompt: buildKnowledgeBaseArticleBodyPrompt,
+        // Sections in any script keep distinct ids, and a later run reuses them.
+        categoryId: sectionId,
+        reuseCategories: true,
     },
 };
 
@@ -328,7 +337,11 @@ export class SiteContentGeneratorService {
                     context,
                     entryCount,
                     existingEntries.map((item) => item.name),
-                    (existing.categories ?? []).map((category) => category.name).filter(Boolean),
+                    spec.reuseCategories
+                        ? (existing.categories ?? [])
+                              .map((category) => category.name)
+                              .filter(Boolean)
+                        : [],
                 ),
                 entryPlanSchema,
                 request,
@@ -363,6 +376,7 @@ export class SiteContentGeneratorService {
                             body.markdown,
                             nextOrder + index,
                             spec.routePrefix,
+                            spec.categoryId,
                         );
                         report.done(
                             firstEntryStep + index,
@@ -385,7 +399,10 @@ export class SiteContentGeneratorService {
             const entries = written.filter(
                 (entry): entry is { entry: PlannedEntry; item: ItemData } => !!entry,
             );
-            const { categories, tags } = taxonomyForEntries(entries.map((e) => e.entry));
+            const { categories, tags } = taxonomyForEntries(
+                entries.map((e) => e.entry),
+                spec.categoryId,
+            );
             const items = entries.map((e) => e.item);
 
             const success = items.length > 0 || existingEntries.length > 0;

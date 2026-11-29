@@ -240,13 +240,7 @@ export class SiteContentWebsiteRendererService {
         site: SiteContent | null,
         withSections = false,
     ): Promise<RenderablePost[]> {
-        const sectionNames = withSections
-            ? new Map(
-                  (await data.getCategories().catch(() => [])).map(
-                      (category) => [category.id, category.name] as const,
-                  ),
-              )
-            : null;
+        const sectionNames = withSections ? await readSectionNames(data) : null;
         // A post that no longer parses fails the render: answering "no posts"
         // would delete every post from the live site.
         const items = (await data.getItems().catch((error: NodeJS.ErrnoException) => {
@@ -328,6 +322,25 @@ export class SiteContentWebsiteRendererService {
             await fs.writeFile(file, render(entry), 'utf-8');
         }
     }
+}
+
+/**
+ * Category id -> display name from the data repository's categories. A
+ * missing, empty (`null`) or misshapen `categories.yml` gives an empty map:
+ * the articles then keep their stored ids as section names rather than
+ * failing the render.
+ */
+async function readSectionNames(data: DataRepository): Promise<Map<string, string>> {
+    const list: unknown = await data.getCategories().catch(() => []);
+    const names = new Map<string, string>();
+    if (!Array.isArray(list)) return names;
+    for (const category of list) {
+        const { id, name } = (category ?? {}) as { id?: unknown; name?: unknown };
+        if (typeof id === 'string' && typeof name === 'string' && name.trim()) {
+            names.set(id, name);
+        }
+    }
+    return names;
 }
 
 /**

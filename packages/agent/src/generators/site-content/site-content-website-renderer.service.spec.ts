@@ -370,6 +370,20 @@ describe('SiteContentWebsiteRendererService', () => {
             expect(siteConfig).toContain('"href": "/#features"');
         });
 
+        it('renders when categories.yml is empty, keeping the stored ids as sections', async () => {
+            await writeFile(path.join(dataDir, 'categories.yml'), '');
+
+            await expect(renderer().render(workOf('knowledge-base'), user)).resolves.toMatchObject({
+                rendered: true,
+            });
+            expect(
+                await readFile(
+                    path.join(websiteDir, WEB_TEMPLATE_PAGES_DIR, 'soil-basics.md'),
+                    'utf-8',
+                ),
+            ).toContain('\nsection: "getting-started"\n');
+        });
+
         it('keeps writing a website page without a section', async () => {
             await writeFile(
                 path.join(dataDir, 'site.yml'),

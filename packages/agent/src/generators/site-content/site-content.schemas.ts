@@ -77,14 +77,11 @@ export type SiteCopy = z.infer<typeof siteCopySchema>;
 
 /**
  * A knowledge base's copy: the same home page without testimonials and
- * plans (a help centre quotes nobody and sells nothing). The prompt does not
- * ask for them, so they are optional here, and the knowledge-base layout
- * drops them even when a model sends them anyway.
+ * plans (a help centre quotes nobody and sells nothing). They are not in
+ * the schema the model is given, and the knowledge-base layout drops them
+ * even if a model sends them anyway.
  */
-export const knowledgeBaseCopySchema = siteCopySchema.extend({
-    testimonials: siteCopySchema.shape.testimonials.nullish().catch(undefined),
-    plans: siteCopySchema.shape.plans.nullish().catch(undefined),
-});
+export const knowledgeBaseCopySchema = siteCopySchema.omit({ testimonials: true, plans: true });
 
 export type KnowledgeBaseCopy = z.infer<typeof knowledgeBaseCopySchema>;
 

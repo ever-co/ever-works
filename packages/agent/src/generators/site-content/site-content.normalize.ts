@@ -338,6 +338,27 @@ export function entrySlug(title: string): string {
     return `post-${hash.slice(0, 8)}`;
 }
 
+/**
+ * The category id of a knowledge-base section. Like {@link entrySlug}, a
+ * name that `slugifyText` cannot keep (Cyrillic, CJK, Arabic, …) would
+ * collapse to `-` or nothing, merging every section of a knowledge base
+ * written in that script; such a name gets `section-<8 hex>` of its
+ * lower-cased text, stable across runs. Latin names keep their slug.
+ */
+export function sectionId(name: string): string {
+    const slug = slugifyText(name)
+        .replace(/^[-_]+|[-_]+$/g, '')
+        .replace(/[-_]{2,}/g, '-');
+    if (/^[a-z0-9][a-z0-9_-]*$/.test(slug)) return slug;
+    const hash = createHash('sha256')
+        .update(name.trim().normalize('NFC').toLowerCase())
+        .digest('hex');
+    return `section-${hash.slice(0, 8)}`;
+}
+
+/** How a category name becomes its id: `slugifyText` (blog, website) or {@link sectionId}. */
+export type CategoryIdOf = (name: string) => string;
+
 export interface PlannedEntry {
     title: string;
     description: string;
@@ -379,6 +400,7 @@ export function buildEntryItem(
     markdown: string,
     order: number,
     routePrefix = '/blog',
+    categoryId: CategoryIdOf = slugifyText,
 ): ItemData {
     const slug = entrySlug(post.title);
     return {
@@ -387,7 +409,7 @@ export function buildEntryItem(
         slug,
         // A post has no external source; its canonical place is its own page.
         source_url: `${routePrefix}/${slug}`,
-        category: slugifyText(post.category),
+        category: categoryId(post.category),
         tags: post.tags.map((tag) => slugifyText(tag)),
         order,
         markdown: stripLeadingTitle(markdown.trim(), post.title),
@@ -404,15 +426,18 @@ function stripLeadingTitle(markdown: string, title: string): string {
 }
 
 /** Categories and tags (slug id + display name) for the planned posts. */
-export function taxonomyForEntries(posts: readonly PlannedEntry[]): {
+export function taxonomyForEntries(
+    posts: readonly PlannedEntry[],
+    categoryId: CategoryIdOf = slugifyText,
+): {
     categories: Category[];
     tags: Tag[];
 } {
     const categories = uniqueBy(
         posts.map((p) => p.category),
-        (name) => slugifyText(name),
+        (name) => categoryId(name),
         Number.MAX_SAFE_INTEGER,
-    ).map((name) => ({ id: slugifyText(name), name }));
+    ).map((name) => ({ id: categoryId(name), name }));
     const tags = uniqueBy(
         posts.flatMap((p) => p.tags),
         (name) => slugifyText(name),
