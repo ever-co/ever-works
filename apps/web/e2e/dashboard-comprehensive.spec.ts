@@ -65,21 +65,21 @@ test.describe('Dashboard — comprehensive (authenticated)', () => {
         await expect(worksLink, 'sidebar Works link present').toBeVisible({ timeout: 10_000 });
     });
 
-    test('sidebar "+ New" CTA is present', async ({ page }) => {
+    test('sidebar "+" create menu is present and leads to the unified picker', async ({ page }) => {
         await page.goto('/en', { waitUntil: 'domcontentloaded' });
         await page.waitForTimeout(1_500);
 
-        // Phase 6.5 PR DD repointed the sidebar primary CTA from
-        // /works/new → /new (unified picker). Accept either route +
-        // both locale-prefix shapes so this stays green either way.
-        const newCta = page
-            .locator(
-                'a[href="/new"], a[href="/en/new"], a[href="/works/new"], a[href="/en/works/new"]',
-            )
-            .first();
-        await expect(newCta, 'sidebar "+ New" CTA present').toBeVisible({
-            timeout: 10_000,
-        });
+        // One Ever shell (2026-11-28): the large "+ New" button became a round
+        // "+" beside the sidebar's search field; its menu's "More…" opens the
+        // unified /new picker "+ New" used to open.
+        const create = page.getByTestId('sidebar-create');
+        await expect(create, 'sidebar "+" present').toBeVisible({ timeout: 10_000 });
+        await expect(create).toHaveAccessibleName('Create');
+        await create.click();
+        await expect(page.getByTestId('sidebar-create-more')).toHaveAttribute(
+            'href',
+            /^(?:\/en)?\/new$/,
+        );
     });
 
     test('works list page header uses Work vocabulary', async ({ page }) => {
@@ -160,19 +160,15 @@ test.describe('Dashboard — comprehensive (authenticated)', () => {
         expect(page.url()).toMatch(/(?:\/en)?\/works/);
     });
 
-    test('clicking sidebar "+ New" link navigates to the unified picker', async ({ page }) => {
+    test('the sidebar "+" menu\'s "More…" navigates to the unified picker', async ({ page }) => {
         test.setTimeout(60_000);
         await page.goto('/en', { waitUntil: 'domcontentloaded' });
         await page.waitForTimeout(2_000);
 
-        // Phase 6.5 PR DD — sidebar "+ New" now points at /new (unified
-        // picker). The legacy /works/new route still exists for deep
-        // links / AI Chat pivots, so we accept either destination.
-        const newCta = page
-            .locator(
-                'a[href="/new"], a[href="/en/new"], a[href="/works/new"], a[href="/en/works/new"]',
-            )
-            .first();
+        // One Ever shell (2026-11-28) — "+ New" is now the sidebar's round "+";
+        // its menu's "More…" opens /new (the unified picker), as "+ New" did.
+        await page.getByTestId('sidebar-create').click();
+        const newCta = page.getByTestId('sidebar-create-more');
         await expect(newCta).toBeVisible({ timeout: 10_000 });
         await newCta.click();
         await page.waitForURL(/(?:\/en)?\/(?:new|works\/new)(?:\?|$|\/)/, { timeout: 30_000 });

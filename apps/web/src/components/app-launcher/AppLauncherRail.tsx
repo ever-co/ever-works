@@ -5,23 +5,33 @@ import { useTranslations } from 'next-intl';
 import { Plus } from 'lucide-react';
 import type { AppLauncherItem } from '@ever-works/contracts';
 import { captureAppLauncherEvent } from '@/lib/app-launcher/app-launcher-telemetry';
-import { addAppUrlFrom } from '@/lib/app-launcher/ever-app-lines';
+import { addAppUrlFrom, EVER_PLATFORM_CATALOG_ID } from '@/lib/app-launcher/ever-app-lines';
 import { useAppLauncherList } from '@/lib/app-launcher/use-app-launcher-list';
 import { useWorkspaceScope } from '@/lib/hooks/use-workspace-scope';
 import { serializeWorkspaceScope } from '@/lib/workspace-scope';
 import { cn } from '@/lib/utils/cn';
 import { Tooltip } from '@/components/ui/tooltip';
 import { AppLauncherButton } from './AppLauncherButton';
+import { EverMark } from './EverMark';
 
 /**
  * The App Launcher as a **left rail** (shared Ever shell, A3): a 3rem column
- * left of the sidebar, desktop only, one 32 px icon per app with a tooltip. The
- * current app carries a 4 px bar on its left edge and is not a link; every other
- * app opens in the same tab (owner, 2026-11-26), as a plain link, so
- * Ctrl/Cmd/middle-click still opens a new one; an app that is announced but has
- * no address yet ("Soon") is shown, dimmed, and opens nothing. Ever apps sit on
- * a white tile, as in the panel, and the group ends with a "+" that leads to
- * Ever Platform's page for adding your own apps (S7), when there is one.
+ * left of the sidebar, desktop only, one 32 px icon per app with a tooltip.
+ *
+ * Its top item is the **Ever mark** (owner, 2026-11-28): the turning Ever star
+ * with the sidebar mark's magenta-to-cyan gradient, which the sidebar then does
+ * not draw — one Ever figure, not two. It stands for Ever Platform: a same-tab
+ * link to it when the list has its address, so Ever Platform's own tile is not
+ * repeated below; without an address it is only the mark.
+ *
+ * The tiles are drawn as Ever Teams draws them: the app's icon at 32 px with
+ * rounded corners and only a hairline ring — no white plate, no thick border.
+ * The current app carries a 4 × 20 px primary bar on its left edge and is not
+ * a link; every other app opens in the same tab (owner, 2026-11-26), as a plain
+ * link, so Ctrl/Cmd/middle-click still opens a new one; an app that is announced
+ * but has no address yet ("Soon") is shown, dimmed, and opens nothing. After a
+ * thin separator, the rail ends with a "+" that leads to Ever Platform's page
+ * for adding your own apps (S7), when there is one.
  *
  * It shows the same list as the panel, in the same order — Pinned, Ever apps,
  * Your apps, each as the person arranged it in Manage apps (Show / Pin /
@@ -71,16 +81,25 @@ function catalogIdFromKey(key: string): string | undefined {
     return key.startsWith('platform:') ? key.slice('platform:'.length) : undefined;
 }
 
+/** Ever Platform's key in the list: the rail's Ever mark stands for it. */
+export const EVER_PLATFORM_ITEM_KEY = `platform:${EVER_PLATFORM_CATALOG_ID}`;
+
 /**
- * The white tile an Ever app's logo sits on, in both themes (S3): the Ever
- * Platform and Ever Demand marks are dark and would vanish on a dark rail.
+ * An app's tile, as Ever Teams draws it (`app-glyph.tsx`): 32 px, rounded at
+ * 28 %, and only a hairline ring so a dark icon keeps its outline on a dark
+ * rail — no white plate, no padding, no outlined box around each icon.
  */
-const LOGO_TILE = 'size-8 shrink-0 rounded-lg bg-white p-1 ring-1 ring-inset ring-black/10';
+export const RAIL_GLYPH_CLASS =
+    'size-8 shrink-0 select-none rounded-[28%] ring-1 ring-text/10 dark:ring-white/20';
+
+/** The neutral plate of a tile without an icon (initials) and of the "+". */
+const RAIL_PLATE_CLASS =
+    'inline-flex items-center justify-center bg-text/[0.07] text-xs font-medium text-text-muted dark:bg-white/10 dark:text-text-muted-dark';
 
 function AppIcon({ item }: { item: AppLauncherItem }) {
     if (item.iconDataUri) {
         return (
-            // A data: URI drawn at 24 px on a 32 px tile; next/image adds nothing here.
+            // A data: URI drawn on a 32 px tile; next/image adds nothing here.
             // eslint-disable-next-line @next/next/no-img-element
             <img
                 src={item.iconDataUri}
@@ -88,17 +107,16 @@ function AppIcon({ item }: { item: AppLauncherItem }) {
                 width={32}
                 height={32}
                 draggable={false}
-                className={cn(
-                    'size-8 shrink-0 rounded-lg object-contain',
-                    item.kind === 'platform' && LOGO_TILE,
-                )}
+                data-testid="app-launcher-rail-glyph"
+                className={cn(RAIL_GLYPH_CLASS, 'object-cover')}
             />
         );
     }
     return (
         <span
             aria-hidden="true"
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-secondary text-xs font-medium text-text dark:bg-surface-secondary-dark dark:text-text-dark"
+            data-testid="app-launcher-rail-glyph"
+            className={cn(RAIL_GLYPH_CLASS, RAIL_PLATE_CLASS)}
         >
             {initialsOf(item.name)}
         </span>
@@ -106,6 +124,59 @@ function AppIcon({ item }: { item: AppLauncherItem }) {
 }
 
 const SLOT = 'relative flex size-10 items-center justify-center rounded-lg';
+
+/** Hover and keyboard focus of a rail link, as on Ever Teams. */
+const RAIL_LINK_CLASS = cn(
+    'outline-none transition-colors hover:bg-text/5 focus-visible:ring-[3px] focus-visible:ring-text/25',
+    'dark:hover:bg-white/5 dark:focus-visible:ring-white/25',
+);
+
+/**
+ * The Ever mark at the head of the rail: same gradient and pace as the
+ * sidebar's (`EverMark`, 9 s per turn, `motion-safe:` only), on the tiles'
+ * 32 px box. A same-tab link to Ever Platform, named by it, when the list has
+ * its address; otherwise only the mark, decorative.
+ */
+function EverMarkTile({ platform }: { platform: AppLauncherItem | undefined }) {
+    const url = platform && platform.status !== 'soon' ? safeRailUrl(platform.url) : null;
+    const mark = <EverMark className="size-8" />;
+    if (!platform || url === null) {
+        return (
+            <span aria-hidden="true" className={SLOT} data-testid="app-launcher-rail-mark">
+                {mark}
+            </span>
+        );
+    }
+    const pinned = platform.pinned === true || platform.section === 'pinned';
+    const reportOpened = () =>
+        captureAppLauncherEvent({
+            name: 'app_launcher_item_opened',
+            properties: {
+                item_kind: 'platform',
+                catalog_id: EVER_PLATFORM_CATALOG_ID,
+                position: 0,
+                pinned,
+            },
+        });
+    return (
+        <Tooltip content={platform.name} position="right">
+            <a
+                href={url}
+                referrerPolicy="no-referrer"
+                aria-label={platform.name}
+                data-testid="app-launcher-rail-mark"
+                className={cn(SLOT, RAIL_LINK_CLASS)}
+                onClick={reportOpened}
+                onAuxClick={(event) => {
+                    // A middle click opens it in a new tab without a click event.
+                    if (event.button === 1) reportOpened();
+                }}
+            >
+                {mark}
+            </a>
+        </Tooltip>
+    );
+}
 
 function RailItem({ item, position }: { item: AppLauncherItem; position: number }) {
     const t = useTranslations('dashboard.appLauncher');
@@ -117,7 +188,7 @@ function RailItem({ item, position }: { item: AppLauncherItem; position: number 
                 <span aria-current="page" className={SLOT} data-testid="app-launcher-rail-current">
                     <span
                         aria-hidden="true"
-                        className="absolute -start-1 top-1/2 h-5 w-1 -translate-y-1/2 rounded-e-full bg-text dark:bg-text-dark"
+                        className="absolute -start-1 top-1/2 h-5 w-1 -translate-y-1/2 rounded-e-full bg-primary"
                         data-testid="app-launcher-rail-current-bar"
                     />
                     <AppIcon item={item} />
@@ -161,11 +232,7 @@ function RailItem({ item, position }: { item: AppLauncherItem; position: number 
                 href={url}
                 referrerPolicy="no-referrer"
                 aria-label={item.name}
-                className={cn(
-                    SLOT,
-                    'outline-none transition-colors hover:bg-surface-secondary focus-visible:ring-2 focus-visible:ring-text/30',
-                    'dark:hover:bg-surface-secondary-dark dark:focus-visible:ring-text-dark/30',
-                )}
+                className={cn(SLOT, RAIL_LINK_CLASS)}
                 onClick={reportOpened}
                 onAuxClick={(event) => {
                     // A middle click opens it in a new tab without a click event.
@@ -178,7 +245,7 @@ function RailItem({ item, position }: { item: AppLauncherItem; position: number 
     );
 }
 
-/** S7's "+": the last slot of the Ever apps group, a same-tab link to Ever Platform's Apps page. */
+/** S7's "+": the rail's last slot, after a separator, a same-tab link to Ever Platform's Apps page. */
 function AddAppItem({ href }: { href: string }) {
     const t = useTranslations('dashboard.appLauncher');
     const label = t('addAppLabel');
@@ -189,19 +256,9 @@ function AddAppItem({ href }: { href: string }) {
                 referrerPolicy="no-referrer"
                 aria-label={label}
                 data-testid="app-launcher-rail-add"
-                className={cn(
-                    SLOT,
-                    'outline-none transition-colors hover:bg-surface-secondary focus-visible:ring-2 focus-visible:ring-text/30',
-                    'dark:hover:bg-surface-secondary-dark dark:focus-visible:ring-text-dark/30',
-                )}
+                className={cn(SLOT, RAIL_LINK_CLASS)}
             >
-                <span
-                    aria-hidden="true"
-                    className={cn(
-                        LOGO_TILE,
-                        'inline-flex items-center justify-center text-zinc-600',
-                    )}
-                >
+                <span aria-hidden="true" className={cn(RAIL_GLYPH_CLASS, RAIL_PLATE_CLASS)}>
                     <Plus className="size-4" strokeWidth={1.5} />
                 </span>
             </a>
@@ -217,18 +274,23 @@ export function AppLauncherRail() {
     // The same address rule as every rail link (FR-32), on top of the derivation's own.
     const addAppUrl = safeRailUrl(addAppUrlFrom(data));
 
-    // The Ever apps group is drawn for its "+" even when the person hid every Ever app.
+    // The Ever mark at the top stands for Ever Platform, hidden in Manage apps
+    // or not: the mark is always drawn, and Ever Platform's tile is not repeated.
+    const platform = data?.items.find((item) => item.key === EVER_PLATFORM_ITEM_KEY);
     const groups = SECTIONS.map((section) => ({
         section,
         items: (data?.items ?? []).filter(
-            (item) => item.visible !== false && item.section === section,
+            (item) =>
+                item.visible !== false &&
+                item.section === section &&
+                item.key !== EVER_PLATFORM_ITEM_KEY,
         ),
-    })).filter(
-        ({ section, items }) => items.length > 0 || (section === 'platforms' && addAppUrl !== null),
-    );
-    // Positions count across the groups, the way the panel's grid counts its tiles.
-    const offsets = groups.map((_, index) =>
-        groups.slice(0, index).reduce((sum, group) => sum + group.items.length, 0),
+    })).filter(({ items }) => items.length > 0);
+    // Positions count the rail's slots across the groups, the way the panel's
+    // grid counts its tiles: the Ever mark is slot 0, so the apps start at 1.
+    const offsets = groups.map(
+        (_, index) =>
+            1 + groups.slice(0, index).reduce((sum, group) => sum + group.items.length, 0),
     );
 
     return (
@@ -237,13 +299,22 @@ export function AppLauncherRail() {
             data-testid="app-launcher-rail"
             className="flex h-full w-12 shrink-0 flex-col items-center border-e border-border bg-white py-3 dark:border-border-dark dark:bg-surface-dark"
         >
-            <div className="flex min-h-0 flex-1 flex-col items-center gap-2 overflow-y-auto">
+            {/* `w-full`: the scroller spans the column. Shrink-wrapped to the
+                40 px tiles it would clip the current app's bar, which sits
+                4 px outside its tile. */}
+            <div
+                data-testid="app-launcher-rail-scroller"
+                className="flex min-h-0 w-full flex-1 flex-col items-center gap-2 overflow-y-auto"
+            >
+                <div className="mb-1 flex w-full shrink-0 justify-center">
+                    <EverMarkTile platform={platform} />
+                </div>
                 {data === null && loading
                     ? Array.from({ length: 4 }, (_, index) => (
                           <span
                               key={index}
                               aria-hidden="true"
-                              className="m-1 size-8 rounded-lg bg-surface-secondary dark:bg-surface-secondary-dark"
+                              className="m-1 size-8 rounded-[28%] bg-surface-secondary dark:bg-surface-secondary-dark"
                           />
                       ))
                     : groups.map(({ section, items }, groupIndex) => (
@@ -265,14 +336,19 @@ export function AppLauncherRail() {
                                           />
                                       </li>
                                   ))}
-                                  {section === 'platforms' && addAppUrl !== null && (
-                                      <li className="flex w-full justify-center">
-                                          <AddAppItem href={addAppUrl} />
-                                      </li>
-                                  )}
                               </ul>
                           </Fragment>
                       ))}
+                {data !== null && addAppUrl !== null && (
+                    // A thin separator, then the "+" at the end (as on Ever Teams).
+                    <div className="mt-1 flex w-full shrink-0 flex-col items-center gap-2">
+                        <span
+                            aria-hidden="true"
+                            className="h-px w-6 shrink-0 bg-border dark:bg-border-dark"
+                        />
+                        <AddAppItem href={addAppUrl} />
+                    </div>
+                )}
             </div>
             <div className="pt-2">
                 <AppLauncherButton variant="rail" />

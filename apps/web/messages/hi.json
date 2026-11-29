@@ -4931,6 +4931,8 @@
                 "tasks": "कार्य",
                 "posts": "पोस्ट",
                 "pages": "पृष्ठ",
+                "articles": "लेख",
+                "products": "उत्पाद",
                 "pullRequests": "Pull requests",
                 "builds": "बिल्ड"
             },
@@ -8466,11 +8468,13 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "रिपॉज़िटरी",
                 "company": "Company",
                 "agent": "Agent",
                 "task": "Task",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "chipDescriptions": {
                 "mission": "An ongoing Goal the agent keeps working on — generates Ideas on a schedule or one-shot.",
@@ -8482,9 +8486,11 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "एक मौजूदा कोड रिपॉज़िटरी Work के रूप में — टास्क, गोल और फ़्लीट रन इससे जुड़ते हैं। कुछ भी जनरेट या डिप्लॉय नहीं होता।",
                 "company": "Register a new entity. Becomes an Organization in your account.",
-                "app": "किसी भी GitHub रिपॉज़िटरी को चलाएँ और विकसित करें — इसे लिंक या फ़ॉर्क करें, फिर चुनें कि यह कहाँ चलेगी।"
+                "app": "किसी भी GitHub रिपॉज़िटरी को चलाएँ और विकसित करें — इसे लिंक या फ़ॉर्क करें, फिर चुनें कि यह कहाँ चलेगी।",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "submit": "Create",
             "or": "or",
@@ -8899,8 +8905,10 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "रिपॉज़िटरी",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "kindDescriptions": {
                 "website": "A multi-page site for a business, service, or brand — generated content + code.",
@@ -8908,8 +8916,10 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "एक मौजूदा कोड रिपॉज़िटरी Work के रूप में — टास्क, गोल और फ़्लीट रन इससे जुड़ते हैं। कुछ भी जनरेट या डिप्लॉय नहीं होता।",
-                "app": "किसी भी GitHub रिपॉज़िटरी को चलाएँ और विकसित करें — इसे लिंक या फ़ॉर्क करें, फिर चुनें कि यह कहाँ चलेगी।"
+                "app": "किसी भी GitHub रिपॉज़िटरी को चलाएँ और विकसित करें — इसे लिंक या फ़ॉर्क करें, फिर चुनें कि यह कहाँ चलेगी।",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "promptHints": {
                 "minLength": "Add a description (at least 10 characters) to start.",
@@ -9641,6 +9651,8 @@
             "aiChat": "Ever SI",
             "newWork": "नई कार्य",
             "new": "नया",
+            "create": "बनाएँ",
+            "createMore": "और…",
             "activityIndicator": "कार्य जेनरेट हो रही है",
             "inboxUnread": "{count} unread messages",
             "navigation": {
@@ -9731,6 +9743,9 @@
             },
             "newChat": "नया चैट",
             "history": "इतिहास",
+            "recentChats": "हाल के चैट",
+            "allChats": "सभी चैट…",
+            "deleteConversation": "यह वार्तालाप हटाएँ",
             "loadingConversation": "वार्तालाप लोड हो रहा है…",
             "inputPlaceholder": "Ever SI से पूछें",
             "sendButton": "भेजें",
@@ -9739,7 +9754,8 @@
             "closeChat": "Ever SI बंद करें",
             "collapseChat": "Ever SI छोटा करें",
             "resizeChat": "Ever SI का आकार बदलने के लिए खींचें",
-            "expandChat": "Ever SI चौड़ा करें",
+            "expandChat": "पूरे पेज में खोलें",
+            "dockChat": "Ever SI को पेज के बगल में दिखाएँ",
             "openPanel": "Ever SI खोलें",
             "providersError": "AI प्रदाता लोड नहीं हो सके। हो सकता है Ever SI सही उत्तर न दे।",
             "providerNotConfigured": "यह प्रदाता कॉन्फ़िगर नहीं है। इसे प्लगइन्स में सेट करें।",
@@ -10649,6 +10665,8 @@
             "awesome-repo": "Awesome Repo",
             "repo": "रिपॉज़िटरी",
             "app": "ऐप",
+            "knowledge-base": "ज्ञानकोष",
+            "store": "स्टोर",
             "company": "Company",
             "campaign": "अभियान",
             "project": "परियोजना",
@@ -11171,7 +11189,8 @@
                 "targetOwnerRequired": "वह खाता चुनें जिसमें रिपॉज़िटरी बनानी है।",
                 "invalidUrl": "https://github.com/owner/repo जैसा GitHub रिपॉज़िटरी URL दर्ज करें",
                 "inspectFailed": "इस रिपॉज़िटरी की जाँच नहीं हो सकी। फिर से प्रयास करें।"
-            }
+            },
+            "kindUnavailable": "इस प्रकार का कार्य अभी उपलब्ध नहीं है।"
         },
         "generator": {
             "promptRequired": "प्रॉम्प्ट आवश्यक है",

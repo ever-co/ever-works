@@ -118,7 +118,7 @@ const HOME_PAGE = '../../app/[locale]/(dashboard)/(home)/page.tsx';
 
 describe('chip-values — the server-safe home of the chip catalogs', () => {
     describe('the `/new` chip catalog', () => {
-        it('is exactly the live chips in render order, with `store` appended', () => {
+        it('is exactly the chips in render order, `store` last', () => {
             expect([...CHIP_ORDER]).toEqual([
                 'mission',
                 'idea',
@@ -129,13 +129,17 @@ describe('chip-values — the server-safe home of the chip catalogs', () => {
                 'blog',
                 'directory',
                 'awesome-repo',
+                'knowledge-base',
                 'repo',
                 // APW-01 T23 — the App chip (fail-closed; absent while disabled).
                 'app',
                 'company',
+                // Gated by `works-store` ("Soon" while it is off), in the last
+                // place it held as the inert catalog entry.
+                'store',
             ]);
 
-            expect([...ALL_NEW_CHIP_VALUES]).toEqual([...CHIP_ORDER, 'store']);
+            expect([...ALL_NEW_CHIP_VALUES]).toEqual([...CHIP_ORDER]);
         });
 
         it('is a real Array — the thing the server page could not get across the client boundary', () => {
@@ -145,29 +149,29 @@ describe('chip-values — the server-safe home of the chip catalogs', () => {
     });
 
     describe('the `/works/new` work-kind catalog', () => {
-        it('is exactly the live kinds in render order, with `store` then `company` appended', () => {
+        it('is exactly the kinds in render order, `store` last, with `company` appended', () => {
             expect([...WORK_KIND_ORDER]).toEqual([
                 'website',
                 'landing-page',
                 'blog',
                 'directory',
                 'awesome-repo',
+                'knowledge-base',
                 'repo',
                 // APW-01 T23 — the App Work kind.
                 'app',
+                'store',
             ]);
 
-            expect([...ALL_WORK_KIND_CHIP_VALUES]).toEqual([
-                ...WORK_KIND_ORDER,
-                'store',
-                'company',
-            ]);
+            expect([...ALL_WORK_KIND_CHIP_VALUES]).toEqual([...WORK_KIND_ORDER, 'company']);
         });
 
         it('keeps `store` and `company` — the two members a "move" is most likely to lose', () => {
             expect([...ALL_WORK_KIND_CHIP_VALUES]).toContain('store');
             expect([...ALL_WORK_KIND_CHIP_VALUES]).toContain('company');
             expect([...ALL_NEW_CHIP_VALUES]).toContain('store');
+            expect([...ALL_NEW_CHIP_VALUES]).toContain('knowledge-base');
+            expect([...ALL_WORK_KIND_CHIP_VALUES]).toContain('knowledge-base');
         });
 
         it('is a real Array', () => {

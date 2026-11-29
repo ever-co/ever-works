@@ -5005,6 +5005,8 @@
                 "tasks": "Aufgaben",
                 "posts": "Beiträge",
                 "pages": "Seiten",
+                "articles": "Artikel",
+                "products": "Produkte",
                 "pullRequests": "Pull requests",
                 "builds": "Builds"
             },
@@ -8542,9 +8544,11 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "Repository",
                 "company": "Company",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "chipDescriptions": {
                 "mission": "An ongoing Goal the agent keeps working on — generates Ideas on a schedule or one-shot.",
@@ -8556,9 +8560,11 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "Ein bestehendes Code-Repository als Work — Tasks, Goals und Fleet-Läufe hängen daran. Nichts wird generiert oder deployt.",
                 "company": "Register a new entity. Becomes an Organization in your account.",
-                "app": "Betreiben und entwickeln Sie jedes GitHub-Repository weiter — verknüpfen oder forken Sie es und wählen Sie dann, wo es läuft."
+                "app": "Betreiben und entwickeln Sie jedes GitHub-Repository weiter — verknüpfen oder forken Sie es und wählen Sie dann, wo es läuft.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "submit": "Create",
             "submitTitle": "Erstellen",
@@ -8603,8 +8609,10 @@
                 "blog": "Blog",
                 "directory": "Verzeichnis",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "Repository",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "kindDescriptions": {
                 "website": "Eine mehrseitige Website für ein Unternehmen, eine Dienstleistung oder eine Marke — generierte Inhalte + Code.",
@@ -8612,8 +8620,10 @@
                 "blog": "Ein Blog mit Kategorien, RSS, Code-Highlighting und SEO-optimierten Inhalten.",
                 "directory": "Eine kuratierte Verzeichnis-Website mit Suche, Filtern und strukturierten Artikeldaten.",
                 "awesome-repo": "Ein awesome-list Repo — Markdown-Index, kategorisierte Links und aktualisierbare Metadaten.",
+                "knowledge-base": "Ein Hilfe-Center mit Anleitungen und Referenzartikeln, gruppiert in Abschnitte.",
                 "repo": "Ein bestehendes Code-Repository als Work — Tasks, Goals und Fleet-Läufe hängen daran. Nichts wird generiert oder deployt.",
-                "app": "Betreiben und entwickeln Sie jedes GitHub-Repository weiter — verknüpfen oder forken Sie es und wählen Sie dann, wo es läuft."
+                "app": "Betreiben und entwickeln Sie jedes GitHub-Repository weiter — verknüpfen oder forken Sie es und wählen Sie dann, wo es läuft.",
+                "store": "Ein Produktkatalog mit Preisen, Kategorien und Tags, jedes Produkt verlinkt auf seine eigene Seite. Noch ohne Checkout."
             },
             "promptHints": {
                 "minLength": "Fügen Sie eine Beschreibung (mindestens 10 Zeichen) hinzu, um zu beginnen.",
@@ -9714,6 +9724,8 @@
             "aiChat": "Ever SI",
             "newWork": "Neues Werk",
             "new": "Neu",
+            "create": "Erstellen",
+            "createMore": "Mehr…",
             "activityIndicator": "Werk wird generiert",
             "inboxUnread": "{count} unread messages",
             "navigation": {
@@ -9804,6 +9816,9 @@
             },
             "newChat": "Neuer Chat",
             "history": "Verlauf",
+            "recentChats": "Letzte Chats",
+            "allChats": "Alle Chats…",
+            "deleteConversation": "Diese Konversation löschen",
             "loadingConversation": "Lade Konversation…",
             "inputPlaceholder": "Ever SI fragen",
             "sendButton": "Senden",
@@ -9812,7 +9827,8 @@
             "closeChat": "Ever SI schließen",
             "collapseChat": "Ever SI einklappen",
             "resizeChat": "Ziehen, um die Breite von Ever SI zu ändern",
-            "expandChat": "Ever SI verbreitern",
+            "expandChat": "Als ganze Seite öffnen",
+            "dockChat": "Ever SI neben der Seite anzeigen",
             "openPanel": "Ever SI öffnen",
             "providersError": "Die KI-Anbieter konnten nicht geladen werden. Ever SI antwortet möglicherweise nicht richtig.",
             "providerNotConfigured": "Dieser Provider ist nicht konfiguriert. Richten Sie ihn in Plugins ein.",
@@ -10679,6 +10695,8 @@
             "awesome-repo": "Awesome Repo",
             "repo": "Repository",
             "app": "App",
+            "knowledge-base": "Wissensdatenbank",
+            "store": "Shop",
             "company": "Company",
             "campaign": "Kampagne",
             "project": "Projekt",
@@ -11170,7 +11188,8 @@
                 "targetOwnerRequired": "Wählen Sie das Konto, in dem das Repository erstellt werden soll.",
                 "invalidUrl": "Geben Sie eine GitHub-Repository-URL wie https://github.com/owner/repo ein",
                 "inspectFailed": "Dieses Repository konnte nicht geprüft werden. Versuchen Sie es erneut."
-            }
+            },
+            "kindUnavailable": "Diese Art von Werk ist noch nicht verfügbar."
         },
         "generator": {
             "promptRequired": "Prompt ist erforderlich",

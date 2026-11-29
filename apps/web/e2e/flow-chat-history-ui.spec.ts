@@ -8,6 +8,7 @@ import {
 import { API_BASE, authedHeaders, registerUserViaAPI } from './helpers/api';
 import { loadSeededTestUser } from './helpers/seeded-test-user';
 import { loginViaUI } from './helpers/auth';
+import { clickAllChats } from './helpers/chat';
 
 /**
  * Chat HISTORY UI — REAL multi-step, cross-feature integration flows.
@@ -165,15 +166,16 @@ async function openChatPanelFor(page: Page, origin: string, route = '/works'): P
 }
 
 /**
- * Click the toolbar "History" button until the History view actually renders.
- * Under `next dev` the first click can be swallowed pre-hydration, so retry until
- * either a known row, the empty-state, or the back-arrow header is visible.
+ * Open the header's "History" (clock) menu and pick "All chats…" until the
+ * History view actually renders. Under `next dev` the first click can be
+ * swallowed pre-hydration, so retry until either a known row, the empty-state,
+ * or the back-arrow header is visible.
  */
 async function openHistoryView(page: Page, anchor: ReturnType<Page['getByText']>): Promise<void> {
     const historyButton = page.getByRole('button', { name: HISTORY_LABEL }).first();
     await expect(historyButton).toBeVisible({ timeout: 45_000 });
     await expect(async () => {
-        await historyButton.click({ timeout: 5_000 }).catch(() => {});
+        await clickAllChats(page);
         await expect(anchor.first()).toBeVisible({ timeout: 5_000 });
     }).toPass({ timeout: 45_000 });
 }

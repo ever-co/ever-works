@@ -20,7 +20,6 @@ import {
     CHIP_TO_WORK_KIND,
     NEW_PROMPT_MIN_LENGTH,
     PLACEHOLDERS_BY_CHIP,
-    STORE_CHIP_ICON,
     type ChipType,
 } from './new-prompt.shared';
 
@@ -61,8 +60,8 @@ export interface UseNewPromptOptions {
  * a chip that behaves one way on `/new` and another way on Home would be a
  * bug in the product's most-used entry point.
  *
- * `store` remains the one inert "Soon" chip: it is never selectable and the
- * chip row never emits it.
+ * A chip whose `works-<value>` flag is off (today `store`) renders as an
+ * inert "Soon" chip: it is never selectable and the chip row never emits it.
  */
 export function useNewPrompt({
     initialType = 'mission',
@@ -262,54 +261,36 @@ export function useNewPrompt({
         [effectiveChip],
     );
 
-    // Full chip catalog. `store` is appended after the live `CHIP_ORDER`
-    // chips so it sits at the end of the horizontal scroll the way the
-    // marketing site does it. Its `comingSoon` is driven by the
-    // `works-store` PostHog flag like every other kind (the flag currently
-    // resolves to `false`, so the chip still renders as inert "Soon" with
-    // no user-facing change — but it's now controllable from PostHog).
+    // Full chip catalog, in `CHIP_ORDER`. `store` is the last chip, where it
+    // sat as the inert "coming soon" entry; like every other kind it is
+    // driven by its `works-store` PostHog flag, so it renders as inert
+    // "Soon" while that flag is off and becomes a Store Work chip when the
+    // flag is on.
     //
-    // EW-662 Phase 10 — `company` graduated from "Soon" to live; it
-    // sits at the end of the live `CHIP_ORDER` list so we render it
-    // automatically from the loop below. Picking it opens the
-    // Register-Company dialog on submit (see `submit()` above).
+    // EW-662 Phase 10 — `company` graduated from "Soon" to live. Picking it
+    // opens the Register-Company dialog on submit (see `submit()` above).
     //
     // `comingSoon` per chip is `disabledSet.has(value)` — i.e. driven
     // entirely by `works-<value>` PostHog flags resolved server-side.
     // Missing/undefined flags stay enabled (fail-open).
-    const allChips = useMemo<ReadonlyArray<PromptChip<ChipType | 'store'>>>(
-        () => [
+    const allChips = useMemo<ReadonlyArray<PromptChip<ChipType>>>(
+        () =>
             // APW-01 T23 (FR-47, ACC-01-13) — a fail-closed kind that is
             // disabled is left OUT of the row, not rendered as "Soon".
-            ...CHIP_ORDER.filter((c) => !(isHiddenWhenDisabled(c) && disabledSet.has(c))).map(
-                (c) => ({
-                    value: c,
-                    label: t(`chips.${c}`),
-                    Icon: CHIP_ICONS[c],
-                    comingSoon: disabledSet.has(c),
-                }),
-            ),
-            // store is flag-controlled via works-store like every other kind.
-            // The `works-store` PostHog flag exists as `active: false`, so
-            // the chip continues to render as the inert "Soon" baseline
-            // until the flag is flipped — no code change required to enable.
-            {
-                value: 'store' as const,
-                label: 'Store',
-                Icon: STORE_CHIP_ICON,
-                comingSoon: disabledSet.has('store'),
-            },
-        ],
+            CHIP_ORDER.filter((c) => !(isHiddenWhenDisabled(c) && disabledSet.has(c))).map((c) => ({
+                value: c,
+                label: t(`chips.${c}`),
+                Icon: CHIP_ICONS[c],
+                comingSoon: disabledSet.has(c),
+            })),
         [t, disabledSet],
     );
 
     /** Pick a chip and hand the user that kind's example as an editable prompt. */
-    const pickChip = (next: ChipType | 'store' | null) => {
-        // `store` is the last remaining inert "Soon" chip — the chips row
-        // never emits it. Narrow back to ChipType before persisting.
-        // (`company` graduated to live in EW-662 Phase 10 and is handled
-        // like any other ChipType.)
-        if (next === null || next === 'store') return;
+    const pickChip = (next: ChipType | null) => {
+        // The chips row never emits a "Soon" chip, and `effectiveChip`
+        // above keeps a flag-disabled kind from ever being submitted.
+        if (next === null) return;
         setSelectedChip(next);
         // Picking a chip writes that chip's example into the input — the
         // chip hands over a real prompt to edit, not just a hint.

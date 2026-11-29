@@ -5005,6 +5005,8 @@
                 "tasks": "משימות",
                 "posts": "פוסטים",
                 "pages": "עמודים",
+                "articles": "מאמרים",
+                "products": "מוצרים",
                 "pullRequests": "Pull requests",
                 "builds": "בניות"
             },
@@ -8542,9 +8544,11 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "מאגר",
                 "company": "Company",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "chipDescriptions": {
                 "mission": "An ongoing Goal the agent keeps working on — generates Ideas on a schedule or one-shot.",
@@ -8556,9 +8560,11 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "מאגר קוד קיים כ-Work — משימות, יעדים והרצות צי מצטרפים אליו. שום דבר לא נוצר או נפרס.",
                 "company": "Register a new entity. Becomes an Organization in your account.",
-                "app": "הרץ ופתח כל מאגר GitHub — קשר אותו או צור לו Fork, ואז בחר היכן הוא ירוץ."
+                "app": "הרץ ופתח כל מאגר GitHub — קשר אותו או צור לו Fork, ואז בחר היכן הוא ירוץ.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "submit": "Create",
             "submitTitle": "צור",
@@ -8603,8 +8609,10 @@
                 "blog": "בלוג",
                 "directory": "מדריך",
                 "awesome-repo": "מאגר מצוין",
+                "knowledge-base": "מאגר ידע",
                 "repo": "מאגר",
-                "app": "App"
+                "app": "App",
+                "store": "חנות"
             },
             "kindDescriptions": {
                 "website": "אתר רב-עמוד לעסק, שירות או מותג — תוכן וקוד שנוצרו.",
@@ -8612,8 +8620,10 @@
                 "blog": "בלוג עם קטגוריות, RSS, הדגשת קוד, ותוכן מוכן ל-SEO.",
                 "directory": "אתר מדריך מוקטלג עם חיפוש, מסננים, ונתוני פריטים מסודרים.",
                 "awesome-repo": "מאגר רשימה מצוינת — אינדקס markdown, קישורים מקוטלגים, ומטא-נתונים ניתנים לרענון.",
+                "knowledge-base": "מרכז עזרה עם מדריכים ומאמרי עיון, מאורגנים במדורים.",
                 "repo": "מאגר קוד קיים כ-Work — משימות, יעדים והרצות צי מצטרפים אליו. שום דבר לא נוצר או נפרס.",
-                "app": "הרץ ופתח כל מאגר GitHub — קשר אותו או צור לו Fork, ואז בחר היכן הוא ירוץ."
+                "app": "הרץ ופתח כל מאגר GitHub — קשר אותו או צור לו Fork, ואז בחר היכן הוא ירוץ.",
+                "store": "קטלוג מוצרים עם מחירים, קטגוריות ותגיות, וכל מוצר מקשר לעמוד משלו. עדיין ללא תשלום באתר."
             },
             "promptHints": {
                 "minLength": "הוסף תיאור (לפחות 10 תווים) כדי להתחיל.",
@@ -9714,6 +9724,8 @@
             "aiChat": "Ever SI",
             "newWork": "עבודה חדשה",
             "new": "חדש",
+            "create": "יצירה",
+            "createMore": "עוד…",
             "activityIndicator": "מייצר עבודה",
             "inboxUnread": "{count} unread messages",
             "navigation": {
@@ -9804,6 +9816,9 @@
             },
             "newChat": "צ'אט חדש",
             "history": "היסטוריה",
+            "recentChats": "צ'אטים אחרונים",
+            "allChats": "כל הצ'אטים…",
+            "deleteConversation": "מחיקת השיחה הזו",
             "loadingConversation": "טוען שיחה…",
             "inputPlaceholder": "שאל את Ever SI",
             "sendButton": "שלח",
@@ -9812,7 +9827,8 @@
             "closeChat": "סגירת Ever SI",
             "collapseChat": "כיווץ Ever SI",
             "resizeChat": "גרירה לשינוי הגודל של Ever SI",
-            "expandChat": "הרחבת Ever SI",
+            "expandChat": "פתיחה בעמוד מלא",
+            "dockChat": "הצג את Ever SI לצד הדף",
             "openPanel": "פתיחת Ever SI",
             "providersError": "לא ניתן היה לטעון את ספקי ה-AI. ייתכן ש-Ever SI לא יענה כראוי.",
             "providerNotConfigured": "ספק זה לא מוגדר. הגדר אותו בתוספים.",
@@ -10679,6 +10695,8 @@
             "awesome-repo": "Awesome Repo",
             "repo": "מאגר",
             "app": "אפליקציה",
+            "knowledge-base": "מאגר ידע",
+            "store": "חנות",
             "company": "Company",
             "campaign": "קמפיין",
             "project": "פרויקט",
@@ -11170,7 +11188,8 @@
                 "targetOwnerRequired": "בחר את החשבון שבו ייווצר המאגר.",
                 "invalidUrl": "הזן כתובת URL של מאגר GitHub, כמו https://github.com/owner/repo",
                 "inspectFailed": "לא ניתן היה לבדוק את המאגר הזה. נסה שוב."
-            }
+            },
+            "kindUnavailable": "סוג עבודה זה עדיין אינו זמין."
         },
         "generator": {
             "promptRequired": "הנחיה נדרשת",

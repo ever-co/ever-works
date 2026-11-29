@@ -19,6 +19,7 @@ import { SITE_CONTENT_VERSION, type SiteContent } from './site-content.types';
 import {
     WEB_TEMPLATE_BLOG_DIR,
     WEB_TEMPLATE_PAGES_DIR,
+    WEB_TEMPLATE_PAGES_INDEX_PATH,
     WEB_TEMPLATE_SITE_CONFIG_PATH,
     isSafePostSlug,
     postDate,
@@ -131,7 +132,10 @@ export class SiteContentWebsiteRendererService {
         // A blog's posts or a website's pages. A landing page's leftover items
         // (from before it had its own generation) are not read, so they can
         // neither be published nor fail the render.
-        const posts = profile === 'landing-page' ? [] : await this.readPosts(data, site);
+        const posts =
+            profile === 'landing-page'
+                ? []
+                : await this.readPosts(data, site, profile === 'knowledge-base');
         if (!site && posts.length === 0) {
             return { skipped: 'no-content' };
         }
@@ -186,7 +190,9 @@ export class SiteContentWebsiteRendererService {
             // content kind removes them (their author is the template's "Acme").
             const blogPosts = profile === 'blog' ? posts : [];
             await this.writeFolder(websiteDir, WEB_TEMPLATE_BLOG_DIR, blogPosts, renderPostFile);
-            if (profile === 'website') {
+            // A website's pages and a knowledge base's articles (with their
+            // section) are the template's pages.
+            if (profile === 'website' || profile === 'knowledge-base') {
                 await this.writeFolder(websiteDir, WEB_TEMPLATE_PAGES_DIR, posts, renderPageFile);
             }
 
@@ -223,10 +229,18 @@ export class SiteContentWebsiteRendererService {
         return site;
     }
 
+    /**
+     * The Work's items as entries to render. With `withSections` (a
+     * knowledge base), each entry carries the display name of its category
+     * as its `section`; a category the data repository does not list keeps
+     * its stored id.
+     */
     private async readPosts(
         data: DataRepository,
         site: SiteContent | null,
+        withSections = false,
     ): Promise<RenderablePost[]> {
+        const sectionNames = withSections ? await readSectionNames(data) : null;
         // A post that no longer parses fails the render: answering "no posts"
         // would delete every post from the live site.
         const items = (await data.getItems().catch((error: NodeJS.ErrnoException) => {
@@ -264,6 +278,9 @@ export class SiteContentWebsiteRendererService {
                 date: postDate(item.updated_at, today),
                 author,
                 markdown,
+                // A website's planned page order; the template sorts pages by it.
+                ...(typeof item.order === 'number' ? { order: item.order } : {}),
+                ...(sectionNames ? withSection(item.category, sectionNames) : {}),
             });
         }
         return posts;
@@ -272,7 +289,15 @@ export class SiteContentWebsiteRendererService {
     private async writeSiteConfig(websiteDir: string, site: SiteContent): Promise<void> {
         const file = await confinedPath(websiteDir, WEB_TEMPLATE_SITE_CONFIG_PATH);
         const source = await fs.readFile(file, 'utf-8');
-        await fs.writeFile(file, renderSiteConfigSource(source, site), 'utf-8');
+        // An older copy of the template has no `/pages` index: its links are
+        // pointed at the home page instead of a 404.
+        const pagesIndex = await confinedPath(websiteDir, WEB_TEMPLATE_PAGES_INDEX_PATH)
+            .then((indexFile) => fs.stat(indexFile))
+            .then(
+                (stat) => stat.isFile(),
+                () => false,
+            );
+        await fs.writeFile(file, renderSiteConfigSource(source, site, { pagesIndex }), 'utf-8');
     }
 
     /** Replace every Markdown file in one of the template's content folders with `entries`. */
@@ -297,6 +322,44 @@ export class SiteContentWebsiteRendererService {
             await fs.writeFile(file, render(entry), 'utf-8');
         }
     }
+}
+
+/**
+ * Category id -> display name from the data repository's categories. A
+ * missing, empty (`null`) or misshapen `categories.yml` gives an empty map:
+ * the articles then keep their stored ids as section names rather than
+ * failing the render.
+ */
+async function readSectionNames(data: DataRepository): Promise<Map<string, string>> {
+    const list: unknown = await data.getCategories().catch(() => []);
+    const names = new Map<string, string>();
+    if (!Array.isArray(list)) return names;
+    for (const category of list) {
+        const { id, name } = (category ?? {}) as { id?: unknown; name?: unknown };
+        if (typeof id === 'string' && typeof name === 'string' && name.trim()) {
+            names.set(id, name);
+        }
+    }
+    return names;
+}
+
+/**
+ * `{ section }` for an item's category (the first one when it has several):
+ * its display name from the data repository's categories, else the stored
+ * value itself. Nothing when the item has no category.
+ */
+function withSection(category: unknown, names: ReadonlyMap<string, string>): { section?: string } {
+    const first = Array.isArray(category) ? category[0] : category;
+    const id =
+        typeof first === 'string'
+            ? first
+            : first &&
+                typeof first === 'object' &&
+                typeof (first as { id?: unknown }).id === 'string'
+              ? (first as { id: string }).id
+              : '';
+    const section = (names.get(id) ?? id).trim();
+    return section ? { section } : {};
 }
 
 /**

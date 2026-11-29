@@ -6,8 +6,11 @@ import type { AppLauncherItem, AppLauncherListResponse } from '@ever-works/contr
  * Shared Ever shell, A3 — the left rail: one icon per app, in the panel's
  * order (Pinned, Ever apps, Your apps, as arranged in Manage apps), the current
  * app marked and not a link, a "Soon" app shown and inert, the others opening
- * in a new tab with no opener and no referrer. The launcher's own control sits
- * at its foot.
+ * in the same tab with no referrer. The launcher's own control sits at its foot.
+ *
+ * One Ever shell (2026-11-28): the rail's top item is the turning Ever mark,
+ * standing for Ever Platform (whose own tile is then not repeated); tiles are
+ * drawn as Ever Teams draws them; the "+" ends the rail after a separator.
  */
 
 const captureMock = vi.hoisted(() => vi.fn());
@@ -106,8 +109,10 @@ describe('AppLauncherRail', () => {
         const names = within(rail)
             .getAllByRole('listitem')
             .map((row) => row.textContent || row.querySelector('a')?.getAttribute('aria-label'));
-        // Six apps, and the Ever apps group's "+" (S7).
-        expect(names).toHaveLength(7);
+        // Five apps: Ever Platform is the mark at the top, not a sixth tile, and
+        // the "+" sits after the lists.
+        expect(names).toHaveLength(5);
+        expect(names).not.toContain('Ever Platform');
         expect(screen.queryByText('Hidden')).toBeNull();
         // The launcher's own control sits at the foot.
         expect(screen.getByTestId('app-launcher-control')).toHaveAttribute('data-variant', 'rail');
@@ -117,10 +122,20 @@ describe('AppLauncherRail', () => {
         render(<AppLauncherRail />);
         const current = await screen.findByTestId('app-launcher-rail-current');
         expect(current).toHaveAttribute('aria-current', 'page');
-        // The 4 px bar on the current app's left edge (A3).
-        expect(within(current).getByTestId('app-launcher-rail-current-bar')).toBeInTheDocument();
+        // The 4 × 20 px primary bar on the current app's left edge (A3, as on Ever Teams).
+        const bar = within(current).getByTestId('app-launcher-rail-current-bar');
+        expect(bar.className.split(/\s+/)).toEqual(
+            expect.arrayContaining(['w-1', 'h-5', 'bg-primary']),
+        );
         expect(current.closest('a')).toBeNull();
         expect(current).toHaveTextContent('dashboard.appLauncher.railCurrentApp:Ever Works');
+        // The scroller spans the 48 px column: shrink-wrapped to the 40 px
+        // tiles, its overflow clipping cut the bar (4 px outside the tile) off.
+        const scroller = screen.getByTestId('app-launcher-rail-scroller');
+        expect(scroller).toContainElement(bar);
+        expect(scroller.className.split(/\s+/)).toEqual(
+            expect.arrayContaining(['w-full', 'overflow-y-auto']),
+        );
     });
 
     it('shows a Soon app dimmed and inert', async () => {
@@ -135,7 +150,7 @@ describe('AppLauncherRail', () => {
 
     it('opens the others in the same tab with no referrer, and reports no address', async () => {
         render(<AppLauncherRail />);
-        const link = await screen.findByRole('link', { name: 'Ever Platform' });
+        const link = await screen.findByRole('link', { name: 'Ever Teams' });
         // Same tab (owner, 2026-11-26): a plain link, so Ctrl/Cmd/middle-click still opens a new one.
         expect(link).not.toHaveAttribute('target');
         expect(link).not.toHaveAttribute('rel');
@@ -149,23 +164,105 @@ describe('AppLauncherRail', () => {
             name: 'app_launcher_item_opened',
             properties: {
                 item_kind: 'platform',
-                catalog_id: 'app-ever-co',
-                position: 1,
+                catalog_id: 'ever-teams',
+                // Slot 0 is the Ever mark; then Cal (pinned), Ever Works, Ever Teams.
+                position: 3,
                 pinned: false,
             },
         });
         expect(JSON.stringify(captureMock.mock.calls)).not.toContain('example.com');
     });
 
-    it('ends the Ever apps group with "+", a same-tab link to Ever Platform’s Apps page (S7)', async () => {
+    it('draws each tile as Ever Teams does: 32 px, rounded, a hairline ring, no white plate', async () => {
+        render(<AppLauncherRail />);
+        await screen.findByTestId('app-launcher-rail-current');
+        const glyphs = screen.getAllByTestId('app-launcher-rail-glyph');
+        expect(glyphs.length).toBeGreaterThan(0);
+        for (const glyph of glyphs) {
+            const classes = glyph.className.split(/\s+/);
+            expect(classes).toEqual(
+                expect.arrayContaining(['size-8', 'rounded-[28%]', 'ring-1', 'ring-text/10']),
+            );
+            expect(classes).not.toContain('bg-white');
+            expect(classes.some((name) => /^p-\d/.test(name) || /^border(-\d)?$/.test(name))).toBe(
+                false,
+            );
+        }
+    });
+
+    it('puts the turning Ever mark on top, as a same-tab link to Ever Platform', async () => {
+        render(<AppLauncherRail />);
+        const rail = screen.getByTestId('app-launcher-rail');
+        const mark = await screen.findByRole('link', { name: 'Ever Platform' });
+        expect(mark).toHaveAttribute('data-testid', 'app-launcher-rail-mark');
+        expect(mark).toHaveAttribute('href', 'https://platformappeverco.example.com');
+        expect(mark).toHaveAttribute('referrerpolicy', 'no-referrer');
+        expect(mark).not.toHaveAttribute('target');
+        // The rail's first link, above every list, and not one of the tiles.
+        expect(within(rail).getAllByRole('link')[0]).toBe(mark);
+        expect(mark.closest('li')).toBeNull();
+        for (const list of within(rail).getAllByRole('list')) {
+            expect(
+                mark.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING,
+            ).toBeTruthy();
+        }
+        // The Ever star under the magenta-to-cyan gradient, turning slowly.
+        const svg = within(mark).getByTestId('ever-mark');
+        expect(svg.getAttribute('class')).toContain(
+            'motion-safe:animate-[spin_9s_linear_infinite]',
+        );
+        expect(svg.getAttribute('class')).toContain('size-8');
+        const stops = Array.from(svg.querySelectorAll('stop')).map((stop) =>
+            stop.getAttribute('stop-color'),
+        );
+        expect(stops).toEqual(['#FF1CF7', '#00F0FF']);
+
+        fireEvent.click(mark);
+        expect(captureMock).toHaveBeenCalledWith({
+            name: 'app_launcher_item_opened',
+            properties: {
+                item_kind: 'platform',
+                catalog_id: 'app-ever-co',
+                position: 0,
+                pinned: false,
+            },
+        });
+    });
+
+    it('still draws the mark, decorative, when the list has no Ever Platform address', async () => {
+        fetchMock.mockResolvedValue({
+            ok: true,
+            status: 200,
+            json: async () => ({
+                ...LIST,
+                items: LIST.items.filter((entry) => entry.key !== 'platform:app-ever-co'),
+            }),
+        });
+        render(<AppLauncherRail />);
+        await screen.findByTestId('app-launcher-rail-current');
+        const mark = screen.getByTestId('app-launcher-rail-mark');
+        expect(mark.tagName).toBe('SPAN');
+        expect(mark).toHaveAttribute('aria-hidden', 'true');
+        expect(within(mark).getByTestId('ever-mark')).toBeInTheDocument();
+        expect(screen.queryByRole('link', { name: 'Ever Platform' })).toBeNull();
+    });
+
+    it('ends the rail with "+" after a separator, a same-tab link to Ever Platform’s Apps page (S7)', async () => {
         render(<AppLauncherRail />);
         const add = await screen.findByTestId('app-launcher-rail-add');
         expect(add).toHaveAttribute('href', 'https://platformappeverco.example.com/apps?add=app');
         expect(add).toHaveAttribute('aria-label', 'dashboard.appLauncher.addAppLabel');
         expect(add).not.toHaveAttribute('target');
-        // The last slot of the Ever apps list, before Your apps.
-        const lists = screen.getAllByRole('list');
-        expect(lists[1].lastElementChild).toContainElement(add);
+        // After every list (Your apps included), in a slot of its own.
+        expect(add.closest('li')).toBeNull();
+        for (const list of screen.getAllByRole('list')) {
+            expect(
+                add.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_PRECEDING,
+            ).toBeTruthy();
+        }
+        // The thin separator right above it.
+        const separator = add.closest('div')?.querySelector('span[aria-hidden="true"]');
+        expect(separator?.className).toContain('h-px');
     });
 
     it('keeps the "+" when the person hid every Ever app', async () => {

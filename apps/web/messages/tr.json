@@ -4931,6 +4931,8 @@
                 "tasks": "Görevler",
                 "posts": "Gönderiler",
                 "pages": "Sayfalar",
+                "articles": "Makaleler",
+                "products": "Ürünler",
                 "pullRequests": "Pull requests",
                 "builds": "Derlemeler"
             },
@@ -8466,11 +8468,13 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "Depo",
                 "company": "Company",
                 "agent": "Agent",
                 "task": "Task",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "chipDescriptions": {
                 "mission": "An ongoing Goal the agent keeps working on — generates Ideas on a schedule or one-shot.",
@@ -8482,9 +8486,11 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "Mevcut bir kod deposu Work olarak — görevler, hedefler ve filo çalıştırmaları ona bağlanır. Hiçbir şey üretilmez veya dağıtılmaz.",
                 "company": "Register a new entity. Becomes an Organization in your account.",
-                "app": "Herhangi bir GitHub deposunu çalıştırın ve geliştirin — bağlayın veya çatallayın, ardından nerede çalışacağını seçin."
+                "app": "Herhangi bir GitHub deposunu çalıştırın ve geliştirin — bağlayın veya çatallayın, ardından nerede çalışacağını seçin.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "submit": "Create",
             "or": "or",
@@ -8899,8 +8905,10 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "Depo",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "kindDescriptions": {
                 "website": "A multi-page site for a business, service, or brand — generated content + code.",
@@ -8908,8 +8916,10 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "Mevcut bir kod deposu Work olarak — görevler, hedefler ve filo çalıştırmaları ona bağlanır. Hiçbir şey üretilmez veya dağıtılmaz.",
-                "app": "Herhangi bir GitHub deposunu çalıştırın ve geliştirin — bağlayın veya çatallayın, ardından nerede çalışacağını seçin."
+                "app": "Herhangi bir GitHub deposunu çalıştırın ve geliştirin — bağlayın veya çatallayın, ardından nerede çalışacağını seçin.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "promptHints": {
                 "minLength": "Add a description (at least 10 characters) to start.",
@@ -9641,6 +9651,8 @@
             "aiChat": "Ever SI",
             "newWork": "Yeni İş",
             "new": "Yeni",
+            "create": "Oluştur",
+            "createMore": "Diğer…",
             "activityIndicator": "İş oluşturuluyor",
             "inboxUnread": "{count} unread messages",
             "navigation": {
@@ -9731,6 +9743,9 @@
             },
             "newChat": "Yeni sohbet",
             "history": "Geçmiş",
+            "recentChats": "Son sohbetler",
+            "allChats": "Tüm sohbetler…",
+            "deleteConversation": "Bu sohbeti sil",
             "loadingConversation": "Sohbet yükleniyor…",
             "inputPlaceholder": "Ever SI'a sorun",
             "sendButton": "Gönder",
@@ -9739,7 +9754,8 @@
             "closeChat": "Ever SI'ı kapat",
             "collapseChat": "Ever SI'ı daralt",
             "resizeChat": "Ever SI'ı yeniden boyutlandırmak için sürükleyin",
-            "expandChat": "Ever SI'ı genişlet",
+            "expandChat": "Tam sayfada aç",
+            "dockChat": "Ever SI'ı sayfanın yanında göster",
             "openPanel": "Ever SI'ı aç",
             "providersError": "Yapay zekâ sağlayıcıları yüklenemedi. Ever SI doğru yanıt vermeyebilir.",
             "providerNotConfigured": "Bu sağlayıcı yapılandırılmadı. Eklentilerde ayarlayın.",
@@ -10649,6 +10665,8 @@
             "awesome-repo": "Awesome Repo",
             "repo": "Depo",
             "app": "Uygulama",
+            "knowledge-base": "Bilgi Bankası",
+            "store": "Mağaza",
             "company": "Company",
             "campaign": "Kampanya",
             "project": "Proje",
@@ -11171,7 +11189,8 @@
                 "targetOwnerRequired": "Deponun oluşturulacağı hesabı seçin.",
                 "invalidUrl": "https://github.com/owner/repo gibi bir GitHub depo URL'si girin",
                 "inspectFailed": "Bu depo kontrol edilemedi. Tekrar deneyin."
-            }
+            },
+            "kindUnavailable": "Bu iş türü henüz kullanılamıyor."
         },
         "generator": {
             "promptRequired": "Prompt gerekli",

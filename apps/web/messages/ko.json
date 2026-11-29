@@ -4931,6 +4931,8 @@
                 "tasks": "작업",
                 "posts": "게시물",
                 "pages": "페이지",
+                "articles": "문서",
+                "products": "상품",
                 "pullRequests": "Pull requests",
                 "builds": "빌드"
             },
@@ -8466,11 +8468,13 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "리포지토리",
                 "company": "Company",
                 "agent": "Agent",
                 "task": "Task",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "chipDescriptions": {
                 "mission": "An ongoing Goal the agent keeps working on — generates Ideas on a schedule or one-shot.",
@@ -8482,9 +8486,11 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "기존 코드 리포지토리를 Work로 등록 — 태스크, 목표, 플릿 실행이 여기에 연결됩니다. 아무것도 생성되거나 배포되지 않습니다.",
                 "company": "Register a new entity. Becomes an Organization in your account.",
-                "app": "모든 GitHub 리포지토리를 실행하고 발전시키세요. 연결하거나 포크한 다음 실행할 위치를 선택합니다."
+                "app": "모든 GitHub 리포지토리를 실행하고 발전시키세요. 연결하거나 포크한 다음 실행할 위치를 선택합니다.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "submit": "Create",
             "or": "or",
@@ -8899,8 +8905,10 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "리포지토리",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "kindDescriptions": {
                 "website": "A multi-page site for a business, service, or brand — generated content + code.",
@@ -8908,8 +8916,10 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "기존 코드 리포지토리를 Work로 등록 — 태스크, 목표, 플릿 실행이 여기에 연결됩니다. 아무것도 생성되거나 배포되지 않습니다.",
-                "app": "모든 GitHub 리포지토리를 실행하고 발전시키세요. 연결하거나 포크한 다음 실행할 위치를 선택합니다."
+                "app": "모든 GitHub 리포지토리를 실행하고 발전시키세요. 연결하거나 포크한 다음 실행할 위치를 선택합니다.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "promptHints": {
                 "minLength": "Add a description (at least 10 characters) to start.",
@@ -9641,6 +9651,8 @@
             "aiChat": "Ever SI",
             "newWork": "새 워크",
             "new": "새로",
+            "create": "만들기",
+            "createMore": "더 보기…",
             "activityIndicator": "워크 생성 중",
             "inboxUnread": "{count} unread messages",
             "navigation": {
@@ -9731,6 +9743,9 @@
             },
             "newChat": "새 채팅",
             "history": "기록",
+            "recentChats": "최근 채팅",
+            "allChats": "모든 채팅…",
+            "deleteConversation": "이 대화 삭제",
             "loadingConversation": "대화 로딩 중…",
             "inputPlaceholder": "Ever SI에게 질문",
             "sendButton": "전송",
@@ -9739,7 +9754,8 @@
             "closeChat": "Ever SI 닫기",
             "collapseChat": "Ever SI 접기",
             "resizeChat": "드래그하여 Ever SI 크기 조정",
-            "expandChat": "Ever SI 넓히기",
+            "expandChat": "전체 페이지로 열기",
+            "dockChat": "페이지 옆에 Ever SI 표시",
             "openPanel": "Ever SI 열기",
             "providersError": "AI 제공자를 불러올 수 없습니다. Ever SI가 올바르게 답하지 않을 수 있습니다.",
             "providerNotConfigured": "이 제공자가 구성되지 않았습니다. 플러그인에서 설정하세요.",
@@ -10649,6 +10665,8 @@
             "awesome-repo": "Awesome Repo",
             "repo": "리포지토리",
             "app": "앱",
+            "knowledge-base": "지식 베이스",
+            "store": "스토어",
             "company": "Company",
             "campaign": "캠페인",
             "project": "프로젝트",
@@ -11171,7 +11189,8 @@
                 "targetOwnerRequired": "리포지토리를 만들 계정을 선택하세요.",
                 "invalidUrl": "https://github.com/owner/repo 같은 GitHub 리포지토리 URL을 입력하세요",
                 "inspectFailed": "이 리포지토리를 확인할 수 없습니다. 다시 시도해 주세요."
-            }
+            },
+            "kindUnavailable": "이 유형의 워크는 아직 사용할 수 없습니다."
         },
         "generator": {
             "promptRequired": "프롬프트가 필요합니다",

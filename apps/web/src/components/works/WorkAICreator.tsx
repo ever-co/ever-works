@@ -62,8 +62,10 @@ type InitialWorkKind =
     | 'blog'
     | 'directory'
     | 'awesome-repo'
+    | 'knowledge-base'
     | 'repo'
-    | 'app';
+    | 'app'
+    | 'store';
 
 /**
  * `repo` never reaches the AI creator: registering a repository needs a

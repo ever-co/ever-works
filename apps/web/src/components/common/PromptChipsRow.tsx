@@ -22,9 +22,10 @@ import { cn } from '@/lib/utils/cn';
  *     swipes, touch gestures, and mousewheel cannot move the chips;
  *     only the arrow buttons do. Keyboard arrow keys on a focused chip
  *     fall back to the browser's default behavior.
- *   - `comingSoon` chips render as inert `<span>`s with a "SOON" badge
+ *   - `comingSoon` chips render as inert `<span>`s with a "Soon" badge
  *     so the catalog can telegraph upcoming kinds without making them
- *     clickable.
+ *     clickable. They keep the live chips' height and icon gap, so the
+ *     row stays one even line.
  */
 export interface PromptChip<TValue extends string = string> {
     readonly value: TValue;
@@ -32,7 +33,7 @@ export interface PromptChip<TValue extends string = string> {
     readonly Icon: LucideIcon;
     /**
      * When true, the chip is rendered as a muted, inert span with a
-     * "SOON" badge — the user sees it's coming but can't activate it.
+     * "Soon" badge — the user sees it's coming but can't activate it.
      */
     readonly comingSoon?: boolean;
 }
@@ -227,7 +228,7 @@ export function PromptChipsRow<TValue extends string = string>({
                                     aria-disabled="true"
                                     aria-selected="false"
                                     title="Coming soon"
-                                    className="inline-flex shrink-0 cursor-not-allowed select-none items-center gap-2 rounded-full border px-3 py-1.5 text-xs border-border/40 dark:border-white/5 bg-foreground/[0.03] text-text-muted dark:text-text-muted-dark"
+                                    className="inline-flex shrink-0 cursor-not-allowed select-none items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs border-border/40 dark:border-white/5 bg-foreground/[0.03] text-text-muted dark:text-text-muted-dark"
                                     data-testid={
                                         testIdPrefix ? `${testIdPrefix}-${c.value}` : undefined
                                     }
@@ -236,7 +237,7 @@ export function PromptChipsRow<TValue extends string = string>({
                                     <span className="whitespace-nowrap">{c.label}</span>
                                     <span
                                         aria-label="Coming soon"
-                                        className="ml-1 rounded-full bg-foreground/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-text-muted dark:bg-white/10 dark:text-text-muted-dark"
+                                        className="ml-1 rounded-full bg-foreground/10 px-1.5 text-[11px] leading-4 font-medium text-text-muted dark:bg-white/10 dark:text-text-muted-dark"
                                     >
                                         Soon
                                     </span>

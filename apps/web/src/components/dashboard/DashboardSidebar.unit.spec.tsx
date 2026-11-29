@@ -13,6 +13,7 @@ import { DashboardSidebar } from './DashboardSidebar';
 
 const nav = vi.hoisted(() => ({ pathname: '/' }));
 const routerPush = vi.hoisted(() => vi.fn());
+const openPalette = vi.hoisted(() => vi.fn());
 
 vi.mock('next-intl', () => ({
     useTranslations: () => (key: string) => key,
@@ -39,7 +40,20 @@ vi.mock('../layout/WorkspaceSwitcher', () => ({
 vi.mock('./RunnerStatusPill', () => ({ RunnerStatusPill: () => null }));
 vi.mock('./SidebarActivityIndicator', () => ({ SidebarActivityIndicator: () => null }));
 vi.mock('./SidebarInboxBadge', () => ({ SidebarInboxBadge: () => null }));
-vi.mock('@/components/ai/ChatPanel', () => ({ ChatPanelExpandButton: () => null }));
+vi.mock('@/components/ai/ChatPanel', () => ({
+    // The robot on the sidebar's edge: a stand-in that keeps its click.
+    ChatPanelExpandButton: ({ onClick }: { onClick: () => void }) => (
+        <button type="button" data-testid="ever-si-handle" onClick={onClick} />
+    ),
+}));
+vi.mock('@/components/command-palette/CommandPaletteProvider', () => ({
+    useCommandPalette: () => ({
+        open: false,
+        openPalette,
+        closePalette: vi.fn(),
+        registerScopedPalette: () => () => {},
+    }),
+}));
 
 const user: AuthUser = {
     id: 'u1',
@@ -73,6 +87,7 @@ function linkFor(container: HTMLElement, label: string): HTMLAnchorElement | und
 
 beforeEach(() => {
     nav.pathname = '/';
+    openPalette.mockClear();
 });
 
 describe('DashboardSidebar — navigation consolidation', () => {
@@ -268,6 +283,46 @@ describe('DashboardSidebar — Help entries in the profile menu (AW-25)', () => 
     });
 });
 
+describe('DashboardSidebar — head: search field and "+" (one Ever shell, 2026-11-28)', () => {
+    it('opens the command palette from the search field look-alike', () => {
+        renderSidebar();
+        const search = screen.getByTestId('command-palette-trigger');
+        expect(search).toHaveTextContent('trigger');
+        // The shortcut chip: Ctrl K off a Mac (jsdom's platform is not a Mac).
+        expect(search).toHaveTextContent('triggerHintOther');
+        fireEvent.click(search);
+        expect(openPalette).toHaveBeenCalledWith('trigger');
+    });
+
+    it('replaces the large "+ New" button with a round "+" that opens the create menu', () => {
+        const { container } = renderSidebar();
+        // "+ New" was a link to /new in the sidebar's head; it is gone.
+        expect(container.querySelector('a[href="/new"]')).toBeNull();
+        expect(screen.queryByText('new')).toBeNull();
+
+        const create = screen.getByTestId('sidebar-create');
+        expect(create).toHaveAccessibleName('create');
+        fireEvent.click(create);
+        const hrefs = screen
+            .getAllByRole('menuitem')
+            .map((item) => item.closest('a')?.getAttribute('href') ?? item.getAttribute('href'));
+        expect(hrefs).toEqual([
+            '/new?type=mission',
+            '/new?type=idea',
+            '/new?type=agent',
+            '/new?type=task',
+            '/new',
+        ]);
+        expect(screen.getByTestId('sidebar-create-more')).toHaveTextContent('createMore');
+    });
+
+    it('keeps both, as icons with names, when the sidebar is collapsed', () => {
+        render(<DashboardSidebar user={user} isOpen onToggle={() => {}} isCollapsed />);
+        expect(screen.getByTestId('command-palette-trigger')).toHaveAccessibleName('trigger');
+        expect(screen.getByTestId('sidebar-create')).toHaveAccessibleName('create');
+    });
+});
+
 describe('DashboardSidebar — Ever SI (shared Ever shell, A7)', () => {
     it('puts "Ever SI" right after Home, as a button that toggles the panel', () => {
         const onOpenChat = vi.fn();
@@ -319,5 +374,51 @@ describe('DashboardSidebar — Ever SI (shared Ever shell, A7)', () => {
     it('is absent when the shell has no panel to open', () => {
         renderSidebar();
         expect(screen.queryByTestId('sidebar-ever-si')).toBeNull();
+        expect(screen.queryByTestId('ever-si-handle')).toBeNull();
+    });
+
+    it('shows the row only in the drawer: from lg up the robot on the edge opens Ever SI', () => {
+        render(
+            <DashboardSidebar
+                user={user}
+                isOpen
+                onToggle={() => {}}
+                onOpenChat={vi.fn()}
+                chatOpen={false}
+            />,
+        );
+        const row = screen.getByTestId('sidebar-ever-si-row');
+        expect(row.className.split(/\s+/)).toContain('lg:hidden');
+        expect(screen.getByTestId('ever-si-handle')).toBeInTheDocument();
+    });
+
+    it('opens from the edge with onOpenChatFromEdge when given, and hides the robot while open', () => {
+        const onOpenChat = vi.fn();
+        const onOpenChatFromEdge = vi.fn();
+        const { rerender } = render(
+            <DashboardSidebar
+                user={user}
+                isOpen
+                onToggle={() => {}}
+                onOpenChat={onOpenChat}
+                onOpenChatFromEdge={onOpenChatFromEdge}
+                chatOpen={false}
+            />,
+        );
+        fireEvent.click(screen.getByTestId('ever-si-handle'));
+        expect(onOpenChatFromEdge).toHaveBeenCalledTimes(1);
+        expect(onOpenChat).not.toHaveBeenCalled();
+
+        rerender(
+            <DashboardSidebar
+                user={user}
+                isOpen
+                onToggle={() => {}}
+                onOpenChat={onOpenChat}
+                onOpenChatFromEdge={onOpenChatFromEdge}
+                chatOpen
+            />,
+        );
+        expect(screen.queryByTestId('ever-si-handle')).toBeNull();
     });
 });
