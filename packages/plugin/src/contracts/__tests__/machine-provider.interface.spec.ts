@@ -67,7 +67,7 @@ describe('the machine-provider capability (FL-17)', () => {
 		expect(PLUGIN_CAPABILITIES.MACHINE_PROVIDER).toBe(MACHINE_PROVIDER_CAPABILITY);
 		// Pinned net of the capabilities appended after it (FL-18's ACTIONS_RUNNERS), the way
 		// domain-event-subscriber.spec pins its own position: the table only ever grows at the end.
-		const appendedLater = ['ACTIONS_RUNNERS'];
+		const appendedLater = ['ACTIONS_RUNNERS', 'SEARCH_RESEARCH'];
 		const keys = Object.keys(PLUGIN_CAPABILITIES).filter((key) => !appendedLater.includes(key));
 		expect(keys[keys.length - 1]).toBe('MACHINE_PROVIDER');
 		expect(keys.indexOf('DOMAIN_EVENT_SUBSCRIBER')).toBe(keys.length - 2);

@@ -4,6 +4,10 @@ import type { McpClientService, McpToolInfo } from '../mcp-client.service';
 import type { McpServerConnection } from '../../entities/mcp-server-connection.entity';
 import type { AgentMcpServerBinding } from '../../entities/agent-mcp-server-binding.entity';
 import type { Agent } from '../../entities/agent.entity';
+import EverSiftPlugin from '../../../../plugins/ever-sift/src';
+import ExternalSeoPlugin from '../../../../plugins/external-seo/src';
+import { WorkflowGraphExecutorService } from '../../agents/workflow-graph-executor.service';
+import { WorkflowNodeRunnerService } from '../../agents/workflow-node.runner';
 
 function makeAgent(over: Partial<Agent> = {}): Agent {
     return {
@@ -58,6 +62,7 @@ function makeSource(options: {
     bindings: AgentMcpServerBinding[];
     toolsByConnection?: Record<string, McpToolInfo[] | Error>;
     usage?: { record: jest.Mock };
+    researchRegistry?: { getEnabledPluginsScoped: jest.Mock };
 }) {
     const connectionsRepo = {
         findEnabledByUser: jest
@@ -99,7 +104,13 @@ function makeSource(options: {
     );
     const usage = options.usage;
     return {
-        source: new McpToolSource(connections, client, usage as never),
+        source: new McpToolSource(
+            connections,
+            client,
+            usage as never,
+            undefined,
+            options.researchRegistry as never,
+        ),
         client,
         usage,
     };
@@ -190,6 +201,141 @@ describe('McpToolSource', () => {
             });
             const tools = await source.buildTools(makeAgent(), RUN);
             expect(tools.map((t) => t.name)).toEqual(['mcp__alive__ping']);
+        });
+    });
+
+    describe('research providers', () => {
+        const native = makeConnection({ id: 'local', name: 'sift', source: 'ever-sift' });
+        const external = makeConnection({
+            id: 'service',
+            name: 'research',
+            source: 'external-seo',
+        });
+        const connections = [native, external];
+        const bindings = connections.map((row) =>
+            makeBinding({ id: row.id, connectionId: row.id }),
+        );
+        const toolsByConnection = Object.fromEntries(
+            connections.map((row) => [
+                row.id,
+                ['get_run', 'research_keywords', 'publish_article'].map((name) => ({
+                    name,
+                    description: name,
+                    inputSchema: {},
+                })),
+            ]),
+        );
+        const registrations = [
+            { plugin: new EverSiftPlugin() },
+            { plugin: new ExternalSeoPlugin() },
+        ];
+
+        it('routes both discoveries to the right connection under the active Work', async () => {
+            const registry = {
+                getEnabledPluginsScoped: jest.fn().mockResolvedValue(registrations),
+            };
+            const { source, client } = makeSource({
+                connections,
+                bindings,
+                toolsByConnection,
+                researchRegistry: registry,
+            });
+            const tools = await source.buildTools(makeAgent({ workId: 'work-1' }), RUN);
+            expect(registry.getEnabledPluginsScoped).toHaveBeenCalledWith(
+                'search-research',
+                'work-1',
+                'u1',
+            );
+            expect(tools.map(({ name }) => name)).toEqual([
+                'mcp__sift__get_run',
+                'mcp__research__research_keywords',
+            ]);
+            const args = { query: 'time tracking' };
+            for (const tool of tools) await tool.invoke(args);
+            expect(client.callTool.mock.calls).toEqual([
+                [native, 'get_run', args],
+                [external, 'research_keywords', args],
+            ]);
+        });
+
+        it('passes source evidence returned by either plugin into a Works editorial workflow', async () => {
+            const researchRegistry = {
+                getEnabledPluginsScoped: jest.fn().mockResolvedValue(registrations),
+            };
+            const { source, client } = makeSource({
+                connections,
+                bindings,
+                toolsByConnection,
+                researchRegistry,
+            });
+            const evidence = {
+                sourceUrl: 'https://brand.example/pricing',
+                observation: 'pricing page cited',
+            };
+            client.callTool.mockResolvedValue({
+                content: [{ type: 'text', text: JSON.stringify(evidence) }],
+            });
+            const ask = jest
+                .fn()
+                .mockResolvedValue({ choices: [{ message: { content: 'Reviewed brief' } }] });
+            const graph = new WorkflowGraphExecutorService(
+                new WorkflowNodeRunnerService(undefined, { createChatCompletion: ask } as never),
+            );
+            const tools = await source.buildTools(makeAgent(), RUN);
+            expect(tools).toHaveLength(2);
+            for (const tool of tools) {
+                const findings = await tool.invoke({});
+                const result = await graph.execute(
+                    {
+                        id: 'research-review',
+                        entryNodeId: 'review',
+                        nodes: [
+                            {
+                                id: 'review',
+                                kind: 'ai.ask',
+                                config: { prompt: 'Review this evidence.' },
+                            },
+                        ],
+                        edges: [],
+                    },
+                    {
+                        input: { providerTool: tool.name, findings },
+                        context: { userId: 'u1', workId: 'work-1' },
+                    },
+                );
+                expect(result.output).toBe('Reviewed brief');
+                expect(ask.mock.lastCall?.[0].messages[0].content).toContain(tool.name);
+                expect(ask.mock.lastCall?.[0].messages[0].content).toContain(evidence.sourceUrl);
+            }
+        });
+
+        it('does not discover a disabled provider or one outside the agent binding', async () => {
+            const registry = {
+                getEnabledPluginsScoped: jest.fn().mockResolvedValue([registrations[1]]),
+            };
+            const { source, client } = makeSource({
+                connections,
+                bindings: [
+                    ...bindings,
+                    makeBinding({
+                        id: 'override',
+                        connectionId: external.id,
+                        targetType: 'agent',
+                        targetId: 'agent-1',
+                        enabled: false,
+                    }),
+                ],
+                toolsByConnection,
+                researchRegistry: registry,
+            });
+            expect(await source.buildTools(makeAgent(), RUN)).toEqual([]);
+            expect(client.listTools).not.toHaveBeenCalled();
+        });
+
+        it('withholds both providers when the plugin registry is unavailable', async () => {
+            const { source, client } = makeSource({ connections, bindings, toolsByConnection });
+            expect(await source.buildTools(makeAgent(), RUN)).toEqual([]);
+            expect(client.listTools).not.toHaveBeenCalled();
         });
     });
 

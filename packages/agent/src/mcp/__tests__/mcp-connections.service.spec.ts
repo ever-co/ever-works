@@ -124,6 +124,22 @@ describe('McpConnectionsService', () => {
     });
 
     describe('create', () => {
+        it.each(['ever-sift', 'external-seo'] as const)(
+            'stores %s as the provider and masks its credentials',
+            async (researchProvider) => {
+                const { service } = makeHarness([]);
+                const view = await service.create('u1', {
+                    name: 'research',
+                    url: 'https://research.example.com/mcp',
+                    transport: 'streamable-http',
+                    authHeaders: { Authorization: 'Bearer test-value' },
+                    researchProvider,
+                });
+                expect(view.source).toBe(researchProvider);
+                expect(view.authHeaderNames).toEqual(['Authorization']);
+                expect(JSON.stringify(view)).not.toContain('test-value');
+            },
+        );
         it('creates the connection AND the tenant inherit binding', async () => {
             const { service, bindingsRepo } = makeHarness([]);
             const view = await service.create('u1', {

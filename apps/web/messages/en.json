@@ -6220,6 +6220,12 @@
                 "testFailed": "Connection test failed.",
                 "delete": "Delete",
                 "form": {
+                    "provider": "Connection type",
+                    "accessToken": "Access token",
+                    "customServer": "Custom MCP server",
+                    "ever-sift": "Ever Sift",
+                    "external-seo": "External SEO Research",
+                    "providerHelp": "Enable the matching plugin for your Work, then enter the server’s MCP endpoint and bearer credential.",
                     "name": "Name",
                     "nameHelp": "Lowercase letters, digits, hyphens. Becomes the mcp__<name>__<tool> prefix.",
                     "transport": "Transport",

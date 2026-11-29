@@ -13,7 +13,7 @@ describe('the actions-runners capability', () => {
 	it('is appended last, once, and validates', () => {
 		expect(PLUGIN_CAPABILITIES.ACTIONS_RUNNERS).toBe('actions-runners');
 		const keys = Object.keys(PLUGIN_CAPABILITIES);
-		expect(keys[keys.length - 1]).toBe('ACTIONS_RUNNERS');
+		expect(keys.slice(-2)).toEqual(['ACTIONS_RUNNERS', 'SEARCH_RESEARCH']);
 		expect(ALL_PLUGIN_CAPABILITIES.filter((value) => value === 'actions-runners')).toHaveLength(1);
 		expect(isValidPluginCapability('actions-runners')).toBe(true);
 		// Near misses stay invalid: manifests are validated against this guard.
