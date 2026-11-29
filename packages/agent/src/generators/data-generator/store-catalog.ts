@@ -9,30 +9,29 @@ import type { IDataConfig } from './data-repository';
  *
  * What makes them products is the brief: the pipeline plugins take no
  * item-type setting, but every step reads the request's prompt, so the
- * member's prompt is followed by {@link STORE_CATALOG_BRIEF}. It is added
- * only to the request handed to the pipeline; the stored request data
- * (`last_request_data`, `initial_prompt`) keeps the member's own prompt.
+ * prompt handed to the pipeline starts with {@link STORE_CATALOG_BRIEF},
+ * followed by the member's prompt. First, because some steps read only the
+ * start of a long prompt (item generation keeps 2000 characters). The
+ * stored request data (`last_request_data`, `initial_prompt`) keeps the
+ * member's own prompt.
  *
  * Prices: the `classic` template renders no price field for an item, so the
  * price is written as text at the end of the description, where every card
  * and detail page shows it. Payments are out of scope (no checkout).
  */
-export const STORE_CATALOG_BRIEF = [
-    'This Work is the product catalog of an online store. Every item is one product a customer can buy, not a company, a website, an article or a tool listing.',
-    'For each product:',
-    "- name: the product's own name, as the seller names it;",
-    '- description: one or two sentences on what it is and who it is for, ending with its price as text, for example "Price: $24.00" or "Price: from €12". Use the price the seller states; write "Price on request" when none is stated, and never invent a price;',
-    '- category: the kind of product, such as "Mugs" or "Gift sets", reused across products;',
-    '- tags: material, style or use;',
-    "- source URL: the product's own page.",
-].join('\n');
+export const STORE_CATALOG_BRIEF =
+    'Product catalog of an online store. Every item is one product a customer can buy (not a company, a website, ' +
+    "an article or a tool), named as its seller names it, with the product's own page as its source URL. End " +
+    'each description with the product\'s price as text, as the seller states it (for example "Price: $24.00"), ' +
+    'or "Price on request" when none is stated; never invent a price. Categories are kinds of product; tags are ' +
+    'material, style or use.';
 
-/** The pipeline request of a store: the member's prompt, then {@link STORE_CATALOG_BRIEF}. */
+/** The pipeline request of a store: {@link STORE_CATALOG_BRIEF}, then the member's prompt. */
 export function withStoreCatalogBrief(request: GenerationRequest): GenerationRequest {
     const prompt = request.prompt?.trim();
     return {
         ...request,
-        prompt: prompt ? `${prompt}\n\n${STORE_CATALOG_BRIEF}` : STORE_CATALOG_BRIEF,
+        prompt: prompt ? `${STORE_CATALOG_BRIEF}\n\n${prompt}` : STORE_CATALOG_BRIEF,
     };
 }
 

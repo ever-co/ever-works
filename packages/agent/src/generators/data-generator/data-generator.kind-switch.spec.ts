@@ -350,8 +350,12 @@ describe('DataGeneratorService kind switch', () => {
         },
     );
 
-    it('generates a store with the item pipeline, a product brief after the prompt, and product labels', async () => {
-        const result = await service.initialize(workOf('store'), user, recreate);
+    it('generates a store with the item pipeline, a product brief before the prompt, and product labels', async () => {
+        const result = await service.initialize(workOf('store'), user, {
+            ...recreate,
+            name: 'Kiln & Co',
+            prompt: 'Handmade stoneware mugs and bowls',
+        });
 
         expect(result).toMatchObject({ success: true, stats: { newItemsCount: 1 } });
         expect(result).not.toHaveProperty('siteContentWritten');
@@ -359,10 +363,10 @@ describe('DataGeneratorService kind switch', () => {
         expect(pipelineOrchestrator.execute).toHaveBeenCalledTimes(1);
         const pipelineRequest = pipelineOrchestrator.execute.mock.calls[0][1];
         expect(pipelineRequest.prompt).toBe(
-            `A blog about balcony gardening\n\n${STORE_CATALOG_BRIEF}`,
+            `${STORE_CATALOG_BRIEF}\n\nHandmade stoneware mugs and bowls`,
         );
         expect(pipelineRequest).toMatchObject({
-            name: 'Rooted',
+            name: 'Kiln & Co',
             config: { generate_category_icons: false },
         });
         // The data repository's default labels say "Products"; the stored request keeps the
@@ -375,9 +379,9 @@ describe('DataGeneratorService kind switch', () => {
         expect(dataRepo.mergeConfig).toHaveBeenCalledWith(
             expect.objectContaining({
                 metadata: expect.objectContaining({
-                    initial_prompt: 'A blog about balcony gardening',
+                    initial_prompt: 'Handmade stoneware mugs and bowls',
                     last_request_data: expect.objectContaining({
-                        prompt: 'A blog about balcony gardening',
+                        prompt: 'Handmade stoneware mugs and bowls',
                     }),
                 }),
             }),
@@ -392,7 +396,9 @@ describe('DataGeneratorService kind switch', () => {
         'gives a %s Work the data repository defaults it had before (no product labels)',
         async (kind) => {
             await service.initialize(workOf(kind), user, recreate);
-            for (const call of (DataRepository.create as unknown as jest.Mock).mock.calls) {
+            const calls = (DataRepository.create as unknown as jest.Mock).mock.calls;
+            expect(calls.length).toBeGreaterThan(0);
+            for (const call of calls) {
                 expect(call[1]).toEqual({ company_name: 'Rooted' });
             }
         },
