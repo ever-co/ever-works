@@ -1,0 +1,618 @@
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import * as path from 'node:path';
+import * as yaml from 'yaml';
+import { Test, TestingModule } from '@nestjs/testing';
+import {
+    USER_SELECTABLE_WORK_KINDS,
+    WORK_KIND_CAPABILITIES,
+    normalizeWorkKind,
+} from '@ever-works/contracts';
+import type { PipelineResult } from '@ever-works/plugin';
+import { AiFacadeService } from '../facades/ai.facade';
+import { GitFacadeService } from '../facades/git.facade';
+import type { Work } from '../entities/work.entity';
+import type { User } from '../entities/user.entity';
+import { GenerationMethod } from '../items-generator/dto';
+import { PipelineOrchestratorService } from '../pipeline';
+import { WorkOperationsService } from '../work-operations';
+import { CategoryIconService } from '../services/category-icon';
+import { WorksConfigService } from '../works-config/services/works-config.service';
+import { WorksConfigWriterService } from '../works-config/services/works-config-writer.service';
+import { DataGeneratorService } from './data-generator/data-generator.service';
+import { STORE_CATALOG_BRIEF } from './data-generator/store-catalog';
+import { WebsiteTemplateResolverService } from './website-generator/website-template-resolver.service';
+import type { TemplateRepository } from '../database/repositories/template.repository';
+import type { UserTemplatePreferenceRepository } from '../database/repositories/user-template-preference.repository';
+import { blogPostPlan, blogSiteCopy } from './site-content/__tests__/fixtures';
+import {
+    BLOG_FIRST_RUN_POSTS,
+    KNOWLEDGE_BASE_FIRST_RUN_ARTICLES,
+    SiteContentGeneratorService,
+    WEBSITE_FIRST_RUN_PAGES,
+} from './site-content/site-content-generator.service';
+import { SiteContentWebsiteRendererService } from './site-content/site-content-website-renderer.service';
+import {
+    entryBodySchema,
+    entryPlanSchema,
+    knowledgeBaseCopySchema,
+    siteCopySchema,
+} from './site-content/site-content.schemas';
+import {
+    WEB_TEMPLATE_BLOG_DIR,
+    WEB_TEMPLATE_PAGES_DIR,
+    WEB_TEMPLATE_SITE_CONFIG_PATH,
+} from './site-content/web-template.render';
+
+/**
+ * Generation that follows the chosen chip, end to end, one test per website
+ * kind that has its own generation:
+ *
+ *   chip -> Work kind          (the web side: `apps/web` `kind-routing.unit.spec.ts`
+ *                               pins every chip row onto these kind strings)
+ *   -> default website template (`WebsiteTemplateResolverService.resolveForWork`,
+ *                               no explicit template and no saved default)
+ *   -> generation              (`DataGeneratorService.initialize`, the first run of a
+ *                               new Work: the real site-content generator, the real
+ *                               data repository on disk and the real `works.yml` writer;
+ *                               only the model, the item pipeline and git are doubles)
+ *   -> output shape            (what lands in the data repository, and what the
+ *                               website step renders into a `web` template repository)
+ *
+ * The expectations are literal on purpose: routing a kind to another
+ * generator, template or output shape must fail here. They are also checked
+ * against the capability registry in `@ever-works/contracts`, the vocabulary
+ * the web app labels the Work's items with (Posts, Pages, Articles, Products).
+ */
+
+// Each case writes and reads two real repositories on disk (well under a second
+// alone); the headroom is for a loaded CI runner, where the shared 30s default
+// was seen to expire once with the whole generators group running in parallel.
+jest.setTimeout(90_000);
+
+const TEMPLATE_SITE_CONFIG = readFileSync(
+    path.join(__dirname, 'site-content', '__fixtures__', 'web-template-develop.site.config.ts.txt'),
+    'utf-8',
+);
+
+/** The keys every `site.yml` carries (the `web` template's `SiteConfig` minus `url`, plus the platform's own). */
+const SITE_YML_KEYS = [
+    'about',
+    'author',
+    'cta',
+    'description',
+    'domain',
+    'faq',
+    'features',
+    'finalCta',
+    'footer',
+    'hero',
+    'kind',
+    'logos',
+    'name',
+    'nav',
+    'pricing',
+    'steps',
+    'tagline',
+    'testimonials',
+    'version',
+];
+
+/** Directory-shaped items the item-pipeline double answers with. */
+const PIPELINE_ITEMS = [
+    {
+        name: 'Stoneware mug',
+        description: 'A 350 ml mug. Price: $24.00',
+        slug: 'stoneware-mug',
+        source_url: 'https://kiln.example/mug',
+        category: 'mugs',
+        tags: ['stoneware'],
+        markdown: 'A mug for the morning.',
+    },
+    {
+        name: 'Serving bowl',
+        description: 'A wide bowl for salads.',
+        slug: 'serving-bowl',
+        source_url: 'https://kiln.example/bowl',
+        category: 'bowls',
+        tags: ['stoneware'],
+        markdown: 'A bowl for the table.',
+    },
+];
+
+type Generator = 'site-content' | 'item-pipeline';
+
+interface KindCase {
+    kind: string;
+    /** The website template a new Work of this kind gets. */
+    template: 'web' | 'classic';
+    generator: Generator;
+    /** `WORK_KIND_CAPABILITIES[kind].items.labelKey`, or null when the kind has no items. */
+    itemsLabel: 'posts' | 'pages' | 'articles' | 'products' | 'items' | null;
+    /** Items written to `data/` by the first run. */
+    items: number;
+    /** Where each written item is published (`source_url`). */
+    route: RegExp;
+    /** The opening line of the model's first (site copy) prompt; null for the item pipeline. */
+    copyPrompt: string | null;
+    /** What the website step writes into the `web` template repository; null when another template publishes the data repository. */
+    website: { blogPosts: number; pages: number; sections: boolean } | null;
+}
+
+const KIND_CASES: KindCase[] = [
+    {
+        kind: 'directory',
+        template: 'classic',
+        generator: 'item-pipeline',
+        itemsLabel: 'items',
+        items: PIPELINE_ITEMS.length,
+        route: /^https:\/\//,
+        copyPrompt: null,
+        website: null,
+    },
+    {
+        kind: 'awesome-repo',
+        template: 'classic',
+        generator: 'item-pipeline',
+        itemsLabel: 'items',
+        items: PIPELINE_ITEMS.length,
+        route: /^https:\/\//,
+        copyPrompt: null,
+        website: null,
+    },
+    {
+        kind: 'store',
+        template: 'classic',
+        generator: 'item-pipeline',
+        itemsLabel: 'products',
+        items: PIPELINE_ITEMS.length,
+        route: /^https:\/\//,
+        copyPrompt: null,
+        website: null,
+    },
+    {
+        kind: 'blog',
+        template: 'web',
+        generator: 'site-content',
+        itemsLabel: 'posts',
+        items: BLOG_FIRST_RUN_POSTS,
+        route: /^\/blog\/[a-z0-9-]+$/,
+        copyPrompt: 'You are the editor launching a new blog.',
+        website: { blogPosts: BLOG_FIRST_RUN_POSTS, pages: 0, sections: false },
+    },
+    {
+        kind: 'website',
+        template: 'web',
+        generator: 'site-content',
+        itemsLabel: 'pages',
+        items: WEBSITE_FIRST_RUN_PAGES,
+        route: /^\/pages\/[a-z0-9-]+$/,
+        copyPrompt: 'You are the copywriter of a business website.',
+        website: { blogPosts: 0, pages: WEBSITE_FIRST_RUN_PAGES, sections: false },
+    },
+    {
+        kind: 'landing-page',
+        template: 'web',
+        generator: 'site-content',
+        itemsLabel: null,
+        items: 0,
+        route: /^$/,
+        copyPrompt: 'You are the copywriter of a one-page landing site.',
+        website: { blogPosts: 0, pages: 0, sections: false },
+    },
+    {
+        kind: 'knowledge-base',
+        template: 'web',
+        generator: 'site-content',
+        itemsLabel: 'articles',
+        items: KNOWLEDGE_BASE_FIRST_RUN_ARTICLES,
+        route: /^\/pages\/[a-z0-9-]+$/,
+        copyPrompt: 'You are the editor of a new knowledge base',
+        website: { blogPosts: 0, pages: KNOWLEDGE_BASE_FIRST_RUN_ARTICLES, sections: true },
+    },
+];
+
+const PLAN_TITLES = [
+    'Getting started',
+    'Choosing clay',
+    'Glazing basics',
+    'Firing schedules',
+    'Fixing cracks',
+    'Studio safety',
+    'Glossary',
+];
+
+/**
+ * A model double that answers by schema, the way `askJson` is called. It
+ * records every prompt, so a test can tell which kind's prompts ran.
+ */
+function modelDouble() {
+    const askJson = jest.fn(async (prompt: string, schema: unknown) => {
+        if (schema === siteCopySchema) return { result: blogSiteCopy({ name: 'Kiln & Co' }) };
+        if (schema === knowledgeBaseCopySchema) {
+            const { testimonials: _t, plans: _p, ...copy } = blogSiteCopy({ name: 'Kiln & Co' });
+            return { result: copy };
+        }
+        if (schema === entryPlanSchema) {
+            const plan = blogPostPlan(PLAN_TITLES);
+            // Two sections, so a knowledge base's grouping is visible.
+            plan.entries.forEach((entry, index) => {
+                entry.category = index < 3 ? 'Getting started' : 'Reference';
+            });
+            return { result: plan };
+        }
+        if (schema === entryBodySchema) {
+            const title = /(?:Post|Page|Article) title: (.+)/.exec(prompt)?.[1] ?? 'untitled';
+            return { result: { markdown: `About ${title}.\n\n## In short\n\nText.` } };
+        }
+        throw new Error('unexpected schema');
+    });
+    return { askJson };
+}
+
+describe('Generation per kind, end to end (chip kind -> template -> generation -> output)', () => {
+    let root: string;
+    let dataDir: string;
+    let websiteDir: string;
+    let dataRepoCreated: boolean;
+    let gitFacade: Record<string, jest.Mock>;
+    let model: ReturnType<typeof modelDouble>;
+    let pipelineOrchestrator: { execute: jest.Mock; resumeOrExecute: jest.Mock };
+    let generator: DataGeneratorService;
+    let resolver: WebsiteTemplateResolverService;
+    let renderer: SiteContentWebsiteRendererService;
+
+    const owner = { id: 'owner-1' } as User;
+    const user = { id: 'user-1' } as User;
+    const workOf = (kind: string): Work =>
+        ({
+            id: 'work-1',
+            userId: 'owner-1',
+            name: 'Kiln & Co',
+            slug: 'kiln',
+            description: 'A pottery studio',
+            kind,
+            websiteTemplateId: null,
+            user: owner,
+            gitProvider: 'github',
+            organization: null,
+            getDataRepo: () => 'kiln-data',
+            getMainRepo: () => 'kiln',
+            getWebsiteRepo: () => 'kiln-website',
+            getRepoOwner: () => 'ever-works',
+            resolveCommitter: () => ({ name: 'Test User', email: 'test@example.com' }),
+        }) as unknown as Work;
+
+    /** The first generation of a new Work: no data repository exists yet. */
+    const firstRun = {
+        name: 'Kiln & Co',
+        prompt: 'Handmade stoneware mugs and bowls from a small studio',
+        generation_method: GenerationMethod.CREATE_UPDATE,
+        pluginConfig: { generate_category_icons: false },
+    } as any;
+
+    // The system default template (`classic`) can be overridden by the
+    // environment; these cases pin the shipped default.
+    const savedDefaultTemplate = process.env.WEBSITE_TEMPLATE_DEFAULT_ID;
+
+    beforeEach(async () => {
+        delete process.env.WEBSITE_TEMPLATE_DEFAULT_ID;
+        root = await mkdtemp(path.join(tmpdir(), 'kind-generation-e2e-'));
+        dataDir = path.join(root, 'data');
+        websiteDir = path.join(root, 'website');
+        await mkdir(dataDir, { recursive: true });
+
+        // The website repository right after a `web` template sync: the
+        // template's placeholder copy and its sample post.
+        await mkdir(path.join(websiteDir, path.dirname(WEB_TEMPLATE_SITE_CONFIG_PATH)), {
+            recursive: true,
+        });
+        await mkdir(path.join(websiteDir, WEB_TEMPLATE_BLOG_DIR), { recursive: true });
+        await writeFile(path.join(websiteDir, WEB_TEMPLATE_SITE_CONFIG_PATH), TEMPLATE_SITE_CONFIG);
+        await writeFile(
+            path.join(websiteDir, WEB_TEMPLATE_BLOG_DIR, 'introducing-acme.md'),
+            '---\ntitle: Introducing Acme\n---\n\nSample.\n',
+        );
+
+        dataRepoCreated = false;
+        gitFacade = {
+            cloneOrPull: jest.fn(async ({ repo }: { repo: string }) => {
+                if (repo === 'kiln-website') return websiteDir;
+                if (!dataRepoCreated) throw new Error('HTTP Error: 404 Not Found');
+                return dataDir;
+            }),
+            repositoryExists: jest.fn(async () => dataRepoCreated),
+            createRepository: jest.fn(async () => {
+                dataRepoCreated = true;
+                return { owner: 'ever-works', name: 'kiln-data', fullName: 'ever-works/kiln-data' };
+            }),
+            getMainBranch: jest.fn().mockResolvedValue('main'),
+            switchBranch: jest.fn().mockResolvedValue('main'),
+            addAll: jest.fn().mockResolvedValue(undefined),
+            commit: jest.fn().mockResolvedValue('sha'),
+            push: jest.fn().mockResolvedValue(undefined),
+            getWebUrl: jest.fn().mockResolvedValue('https://github.com/ever-works/kiln'),
+            getStatus: jest.fn().mockResolvedValue([{ path: WEB_TEMPLATE_SITE_CONFIG_PATH }]),
+            removeLocalDir: jest.fn().mockResolvedValue(undefined),
+        };
+        model = modelDouble();
+        pipelineOrchestrator = {
+            execute: jest.fn(
+                async (): Promise<PipelineResult> => ({
+                    success: true,
+                    outputs: {
+                        items: PIPELINE_ITEMS.map((item) => ({ ...item })),
+                        categories: [
+                            { id: 'mugs', name: 'Mugs' },
+                            { id: 'bowls', name: 'Bowls' },
+                        ],
+                        tags: [{ id: 'stoneware', name: 'Stoneware' }],
+                        collections: [],
+                        brands: [],
+                    },
+                    duration: 1,
+                    stepsCompleted: 15,
+                    totalSteps: 15,
+                }),
+            ),
+            resumeOrExecute: jest.fn(),
+        };
+
+        const module: TestingModule = await Test.createTestingModule({
+            providers: [
+                DataGeneratorService,
+                SiteContentGeneratorService,
+                { provide: AiFacadeService, useValue: model },
+                { provide: GitFacadeService, useValue: gitFacade },
+                { provide: PipelineOrchestratorService, useValue: pipelineOrchestrator },
+                {
+                    provide: WorkOperationsService,
+                    useValue: {
+                        updateWork: jest.fn(),
+                        updateGenerateStatus: jest.fn().mockResolvedValue(undefined),
+                    },
+                },
+                {
+                    provide: WorksConfigWriterService,
+                    useFactory: () =>
+                        new WorksConfigWriterService(
+                            new WorksConfigService(gitFacade as unknown as GitFacadeService),
+                        ),
+                },
+                { provide: CategoryIconService, useValue: {} },
+            ],
+        }).compile();
+        generator = module.get(DataGeneratorService);
+        jest.spyOn(generator, 'refreshDataCache').mockResolvedValue(null);
+
+        // No explicit template and no saved default: the kind decides.
+        resolver = new WebsiteTemplateResolverService(
+            {} as TemplateRepository,
+            {
+                findByUserAndKind: jest.fn().mockResolvedValue(null),
+            } as unknown as UserTemplatePreferenceRepository,
+        );
+        renderer = new SiteContentWebsiteRendererService(
+            gitFacade as unknown as GitFacadeService,
+            resolver,
+        );
+    });
+
+    afterEach(async () => {
+        jest.restoreAllMocks();
+        if (savedDefaultTemplate === undefined) {
+            delete process.env.WEBSITE_TEMPLATE_DEFAULT_ID;
+        } else {
+            process.env.WEBSITE_TEMPLATE_DEFAULT_ID = savedDefaultTemplate;
+        }
+        await rm(root, { recursive: true, force: true });
+    });
+
+    /** Every item folder in `data/`, read back from disk. */
+    async function writtenItems(): Promise<
+        Array<{ slug: string; yml: Record<string, unknown>; md: string }>
+    > {
+        const folders = await readdir(path.join(dataDir, 'data'), { withFileTypes: true }).catch(
+            () => [],
+        );
+        const items = [];
+        for (const folder of folders.filter((entry) => entry.isDirectory())) {
+            const slug = folder.name;
+            const yml = yaml.parse(
+                await readFile(path.join(dataDir, 'data', slug, `${slug}.yml`), 'utf-8'),
+            );
+            const md = await readFile(path.join(dataDir, 'data', slug, `${slug}.md`), 'utf-8');
+            items.push({ slug, yml, md });
+        }
+        return items.sort((a, b) => a.slug.localeCompare(b.slug));
+    }
+
+    async function readSiteYml(): Promise<Record<string, unknown> | null> {
+        const raw = await readFile(path.join(dataDir, 'site.yml'), 'utf-8').catch(() => null);
+        return raw === null ? null : yaml.parse(raw);
+    }
+
+    async function markdownFiles(dir: string): Promise<string[]> {
+        const entries = await readdir(path.join(websiteDir, dir)).catch(() => [] as string[]);
+        return entries.filter((name) => name.endsWith('.md')).sort();
+    }
+
+    it('covers every user-selectable kind that generates a website, with canonical kind strings', () => {
+        // A kind generates a website when it has both a data repository (what
+        // the generation writes) and a website repository (what is published):
+        // `repo` has no website and `app` publishes the member's own code.
+        // A new kind of that shape fails here until it has a case below.
+        const generated = USER_SELECTABLE_WORK_KINDS.filter((kind) => {
+            const { repos } = WORK_KIND_CAPABILITIES[kind];
+            return repos.data && repos.website;
+        });
+        expect(KIND_CASES.map((c) => c.kind).sort()).toEqual([...generated].sort());
+        for (const { kind } of KIND_CASES) {
+            expect(normalizeWorkKind(kind)).toBe(kind);
+        }
+    });
+
+    it.each(KIND_CASES)(
+        '$kind: $template template, $generator generation, $items item(s) as $itemsLabel',
+        async (expected) => {
+            const work = workOf(expected.kind);
+
+            // 1. Kind -> default website template.
+            const template = await resolver.resolveForWork(work);
+            expect(template.id).toBe(expected.template);
+
+            // 2. Generation: the first run of a new Work of this kind.
+            // This package compiles without strict null checks, so the result
+            // union does not narrow on `success`: read the success shape.
+            const result = (await generator.initialize(work, user, firstRun)) as {
+                success: boolean;
+                hasExistingItems?: boolean;
+                stats?: { newItemsCount: number };
+                siteContentWritten?: boolean;
+            };
+            // A failed run reports its cause: throw it, so the test names what broke.
+            const failure = (result as { error?: { message: string; cause?: unknown } }).error;
+            if (!result.success) throw failure?.cause ?? new Error(failure?.message);
+            expect(result).toMatchObject({ success: true, hasExistingItems: false });
+            // `newItemsCount` and `siteContentWritten` are what the website step
+            // after a first generation is gated on (`WorkGenerationService`, Trigger
+            // worker): items for the item pipeline, site copy for every content kind
+            // (a landing page has no items), both pinned below.
+            expect(result.stats?.newItemsCount).toBe(expected.items);
+
+            const copyPrompts = model.askJson.mock.calls.map(([prompt]) => String(prompt));
+            if (expected.generator === 'item-pipeline') {
+                expect(pipelineOrchestrator.execute).toHaveBeenCalledTimes(1);
+                expect(model.askJson).not.toHaveBeenCalled();
+                expect(result).not.toHaveProperty('siteContentWritten');
+            } else {
+                expect(pipelineOrchestrator.execute).not.toHaveBeenCalled();
+                expect(pipelineOrchestrator.resumeOrExecute).not.toHaveBeenCalled();
+                expect(copyPrompts[0].startsWith(expected.copyPrompt!)).toBe(true);
+                // Site copy + plan + one call per entry (a landing page: the copy only).
+                expect(model.askJson).toHaveBeenCalledTimes(
+                    expected.items === 0 ? 1 : 2 + expected.items,
+                );
+                expect(result.siteContentWritten).toBe(true);
+            }
+
+            // 3. Output shape: the data repository on disk.
+            const capabilities = WORK_KIND_CAPABILITIES[normalizeWorkKind(expected.kind)];
+            expect(capabilities.items.enabled ? capabilities.items.labelKey : null).toBe(
+                expected.itemsLabel,
+            );
+
+            const items = await writtenItems();
+            expect(items).toHaveLength(expected.items);
+            for (const item of items) {
+                expect(String(item.yml.source_url)).toMatch(expected.route);
+                expect(item.md.trim()).not.toBe('');
+            }
+
+            const worksYml = yaml.parse(
+                await readFile(path.join(dataDir, '.works', 'works.yml'), 'utf-8'),
+            );
+            expect(worksYml.kind).toBe(expected.kind);
+
+            const site = await readSiteYml();
+            if (expected.generator === 'item-pipeline') {
+                expect(site).toBeNull();
+            } else {
+                expect(Object.keys(site!).sort()).toEqual(SITE_YML_KEYS);
+                expect(site).toMatchObject({ version: 1, kind: expected.kind, name: 'Kiln & Co' });
+            }
+
+            // 4. The website step for this template.
+            if (!expected.website) {
+                // `classic` reads the data repository at build time; nothing is rendered into it.
+                await expect(renderer.prepare(work, user)).resolves.toEqual({
+                    skipped: 'directory-kind',
+                });
+                return;
+            }
+            const rendered = await renderer.render(work, user);
+            expect(rendered).toMatchObject({ rendered: true });
+
+            const siteConfig = await readFile(
+                path.join(websiteDir, WEB_TEMPLATE_SITE_CONFIG_PATH),
+                'utf-8',
+            );
+            expect(siteConfig).toContain('"name": "Kiln & Co"');
+            expect(siteConfig).not.toContain('Acme');
+
+            const blogFiles = await markdownFiles(WEB_TEMPLATE_BLOG_DIR);
+            const pageFiles = await markdownFiles(WEB_TEMPLATE_PAGES_DIR);
+            expect(blogFiles).toHaveLength(expected.website.blogPosts);
+            expect(pageFiles).toHaveLength(expected.website.pages);
+            // The template's sample post never survives on a generated site.
+            expect(blogFiles).not.toContain('introducing-acme.md');
+            const published = [...blogFiles, ...pageFiles].map((file) => file.replace(/\.md$/, ''));
+            expect(published.sort()).toEqual(items.map((item) => item.slug).sort());
+
+            for (const file of pageFiles) {
+                const page = await readFile(
+                    path.join(websiteDir, WEB_TEMPLATE_PAGES_DIR, file),
+                    'utf-8',
+                );
+                if (expected.website.sections) {
+                    expect(page).toMatch(/^section: "(Getting started|Reference)"$/m);
+                } else {
+                    expect(page).not.toMatch(/^section:/m);
+                }
+            }
+        },
+    );
+
+    it('store: the pipeline gets the product brief, products carry a price, labels say Products', async () => {
+        await generator.initialize(workOf('store'), user, firstRun);
+
+        const request = pipelineOrchestrator.execute.mock.calls[0][1];
+        expect(request.prompt).toBe(`${STORE_CATALOG_BRIEF}\n\n${firstRun.prompt}`);
+        expect(request.itemBrief).toBe(STORE_CATALOG_BRIEF);
+
+        const items = await writtenItems();
+        expect(items.find((item) => item.slug === 'stoneware-mug')?.yml.price).toBe('$24.00');
+        expect(items.find((item) => item.slug === 'serving-bowl')?.yml).not.toHaveProperty('price');
+        const worksYml = yaml.parse(
+            await readFile(path.join(dataDir, '.works', 'works.yml'), 'utf-8'),
+        );
+        expect(worksYml).toMatchObject({ item_name: 'Product', items_name: 'Products' });
+    });
+
+    it.each(['directory', 'awesome-repo'])(
+        '%s: the pipeline gets the member prompt as is, and nothing is priced',
+        async (kind) => {
+            await generator.initialize(workOf(kind), user, firstRun);
+
+            const request = pipelineOrchestrator.execute.mock.calls[0][1];
+            expect(request.prompt).toBe(firstRun.prompt);
+            expect(request).not.toHaveProperty('itemBrief');
+            const items = await writtenItems();
+            // The pipeline double's mug says "Price: $24.00" in its description.
+            expect(items).toHaveLength(PIPELINE_ITEMS.length);
+            for (const item of items) {
+                expect(item.yml).not.toHaveProperty('price');
+            }
+            const worksYml = yaml.parse(
+                await readFile(path.join(dataDir, '.works', 'works.yml'), 'utf-8'),
+            );
+            expect(worksYml).toMatchObject({ item_name: 'Item', items_name: 'Items' });
+        },
+    );
+
+    it('knowledge-base: articles are grouped in sections, stored as categories', async () => {
+        await generator.initialize(workOf('knowledge-base'), user, firstRun);
+
+        const categories = yaml.parse(
+            await readFile(path.join(dataDir, 'categories.yml'), 'utf-8'),
+        );
+        expect(categories).toEqual([
+            expect.objectContaining({ id: 'getting-started', name: 'Getting started' }),
+            expect.objectContaining({ id: 'reference', name: 'Reference' }),
+        ]);
+        const site = await readSiteYml();
+        // A help centre quotes nobody and sells nothing.
+        expect(site).toMatchObject({ pricing: { plans: [] }, testimonials: { items: [] } });
+    });
+});
