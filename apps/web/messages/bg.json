@@ -11188,7 +11188,8 @@
                 "targetOwnerRequired": "Изберете акаунта, в който да се създаде хранилището.",
                 "invalidUrl": "Въведете URL адрес на GitHub хранилище, например https://github.com/owner/repo",
                 "inspectFailed": "Хранилището не можа да бъде проверено. Опитайте отново."
-            }
+            },
+            "kindUnavailable": "Този вид работа все още не е наличен."
         },
         "generator": {
             "promptRequired": "Подсказката е задължителна",

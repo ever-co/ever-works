@@ -11189,7 +11189,8 @@
                 "targetOwnerRequired": "Выберите аккаунт, в котором будет создан репозиторий.",
                 "invalidUrl": "Введите URL репозитория GitHub, например https://github.com/owner/repo",
                 "inspectFailed": "Не удалось проверить этот репозиторий. Попробуйте ещё раз."
-            }
+            },
+            "kindUnavailable": "Этот тип работы пока недоступен."
         },
         "generator": {
             "promptRequired": "Промпт обязателен",

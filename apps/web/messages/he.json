@@ -11188,7 +11188,8 @@
                 "targetOwnerRequired": "בחר את החשבון שבו ייווצר המאגר.",
                 "invalidUrl": "הזן כתובת URL של מאגר GitHub, כמו https://github.com/owner/repo",
                 "inspectFailed": "לא ניתן היה לבדוק את המאגר הזה. נסה שוב."
-            }
+            },
+            "kindUnavailable": "סוג עבודה זה עדיין אינו זמין."
         },
         "generator": {
             "promptRequired": "הנחיה נדרשת",

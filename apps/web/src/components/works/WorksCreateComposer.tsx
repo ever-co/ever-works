@@ -186,12 +186,19 @@ export function WorksCreateComposer({
         inputId: PROMPT_INPUT_ID,
     });
 
-    const placeholderExamples = useMemo(
-        () => PLACEHOLDERS_BY_KIND[selectedKind] ?? PLACEHOLDERS_BY_KIND.website,
-        [selectedKind],
-    );
-
     const disabledSet = useMemo(() => new Set<string>(disabledKinds), [disabledKinds]);
+
+    // Effective selection, derived during render the way `/works/new` does
+    // it: a kind whose flag is off shows as an inert "Soon" chip, so it must
+    // never be the active selection either (not even the `website` default).
+    const effectiveKind: InitialWorkKind = disabledSet.has(selectedKind)
+        ? (WORK_KIND_ORDER.find((k) => !disabledSet.has(k)) ?? 'website')
+        : selectedKind;
+
+    const placeholderExamples = useMemo(
+        () => PLACEHOLDERS_BY_KIND[effectiveKind] ?? PLACEHOLDERS_BY_KIND.website,
+        [effectiveKind],
+    );
 
     const chips: ReadonlyArray<PromptChip<InitialWorkKind>> = useMemo(
         () =>
@@ -220,7 +227,7 @@ export function WorksCreateComposer({
             // (a repo URL, typically) to the Repository form, no chat turn.
             // An App Work (APW-01 T23) also starts from a repository URL on its
             // own form; same canonical-only rule.
-            if (selectedKind === 'repo' || selectedKind === 'app') {
+            if (effectiveKind === 'repo' || effectiveKind === 'app') {
                 // Only canonical coordinates may ride in the query string:
                 // pasted remotes routinely carry a token in the user-info
                 // section, and a query parameter reaches browser history,
@@ -230,7 +237,7 @@ export function WorksCreateComposer({
                 const canonical = canonicalRepositoryUrl(description);
                 const params = new URLSearchParams({
                     mode: 'manual',
-                    kind: selectedKind,
+                    kind: effectiveKind,
                     ...(canonical ? { prompt: canonical } : {}),
                 });
                 router.push(`${ROUTES.DASHBOARD_WORKS_NEW}?${params.toString()}`);
@@ -239,8 +246,8 @@ export function WorksCreateComposer({
             // Send the prompt into chat so the AI can iterate while the
             // user lands on the AI form. `/works/new?mode=ai&kind=…`
             // skips the entry view and renders the form directly.
-            startFromPrompt(description, { intent: KIND_INTENT_LABEL[selectedKind] });
-            const params = new URLSearchParams({ mode: 'ai', kind: selectedKind });
+            startFromPrompt(description, { intent: KIND_INTENT_LABEL[effectiveKind] });
+            const params = new URLSearchParams({ mode: 'ai', kind: effectiveKind });
             router.push(`${ROUTES.DASHBOARD_WORKS_NEW}?${params.toString()}`);
         });
     };
@@ -262,7 +269,7 @@ export function WorksCreateComposer({
                     <div className="space-y-2">
                         <PromptChipsRow<InitialWorkKind>
                             chips={chips}
-                            value={selectedKind}
+                            value={effectiveKind}
                             onChange={(v) => {
                                 if (!v) return;
                                 setSelectedKind(v);
@@ -275,7 +282,7 @@ export function WorksCreateComposer({
                             testIdPrefix="works-quick-add"
                         />
                         <p className="text-xs text-text-muted dark:text-text-muted-dark px-1">
-                            {t(`kindDescriptions.${selectedKind}`)}
+                            {t(`kindDescriptions.${effectiveKind}`)}
                         </p>
                     </div>
                 }

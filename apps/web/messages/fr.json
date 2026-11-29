@@ -11188,7 +11188,8 @@
                 "targetOwnerRequired": "Choisissez le compte dans lequel créer le dépôt.",
                 "invalidUrl": "Saisissez l'URL d'un dépôt GitHub, par exemple https://github.com/owner/repo",
                 "inspectFailed": "Impossible de vérifier ce dépôt. Réessayez."
-            }
+            },
+            "kindUnavailable": "Ce type de travail n'est pas encore disponible."
         },
         "generator": {
             "promptRequired": "L'invite est requise",

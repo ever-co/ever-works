@@ -11189,7 +11189,8 @@
                 "targetOwnerRequired": "Chọn tài khoản để tạo kho mã.",
                 "invalidUrl": "Nhập URL kho mã GitHub, ví dụ https://github.com/owner/repo",
                 "inspectFailed": "Không thể kiểm tra kho mã này. Hãy thử lại."
-            }
+            },
+            "kindUnavailable": "Loại công việc này chưa khả dụng."
         },
         "generator": {
             "promptRequired": "Prompt là bắt buộc",

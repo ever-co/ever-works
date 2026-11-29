@@ -11189,7 +11189,8 @@
                 "targetOwnerRequired": "Scegli l'account in cui creare il repository.",
                 "invalidUrl": "Inserisci l'URL di un repository GitHub, ad esempio https://github.com/owner/repo",
                 "inspectFailed": "Impossibile verificare questo repository. Riprova."
-            }
+            },
+            "kindUnavailable": "Questo tipo di lavoro non è ancora disponibile."
         },
         "generator": {
             "promptRequired": "Il prompt è obbligatorio",

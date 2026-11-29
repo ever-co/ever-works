@@ -11189,7 +11189,8 @@
                 "targetOwnerRequired": "Pilih akun tempat repositori akan dibuat.",
                 "invalidUrl": "Masukkan URL repositori GitHub seperti https://github.com/owner/repo",
                 "inspectFailed": "Tidak dapat memeriksa repositori ini. Coba lagi."
-            }
+            },
+            "kindUnavailable": "Jenis karya ini belum tersedia."
         },
         "generator": {
             "promptRequired": "Prompt wajib diisi",

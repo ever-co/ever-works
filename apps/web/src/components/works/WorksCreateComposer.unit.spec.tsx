@@ -286,3 +286,20 @@ describe('WorksCreateComposer Knowledge Base and Store chips', () => {
         expect(routerPushMock.mock.calls[0][0] as string).toContain('kind=store');
     });
 });
+
+describe('WorksCreateComposer never submits a kind that is switched off', () => {
+    it('falls back from a disabled default (`website`) to the first live kind', async () => {
+        startFromPromptMock.mockClear();
+        routerPushMock.mockClear();
+        const { container } = render(<WorksCreateComposer disabledKinds={['app', 'website']} />);
+        fireEvent.change(getTextarea(container), {
+            target: { value: 'A launch page for our new app' },
+        });
+        fireEvent.click(getSubmit(container));
+
+        await waitFor(() => expect(routerPushMock).toHaveBeenCalledTimes(1));
+        const href = routerPushMock.mock.calls[0][0] as string;
+        expect(href).toContain('kind=landing-page');
+        expect(href).not.toContain('kind=website');
+    });
+});

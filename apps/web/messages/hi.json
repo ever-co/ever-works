@@ -11189,7 +11189,8 @@
                 "targetOwnerRequired": "वह खाता चुनें जिसमें रिपॉज़िटरी बनानी है।",
                 "invalidUrl": "https://github.com/owner/repo जैसा GitHub रिपॉज़िटरी URL दर्ज करें",
                 "inspectFailed": "इस रिपॉज़िटरी की जाँच नहीं हो सकी। फिर से प्रयास करें।"
-            }
+            },
+            "kindUnavailable": "इस प्रकार का कार्य अभी उपलब्ध नहीं है।"
         },
         "generator": {
             "promptRequired": "प्रॉम्प्ट आवश्यक है",

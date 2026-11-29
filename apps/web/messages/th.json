@@ -11189,7 +11189,8 @@
                 "targetOwnerRequired": "เลือกบัญชีที่จะสร้างรีโพสิทอรี",
                 "invalidUrl": "ใส่ URL ของรีโพสิทอรี GitHub เช่น https://github.com/owner/repo",
                 "inspectFailed": "ตรวจสอบรีโพสิทอรีนี้ไม่สำเร็จ ลองอีกครั้ง"
-            }
+            },
+            "kindUnavailable": "งานประเภทนี้ยังไม่พร้อมใช้งาน"
         },
         "generator": {
             "promptRequired": "พรอมต์จำเป็นต้องมี",

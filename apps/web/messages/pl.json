@@ -11189,7 +11189,8 @@
                 "targetOwnerRequired": "Wybierz konto, w którym ma powstać repozytorium.",
                 "invalidUrl": "Wprowadź adres URL repozytorium GitHub, np. https://github.com/owner/repo",
                 "inspectFailed": "Nie udało się sprawdzić tego repozytorium. Spróbuj ponownie."
-            }
+            },
+            "kindUnavailable": "Ten rodzaj pracy nie jest jeszcze dostępny."
         },
         "generator": {
             "promptRequired": "Prompt jest wymagany",

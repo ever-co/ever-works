@@ -11188,7 +11188,8 @@
                 "targetOwnerRequired": "Wählen Sie das Konto, in dem das Repository erstellt werden soll.",
                 "invalidUrl": "Geben Sie eine GitHub-Repository-URL wie https://github.com/owner/repo ein",
                 "inspectFailed": "Dieses Repository konnte nicht geprüft werden. Versuchen Sie es erneut."
-            }
+            },
+            "kindUnavailable": "Diese Art von Werk ist noch nicht verfügbar."
         },
         "generator": {
             "promptRequired": "Prompt ist erforderlich",

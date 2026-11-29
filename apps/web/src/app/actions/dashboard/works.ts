@@ -65,6 +65,8 @@ import { ROUTES } from '@/lib/constants';
 import { redirect } from 'next/navigation';
 import { sanitizeName, sanitizeDescription, sanitizePrompt } from '@/lib/utils/sanitize';
 import { isValidWorkSlug, workSlugFromName } from '@/lib/works/work-slug.shared';
+import { getDisabledWorkKinds } from '@/lib/feature-flags/work-kinds';
+import { isHiddenWhenDisabled } from '@/lib/work-kinds/flag-gated-kinds';
 import { ApiResponseError, serverMutation } from '@/lib/api/server-api';
 import { workProposalsAPI } from '@/lib/api/work-proposals';
 
@@ -104,6 +106,19 @@ const workKindSchema = z.enum([
 // more: creating one forks or links somebody's repository, which the AI path
 // must never do without the member's explicit choice of mode and owner.
 const aiWorkKindSchema = workKindSchema.exclude(['repo', 'app']);
+
+/**
+ * Whether `kind` is switched off by its `works-<kind>` flag (today: `store`
+ * while `works-store` is off). Every composer shows such a kind as an inert
+ * "Soon" chip, so a create for it is refused here as well: the chat tools and
+ * a hand-made request reach these actions without a chip. The fail-closed
+ * kinds (`app`) are left to their own gate, which the API enforces; the flag
+ * lookup itself fails open and never throws.
+ */
+async function isFlagDisabledKind(kind: string | undefined): Promise<boolean> {
+    if (!kind || isHiddenWhenDisabled(kind)) return false;
+    return (await getDisabledWorkKinds([kind])).has(kind);
+}
 
 /** Longest Create-Work prompt the form and the server action accept. */
 const AI_WORK_PROMPT_MAX_LENGTH = 4000;
@@ -353,6 +368,9 @@ export async function createWork(data: CreateWorkDto): Promise<CreateWorkResult>
                 success: false,
                 error: validation.error.issues[0].message,
             };
+        }
+        if (await isFlagDisabledKind(validation.data.kind)) {
+            return { success: false, error: t('kindUnavailable') };
         }
 
         const providerId = validation.data.gitProvider;
@@ -616,6 +634,9 @@ export async function createWorkWithAI(request: AIWorkOptions) {
                 success: false,
                 error: validation.error.issues[0].message,
             };
+        }
+        if (await isFlagDisabledKind(validation.data.workKind)) {
+            return { success: false, error: t('kindUnavailable') };
         }
 
         const providerId = validation.data.gitProvider;

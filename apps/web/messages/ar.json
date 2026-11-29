@@ -11188,7 +11188,8 @@
                 "targetOwnerRequired": "اختر الحساب الذي سيُنشأ فيه المستودع.",
                 "invalidUrl": "أدخل رابط مستودع GitHub مثل https://github.com/owner/repo",
                 "inspectFailed": "تعذّر فحص هذا المستودع. حاول مرة أخرى."
-            }
+            },
+            "kindUnavailable": "هذا النوع من الأعمال غير متاح بعد."
         },
         "generator": {
             "promptRequired": "الطلب مطلوب",

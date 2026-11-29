@@ -11189,7 +11189,8 @@
                 "targetOwnerRequired": "Виберіть обліковий запис, у якому буде створено репозиторій.",
                 "invalidUrl": "Введіть URL репозиторію GitHub, наприклад https://github.com/owner/repo",
                 "inspectFailed": "Не вдалося перевірити цей репозиторій. Спробуйте ще раз."
-            }
+            },
+            "kindUnavailable": "Цей тип роботи ще недоступний."
         },
         "generator": {
             "promptRequired": "Запит обов'язковий",

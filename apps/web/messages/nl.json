@@ -11189,7 +11189,8 @@
                 "targetOwnerRequired": "Kies het account waarin de repository moet worden aangemaakt.",
                 "invalidUrl": "Voer een GitHub-repository-URL in, zoals https://github.com/owner/repo",
                 "inspectFailed": "Kon deze repository niet controleren. Probeer het opnieuw."
-            }
+            },
+            "kindUnavailable": "Dit soort werk is nog niet beschikbaar."
         },
         "generator": {
             "promptRequired": "Prompt is vereist",

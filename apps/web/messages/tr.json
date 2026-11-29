@@ -11189,7 +11189,8 @@
                 "targetOwnerRequired": "Deponun oluşturulacağı hesabı seçin.",
                 "invalidUrl": "https://github.com/owner/repo gibi bir GitHub depo URL'si girin",
                 "inspectFailed": "Bu depo kontrol edilemedi. Tekrar deneyin."
-            }
+            },
+            "kindUnavailable": "Bu iş türü henüz kullanılamıyor."
         },
         "generator": {
             "promptRequired": "Prompt gerekli",

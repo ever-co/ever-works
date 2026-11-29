@@ -11189,7 +11189,8 @@
                 "targetOwnerRequired": "リポジトリを作成するアカウントを選択してください。",
                 "invalidUrl": "https://github.com/owner/repo のような GitHub リポジトリの URL を入力してください",
                 "inspectFailed": "このリポジトリを確認できませんでした。もう一度お試しください。"
-            }
+            },
+            "kindUnavailable": "この種類のワークはまだ利用できません。"
         },
         "generator": {
             "promptRequired": "プロンプトは必須です",

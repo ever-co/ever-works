@@ -11189,7 +11189,8 @@
                 "targetOwnerRequired": "请选择要在其中创建仓库的账户。",
                 "invalidUrl": "请输入 GitHub 仓库 URL，例如 https://github.com/owner/repo",
                 "inspectFailed": "无法检查此仓库。请重试。"
-            }
+            },
+            "kindUnavailable": "此类作品暂不可用。"
         },
         "generator": {
             "promptRequired": "提示必填",
