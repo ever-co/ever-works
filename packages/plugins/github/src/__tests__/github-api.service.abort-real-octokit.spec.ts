@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GitHubApiService } from '../github-api.service.js';
 
 /**
@@ -14,6 +14,13 @@ import { GitHubApiService } from '../github-api.service.js';
  * 9 s) — a cancelled ownership check would then still hold its rate-limiter
  * slot for ~14 s. The Work ownership check aborts with
  * `new DOMException(message, 'AbortError')` for exactly this reason.
+ *
+ * "At once" is checked by counting attempts, not by timing them: every attempt
+ * (the first and each retry) goes through `globalThis.fetch`, and
+ * `plugin-retry` settles the call only after its last retry. So a call that
+ * settles after ONE fetch was never queued for a back-off, and a retry shows up
+ * as a second fetch before the call settles. A wall-clock bound here (settled
+ * in < 500 ms) failed on a loaded CI runner (3.4 s) with no retry at all.
  */
 describe('a cancelled GitHub read stops at once (real Octokit)', () => {
 	let server: Server;
@@ -31,12 +38,28 @@ describe('a cancelled GitHub read stops at once (real Octokit)', () => {
 		baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 	});
 
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
 	afterAll(async () => {
 		server.closeAllConnections();
 		await new Promise<void>((resolve) => server.close(() => resolve()));
 	});
 
-	it('aborting with an AbortError settles quickly, after one request, without a retry', async () => {
+	it('aborting with an AbortError settles after one attempt, without a retry', async () => {
+		// Counts every attempt Octokit makes; each one still goes to the real fetch.
+		const realFetch = globalThis.fetch;
+		let attempts = 0;
+		let markRetried: () => void = () => undefined;
+		const retried = new Promise<'retried'>((resolve) => {
+			markRetried = () => resolve('retried');
+		});
+		vi.spyOn(globalThis, 'fetch').mockImplementation((...args: Parameters<typeof fetch>) => {
+			attempts += 1;
+			if (attempts > 1) markRetried();
+			return realFetch(...args);
+		});
 		const controller = new AbortController();
 		const arrived = new Promise<void>((resolve) => {
 			firstRequest = resolve;
@@ -51,17 +74,15 @@ describe('a cancelled GitHub read stops at once (real Octokit)', () => {
 
 		// Abort once the request is really in flight at the server.
 		await arrived;
-		const abortedAt = Date.now();
 		controller.abort(new DOMException('gave up', 'AbortError'));
-		const outcome = await call;
-		const settledIn = Date.now() - abortedAt;
+		// Whichever comes first: the call settling, or Octokit trying again.
+		const outcome = await Promise.race([call, retried]);
 
+		expect(outcome).not.toBe('retried');
 		expect(outcome).not.toBe('resolved');
 		expect((outcome as Error).name).toBe('AbortError');
-		// Well under plugin-retry's first 1 s back-off.
-		expect(settledIn).toBeLessThan(500);
-		// Give a would-be retry the time to arrive, then count.
-		await new Promise((resolve) => setTimeout(resolve, 1_500));
+		// One attempt in all: the abort was not handed to plugin-retry.
+		expect(attempts).toBe(1);
 		expect(requests).toBe(1);
 	}, 10_000);
 });

@@ -246,10 +246,17 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
-      - name: Install actionlint (version- and sha256-pinned)
+      # shellcheck is installed the same way, from its own release, instead of
+      # coming from the runner image. The in-cluster runner image has none, and
+      # its fallback installs it with apt, so a slow or failing package mirror
+      # failed this job (HTTP 522) before actionlint ran. A pinned binary also
+      # means an image update cannot change what shellcheck reports.
+      - name: Install actionlint and shellcheck (version- and sha256-pinned)
         env:
           ACTIONLINT_VERSION: 1.7.12
           ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          SHELLCHECK_VERSION: 0.11.0
+          SHELLCHECK_SHA256: b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6
         run: |
           set -euo pipefail
           archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
@@ -257,6 +264,12 @@ jobs:
             "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
           echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
+          sc_archive="shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$sc_archive" \
+            "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/${sc_archive}"
+          echo "${SHELLCHECK_SHA256}  $RUNNER_TEMP/$sc_archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$sc_archive" -C "$RUNNER_TEMP" --strip-components=1 \
+            "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
       # shellcheck gates at `warning` and up. The 74 info/style findings it also
@@ -265,20 +278,21 @@ jobs:
       # work; warnings are the likely bugs, and there were none left when this
       # job was added. Run `SHELLCHECK_OPTS= actionlint` locally to see all.
       #
-      # shellcheck comes from the runner image (0.11.0 on ubuntu-26.04 when this
-      # was added), so an image update can change what it reports. actionlint
-      # silently skips `run:` scripts when shellcheck is missing, so a missing
-      # shellcheck fails this step instead of passing it.
+      # actionlint is given the pinned shellcheck by path, so it never picks up
+      # another one from PATH. actionlint silently skips `run:` scripts when
+      # shellcheck is missing, so a missing binary fails this step instead of
+      # passing it.
       - name: actionlint
         env:
           SHELLCHECK_OPTS: --severity=warning
         run: |
-          if ! command -v shellcheck >/dev/null; then
+          shellcheck_bin="$RUNNER_TEMP/shellcheck"
+          if [ ! -x "$shellcheck_bin" ]; then
             echo "::error::shellcheck is not installed, so actionlint would not check any run: script"
             exit 1
           fi
-          shellcheck --version
-          actionlint -color
+          "$shellcheck_bin" --version
+          actionlint -color -shellcheck="$shellcheck_bin"
 
 
   # W (EW-779, self-build finding OPS-21) — THE NODE-CONTRACT GATE.
