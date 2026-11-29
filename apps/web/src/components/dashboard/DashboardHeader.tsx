@@ -123,8 +123,17 @@ export function DashboardHeader({
                         )}
                     </div>
 
-                    {/* Command palette trigger — between the Work switcher and the right-hand cluster. */}
-                    <CommandPaletteTrigger className="mx-3" />
+                    {/*
+                        The search field lives at the head of the sidebar (one
+                        Ever shell, 2026-11-28), so the top bar has none. Only
+                        while the sidebar is a drawer (narrow screens) or hidden
+                        does the bar keep a bare search icon, so the palette is
+                        one tap away there too; Ctrl/Cmd+K works everywhere.
+                    */}
+                    <CommandPaletteTrigger
+                        variant="icon"
+                        className={cn('mx-1', isSidebarOpen ? 'lg:hidden' : 'xl:hidden')}
+                    />
 
                     <div className="flex shrink-0 items-center gap-4">
                         {whatsNew && (

@@ -7,9 +7,13 @@ import { API_BASE, authedHeaders } from './api';
  * UI (apps/web/src/components/ai/ChatInput.tsx + layout-client.tsx):
  *   - The chat side-panel is opened server-side by the `chat-panel-open=1`
  *     cookie (read in the dashboard layout → `initialChatOpen`). We set that
- *     cookie + reload as the deterministic open primitive. (The handle on the
- *     sidebar edge, `data-testid="ever-si-handle"`, is named "Open Ever SI", and
- *     the sidebar entry `data-testid="sidebar-ever-si"` toggles the panel too.)
+ *     cookie + reload as the deterministic open primitive. (The robot button
+ *     on the sidebar's edge, `data-testid="ever-si-handle"`, is named "Open
+ *     Ever SI"; below lg, where the sidebar is a drawer, the sidebar entry
+ *     `data-testid="sidebar-ever-si"` toggles the panel instead.)
+ *   - Header: the History (clock) button, `data-testid="chat-history-menu"`,
+ *     opens a menu (New chat, Delete this conversation, Recent chats, "All
+ *     chats…"); "All chats…" opens the full History view.
  *   - Composer: a <textarea> with placeholder "Ask Ever SI"; Enter submits.
  *   - Send button: <button aria-label="Send"> (submit). Stop button while
  *     streaming: aria-label "Stop generating".
@@ -42,6 +46,27 @@ export function chatComposer(page: Page): Locator {
 
 export function chatSendButton(page: Page): Locator {
     return page.getByRole('button', { name: 'Send', exact: true });
+}
+
+/** The History menu's last row (dashboard.aiChat.allChats). */
+export const CHAT_ALL_CHATS_LABEL = 'All chats…';
+
+/**
+ * One attempt at opening the full History view: open the header's History
+ * (clock) menu unless it is already open, then pick "All chats…". Never
+ * throws, so a caller can retry it inside `expect(...).toPass()` until its own
+ * anchor (a row, the empty state) shows — under `next dev` the first click can
+ * land before hydration.
+ */
+export async function clickAllChats(page: Page): Promise<void> {
+    const allChats = page.getByRole('menuitem', { name: CHAT_ALL_CHATS_LABEL });
+    if (!(await allChats.isVisible().catch(() => false))) {
+        await page
+            .getByTestId('chat-history-menu')
+            .click({ timeout: 5_000 })
+            .catch(() => {});
+    }
+    await allChats.click({ timeout: 5_000 }).catch(() => {});
 }
 
 /**

@@ -14,7 +14,6 @@ import {
     SlidersHorizontal,
     ChevronsUpDown,
     LogOut,
-    Plus,
     X,
     Plug,
     PanelLeftClose,
@@ -69,6 +68,8 @@ import { WorkspaceSwitcher } from '../layout/WorkspaceSwitcher';
 import { SidebarAppLauncher } from '../app-launcher/SidebarAppLauncher';
 import { useWorkDetail } from '../works/detail/WorkDetailContext';
 import { ChatPanelExpandButton } from '@/components/ai/ChatPanel';
+import { CommandPaletteTrigger } from '@/components/command-palette/CommandPaletteTrigger';
+import { SidebarCreateMenu } from './SidebarCreateMenu';
 import { SidebarActivityIndicator } from './SidebarActivityIndicator';
 import { SidebarInboxBadge } from './SidebarInboxBadge';
 import { RunnerStatusPill } from './RunnerStatusPill';
@@ -90,7 +91,13 @@ interface DashboardSidebarProps {
      */
     onOpenHelpTab?: (tab: HelpDrawerTab) => void;
     chatOpen?: boolean;
+    /** Toggles Ever SI: the drawer's row ("Ever SI" under Home, below lg). */
     onOpenChat?: () => void;
+    /**
+     * Opens Ever SI from the robot button on the sidebar's edge (lg and up).
+     * Falls back to `onOpenChat` when the shell passes no other.
+     */
+    onOpenChatFromEdge?: () => void;
     onInteraction?: () => void;
     /** EW-617: the signed-in account is a temporary (anonymous) one; sign-out asks to save it first. */
     temporaryAccount?: boolean;
@@ -130,6 +137,7 @@ export function DashboardSidebar({
     onOpenHelpTab,
     chatOpen,
     onOpenChat,
+    onOpenChatFromEdge,
     onInteraction,
     temporaryAccount = false,
     appLauncherEnabled = false,
@@ -140,10 +148,13 @@ export function DashboardSidebar({
     const [avatarError, setAvatarError] = useState(false);
     const mounted = useMounted();
     const t = useTranslations('dashboard.sidebar');
+    const tPalette = useTranslations('dashboard.commandPalette');
     const tFleet = useTranslations('fleet');
     // Fleet hub (FL-01): the one sidebar entry the program adds, below Teams.
     const fleetHubEnabled = useFleetHubEnabled();
     const { config } = useWorkDetail();
+
+    const openChatFromEdge = onOpenChatFromEdge ?? onOpenChat;
 
     const handleCollapsedChange = (v: boolean) => {
         onCollapsedChange?.(v);
@@ -407,46 +418,31 @@ export function DashboardSidebar({
                     </div>
                 </div>
 
-                {/* Phase 6.5 PR DD — sidebar "+ New" button.
-                    Repointed from ROUTES.DASHBOARD_WORKS_NEW to
-                    ROUTES.DASHBOARD_NEW per spec §8b: the unified
-                    /new page lets the user pick what they're
-                    building (Mission / Idea / Work-of-N-flavors).
-                    The old /works/new route stays put — workflows
-                    that land directly on it (deep links, AI Chat
-                    pivots, the per-mode trio's onSelect handlers)
-                    still work. The sidebar button is just nudging
-                    the default entry point one level up. */}
+                {/*
+                    One Ever shell (2026-11-28), as on Ever Teams: the second row
+                    of the sidebar head is a search field look-alike that opens
+                    the command palette (Ctrl/Cmd+K) and a round "+" that opens
+                    the create menu. It replaces the large "+ New" button, whose
+                    `/new` page stays the menu's "More…", and the top bar's
+                    search field. Collapsed to icons, the two stack.
+                */}
                 <div
-                    className={cn(isCollapsed ? 'px-2 py-3 flex justify-center' : 'px-4 pt-5 pb-6')}
+                    className={cn(
+                        'flex shrink-0 items-center',
+                        isCollapsed ? 'flex-col gap-2 px-2 py-3' : 'gap-1.5 px-4 pt-2 pb-4',
+                    )}
                 >
                     {isCollapsed ? (
-                        <ConditionalTooltip show content={t('new')}>
-                            <Button
-                                href={ROUTES.DASHBOARD_NEW}
-                                variant="primary"
-                                size="icon"
-                                className="w-8 h-8 shadow-sm rounded-xl"
-                                onClick={() => onInteraction?.()}
-                            >
-                                <Plus className="w-5 h-5" strokeWidth={1.3} aria-hidden="true" />
-                                {/* Icon-only when collapsed: the tooltip is not an accessible name. */}
-                                <span className="sr-only">{t('new')}</span>
-                            </Button>
+                        <ConditionalTooltip show content={tPalette('trigger')}>
+                            <CommandPaletteTrigger collapsed />
                         </ConditionalTooltip>
                     ) : (
-                        <Button
-                            href={ROUTES.DASHBOARD_NEW}
-                            variant="primary"
-                            size="sm"
-                            fullWidth
-                            className="shadow-s dark:border"
-                            onClick={() => onInteraction?.()}
-                        >
-                            <Plus className="w-5 h-5" />
-                            <span className="font-medium">{t('new')}</span>
-                        </Button>
+                        <CommandPaletteTrigger className="flex-1" />
                     )}
+                    <SidebarCreateMenu
+                        onInteraction={onInteraction}
+                        tooltipPosition={isCollapsed ? 'right' : 'bottom'}
+                    />
                 </div>
 
                 {/* Navigation */}
@@ -507,15 +503,22 @@ export function DashboardSidebar({
                                     </li>
                                     {/*
                                     Shared Ever shell, A7: "Ever SI" right after
-                                    Home. It toggles the panel between the sidebar
-                                    and the page (the panel's own handle does too);
-                                    it is a button, not a page.
+                                    Home — only where the sidebar is a drawer
+                                    (phones and narrow tablets, below lg; owner,
+                                    2026-11-28). Where the sidebar stands beside
+                                    the page, Ever SI opens from the robot
+                                    button on its edge and is sized from its own
+                                    edge; a drawer has no edge to carry that
+                                    button, so there the row stays. It is a
+                                    button that toggles the panel, not a page.
                                 */}
                                     {index === 0 && onOpenChat && (
                                         <li
-                                            className={
-                                                isCollapsed ? 'w-full flex justify-center' : ''
-                                            }
+                                            className={cn(
+                                                'lg:hidden',
+                                                isCollapsed && 'w-full flex justify-center',
+                                            )}
+                                            data-testid="sidebar-ever-si-row"
                                         >
                                             <ConditionalTooltip
                                                 show={isCollapsed}
@@ -848,8 +851,9 @@ export function DashboardSidebar({
                 </div>
             </div>
 
-            {/* Expand chat button — on sidebar right border, only when chat is collapsed */}
-            {!chatOpen && onOpenChat && <ChatPanelExpandButton onClick={onOpenChat} />}
+            {/* Ever SI, collapsed: the robot button on this edge opens the panel
+                beside the page (from lg up; the drawer below lg keeps the row). */}
+            {!chatOpen && openChatFromEdge && <ChatPanelExpandButton onClick={openChatFromEdge} />}
 
             {/* APW-12 — "Sign out of Ever Works?" for sessions opened with Ever ID. */}
             <EverIdSignOutDialog {...everIdSignOutDialogProps} />

@@ -5,7 +5,7 @@ import { loadSeededTestUser } from './helpers/seeded-test-user';
 
 /**
  * AW-01 — the dashboard command palette, end to end against the real stack:
- * `Ctrl/Cmd+K` and the top-bar trigger open one overlay; typing reaches
+ * `Ctrl/Cmd+K` and the sidebar's search field open one overlay; typing reaches
  * records through `GET /api/workspace-search` (BFF → API → live fan-out);
  * Missions and Tasks stay two separate groups; commands act; and the
  * Knowledge-Base workbench keeps `Ctrl/Cmd+K` for its own palette.
@@ -88,7 +88,7 @@ test.describe('Command palette', () => {
         await expect(palette).toBeHidden();
     });
 
-    test('the top-bar trigger opens the same palette, and Esc closes it', async ({ page }) => {
+    test('the sidebar search field opens the same palette, and Esc closes it', async ({ page }) => {
         await page.goto('/en/settings', { waitUntil: 'domcontentloaded' });
         const trigger = page.getByTestId('command-palette-trigger');
         await expect(trigger).toBeVisible({ timeout: 60_000 });

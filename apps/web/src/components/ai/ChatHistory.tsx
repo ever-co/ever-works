@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils/cn';
 import { useChatContext } from './ChatProvider';
 import { MessageSquare, Trash2, ArrowLeft, Loader2 } from 'lucide-react';
+import { formatConversationDate } from './conversation-date';
 
 interface ChatHistoryProps {
     onClose: () => void;
@@ -39,17 +40,12 @@ export function ChatHistory({ onClose }: ChatHistoryProps) {
         setDeletingId(null);
     };
 
-    const formatDate = (dateStr: string) => {
-        const date = new Date(dateStr);
-        const now = new Date();
-        const diffMs = now.getTime() - date.getTime();
-        const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-
-        if (diffDays === 0) return t('historyToday');
-        if (diffDays === 1) return t('historyYesterday');
-        if (diffDays < 7) return t('historyDaysAgo', { days: diffDays });
-        return date.toLocaleDateString();
-    };
+    const formatDate = (dateStr: string) =>
+        formatConversationDate(dateStr, {
+            today: t('historyToday'),
+            yesterday: t('historyYesterday'),
+            daysAgo: (days) => t('historyDaysAgo', { days }),
+        });
 
     return (
         <div className="flex flex-col h-full">

@@ -4,41 +4,64 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
     adoptableChatPanelWidth,
+    CHAT_PANEL_DEFAULT_OPEN_MIN_VIEWPORT,
+    CHAT_PANEL_KEYBOARD_SHIFT_STEP,
     CHAT_PANEL_KEYBOARD_STEP,
+    CHAT_PANEL_MAX_WIDTH,
     CHAT_PANEL_MIN_WIDTH,
     CHAT_PANEL_RESET_WIDTH,
     CHAT_PANEL_WIDTH_STORAGE_KEY,
     ChatPanelVisibleProvider,
+    chatPanelOpenByDefault,
     chatPanelWidthForKey,
     clampChatPanelWidth,
     DEFAULT_CHAT_PANEL_WIDTH,
+    maxChatPanelWidth,
     resetChatPanelWidth,
     useChatPanelVisible,
     useChatPanelWidth,
 } from './use-chat-panel';
 
 /**
- * The docked panel's resize handle (FR-16, FR-17, spec §6.12): bounded to at
- * least 350 px and at most half the viewport, double-click or Home resets to
- * 420 px, and ←/→ move the edge by 16 px when the handle has focus.
+ * The docked panel's resize handle (FR-16, FR-17, spec §6.12), with the bounds
+ * every Ever app's Ever SI panel shares (one Ever shell, 2026-11-28): at least
+ * 320 px, at most 640 px and never more than half the viewport; double-click or
+ * Home resets to the 384 px default; ←/→ move the edge by 16 px, 64 with Shift.
  */
 describe('chat panel resize helpers', () => {
     const viewport = 1600;
 
-    it('bounds every width to 350 px and half the viewport', () => {
+    it('uses the shared Ever SI numbers', () => {
+        expect(CHAT_PANEL_MIN_WIDTH).toBe(320);
+        expect(CHAT_PANEL_MAX_WIDTH).toBe(640);
+        expect(CHAT_PANEL_RESET_WIDTH).toBe(384);
+        expect(DEFAULT_CHAT_PANEL_WIDTH).toBe(384);
+        expect(CHAT_PANEL_KEYBOARD_STEP).toBe(16);
+        expect(CHAT_PANEL_KEYBOARD_SHIFT_STEP).toBe(64);
+    });
+
+    it('bounds every width to 320 px and 640 px or half the viewport', () => {
         expect(clampChatPanelWidth(100, viewport)).toBe(CHAT_PANEL_MIN_WIDTH);
-        expect(clampChatPanelWidth(5000, viewport)).toBe(800);
+        expect(clampChatPanelWidth(5000, viewport)).toBe(CHAT_PANEL_MAX_WIDTH);
+        expect(clampChatPanelWidth(5000, 1000)).toBe(500);
         expect(clampChatPanelWidth(512.4, viewport)).toBe(512);
     });
 
-    it('resets to 420 px', () => {
+    it('caps the panel at 640 px, or half a narrower window', () => {
+        expect(maxChatPanelWidth(1920)).toBe(640);
+        expect(maxChatPanelWidth(1100)).toBe(550);
+        // Never under the minimum, even when half the window is.
+        expect(maxChatPanelWidth(500)).toBe(CHAT_PANEL_MIN_WIDTH);
+    });
+
+    it('resets to 384 px', () => {
         expect(resetChatPanelWidth(viewport)).toBe(CHAT_PANEL_RESET_WIDTH);
-        expect(chatPanelWidthForKey('Home', 700, viewport)).toBe(CHAT_PANEL_RESET_WIDTH);
+        expect(chatPanelWidthForKey('Home', 600, viewport)).toBe(CHAT_PANEL_RESET_WIDTH);
     });
 
     it('never resets past half of a narrow viewport', () => {
-        // Half of 780 is 390; the 350 px floor still wins over anything smaller.
-        expect(resetChatPanelWidth(780)).toBe(390);
+        // Half of 700 is 350; the 320 px floor still wins over anything smaller.
+        expect(resetChatPanelWidth(700)).toBe(350);
         expect(resetChatPanelWidth(600)).toBe(CHAT_PANEL_MIN_WIDTH);
     });
 
@@ -49,13 +72,45 @@ describe('chat panel resize helpers', () => {
         expect(chatPanelWidthForKey('ArrowLeft', 500, viewport)).toBe(
             500 - CHAT_PANEL_KEYBOARD_STEP,
         );
-        expect(chatPanelWidthForKey('ArrowLeft', 352, viewport)).toBe(CHAT_PANEL_MIN_WIDTH);
-        expect(chatPanelWidthForKey('ArrowRight', 795, viewport)).toBe(800);
+        expect(chatPanelWidthForKey('ArrowLeft', 330, viewport)).toBe(CHAT_PANEL_MIN_WIDTH);
+        expect(chatPanelWidthForKey('ArrowRight', 635, viewport)).toBe(CHAT_PANEL_MAX_WIDTH);
+    });
+
+    it('moves the edge by 64 px with Shift, and the other way right to left', () => {
+        expect(chatPanelWidthForKey('ArrowRight', 400, viewport, { shiftKey: true })).toBe(464);
+        expect(chatPanelWidthForKey('ArrowLeft', 400, viewport, { shiftKey: true })).toBe(336);
+        // The edge is on the panel's left in a right-to-left layout: ← widens.
+        expect(chatPanelWidthForKey('ArrowLeft', 400, viewport, { direction: -1 })).toBe(416);
     });
 
     it('ignores every other key', () => {
         expect(chatPanelWidthForKey('Enter', 500, viewport)).toBeNull();
         expect(chatPanelWidthForKey('a', 500, viewport)).toBeNull();
+    });
+});
+
+/**
+ * Owner, 2026-11-28: after a person's first sign-in Ever SI is docked open at
+ * the default width, with the sidebar on its left and the page on its right —
+ * in a window wide enough for all three. Opening by default is not a choice:
+ * a remembered "closed" always wins, and so does a remembered "open".
+ */
+describe('chatPanelOpenByDefault', () => {
+    it('is open with no choice in a window at least 1280 px wide', () => {
+        expect(CHAT_PANEL_DEFAULT_OPEN_MIN_VIEWPORT).toBe(1280);
+        expect(chatPanelOpenByDefault(null, 1280)).toBe(true);
+        expect(chatPanelOpenByDefault(null, 1920)).toBe(true);
+    });
+
+    it('starts collapsed with no choice in a narrower window', () => {
+        expect(chatPanelOpenByDefault(null, 1279)).toBe(false);
+        expect(chatPanelOpenByDefault(null, 1024)).toBe(false);
+        expect(chatPanelOpenByDefault(null, 390)).toBe(false);
+    });
+
+    it('keeps the person’s remembered choice whatever the window', () => {
+        expect(chatPanelOpenByDefault(false, 1920)).toBe(false);
+        expect(chatPanelOpenByDefault(true, 1024)).toBe(true);
     });
 });
 
@@ -90,7 +145,7 @@ describe('useChatPanelVisible', () => {
  *
  * The regression this pins: the mount-time read of `chat-width` and the
  * effect that persists `chatWidth` raced. The persist effect ran on the
- * first commit, when `chatWidth` was still the 380 px default, and wrote
+ * first commit, when `chatWidth` was still the default, and wrote
  * that over the saved value before the read had been applied — so a
  * resized panel snapped back to the default on every reload, in state and
  * in storage. These drive the real hook the dashboard layout calls, not a
@@ -126,7 +181,7 @@ describe('useChatPanelWidth', () => {
      * the saved width is being adopted, the default is never written to storage
      * at all. If it were — as it is with a ref-based gate, which opens during the
      * same commit as the read — the second invocation would read that default
-     * back and the panel would snap to 380 again.
+     * back and the panel would snap to the default again.
      */
     it('never writes the default over a saved width while adopting it', () => {
         window.localStorage.setItem(CHAT_PANEL_WIDTH_STORAGE_KEY, '452');
@@ -312,16 +367,16 @@ describe('adoptableChatPanelWidth', () => {
      * what makes clamping BOTH bounds necessary rather than tidy. A phone-width
      * window adopts and persists 240; widen the same browser to a desktop size
      * and, with only the upper bound clamped, 240 would be adopted verbatim and
-     * dock the panel 110px below the `aria-valuemin` its own handle publishes.
+     * dock the panel 80px below the `aria-valuemin` its own handle publishes.
      */
     it('raises a width saved on a narrow viewport back to the minimum', () => {
         expect(adoptableChatPanelWidth(240)).toBe(CHAT_PANEL_MIN_WIDTH);
     });
 
     /**
-     * The floor is 240 rather than CHAT_PANEL_MIN_WIDTH (350) — the floor the
+     * The floor is 240 rather than CHAT_PANEL_MIN_WIDTH (320) — the floor the
      * mount-time effect in layout-client.tsx used before this moved here.
-     * It only binds below 480px of viewport, where the layout renders the
+     * It only binds below 640px of viewport, where the layout renders the
      * mobile overlay and no docked panel exists, so this pins the carried-over
      * behaviour rather than a reachable one.
      */

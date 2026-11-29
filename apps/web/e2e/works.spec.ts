@@ -20,13 +20,13 @@ test.describe('Work listing', () => {
     test('should show "new work" button or link', async ({ page }) => {
         await page.goto('/en/works');
 
-        // PR DD repointed primary "+ New" CTAs from /works/new → /new (the
-        // unified picker). Accept either destination; both shapes also with
-        // the legacy /en locale prefix.
-        const newDirLink = page.locator(
-            'a[href$="/new"]:not([href*="/works/"]), a[href$="/works/new"], a[href*="/works/new?"]',
+        // One Ever shell (2026-11-28): the sidebar's "+ New" became a round "+";
+        // its menu's "More…" links to the unified /new picker.
+        await page.getByTestId('sidebar-create').click();
+        await expect(page.getByTestId('sidebar-create-more')).toHaveAttribute(
+            'href',
+            /^(?:\/en)?\/new$/,
         );
-        await expect(newDirLink.first()).toBeVisible({ timeout: 10_000 });
     });
 });
 
