@@ -96,6 +96,15 @@ vi.mock('next-intl/server', () => ({
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('next/navigation', () => ({ redirect: redirectMock }));
 
+// The `works-<kind>` flags, as the server resolved them: nothing disabled
+// unless a test says so.
+const getDisabledWorkKindsMock = vi.hoisted(() =>
+    vi.fn(async (_values: readonly string[]) => new Set<string>()),
+);
+vi.mock('@/lib/feature-flags/work-kinds', () => ({
+    getDisabledWorkKinds: getDisabledWorkKindsMock,
+}));
+
 // The class `serverFetch` throws on a non-2xx answer — mocked with the module
 // above, so the same class object reaches both this spec and `works.ts`.
 import { ApiResponseError } from '@/lib/api/server-api';
@@ -891,5 +900,92 @@ describe('createWork — a marketplace install named in the request', () => {
         expect(sent()).toMatchObject({ kind: 'app', blueprintId: 'cal-diy' });
         expect(sent()).not.toHaveProperty('installId');
         expect(sent()).not.toHaveProperty('everOrg');
+    });
+});
+
+/**
+ * A kind whose `works-<kind>` flag is off is an inert "Soon" chip on every
+ * composer; the chat tools and a hand-made request reach these actions
+ * without a chip, so the actions refuse it too.
+ */
+describe('a kind switched off by its flag is refused (works-store)', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        getAuthFromCookieMock.mockResolvedValue({ id: 'user-1', username: 'qa-user' });
+        workAPICreateMock.mockResolvedValue({ work: { id: 'work-1', slug: 'k8s-operators' } });
+        itemsGenerateMock.mockResolvedValue({});
+        getStateMock.mockResolvedValue(onboardingStateWith('ever-works-git'));
+        getCatalogMock.mockResolvedValue(catalogWithEverWorksGit(true));
+        getDisabledWorkKindsMock.mockImplementation(async () => new Set<string>());
+    });
+
+    afterEach(() => {
+        vi.resetModules();
+    });
+
+    it('createWorkWithAI refuses `store` while its flag is off, before anything is created', async () => {
+        getDisabledWorkKindsMock.mockImplementation(async () => new Set(['store']));
+        const { createWorkWithAI } = await import('./works');
+
+        const result = await createWorkWithAI({ ...AI_REQUEST, workKind: 'store' });
+
+        expect(result.success).toBe(false);
+        expect(result.error).toBe('kindUnavailable');
+        expect(getDisabledWorkKindsMock).toHaveBeenCalledWith(['store']);
+        expect(workAPICreateMock).not.toHaveBeenCalled();
+        expect(itemsGenerateMock).not.toHaveBeenCalled();
+    });
+
+    it('createWorkWithAI creates a Store Work, with the kind and its generation label, once the flag is on', async () => {
+        const { createWorkWithAI } = await import('./works');
+
+        const result = await createWorkWithAI({ ...AI_REQUEST, workKind: 'store' });
+
+        expect(result.success).toBe(true);
+        expect(workAPICreateMock.mock.calls[0]![0]).toMatchObject({ kind: 'store' });
+        expect(
+            (itemsGenerateMock.mock.calls[0]![1].prompt as string).startsWith(
+                'Create a store.\n\n',
+            ),
+        ).toBe(true);
+    });
+
+    it('createWorkWithAI creates a Knowledge Base Work with its generation label', async () => {
+        const { createWorkWithAI } = await import('./works');
+
+        const result = await createWorkWithAI({ ...AI_REQUEST, workKind: 'knowledge-base' });
+
+        expect(result.success).toBe(true);
+        expect(workAPICreateMock.mock.calls[0]![0]).toMatchObject({ kind: 'knowledge-base' });
+        expect(
+            (itemsGenerateMock.mock.calls[0]![1].prompt as string).startsWith(
+                'Create a knowledge base.\n\n',
+            ),
+        ).toBe(true);
+    });
+
+    it('createWork refuses `store` while its flag is off', async () => {
+        getDisabledWorkKindsMock.mockImplementation(async () => new Set(['store']));
+        const { createWork } = await import('./works');
+
+        const result = await createWork({
+            name: 'Mug shop',
+            slug: 'mug-shop',
+            description: 'Handmade mugs with prices.',
+            organization: false,
+            kind: 'store',
+        });
+
+        expect(result.success).toBe(false);
+        expect(result.error).toBe('kindUnavailable');
+        expect(workAPICreateMock).not.toHaveBeenCalled();
+    });
+
+    it('never asks the flags for a create without a kind', async () => {
+        const { createWorkWithAI } = await import('./works');
+
+        await createWorkWithAI(AI_REQUEST);
+
+        expect(getDisabledWorkKindsMock).not.toHaveBeenCalled();
     });
 });

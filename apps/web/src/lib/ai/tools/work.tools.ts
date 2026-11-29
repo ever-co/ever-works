@@ -34,10 +34,22 @@ const workKindEnum = z.enum([
     // APW-01 T25 — an App Work: a running open-source app built from an existing
     // GitHub repository (linked, forked or copied). Created behind confirmation.
     'app',
+    // A help centre (how-to and reference articles in sections) and a product
+    // catalog (products with prices, no checkout). Both generate from a prompt.
+    'knowledge-base',
+    'store',
 ]);
+
+/** Shared by both schemas: what the two generated kinds without an obvious name mean. */
+const GENERATED_KIND_HINTS =
+    '"knowledge-base" is a help centre or docs site of how-to and reference articles ' +
+    '(e.g. "I want to create a knowledge base" or "a help center for my app"). ' +
+    '"store" is a product catalog with prices and no checkout (e.g. "I want to create a store" ' +
+    'or "an online shop for my mugs"). ';
 
 const workKindSchema = workKindEnum.describe(
     'Kind of Work the user asked for (from their message, e.g. "I want to create a landing page" → landing-page). ' +
+        GENERATED_KIND_HINTS +
         '"repo" registers an EXISTING code repository as a Work (needs repositoryUrl; use createWorkManual, never the AI creator). ' +
         '"app" creates an App Work — a running app — from an existing GitHub repository: call inspectAppSource first, ' +
         'then createWorkManual with repositoryUrl, repositoryMode and (for fork / private-copy) targetOwner. Omit if unclear.',
@@ -53,6 +65,7 @@ const aiWorkKindSchema = workKindEnum
     .exclude(['repo', 'app'])
     .describe(
         'Kind of Work the user asked for (from their message, e.g. "I want to create a landing page" → landing-page). ' +
+            GENERATED_KIND_HINTS +
             'To register an EXISTING code repository, use createWorkManual with kind "repo" and a repositoryUrl; ' +
             'to run an existing open-source app, use createWorkManual with kind "app". Omit if unclear.',
     );

@@ -36,9 +36,9 @@
  */
 
 /**
- * Every chip the unified `/new` page can render. `'store'` is deliberately NOT
- * a member — it is appended to {@link ALL_NEW_CHIP_VALUES} as the inert
- * "coming soon" catalog entry.
+ * Every chip the unified `/new` page can render. `store` became a member when
+ * the Store Work kind shipped; its chip is still gated by the `works-store`
+ * flag like every other kind, so it renders as "Soon" while that flag is off.
  */
 export type ChipType =
     | 'mission'
@@ -50,9 +50,11 @@ export type ChipType =
     | 'blog'
     | 'directory'
     | 'awesome-repo'
+    | 'knowledge-base'
     | 'repo'
     | 'app'
-    | 'company';
+    | 'company'
+    | 'store';
 
 /**
  * The live `/new` chips, in render order.
@@ -62,9 +64,11 @@ export type ChipType =
  *  · Awesome Repo · Knowledge Base · Company`.
  *
  * Live chips below stay in their current order (mission first, ideas
- * second, then content chips). `Company` joins at the end of the live
- * chip list per the spec, sitting next to the inert `store` chip which
- * is appended afterwards.
+ * second, then content chips). `Knowledge Base` joins the generated content
+ * chips after `Awesome Repo`, as in the spec. `Company` sits at the end of
+ * the list, followed by `store`, which keeps the last place it held as an
+ * inert "coming soon" entry, so the row reads the same while `works-store`
+ * is off.
  */
 export const CHIP_ORDER: ChipType[] = [
     'mission',
@@ -76,6 +80,8 @@ export const CHIP_ORDER: ChipType[] = [
     'blog',
     'directory',
     'awesome-repo',
+    // A generated help centre (how-to and reference articles in sections).
+    'knowledge-base',
     // Self-build slice D (EW-766) — an existing code repository as a Work.
     'repo',
     // APW-01 T23 — any GitHub repository, linked or forked, then built,
@@ -84,17 +90,18 @@ export const CHIP_ORDER: ChipType[] = [
     // (`isHiddenWhenDisabled`, FR-47).
     'app',
     'company',
+    // A product catalog. Gated by `works-store`: "Soon" while that flag is off.
+    'store',
 ];
 
 /**
  * Every chip value whose availability is gated by a `works-<value>`
  * PostHog feature flag (fail-open — see
- * `@/lib/feature-flags/work-kinds`). Includes the live chips (which now
- * cover `company`, graduated in EW-662 Phase 10) plus the inert baseline
- * `store` so the server page can resolve one flag set covering the whole
- * catalog.
+ * `@/lib/feature-flags/work-kinds`). Since `store` joined
+ * {@link CHIP_ORDER} this is the whole chip list, so the server page
+ * resolves one flag set covering the whole catalog.
  */
-export const ALL_NEW_CHIP_VALUES: ReadonlyArray<ChipType | 'store'> = [...CHIP_ORDER, 'store'];
+export const ALL_NEW_CHIP_VALUES: ReadonlyArray<ChipType> = [...CHIP_ORDER];
 
 /**
  * The work kinds `/works/new` can create directly. Not exported as a named
@@ -107,8 +114,10 @@ export type InitialWorkKind =
     | 'blog'
     | 'directory'
     | 'awesome-repo'
+    | 'knowledge-base'
     | 'repo'
-    | 'app';
+    | 'app'
+    | 'store';
 
 /** The `/works/new` work kinds, in render order. */
 export const WORK_KIND_ORDER: InitialWorkKind[] = [
@@ -117,20 +126,24 @@ export const WORK_KIND_ORDER: InitialWorkKind[] = [
     'blog',
     'directory',
     'awesome-repo',
+    // A generated help centre (see `CHIP_ORDER`).
+    'knowledge-base',
     // Self-build slice D (EW-766) — an existing code repository as a Work.
     'repo',
     // APW-01 T23 — the App Work (fail-closed, see `CHIP_ORDER`).
     'app',
+    // A product catalog, in the last place it held as a "coming soon" entry.
+    // Gated by `works-store`: "Soon" while that flag is off.
+    'store',
 ];
 
 /**
  * Every work-kind chip value gated by a `works-<value>` PostHog flag
- * (fail-open — see `@/lib/feature-flags/work-kinds`). Live kinds plus the
- * baseline coming-soon `store`/`company` so the server page resolves one
- * flag set covering the whole catalog.
+ * (fail-open — see `@/lib/feature-flags/work-kinds`). The kinds plus the
+ * baseline coming-soon `company` so the server page resolves one flag set
+ * covering the whole catalog.
  */
-export const ALL_WORK_KIND_CHIP_VALUES: ReadonlyArray<InitialWorkKind | 'store' | 'company'> = [
+export const ALL_WORK_KIND_CHIP_VALUES: ReadonlyArray<InitialWorkKind | 'company'> = [
     ...WORK_KIND_ORDER,
-    'store',
     'company',
 ];

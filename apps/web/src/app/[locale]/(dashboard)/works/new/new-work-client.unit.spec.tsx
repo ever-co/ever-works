@@ -34,7 +34,11 @@ vi.mock('@/lib/hooks/use-start-from-prompt', () => ({
 // module-scope imports that drag in the API/data layer. Stub them so the spec
 // stays scoped to the composer.
 vi.mock('@/components/works/WorkAICreator', () => ({
-    WorkAICreator: () => null,
+    // A probe: the AI form is reached after a generated kind's submit, and the
+    // kind it is opened with is what gets persisted on the Work.
+    WorkAICreator: ({ initialKind }: { initialKind?: string }) => (
+        <div data-testid="work-ai-creator" data-kind={initialKind ?? ''} />
+    ),
 }));
 vi.mock('@/components/works/WorkImportForm', () => ({
     WorkImportForm: () => null,
@@ -217,5 +221,75 @@ describe('NewWorkClient Repository chip routing', () => {
             'https://github.com/ever-works/directory-web-template',
         );
         expect(startFromPromptMock).not.toHaveBeenCalled();
+    });
+});
+
+describe('NewWorkClient Knowledge Base and Store chips', () => {
+    function getSubmit(container: HTMLElement): HTMLButtonElement {
+        const el = container.querySelector('button[data-testid="new-work-prompt-submit"]');
+        if (!el) throw new Error('submit button not found');
+        return el as HTMLButtonElement;
+    }
+
+    it('orders the row Website … Awesome Repo, Knowledge Base, Repository, Store, Company', () => {
+        const { container } = render(<NewWorkClient {...BASE_PROPS} disabledKinds={['app']} />);
+        const values = Array.from(container.querySelectorAll('[role="option"]')).map((el) =>
+            el.getAttribute('data-testid')?.replace('new-work-kind-', ''),
+        );
+        expect(values).toEqual([
+            'website',
+            'landing-page',
+            'blog',
+            'directory',
+            'awesome-repo',
+            'knowledge-base',
+            'repo',
+            'store',
+            'company',
+        ]);
+    });
+
+    for (const [kind, intent] of [
+        ['knowledge-base', 'knowledge base'],
+        ['store', 'store'],
+    ] as const) {
+        it(`a ${kind} submit opens a chat turn with intent "${intent}" and the AI form for that kind`, async () => {
+            startFromPromptMock.mockClear();
+            const { container } = render(<NewWorkClient {...BASE_PROPS} />);
+            fireEvent.click(
+                container.querySelector(`button[data-testid="new-work-kind-${kind}"]`) as Element,
+            );
+            fireEvent.change(getTextarea(container), {
+                target: { value: 'A prompt long enough to submit' },
+            });
+            fireEvent.click(getSubmit(container));
+
+            await waitFor(() =>
+                expect(container.querySelector('[data-testid="work-ai-creator"]')).not.toBeNull(),
+            );
+            expect(startFromPromptMock).toHaveBeenCalledWith(
+                'A prompt long enough to submit',
+                expect.objectContaining({ intent }),
+            );
+            expect(
+                container
+                    .querySelector('[data-testid="work-ai-creator"]')
+                    ?.getAttribute('data-kind'),
+            ).toBe(kind);
+        });
+    }
+
+    it('a `?kind=store` arrival while `works-store` is off opens the form on the first live kind instead', () => {
+        const { container } = render(
+            <NewWorkClient
+                {...BASE_PROPS}
+                initialMode="ai"
+                initialKind="store"
+                disabledKinds={['store']}
+            />,
+        );
+        expect(
+            container.querySelector('[data-testid="work-ai-creator"]')?.getAttribute('data-kind'),
+        ).toBe('website');
     });
 });

@@ -8544,9 +8544,11 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "Хранилище",
                 "company": "Company",
-                "app": "Приложение"
+                "app": "Приложение",
+                "store": "Store"
             },
             "chipDescriptions": {
                 "mission": "An ongoing Goal the agent keeps working on — generates Ideas on a schedule or one-shot.",
@@ -8558,9 +8560,11 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "Съществуващо кодово хранилище като Работа — задачи, цели и изпълнения на флота се прикачват към него. Нищо не се генерира или разгръща.",
                 "company": "Register a new entity. Becomes an Organization in your account.",
-                "app": "Стартирайте и развивайте всяко GitHub хранилище — свържете го или направете форк, след което изберете къде да работи."
+                "app": "Стартирайте и развивайте всяко GitHub хранилище — свържете го или направете форк, след което изберете къде да работи.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "submit": "Create",
             "submitTitle": "Създай",
@@ -8605,8 +8609,10 @@
                 "blog": "Блог",
                 "directory": "Директория",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "База знания",
                 "repo": "Хранилище",
-                "app": "Приложение"
+                "app": "Приложение",
+                "store": "Магазин"
             },
             "kindDescriptions": {
                 "website": "Многостраничен сайт за бизнес, услуга или марка — генерирано съдържание + код.",
@@ -8614,8 +8620,10 @@
                 "blog": "Блог с категории, RSS, подчертаване на код и съдържание, готово за SEO.",
                 "directory": "Подбран сайт директория с търсене, филтри и структурирани данни за елементите.",
                 "awesome-repo": "Хранилище от тип awesome-list — markdown индекс, категоризирани връзки и обновяеми метаданни.",
+                "knowledge-base": "Център за помощ с ръководства и справочни статии, групирани в раздели.",
                 "repo": "Съществуващо кодово хранилище като Работа — задачи, цели и изпълнения на флота се прикачват към него. Нищо не се генерира или разгръща.",
-                "app": "Стартирайте и развивайте всяко GitHub хранилище — свържете го или направете форк, след което изберете къде да работи."
+                "app": "Стартирайте и развивайте всяко GitHub хранилище — свържете го или направете форк, след което изберете къде да работи.",
+                "store": "Каталог с продукти с цени, категории и етикети, всеки с връзка към собствената си страница. Все още без онлайн плащане."
             },
             "promptHints": {
                 "minLength": "Добави описание (поне 10 символа), за да започнеш.",
@@ -11180,7 +11188,8 @@
                 "targetOwnerRequired": "Изберете акаунта, в който да се създаде хранилището.",
                 "invalidUrl": "Въведете URL адрес на GitHub хранилище, например https://github.com/owner/repo",
                 "inspectFailed": "Хранилището не можа да бъде проверено. Опитайте отново."
-            }
+            },
+            "kindUnavailable": "Този вид работа все още не е наличен."
         },
         "generator": {
             "promptRequired": "Подсказката е задължителна",

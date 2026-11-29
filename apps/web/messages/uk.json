@@ -8468,11 +8468,13 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "Репозиторій",
                 "company": "Company",
                 "agent": "Agent",
                 "task": "Task",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "chipDescriptions": {
                 "mission": "An ongoing Goal the agent keeps working on — generates Ideas on a schedule or one-shot.",
@@ -8484,9 +8486,11 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "Наявний репозиторій коду як Work — до нього прив’язуються завдання, цілі та запуски флоту. Нічого не генерується й не розгортається.",
                 "company": "Register a new entity. Becomes an Organization in your account.",
-                "app": "Запускайте й розвивайте будь-який репозиторій GitHub — прив’яжіть його або створіть форк, а потім виберіть, де він працюватиме."
+                "app": "Запускайте й розвивайте будь-який репозиторій GitHub — прив’яжіть його або створіть форк, а потім виберіть, де він працюватиме.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "submit": "Create",
             "or": "or",
@@ -8901,8 +8905,10 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "Репозиторій",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "kindDescriptions": {
                 "website": "A multi-page site for a business, service, or brand — generated content + code.",
@@ -8910,8 +8916,10 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "Наявний репозиторій коду як Work — до нього прив’язуються завдання, цілі та запуски флоту. Нічого не генерується й не розгортається.",
-                "app": "Запускайте й розвивайте будь-який репозиторій GitHub — прив’яжіть його або створіть форк, а потім виберіть, де він працюватиме."
+                "app": "Запускайте й розвивайте будь-який репозиторій GitHub — прив’яжіть його або створіть форк, а потім виберіть, де він працюватиме.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "promptHints": {
                 "minLength": "Add a description (at least 10 characters) to start.",
@@ -11181,7 +11189,8 @@
                 "targetOwnerRequired": "Виберіть обліковий запис, у якому буде створено репозиторій.",
                 "invalidUrl": "Введіть URL репозиторію GitHub, наприклад https://github.com/owner/repo",
                 "inspectFailed": "Не вдалося перевірити цей репозиторій. Спробуйте ще раз."
-            }
+            },
+            "kindUnavailable": "Цей тип роботи ще недоступний."
         },
         "generator": {
             "promptRequired": "Запит обов'язковий",
