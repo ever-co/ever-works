@@ -17,7 +17,10 @@ import {
     type ParsedWorksConfig,
     type ResolvedWorksConfig,
 } from '@src/works-config/services/works-config.service';
-import { mergeWorksConfigIntoDataConfig } from '@src/works-config/works-config-data';
+import {
+    mergeWorksConfigIntoDataConfig,
+    withoutWorkKindAndSpec,
+} from '@src/works-config/works-config-data';
 import { sanitizePrompt } from '../utils/sanitize.util';
 import { assertNoInjectionTokens } from '../utils/content-policy';
 
@@ -105,8 +108,10 @@ export class ImportExecutorService {
             const categories = await sourceData.getCategories().catch(() => []);
             const tags = await sourceData.getTags().catch(() => []);
             const config = await sourceData.getConfig().catch(() => ({}));
+            // The source's `kind` and `spec` are not copied as they stand: the
+            // writer writes the Work's kind, and the source's `spec` only for it.
             const configWithWorksState = mergeWorksConfigIntoDataConfig(
-                config as Record<string, any>,
+                withoutWorkKindAndSpec(config as Record<string, any>),
                 work.name,
                 worksConfig,
             );

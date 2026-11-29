@@ -15,6 +15,7 @@ jest.mock('../source-repo-analyzer.service', () => ({
 }));
 
 import { ImportExecutorService } from '../import-executor.service';
+import { DataRepository } from '@src/generators/data-generator/data-repository';
 
 describe('ImportExecutorService', () => {
     const createService = () => {
@@ -175,5 +176,60 @@ describe('ImportExecutorService', () => {
             { worksConfig },
         );
         expect(result.success).toBe(true);
+    });
+
+    it('copies a data repository without its kind and spec, so the writer decides both for the Work', async () => {
+        const gitFacade = {
+            cloneOrPull: jest.fn().mockResolvedValue('/tmp/source'),
+            getWebUrl: jest.fn().mockResolvedValue('https://github.com/ever-works/acme-blog-data'),
+        };
+        const dataGenerator = {
+            initializeWithImportedData: jest.fn().mockResolvedValue({ success: true }),
+        };
+        const sourceData = {
+            getItems: jest.fn().mockResolvedValue([{ name: 'First post', slug: 'first-post' }]),
+            getCategories: jest.fn().mockResolvedValue([]),
+            getTags: jest.fn().mockResolvedValue([]),
+            getConfig: jest.fn().mockResolvedValue({
+                kind: 'blog',
+                spec: { kind: 'blog', generation: { posts_per_run: 3 } },
+                company_name: 'Acme',
+                metadata: { initial_prompt: 'Write about Acme' },
+            }),
+        };
+        const create = jest.fn().mockResolvedValue(sourceData);
+        (DataRepository as unknown as { create: jest.Mock }).create = create;
+        const deps = [
+            gitFacade,
+            dataGenerator,
+            { initialize: jest.fn().mockResolvedValue(undefined) },
+            { initialize: jest.fn().mockResolvedValue(undefined) },
+            {},
+            { loadFromRepository: jest.fn() },
+        ] as unknown as ConstructorParameters<typeof ImportExecutorService>;
+        const service = new ImportExecutorService(...deps);
+        const worksConfig = {
+            kind: 'blog',
+            spec: { kind: 'blog', generation: { posts_per_run: 3 } },
+        } as Parameters<ImportExecutorService['importFromDataRepo']>[0]['worksConfig'];
+
+        const result = await service.importFromDataRepo({
+            work: { ...work, kind: 'blog', resolveCommitter: jest.fn() },
+            user,
+            source: { owner: 'ever-works', repo: 'acme-blog-data' },
+            token: 'token',
+            worksConfig,
+        });
+
+        expect(result.success).toBe(true);
+        const [, , importedData] = dataGenerator.initializeWithImportedData.mock.calls[0];
+        expect(importedData.config).not.toHaveProperty('kind');
+        expect(importedData.config).not.toHaveProperty('spec');
+        expect(importedData.config).toMatchObject({
+            company_name: 'Acme',
+            metadata: { initial_prompt: 'Write about Acme', import_type: 'data_repo' },
+        });
+        // The import's own summary still carries the spec, for the writer.
+        expect(importedData.worksConfig).toBe(worksConfig);
     });
 });
