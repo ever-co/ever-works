@@ -12,6 +12,7 @@ import { WorkImportService, linkedRepositoryRoles } from '../work-import.service
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { ImportSourceTypeEnum, ImportWorkDto } from '@src/dto/import-work.dto';
+import { WorksConfigService } from '@src/works-config/services/works-config.service';
 
 function createWorksConfigRestoreServiceMock() {
     return {
@@ -1211,12 +1212,19 @@ describe('linked repository roles', () => {
 // (`works_config`) that kind's data repository. Anything else keeps the
 // column default, as every import did before.
 describe('WorkImportService.initiateImport — the imported Work keeps its kind', () => {
-    const user = { id: 'user-1', username: 'ever-works' } as any;
+    type ServiceArgs = ConstructorParameters<typeof WorkImportService>;
 
-    function createService(options: {
-        worksConfig: Record<string, unknown> | null;
-        templateId?: string | null;
-    }) {
+    const user = { id: 'user-1', username: 'ever-works' } as unknown as Parameters<
+        WorkImportService['initiateImport']
+    >[1];
+
+    // The real parser, so a test can hand the import exactly what a file gives.
+    const parseWorksConfig = (content: string) =>
+        new WorksConfigService(
+            {} as unknown as ConstructorParameters<typeof WorksConfigService>[0],
+        ).parse(content);
+
+    function createService(options: { worksConfig: unknown; templateId?: string | null }) {
         const workRepository = {
             findByOwnerAndSlug: jest.fn().mockResolvedValue(null),
             create: jest.fn().mockImplementation(async (input: Record<string, unknown>) => ({
@@ -1231,42 +1239,51 @@ describe('WorkImportService.initiateImport — the imported Work keeps its kind'
         const templateCatalog = {
             getWebsiteTemplateIdForNewWork: jest.fn().mockResolvedValue(options.templateId ?? null),
         };
-        const service = new WorkImportService(
-            workRepository as any,
+        // Each collaborator typed as the parameter it fills, so a change to the
+        // constructor's order fails the type check instead of passing silently.
+        const args: ServiceArgs = [
+            workRepository as unknown as ServiceArgs[0],
             {
                 createEntry: jest.fn().mockResolvedValue({
                     id: 'history-1',
                     startedAt: new Date('2026-11-29T00:00:00.000Z'),
                 }),
-            } as any,
-            {} as any,
-            {} as any,
-            {} as any,
+            } as unknown as ServiceArgs[1],
+            {} as unknown as ServiceArgs[2],
+            {} as unknown as ServiceArgs[3],
+            {} as unknown as ServiceArgs[4],
             // No token: slug-conflict checks are skipped, as in the other suites.
-            { getAccessToken: jest.fn().mockResolvedValue(undefined) } as any,
+            { getAccessToken: jest.fn().mockResolvedValue(undefined) } as unknown as ServiceArgs[5],
             {
                 parseGitUrl: jest.fn().mockImplementation((sourceUrl: string) => {
                     const [, owner, repo] = new URL(sourceUrl).pathname.split('/');
                     return { owner, repo, provider: 'github' };
                 }),
-            } as any,
-            {} as any,
-            worksConfigService as any,
-            createWorksConfigRestoreServiceMock() as any,
-            {} as any,
-            { validateSelectedProviders: jest.fn().mockResolvedValue(undefined) } as any,
-            { emit: jest.fn() } as any,
+            } as unknown as ServiceArgs[6],
+            {} as unknown as ServiceArgs[7],
+            worksConfigService as unknown as ServiceArgs[8],
+            createWorksConfigRestoreServiceMock() as unknown as ServiceArgs[9],
+            {} as unknown as ServiceArgs[10],
+            {
+                validateSelectedProviders: jest.fn().mockResolvedValue(undefined),
+            } as unknown as ServiceArgs[11],
+            { emit: jest.fn() } as unknown as ServiceArgs[12],
             undefined,
             undefined,
-            templateCatalog as any,
-        );
+            templateCatalog as unknown as ServiceArgs[15],
+        ];
+        const service = new WorkImportService(...args);
         const dispatchImportTask = jest.fn().mockResolvedValue(undefined);
-        (service as any).dispatchImportTask = dispatchImportTask;
+        (service as unknown as { dispatchImportTask: jest.Mock }).dispatchImportTask =
+            dispatchImportTask;
 
         return { service, workRepository, worksConfigService, templateCatalog, dispatchImportTask };
     }
 
-    function importDto(sourceType: ImportSourceTypeEnum, extra: Record<string, unknown> = {}) {
+    function importDto(
+        sourceType: ImportSourceTypeEnum,
+        extra: Partial<ImportWorkDto> = {},
+    ): ImportWorkDto {
         return {
             sourceUrl: 'https://github.com/ever-works/acme-blog-data',
             sourceType,
@@ -1276,7 +1293,7 @@ describe('WorkImportService.initiateImport — the imported Work keeps its kind'
             sync: false,
             gitProvider: 'github',
             ...extra,
-        } as any;
+        } as ImportWorkDto;
     }
 
     function createdWork(workRepository: { create: jest.Mock }): Record<string, unknown> {
@@ -1295,7 +1312,7 @@ describe('WorkImportService.initiateImport — the imported Work keeps its kind'
     ])(
         'a %s import of a file with kind %s creates a Work of that kind',
         async (sourceType, kind) => {
-            const { service, workRepository } = createService({
+            const { service, workRepository, dispatchImportTask } = createService({
                 worksConfig: { initialPrompt: 'Write about Acme', kind },
             });
 
@@ -1306,22 +1323,19 @@ describe('WorkImportService.initiateImport — the imported Work keeps its kind'
             });
 
             expect(createdWork(workRepository).kind).toBe(kind);
+            // The import run gets the Work as created, kind included.
+            expect(dispatchImportTask.mock.calls[0][0]).toMatchObject({ kind });
         },
     );
 
-    it('hands the created Work, with its kind, to the import run', async () => {
-        const { service, dispatchImportTask } = createService({
-            worksConfig: {
-                initialPrompt: 'Write about Acme',
-                kind: 'blog',
-                spec: { kind: 'blog' },
-            },
+    it('reads the kind the way the parser gives it: casing and the landing alias', async () => {
+        const { service, workRepository } = createService({
+            worksConfig: parseWorksConfig('kind: Landing\ninitial_prompt: Launch Acme\n'),
         });
 
         await service.initiateImport(importDto(ImportSourceTypeEnum.WORKS_CONFIG), user);
 
-        expect(dispatchImportTask).toHaveBeenCalledTimes(1);
-        expect(dispatchImportTask.mock.calls[0][0]).toMatchObject({ kind: 'blog' });
+        expect(createdWork(workRepository).kind).toBe('landing-page');
     });
 
     it('pins a retired saved default to the template the imported kind gets', async () => {
@@ -1346,7 +1360,7 @@ describe('WorkImportService.initiateImport — the imported Work keeps its kind'
         'keeps the column default for kind %s, a kind an import may not create',
         async (kind) => {
             const { service, workRepository, templateCatalog } = createService({
-                worksConfig: { initialPrompt: 'Build it', kind },
+                worksConfig: parseWorksConfig(`kind: ${kind}\ninitial_prompt: Build it\n`),
             });
 
             await expect(
@@ -1363,7 +1377,7 @@ describe('WorkImportService.initiateImport — the imported Work keeps its kind'
 
     it('keeps the column default for a kind this build does not know, and still imports', async () => {
         const { service, workRepository } = createService({
-            worksConfig: { initialPrompt: 'Build it', kind: 'storefront' },
+            worksConfig: parseWorksConfig('kind: storefront\ninitial_prompt: Build it\n'),
         });
 
         await expect(
@@ -1406,7 +1420,6 @@ describe('WorkImportService.initiateImport — the imported Work keeps its kind'
         await service.initiateImport(
             importDto(ImportSourceTypeEnum.AWESOME_README, {
                 sourceUrl: 'https://github.com/ever-works/awesome-acme',
-                providers: { ai: 'openai' },
             }),
             user,
         );

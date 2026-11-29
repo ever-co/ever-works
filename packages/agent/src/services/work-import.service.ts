@@ -186,8 +186,9 @@ export class WorkImportService {
 
     /**
      * The kind an import creates its Work with: the `kind:` the source's
-     * `.works/works.yml` declares, for an import that copies (`data_repo`) or
-     * generates (`works_config`) the data repository that kind's Work has.
+     * `.works/works.yml` declares, for an import that copies the source's items
+     * (`data_repo`; a blog's posts, a website's pages) or generates the data
+     * repository from the file (`works_config`).
      * `undefined` keeps the column default, as every import did before: no
      * restored file, a kind an import may not create (`resolveImportedWorkKind`),
      * or an `awesome_readme` import, which always builds a directory from a
