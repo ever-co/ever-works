@@ -6,8 +6,10 @@ import {
     BLOG_FIRST_RUN_POSTS,
     BLOG_UPDATE_RUN_POSTS,
     SiteContentGeneratorService,
+    WEBSITE_FIRST_RUN_PAGES,
+    WEBSITE_UPDATE_RUN_PAGES,
 } from './site-content-generator.service';
-import { blogPostBodySchema, blogPostPlanSchema, siteCopySchema } from './site-content.schemas';
+import { entryBodySchema, entryPlanSchema, siteCopySchema } from './site-content.schemas';
 import { SITE_CONTENT_OUTPUT_KEY, type SiteContent } from './site-content.types';
 
 const work: WorkReference = {
@@ -41,10 +43,10 @@ const TITLES = [
 function aiDouble(options: { failBodyFor?: string[]; planTitles?: string[] } = {}) {
     const askJson = jest.fn(async (prompt: string, schema: unknown) => {
         if (schema === siteCopySchema) return { result: blogSiteCopy() };
-        if (schema === blogPostPlanSchema)
+        if (schema === entryPlanSchema)
             return { result: blogPostPlan(options.planTitles ?? TITLES) };
-        if (schema === blogPostBodySchema) {
-            const title = /Post title: (.+)/.exec(prompt)?.[1] ?? '';
+        if (schema === entryBodySchema) {
+            const title = /(?:Post|Page) title: (.+)/.exec(prompt)?.[1] ?? '';
             if (options.failBodyFor?.includes(title)) throw new Error('provider timeout');
             return { result: { markdown: `Opening about ${title}.\n\n## Part one\n\nText.` } };
         }
@@ -132,7 +134,7 @@ describe('SiteContentGeneratorService (blog)', () => {
         expect(result.outputs.extra).toBeUndefined();
         expect(ai.askJson.mock.calls.map((call) => call[1])).not.toContain(siteCopySchema);
         const planPrompt = ai.askJson.mock.calls.find(
-            (call) => call[1] === blogPostPlanSchema,
+            (call) => call[1] === entryPlanSchema,
         )![0] as string;
         expect(planPrompt).toContain('- Soil basics');
         // The planned duplicate of an existing post is dropped.
@@ -291,5 +293,65 @@ describe('SiteContentGeneratorService (landing page)', () => {
                 signal: controller.signal,
             }),
         ).rejects.toThrow();
+    });
+});
+
+describe('SiteContentGeneratorService (website)', () => {
+    it('writes the home-page copy and the first pages, published under /pages', async () => {
+        const ai = aiDouble();
+        const result = await new SiteContentGeneratorService(ai).generate(
+            'website',
+            work,
+            { ...request, prompt: 'A physiotherapy practice in Lisbon' },
+            empty,
+        );
+
+        expect(result.success).toBe(true);
+        expect(result.outputs.items).toHaveLength(WEBSITE_FIRST_RUN_PAGES);
+        expect(result.outputs.items[0]).toMatchObject({
+            slug: 'soil-basics',
+            source_url: '/pages/soil-basics',
+            markdown: expect.stringContaining('## Part one'),
+        });
+        const site = result.outputs.extra?.[SITE_CONTENT_OUTPUT_KEY] as SiteContent;
+        expect(site).toMatchObject({ kind: 'website', name: 'Rooted' });
+        expect(site.nav.map((l) => l.href)).toEqual([
+            '/#features',
+            '/pricing',
+            '/about',
+            '/contact',
+        ]);
+        const prompts = ai.askJson.mock.calls.map((call) => call[0] as string);
+        expect(prompts[0]).toContain('business website');
+        expect(prompts[1]).toContain(`Plan ${WEBSITE_FIRST_RUN_PAGES} new pages`);
+        expect(prompts[2]).toMatch(/^You are writing one page of a business website\./);
+        expect(ai.askJson).toHaveBeenCalledTimes(2 + WEBSITE_FIRST_RUN_PAGES);
+    });
+
+    it('adds pages on an update run, names a failed page, and keeps the stored copy', async () => {
+        const existing: ExistingItems = {
+            ...empty,
+            items: [
+                {
+                    name: 'Soil basics',
+                    slug: 'soil-basics',
+                    description: '',
+                    source_url: '/pages/soil-basics',
+                    category: 'services',
+                    tags: [],
+                },
+            ],
+        };
+        const result = await new SiteContentGeneratorService(
+            aiDouble({ failBodyFor: ['Watering'] }),
+        ).generate('website', work, request, existing);
+
+        expect(result.success).toBe(true);
+        expect(result.outputs.extra).toBeUndefined();
+        expect(result.outputs.items.map((i) => i.slug)).toEqual(['herb-walls']);
+        expect(WEBSITE_UPDATE_RUN_PAGES).toBe(2);
+        expect(result.warnings).toEqual([
+            expect.stringContaining('Page "Watering" was not written'),
+        ]);
     });
 });

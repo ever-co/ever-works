@@ -1,4 +1,4 @@
-import type { BlogPostPlan, SiteCopy } from '../site-content.schemas';
+import type { EntryPlan, SiteCopy } from '../site-content.schemas';
 
 /** What a model might answer for a blog's site copy, with the usual imperfections. */
 export function blogSiteCopy(overrides: Partial<SiteCopy> = {}): SiteCopy {
@@ -75,9 +75,9 @@ export function blogSiteCopy(overrides: Partial<SiteCopy> = {}): SiteCopy {
     };
 }
 
-export function blogPostPlan(titles: string[]): BlogPostPlan {
+export function blogPostPlan(titles: string[]): EntryPlan {
     return {
-        posts: titles.map((title, index) => ({
+        entries: titles.map((title, index) => ({
             title,
             description: `About ${title}.`,
             category: index % 2 === 0 ? 'Containers' : 'Herbs',

@@ -1,12 +1,12 @@
 import { blogPostPlan, blogSiteCopy } from './__tests__/fixtures';
 import {
     buildBlogSiteContent,
-    buildPostItem,
+    buildEntryItem,
     buildSiteContent,
     entrySlug,
     clip,
-    selectPlannedPosts,
-    taxonomyForPosts,
+    selectPlannedEntries,
+    taxonomyForEntries,
 } from './site-content.normalize';
 import { SITE_CONTENT_VERSION, SITE_FEATURE_ICONS } from './site-content.types';
 
@@ -147,13 +147,42 @@ describe('site content normalization', () => {
         });
     });
 
+    describe('buildSiteContent for a website', () => {
+        const site = buildSiteContent('website', blogSiteCopy({ name: 'Mend' }), 'Fallback', 2026);
+
+        it('links to services, pricing, about and contact only', () => {
+            expect(site).toMatchObject({ kind: 'website', name: 'Mend' });
+            const links = [
+                ...site.nav,
+                site.cta,
+                site.hero.primary,
+                site.hero.secondary!,
+                site.finalCta.primary,
+                ...site.pricing.plans.map((p) => p.cta),
+                ...site.footer.columns.flatMap((c) => c.links),
+            ];
+            for (const link of links) {
+                expect(WEB_TEMPLATE_ROUTES.has(link.href)).toBe(true);
+                expect(link.href).not.toBe('/blog');
+            }
+            expect(site.pricing.plans.every((p) => p.cta.href === '/contact')).toBe(true);
+        });
+    });
+
+    it('publishes a website page under /pages', () => {
+        const [page] = selectPlannedEntries(blogPostPlan(['Sports injuries']), new Set(), 1);
+        expect(buildEntryItem(page, 'Body.', 0, '/pages').source_url).toBe(
+            '/pages/sports-injuries',
+        );
+    });
+
     it('clips at a word boundary', () => {
         expect(clip('one two three four', 10)).toBe('one two…');
         expect(clip('  short  ', 10)).toBe('short');
         expect(clip(undefined, 10)).toBe('');
     });
 
-    describe('selectPlannedPosts', () => {
+    describe('selectPlannedEntries', () => {
         it('drops posts that repeat an existing or another planned slug, and caps the count', () => {
             const plan = blogPostPlan([
                 'Soil basics',
@@ -163,16 +192,16 @@ describe('site content normalization', () => {
                 'Fourth',
                 'Fifth',
             ]);
-            const picked = selectPlannedPosts(plan, new Set(['old-post']), 3);
+            const picked = selectPlannedEntries(plan, new Set(['old-post']), 3);
             expect(picked.map((p) => p.title)).toEqual(['Soil basics', 'Herb walls', 'Fourth']);
         });
     });
 
-    describe('buildPostItem', () => {
-        const [post] = selectPlannedPosts(blogPostPlan(['Soil Basics for Pots']), new Set(), 1);
+    describe('buildEntryItem', () => {
+        const [post] = selectPlannedEntries(blogPostPlan(['Soil Basics for Pots']), new Set(), 1);
 
         it('stores category and tags as slug ids, like the item pipeline', () => {
-            const item = buildPostItem(post, 'Body text.', 4);
+            const item = buildEntryItem(post, 'Body text.', 4);
             expect(item).toMatchObject({
                 name: 'Soil Basics for Pots',
                 slug: 'soil-basics-for-pots',
@@ -185,18 +214,18 @@ describe('site content normalization', () => {
         });
 
         it('removes a leading H1 that repeats the title', () => {
-            expect(buildPostItem(post, '# Soil basics for pots\n\nBody.', 0).markdown).toBe(
+            expect(buildEntryItem(post, '# Soil basics for pots\n\nBody.', 0).markdown).toBe(
                 'Body.',
             );
-            expect(buildPostItem(post, '# Another heading\n\nBody.', 0).markdown).toBe(
+            expect(buildEntryItem(post, '# Another heading\n\nBody.', 0).markdown).toBe(
                 '# Another heading\n\nBody.',
             );
         });
     });
 
     it('builds categories and tags with ids and display names', () => {
-        const posts = selectPlannedPosts(blogPostPlan(['A', 'B', 'C']), new Set(), 3);
-        expect(taxonomyForPosts(posts)).toEqual({
+        const posts = selectPlannedEntries(blogPostPlan(['A', 'B', 'C']), new Set(), 3);
+        expect(taxonomyForEntries(posts)).toEqual({
             categories: [
                 { id: 'containers', name: 'Containers' },
                 { id: 'herbs', name: 'Herbs' },

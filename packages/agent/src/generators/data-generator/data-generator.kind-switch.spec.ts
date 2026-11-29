@@ -292,6 +292,22 @@ describe('DataGeneratorService kind switch', () => {
         expect(gitFacade.push).toHaveBeenCalled();
     });
 
+    it('generates a website with the site-content generator: pages as items, copy as site.yml', async () => {
+        const result = await service.initialize(workOf('website'), user, recreate);
+
+        expect(result).toMatchObject({
+            success: true,
+            siteContentWritten: true,
+            stats: { newItemsCount: 1 },
+        });
+        expect(siteContentGenerator.generate.mock.calls[0][0]).toBe('website');
+        expect(pipelineOrchestrator.execute).not.toHaveBeenCalled();
+        expect(dataRepo.writeSiteContent).toHaveBeenCalledWith(siteContent);
+        expect(dataRepo.writeItem).toHaveBeenCalledWith(
+            expect.objectContaining({ slug: 'soil-basics' }),
+        );
+    });
+
     it('still stops early on a directory run with no items, and does not claim site content', async () => {
         pipelineOrchestrator.execute.mockResolvedValue({
             ...resultWith(),

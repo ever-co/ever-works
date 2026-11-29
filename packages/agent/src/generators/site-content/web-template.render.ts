@@ -11,6 +11,13 @@ import type { SiteContent } from './site-content.types';
 export const WEB_TEMPLATE_SITE_CONFIG_PATH = 'apps/web/lib/site.config.ts';
 /** The template's post folder (`apps/web/lib/blog.ts` `BLOG_DIR`). */
 export const WEB_TEMPLATE_BLOG_DIR = 'apps/web/content/blog';
+/**
+ * Where a website's pages go. The template has no page route yet (it ships
+ * fixed About / Pricing / Contact pages), so this folder is the contract for
+ * one: Markdown with `title` / `description` front matter, one file per page,
+ * published at `/pages/<slug>` (the items' `source_url`).
+ */
+export const WEB_TEMPLATE_PAGES_DIR = 'apps/web/content/pages';
 /** Build-time fallback when the deploy sets no `SITE_URL`. */
 export const WEB_TEMPLATE_FALLBACK_URL = 'https://example.com';
 
@@ -108,6 +115,17 @@ export function renderPostFile(post: RenderablePost): string {
         `author: ${JSON.stringify(post.author)}`,
     ].join('\n');
     return `---\n${frontMatter}\n---\n\n${post.markdown.trim()}\n`;
+}
+
+/** A page file for {@link WEB_TEMPLATE_PAGES_DIR}: like a post, without date and byline. */
+export function renderPageFile(
+    page: Pick<RenderablePost, 'title' | 'description' | 'markdown'>,
+): string {
+    const frontMatter = [
+        `title: ${JSON.stringify(page.title)}`,
+        `description: ${JSON.stringify(page.description)}`,
+    ].join('\n');
+    return `---\n${frontMatter}\n---\n\n${page.markdown.trim()}\n`;
 }
 
 /** `YYYY-MM-DD` from a stored `updated_at` (`yyyy-MM-dd HH:mm`), else from `fallback`. */
