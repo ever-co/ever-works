@@ -20,8 +20,14 @@ describe('store catalog brief', () => {
     it("puts the product brief first, then the member's prompt", () => {
         const out = withStoreCatalogBrief(request);
         expect(out.prompt).toBe(`${STORE_CATALOG_BRIEF}\n\nHandmade stoneware mugs and bowls`);
+        // The brief also rides `itemBrief`, so a pipeline that rewrites the prompt keeps it.
+        expect(out.itemBrief).toBe(STORE_CATALOG_BRIEF);
         // Everything else reaches the pipeline untouched, and the input is not mutated.
-        expect({ ...out, prompt: request.prompt }).toEqual(request);
+        expect({ ...out, prompt: request.prompt, itemBrief: undefined }).toEqual({
+            ...request,
+            itemBrief: undefined,
+        });
+        expect(request).not.toHaveProperty('itemBrief');
         expect(request.prompt).toBe('  Handmade stoneware mugs and bowls  ');
     });
 

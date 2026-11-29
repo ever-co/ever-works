@@ -421,6 +421,7 @@ describe('DataGeneratorService kind switch', () => {
         expect(pipelineRequest).toMatchObject({
             name: 'Kiln & Co',
             config: { generate_category_icons: false },
+            itemBrief: STORE_CATALOG_BRIEF,
         });
         // The data repository's default labels say "Products"; the stored request keeps the
         // member's own prompt.

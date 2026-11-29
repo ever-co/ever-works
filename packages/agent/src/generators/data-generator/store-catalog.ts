@@ -7,13 +7,15 @@ import type { IDataConfig } from './data-repository';
  * directory template, so its products are ordinary items: name,
  * description, category, tags, source URL and a Markdown body.
  *
- * What makes them products is the brief: the pipeline plugins take no
- * item-type setting, but every step reads the request's prompt, so the
- * prompt handed to the pipeline starts with {@link STORE_CATALOG_BRIEF},
- * followed by the member's prompt. First, because some steps read only the
- * start of a long prompt (item generation keeps 2000 characters). The
- * stored request data (`last_request_data`, `initial_prompt`) keeps the
- * member's own prompt.
+ * What makes them products is the brief. Every step reads the request's
+ * prompt, so the prompt handed to the pipeline starts with
+ * {@link STORE_CATALOG_BRIEF}, followed by the member's prompt. First,
+ * because some steps read only the start of a long prompt (item generation
+ * keeps 2000 characters). The same text rides `request.itemBrief`, so a
+ * pipeline that rewrites the prompt (the standard pipeline's prompt
+ * processing drops "categorization instructions") keeps it word for word
+ * and only rewrites the member's part. The stored request data
+ * (`last_request_data`, `initial_prompt`) keeps the member's own prompt.
  *
  * Prices: the pipeline plugins return no price field, so the brief asks for
  * the price as text at the end of the description, and
@@ -30,12 +32,16 @@ export const STORE_CATALOG_BRIEF =
     'or "Price on request" when none is stated; never invent a price. Categories are kinds of product; tags are ' +
     'material, style or use.';
 
-/** The pipeline request of a store: {@link STORE_CATALOG_BRIEF}, then the member's prompt. */
+/**
+ * The pipeline request of a store: {@link STORE_CATALOG_BRIEF}, then the
+ * member's prompt, with the brief also as the request's `itemBrief`.
+ */
 export function withStoreCatalogBrief(request: GenerationRequest): GenerationRequest {
     const prompt = request.prompt?.trim();
     return {
         ...request,
         prompt: prompt ? `${STORE_CATALOG_BRIEF}\n\n${prompt}` : STORE_CATALOG_BRIEF,
+        itemBrief: STORE_CATALOG_BRIEF,
     };
 }
 

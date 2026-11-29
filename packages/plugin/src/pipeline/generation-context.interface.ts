@@ -45,6 +45,19 @@ export interface GenerationRequest {
 	/** Generation method (create-update or recreate) */
 	readonly generationMethod?: 'create-update' | 'recreate' | string;
 
+	/**
+	 * What every generated item is, set by the platform for a Work kind whose
+	 * items are not plain directory entries (a store's product brief: "every item
+	 * is one product…, end each description with its price…").
+	 *
+	 * The platform also puts it at the start of `prompt`, so a pipeline that does
+	 * not know this field still reads it. A pipeline that rewrites `prompt` must
+	 * keep it: rewrite only what follows it and put it back in front, so the
+	 * brief is never paraphrased or dropped with the "instructions" a rewrite
+	 * removes.
+	 */
+	readonly itemBrief?: string;
+
 	// ============================================================================
 	// Plugin Configuration (Dynamic)
 	// ============================================================================
