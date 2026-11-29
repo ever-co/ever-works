@@ -9,7 +9,7 @@ import type { User } from '../../entities/user.entity';
 import type { WebsiteTemplateResolverService } from '../website-generator/website-template-resolver.service';
 import { getWebsiteTemplateConfig } from '../website-generator/config/website-template.config';
 import { blogSiteCopy } from './__tests__/fixtures';
-import { buildBlogSiteContent } from './site-content.normalize';
+import { buildBlogSiteContent, buildSiteContent } from './site-content.normalize';
 import {
     SiteContentWebsiteRendererService,
     isWebTemplate,
@@ -155,6 +155,53 @@ describe('SiteContentWebsiteRendererService', () => {
             { name: 'Bot', email: 'bot@example.com' },
         );
         expect(gitFacade.push).toHaveBeenCalledWith({ dir: websiteDir }, expect.any(Object));
+    });
+
+    it('does not publish, or even parse, items a landing page kept from before', async () => {
+        await writeFile(
+            path.join(dataDir, 'site.yml'),
+            yaml.stringify(
+                buildSiteContent('landing-page', blogSiteCopy({ name: 'Acre' }), 'Acre', 2026),
+            ),
+        );
+        // A leftover directory item that no longer parses.
+        await writeFile(
+            path.join(dataDir, 'data', 'soil-basics', 'soil-basics.yml'),
+            'name: [unclosed\n',
+        );
+
+        await expect(renderer().render(workOf('landing-page'), user)).resolves.toMatchObject({
+            rendered: true,
+        });
+        expect(await readdir(path.join(websiteDir, WEB_TEMPLATE_BLOG_DIR))).toEqual(['notes.txt']);
+    });
+
+    it('renders a landing page: its copy, and none of the template sample posts', async () => {
+        await writeFile(
+            path.join(dataDir, 'site.yml'),
+            yaml.stringify(
+                buildSiteContent('landing-page', blogSiteCopy({ name: 'Acre' }), 'Acre', 2026),
+            ),
+        );
+        await rm(path.join(dataDir, 'data'), { recursive: true });
+
+        const result = await renderer().render(workOf('landing-page'), user);
+
+        expect(result).toMatchObject({ rendered: true });
+        const siteConfig = await readFile(
+            path.join(websiteDir, WEB_TEMPLATE_SITE_CONFIG_PATH),
+            'utf-8',
+        );
+        expect(siteConfig).toContain('"name": "Acre"');
+        expect(siteConfig).toContain('"href": "/#how-it-works"');
+        expect(siteConfig).not.toContain('Acme');
+        expect(await readdir(path.join(websiteDir, WEB_TEMPLATE_BLOG_DIR))).toEqual(['notes.txt']);
+        expect(gitFacade.commit).toHaveBeenCalledWith(
+            'github',
+            websiteDir,
+            'content: render the generated landing-page from the data repository',
+            expect.any(Object),
+        );
     });
 
     it('fails, before cloning the website, when a post no longer parses', async () => {

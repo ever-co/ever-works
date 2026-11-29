@@ -3,7 +3,7 @@
  * placeholders) so `askJson`'s template substitution leaves them untouched.
  */
 
-export interface BlogPromptContext {
+export interface SitePromptContext {
     /** The member's prompt for the Work. */
     prompt: string;
     /** The Work's name, when it has one. */
@@ -18,10 +18,10 @@ const SHARED_RULES = [
     'Do not use emojis.',
 ];
 
-function brief(context: BlogPromptContext): string {
+function brief(context: SitePromptContext): string {
     const lines = [`Brief: ${context.prompt.trim()}`];
     if (context.workName?.trim())
-        lines.push(`Blog name chosen by the owner: ${context.workName.trim()}`);
+        lines.push(`Name chosen by the owner: ${context.workName.trim()}`);
     if (context.workDescription?.trim()) {
         lines.push(`Owner's description: ${context.workDescription.trim()}`);
     }
@@ -29,7 +29,7 @@ function brief(context: BlogPromptContext): string {
 }
 
 export function buildBlogSiteCopyPrompt(
-    context: BlogPromptContext,
+    context: SitePromptContext,
     featureIcons: readonly string[],
 ): string {
     return [
@@ -39,7 +39,7 @@ export function buildBlogSiteCopyPrompt(
         'Return JSON with:',
         '- name: the blog name (keep the owner\'s name when one is given), tagline, description (one or two sentences), author (the byline for posts, e.g. "The <name> team").',
         '- hero: optional short badge, title and highlight (the title is followed by the highlighted words), subtitle.',
-        `- topics: what readers will find here. eyebrow, title, subtitle and 3 to 6 items, each with icon (one of: ${featureIcons.join(', ')}), title, description.`,
+        `- features: the topics readers will find here. eyebrow, title, subtitle and 3 to 6 items, each with icon (one of: ${featureIcons.join(', ')}), title, description.`,
         '- steps: how to get the most out of the blog (start here, follow, join in). eyebrow, title, subtitle and 3 items.',
         '- testimonials: 3 short statements of what a typical reader gets. author is a reader description such as "Weekend gardener", never a made-up full name; role is "Reader".',
         '- plans: ways to follow the blog (for example free reading and a newsletter). eyebrow, title, subtitle and 1 to 3 items with name, price ("Free" unless the brief states a price), optional period, description, features, optional highlighted.',
@@ -50,8 +50,30 @@ export function buildBlogSiteCopyPrompt(
     ].join('\n');
 }
 
+export function buildLandingSiteCopyPrompt(
+    context: SitePromptContext,
+    featureIcons: readonly string[],
+): string {
+    return [
+        'You are the copywriter of a one-page landing site. Write all of its copy.',
+        brief(context),
+        '',
+        'Return JSON with:',
+        "- name: the product or company name (keep the owner's name when one is given), tagline, description (one or two sentences).",
+        '- hero: optional short badge, title and highlight (the title is followed by the highlighted words), subtitle that states the main benefit.',
+        `- features: the main benefits. eyebrow, title, subtitle and 3 to 6 items, each with icon (one of: ${featureIcons.join(', ')}), title, description.`,
+        '- steps: how it works, in 3 steps. eyebrow, title, subtitle and 3 items.',
+        '- testimonials: 3 short statements of the value a typical customer gets. author is a customer role such as "Operations lead", never a made-up full name or company; role is the kind of customer, such as "Small agency".',
+        '- plans: 1 to 3 plans with name, price, optional period, description, features, optional highlighted. Use the prices the brief states; without them, use "Free" for an entry plan and "Contact us" for the others.',
+        '- faq: title and 3 to 6 questions a visitor would ask before signing up, with answers.',
+        '- finalCta: title and subtitle for the closing call to action.',
+        '',
+        ...SHARED_RULES,
+    ].join('\n');
+}
+
 export function buildBlogPostPlanPrompt(
-    context: BlogPromptContext,
+    context: SitePromptContext,
     count: number,
     existingTitles: readonly string[],
 ): string {
@@ -71,7 +93,7 @@ export function buildBlogPostPlanPrompt(
 }
 
 export function buildBlogPostBodyPrompt(
-    context: BlogPromptContext,
+    context: SitePromptContext,
     post: { title: string; description: string; category: string; tags: readonly string[] },
 ): string {
     return [

@@ -81,3 +81,34 @@ describe('TriggerGenerationOrchestrator: a generation the AI provider refuses', 
         expect(websiteGenerator.initialize).not.toHaveBeenCalled();
     });
 });
+
+describe('TriggerGenerationOrchestrator: the website step', () => {
+    const ok = (overrides: Record<string, unknown>) => ({
+        success: true,
+        prUpdate: null,
+        stats: { newItemsCount: 0, updatedItemsCount: 0, totalItemsCount: 0 },
+        hasExistingItems: false,
+        warnings: [],
+        ...overrides,
+    });
+
+    it('generates the website of a landing page, which writes site copy and no items', async () => {
+        const { orchestrator, markdownGenerator, websiteGenerator } = build(
+            ok({ siteContentWritten: true }),
+        );
+
+        await orchestrator.run({ work, user, dto: {} as never, historyId: 'history-1' });
+
+        expect(websiteGenerator.initialize).toHaveBeenCalledTimes(1);
+        // No items: the {provider} repository README has nothing to list.
+        expect(markdownGenerator.initialize).not.toHaveBeenCalled();
+    });
+
+    it('still skips the website when a run wrote neither items nor site copy', async () => {
+        const { orchestrator, websiteGenerator } = build(ok({}));
+
+        await orchestrator.run({ work, user, dto: {} as never, historyId: 'history-1' });
+
+        expect(websiteGenerator.initialize).not.toHaveBeenCalled();
+    });
+});

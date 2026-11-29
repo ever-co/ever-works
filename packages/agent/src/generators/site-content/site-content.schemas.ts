@@ -18,19 +18,22 @@ const section = <T extends z.ZodTypeAny>(item: T) =>
         items: z.array(item).min(1),
     });
 
-/** The copy of a blog's site: identity, home sections and the post byline. */
-export const blogSiteCopySchema = z.object({
+/**
+ * The copy of a content-kind site: identity and the home-page sections of
+ * the `web` template. `author` is the post byline (blogs only).
+ */
+export const siteCopySchema = z.object({
     name: text(),
     tagline: text(),
     description: text(),
-    author: text(),
+    author: z.string().trim().optional(),
     hero: z.object({
         badge: z.string().trim().optional(),
         title: text(),
         highlight: text(),
         subtitle: text(),
     }),
-    topics: section(
+    features: section(
         z.object({ icon: z.string().trim().optional(), title: text(), description: text() }),
     ),
     steps: section(z.object({ title: text(), description: text() })),
@@ -56,7 +59,7 @@ export const blogSiteCopySchema = z.object({
     finalCta: z.object({ title: text(), subtitle: text() }),
 });
 
-export type BlogSiteCopy = z.infer<typeof blogSiteCopySchema>;
+export type SiteCopy = z.infer<typeof siteCopySchema>;
 
 /** The editorial plan: which posts to write. */
 export const blogPostPlanSchema = z.object({

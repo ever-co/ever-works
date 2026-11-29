@@ -2,7 +2,11 @@ import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/commo
 import { GitFacadeService } from '../../facades/git.facade';
 import { Work } from '../../entities/work.entity';
 import { User } from '../../entities/user.entity';
-import { DataRepository, RuntimeYamlCompatibilityError } from './data-repository';
+import {
+    DataRepository,
+    RuntimeYamlCompatibilityError,
+    SITE_CONTENT_FILE,
+} from './data-repository';
 import type { IDataConfig, PRUpdate } from './data-repository';
 import { slugifyText } from '../../utils/text.utils';
 import type { Identifiable, ItemData, Category, Collection, Tag } from '@ever-works/contracts';
@@ -162,6 +166,12 @@ export type InitializeResult =
           stats: GenerationStats;
           hasExistingItems: boolean;
           warnings?: string[];
+          /**
+           * A content kind's site copy was written (`site.yml`). A landing page
+           * has no items, so this — not an item count — is what tells the
+           * orchestrators its website needs generating.
+           */
+          siteContentWritten?: boolean;
       }
     | {
           success: false;
@@ -290,7 +300,12 @@ export class DataGeneratorService {
 
         throwIfCancelled();
 
-        const existed = existingData.existingItems.length > 0;
+        // A landing page has no items: its stored copy (`site.yml`, read only for
+        // a content kind) is what makes a run an update — so update-with-PR and the
+        // README/LICENSE/template preservation apply to it as to an items run.
+        const existed =
+            existingData.existingItems.length > 0 ||
+            (existingData as { hasSiteContent?: boolean }).hasSiteContent === true;
 
         const logCollector = options?.logCollector;
 
@@ -347,8 +362,12 @@ export class DataGeneratorService {
 
         throwIfCancelled();
 
-        // If no items were generated, we don't need to do anything else
-        if (pipelineResult.outputs.items.length === 0) {
+        // A content kind's site copy (landing page, blog, …) — never present for a directory.
+        const siteContent = this.extractSiteContent(work, pipelineResult);
+
+        // If no items were generated, we don't need to do anything else — unless
+        // the run wrote site copy (a landing page has no items at all).
+        if (pipelineResult.outputs.items.length === 0 && !siteContent) {
             const generatedReferences = this.extractPipelineReferences(pipelineResult);
             if (generatedReferences.length > 0) {
                 await this.persistReferencesToExistingDataRepository(
@@ -552,10 +571,8 @@ export class DataGeneratorService {
                 );
             }
 
-            // A content kind's site copy (blog, …) — never present for a directory.
-            const siteContent = this.extractSiteContent(work, pipelineResult);
             if (siteContent) {
-                promises.push(data.writeSiteContent(siteContent));
+                promises.push(data.writeSiteContent(this.redactSiteContent(work, siteContent)));
             }
 
             const { title: prTitle, body: prBody } = this.getPRDetails(work);
@@ -826,13 +843,17 @@ export class DataGeneratorService {
                 );
             }
 
-            return {
+            const result: InitializeResult = {
                 success: true,
                 prUpdate,
                 stats,
                 hasExistingItems: existed,
                 warnings,
             };
+            if (siteContent) {
+                result.siteContentWritten = true;
+            }
+            return result;
         } catch (err) {
             this.logger.error('Failed to initialize data repository', err);
             return {
@@ -1646,7 +1667,17 @@ export class DataGeneratorService {
             // A content kind writes its copy on an update run when `site.yml`
             // is missing (or no longer parses). Never read for a directory.
             const hasSiteContent = isSiteContentProfile(resolveGenerationProfile(work.kind))
-                ? (await data.getSiteContent().catch(() => null)) !== null
+                ? await data.getSiteContent().then(
+                      (site) => site !== null,
+                      (error: unknown) => {
+                          // Treated as missing so this run writes a fresh copy over it.
+                          this.logger.warn(
+                              `${SITE_CONTENT_FILE} of "${work.slug}" cannot be read, so this run ` +
+                                  `rewrites it: ${error instanceof Error ? error.message : String(error)}`,
+                          );
+                          return false;
+                      },
+                  )
                 : undefined;
 
             return {
@@ -1716,6 +1747,34 @@ export class DataGeneratorService {
         }
         const value = result.outputs.extra?.[SITE_CONTENT_OUTPUT_KEY];
         return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+    }
+
+    /**
+     * The site copy with live-looking credentials redacted from every string,
+     * as item markdown is before it is committed: the copy is model output
+     * written from the member's brief and is published on the website.
+     */
+    private redactSiteContent(work: Work, content: object): object {
+        let redactions = 0;
+        const walk = (value: unknown): unknown => {
+            if (typeof value === 'string') {
+                const result = redactSecrets(value);
+                redactions += result.redactions;
+                return result.cleaned;
+            }
+            if (Array.isArray(value)) return value.map(walk);
+            if (value && typeof value === 'object') {
+                return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, walk(v)]));
+            }
+            return value;
+        };
+        const cleaned = walk(content) as object;
+        if (redactions > 0) {
+            this.logger.warn(
+                `Redacted ${redactions} secret-like value(s) from the site copy of "${work.slug}" before commit.`,
+            );
+        }
+        return cleaned;
     }
 
     private extractPipelineReferences(result: PipelineResult): ReferenceEntry[] {

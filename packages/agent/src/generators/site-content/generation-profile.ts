@@ -12,17 +12,20 @@ import { normalizeWorkKind } from '@ever-works/contracts';
  *   - `blog` — a blog: the site's copy plus written posts. Posts are stored as
  *     the Work's items (the capability registry already calls a blog's items
  *     "posts"), so the Posts tab, counts and update PRs work unchanged.
+ *   - `landing-page` — a one-page site: every home-page section's copy, and
+ *     no items (`landing` is the same kind).
  *
  * Each content profile is added here only together with its generator, so a
  * kind is never switched to a profile that cannot run.
  */
-export type GenerationProfile = 'directory' | 'blog';
+export type GenerationProfile = 'directory' | 'blog' | 'landing-page';
 
 /** The profiles that do not run the item pipeline. */
 export type SiteContentProfile = Exclude<GenerationProfile, 'directory'>;
 
 const KIND_GENERATION_PROFILE: Readonly<Partial<Record<string, SiteContentProfile>>> = {
     blog: 'blog',
+    'landing-page': 'landing-page',
 };
 
 /**

@@ -7,7 +7,7 @@ import {
     BLOG_UPDATE_RUN_POSTS,
     SiteContentGeneratorService,
 } from './site-content-generator.service';
-import { blogPostBodySchema, blogPostPlanSchema, blogSiteCopySchema } from './site-content.schemas';
+import { blogPostBodySchema, blogPostPlanSchema, siteCopySchema } from './site-content.schemas';
 import { SITE_CONTENT_OUTPUT_KEY, type SiteContent } from './site-content.types';
 
 const work: WorkReference = {
@@ -40,7 +40,7 @@ const TITLES = [
  */
 function aiDouble(options: { failBodyFor?: string[]; planTitles?: string[] } = {}) {
     const askJson = jest.fn(async (prompt: string, schema: unknown) => {
-        if (schema === blogSiteCopySchema) return { result: blogSiteCopy() };
+        if (schema === siteCopySchema) return { result: blogSiteCopy() };
         if (schema === blogPostPlanSchema)
             return { result: blogPostPlan(options.planTitles ?? TITLES) };
         if (schema === blogPostBodySchema) {
@@ -130,7 +130,7 @@ describe('SiteContentGeneratorService (blog)', () => {
 
         expect(result.success).toBe(true);
         expect(result.outputs.extra).toBeUndefined();
-        expect(ai.askJson.mock.calls.map((call) => call[1])).not.toContain(blogSiteCopySchema);
+        expect(ai.askJson.mock.calls.map((call) => call[1])).not.toContain(siteCopySchema);
         const planPrompt = ai.askJson.mock.calls.find(
             (call) => call[1] === blogPostPlanSchema,
         )![0] as string;
@@ -210,6 +210,58 @@ describe('SiteContentGeneratorService (blog)', () => {
         ).generate('blog', work, request, empty);
         expect(result.success).toBe(false);
         expect(String(result.error)).toContain('Post "Only one" was not written');
+    });
+});
+
+describe('SiteContentGeneratorService (landing page)', () => {
+    it('writes every section of the landing page in one call, with no items', async () => {
+        const ai = aiDouble();
+        const onLogEntry = jest.fn();
+        const result = await new SiteContentGeneratorService(ai).generate(
+            'landing-page',
+            work,
+            { ...request, prompt: 'A scheduling tool for small clinics' },
+            empty,
+            { onLogEntry },
+        );
+
+        expect(result.success).toBe(true);
+        expect(result.outputs.items).toEqual([]);
+        expect(ai.askJson).toHaveBeenCalledTimes(1);
+        expect(ai.askJson.mock.calls[0][1]).toBe(siteCopySchema);
+        expect(ai.askJson.mock.calls[0][0]).toContain('A scheduling tool for small clinics');
+        expect(ai.askJson.mock.calls[0][2]).toEqual({ routing: { complexity: 'complex' } });
+        const site = result.outputs.extra?.[SITE_CONTENT_OUTPUT_KEY] as SiteContent;
+        expect(site).toMatchObject({ kind: 'landing-page', name: 'Rooted' });
+        expect(onLogEntry).toHaveBeenCalledWith(
+            expect.objectContaining({ event: 'step_completed', stepName: 'Landing page copy' }),
+        );
+    });
+
+    it('rewrites the copy on an update run too (a landing page has nothing else)', async () => {
+        const ai = aiDouble();
+        const existing = { ...empty, items: [] };
+        const result = await new SiteContentGeneratorService(ai).generate(
+            'landing-page',
+            work,
+            request,
+            existing,
+        );
+        expect(result.outputs.extra?.[SITE_CONTENT_OUTPUT_KEY]).toBeDefined();
+    });
+
+    it('fails the run with the model error', async () => {
+        const ai = {
+            askJson: jest.fn().mockRejectedValue(new Error('Insufficient credits')),
+        } as unknown as AiFacadeService;
+        const result = await new SiteContentGeneratorService(ai).generate(
+            'landing-page',
+            work,
+            request,
+            empty,
+        );
+        expect(result).toMatchObject({ success: false, failedStep: 'site-copy' });
+        expect((result.error as Error).message).toBe('Insufficient credits');
     });
 
     it('fails the run with the model error when the site copy cannot be written', async () => {

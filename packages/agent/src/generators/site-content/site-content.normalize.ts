@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { Category, ItemData, Tag } from '@ever-works/contracts';
 import { slugifyText } from '../../utils/text.utils';
-import type { BlogPostPlan, BlogSiteCopy } from './site-content.schemas';
+import type { BlogPostPlan, SiteCopy } from './site-content.schemas';
+import type { SiteContentProfile } from './generation-profile';
 import {
     SITE_CONTENT_VERSION,
     SITE_FEATURE_ICONS,
@@ -59,30 +60,81 @@ function featureIcon(icon: string | undefined): string {
     return match ?? 'Sparkles';
 }
 
-const BLOG_LINK: SiteLink = { label: 'Blog', href: '/blog' };
-const TOPICS_LINK: SiteLink = { label: 'Topics', href: '/#features' };
 const ABOUT_LINK: SiteLink = { label: 'About', href: '/about' };
 const CONTACT_LINK: SiteLink = { label: 'Contact', href: '/contact' };
+const FEATURES_LINK: SiteLink = { label: 'Features', href: '/#features' };
+const PRICING_LINK: SiteLink = { label: 'Pricing', href: '/pricing' };
+const BLOG_LINK: SiteLink = { label: 'Blog', href: '/blog' };
+const TOPICS_LINK: SiteLink = { label: 'Topics', href: '/#features' };
 const START_READING: SiteLink = { label: 'Start reading', href: '/blog' };
+const GET_STARTED: SiteLink = { label: 'Get started', href: '/contact' };
 
-function blogPlanCta(price: string): SiteLink {
-    return /^\s*free\s*$/i.test(price)
-        ? START_READING
-        : { label: 'Get in touch', href: '/contact' };
+/** The structural part of a content kind's site: where every button and menu goes. */
+interface SiteLayout {
+    nav: SiteLink[];
+    cta: SiteLink;
+    heroPrimary: SiteLink;
+    heroSecondary: SiteLink;
+    finalCta: SiteLink;
+    footer: (name: string) => { title: string; links: SiteLink[] }[];
+    planCta: (price: string) => SiteLink;
+    defaultName: string;
 }
 
+const isFree = (price: string) => /^\s*free\s*$/i.test(price);
+
+const SITE_LAYOUTS: Record<SiteContentProfile, SiteLayout> = {
+    blog: {
+        nav: [BLOG_LINK, TOPICS_LINK, ABOUT_LINK],
+        cta: START_READING,
+        heroPrimary: { label: 'Read the latest posts', href: '/blog' },
+        heroSecondary: { label: 'What we cover', href: '/#features' },
+        finalCta: START_READING,
+        footer: (name) => [
+            { title: 'Read', links: [BLOG_LINK, TOPICS_LINK] },
+            { title: name, links: [ABOUT_LINK, CONTACT_LINK] },
+        ],
+        planCta: (price) =>
+            isFree(price) ? START_READING : { label: 'Get in touch', href: '/contact' },
+        defaultName: 'Blog',
+    },
+    'landing-page': {
+        nav: [
+            FEATURES_LINK,
+            { label: 'How it works', href: '/#how-it-works' },
+            PRICING_LINK,
+            ABOUT_LINK,
+        ],
+        cta: GET_STARTED,
+        heroPrimary: GET_STARTED,
+        heroSecondary: { label: 'See how it works', href: '/#how-it-works' },
+        finalCta: GET_STARTED,
+        footer: (name) => [
+            { title: 'Product', links: [FEATURES_LINK, PRICING_LINK] },
+            { title: name, links: [ABOUT_LINK, CONTACT_LINK] },
+        ],
+        planCta: (price) =>
+            isFree(price) ? GET_STARTED : { label: 'Contact us', href: '/contact' },
+        defaultName: 'Home',
+    },
+};
+
 /**
- * The stored {@link SiteContent} for a blog.
+ * The stored {@link SiteContent} for a content kind: the model's copy,
+ * clipped and de-duplicated, inside the kind's fixed {@link SiteLayout}.
  *
  * @param fallbackName - used when the model returns no usable name (the Work's name).
  * @param year - copyright year, injectable for tests.
  */
-export function buildBlogSiteContent(
-    copy: BlogSiteCopy,
+export function buildSiteContent(
+    kind: SiteContentProfile,
+    copy: SiteCopy,
     fallbackName: string,
     year: number = new Date().getFullYear(),
 ): SiteContent {
-    const name = clip(copy.name, LIMITS.name) || clip(fallbackName, LIMITS.name) || 'Blog';
+    const layout = SITE_LAYOUTS[kind];
+    const name =
+        clip(copy.name, LIMITS.name) || clip(fallbackName, LIMITS.name) || layout.defaultName;
 
     const plans: SitePricingPlan[] = uniqueBy(copy.plans.items, (p) => p.name, 3).map((plan) => {
         const price = clip(plan.price, 24) || 'Free';
@@ -95,7 +147,7 @@ export function buildBlogSiteContent(
                 (f) => f,
                 6,
             ),
-            cta: blogPlanCta(price),
+            cta: layout.planCta(price),
         };
         const period = clip(plan.period, 16);
         if (period) result.period = period;
@@ -107,32 +159,32 @@ export function buildBlogSiteContent(
         title: clip(copy.hero.title, LIMITS.short),
         highlight: clip(copy.hero.highlight, LIMITS.short),
         subtitle: clip(copy.hero.subtitle, LIMITS.paragraph),
-        primary: { label: 'Read the latest posts', href: '/blog' },
-        secondary: { label: 'What we cover', href: '/#features' },
+        primary: layout.heroPrimary,
+        secondary: layout.heroSecondary,
     };
     const badge = clip(copy.hero.badge, 48);
     if (badge) hero.badge = badge;
 
     return {
         version: SITE_CONTENT_VERSION,
-        kind: 'blog',
+        kind,
         name,
         domain: '',
         tagline: clip(copy.tagline, LIMITS.title),
         description: clip(copy.description, LIMITS.paragraph),
         author: clip(copy.author, LIMITS.short) || `The ${name} team`,
-        nav: [BLOG_LINK, TOPICS_LINK, ABOUT_LINK],
-        cta: START_READING,
+        nav: layout.nav,
+        cta: layout.cta,
         hero,
         logos: [],
         features: {
-            eyebrow: clip(copy.topics.eyebrow, 40),
-            title: clip(copy.topics.title, LIMITS.title),
-            subtitle: clip(copy.topics.subtitle, LIMITS.line),
-            items: uniqueBy(copy.topics.items, (t) => t.title, 6).map((topic) => ({
-                icon: featureIcon(topic.icon),
-                title: clip(topic.title, LIMITS.short),
-                description: clip(topic.description, LIMITS.line),
+            eyebrow: clip(copy.features.eyebrow, 40),
+            title: clip(copy.features.title, LIMITS.title),
+            subtitle: clip(copy.features.subtitle, LIMITS.line),
+            items: uniqueBy(copy.features.items, (t) => t.title, 6).map((feature) => ({
+                icon: featureIcon(feature.icon),
+                title: clip(feature.title, LIMITS.short),
+                description: clip(feature.description, LIMITS.line),
             })),
         },
         steps: {
@@ -169,17 +221,23 @@ export function buildBlogSiteContent(
         finalCta: {
             title: clip(copy.finalCta.title, LIMITS.title),
             subtitle: clip(copy.finalCta.subtitle, LIMITS.line),
-            primary: START_READING,
+            primary: layout.finalCta,
         },
         footer: {
-            columns: [
-                { title: 'Read', links: [BLOG_LINK, TOPICS_LINK] },
-                { title: name, links: [ABOUT_LINK, CONTACT_LINK] },
-            ],
+            columns: layout.footer(name),
             social: [],
             legal: `© ${year} ${name}. All rights reserved.`,
         },
     };
+}
+
+/** The stored {@link SiteContent} for a blog. */
+export function buildBlogSiteContent(
+    copy: SiteCopy,
+    fallbackName: string,
+    year: number = new Date().getFullYear(),
+): SiteContent {
+    return buildSiteContent('blog', copy, fallbackName, year);
 }
 
 /**
