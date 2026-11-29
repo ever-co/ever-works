@@ -3,6 +3,7 @@ jest.mock('@src/generators/data-generator/data-generator.service', () => ({
 }));
 jest.mock('@src/generators/data-generator/data-repository', () => ({
     DataRepository: class DataRepository {},
+    SITE_CONTENT_FILE: 'site.yml',
 }));
 jest.mock('@src/generators/markdown-generator/markdown-generator.service', () => ({
     MarkdownGeneratorService: class MarkdownGeneratorService {},
@@ -16,6 +17,8 @@ jest.mock('../source-repo-analyzer.service', () => ({
 
 import { ImportExecutorService } from '../import-executor.service';
 import { DataRepository } from '@src/generators/data-generator/data-repository';
+import { buildSiteContent } from '@src/generators/site-content/site-content.normalize';
+import { blogSiteCopy } from '@src/generators/site-content/__tests__/fixtures';
 
 describe('ImportExecutorService', () => {
     const createService = () => {
@@ -241,6 +244,7 @@ describe('ImportExecutorService', () => {
         ): Promise<{
             result: Awaited<ReturnType<ImportExecutorService['importFromDataRepo']>>;
             dataGenerator: { initializeWithImportedData: jest.Mock };
+            markdownGenerator: { initialize: jest.Mock };
             websiteGenerator: { initialize: jest.Mock };
         }> => {
             (DataRepository as unknown as { create: jest.Mock }).create = jest
@@ -249,6 +253,7 @@ describe('ImportExecutorService', () => {
             const dataGenerator = {
                 initializeWithImportedData: jest.fn().mockResolvedValue({ success: true }),
             };
+            const markdownGenerator = { initialize: jest.fn().mockResolvedValue(undefined) };
             const websiteGenerator = { initialize: jest.fn().mockResolvedValue(undefined) };
             const deps = [
                 {
@@ -258,7 +263,7 @@ describe('ImportExecutorService', () => {
                         .mockResolvedValue('https://github.com/ever-works/kiln-data'),
                 },
                 dataGenerator,
-                { initialize: jest.fn().mockResolvedValue(undefined) },
+                markdownGenerator,
                 websiteGenerator,
                 {},
                 { loadFromRepository: jest.fn() },
@@ -270,7 +275,7 @@ describe('ImportExecutorService', () => {
                 token: 'token',
                 worksConfig: null,
             });
-            return { result, dataGenerator, websiteGenerator };
+            return { result, dataGenerator, markdownGenerator, websiteGenerator };
         };
         const noDataFolder = () =>
             jest.fn().mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }));
@@ -284,16 +289,40 @@ describe('ImportExecutorService', () => {
         });
 
         it('imports a landing page from its site copy alone', async () => {
-            const siteCopy = { version: 1, kind: 'landing-page', name: 'Kiln' };
-            const { result, dataGenerator, websiteGenerator } = await importFrom(
+            const siteCopy = buildSiteContent(
+                'landing-page',
+                blogSiteCopy({ name: 'Kiln' }),
+                'Kiln',
+            );
+            const { result, dataGenerator, markdownGenerator, websiteGenerator } = await importFrom(
                 'landing-page',
                 source({ getSiteContent: jest.fn().mockResolvedValue(siteCopy) }),
             );
 
             expect(result).toMatchObject({ success: true, itemsImported: 0 });
             const [, , importedData] = dataGenerator.initializeWithImportedData.mock.calls[0];
+            // Rebuilt for the Work's kind: a generated copy comes back as it was.
             expect(importedData).toMatchObject({ items: [], siteContent: siteCopy });
+            // No items, so no markdown to render (as after a landing page's generation).
+            expect(markdownGenerator.initialize).not.toHaveBeenCalled();
             expect(websiteGenerator.initialize).toHaveBeenCalledTimes(1);
+        });
+
+        it('refuses a landing page whose only content is a partial site copy', async () => {
+            const { result, dataGenerator } = await importFrom(
+                'landing-page',
+                source({
+                    getSiteContent: jest
+                        .fn()
+                        .mockResolvedValue({ version: 1, kind: 'landing-page', name: 'Kiln' }),
+                }),
+            );
+
+            expect(result).toMatchObject({
+                success: false,
+                error: 'No items found in source repository',
+            });
+            expect(dataGenerator.initializeWithImportedData).not.toHaveBeenCalled();
         });
 
         it.each(['directory', 'awesome-repo', 'store'])(

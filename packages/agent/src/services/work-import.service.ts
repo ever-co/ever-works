@@ -998,7 +998,7 @@ export class WorkImportService {
             // As the import: a content kind also syncs its `site.yml`.
             const { items, siteContent } = await readImportedDataRepositoryContent(
                 sourceData,
-                work.kind,
+                work,
                 this.logger,
             );
             const categories = await sourceData.getCategories().catch(() => []);
@@ -1032,13 +1032,10 @@ export class WorkImportService {
                 };
             }
 
-            // Regenerate markdown and website if there were changes (a landing
-            // page's only change is its copy)
-            if (
-                syncResult.stats.newItemsCount > 0 ||
-                syncResult.stats.updatedItemsCount > 0 ||
-                syncResult.siteContentWritten === true
-            ) {
+            // Regenerate markdown and website if there were changes. A change to
+            // the site copy alone waits in the sync's pull request: the website
+            // renders the default branch, which does not have it yet.
+            if (syncResult.stats.newItemsCount > 0 || syncResult.stats.updatedItemsCount > 0) {
                 await this.markdownGenerator.initialize(work, user, {
                     generation_method: GenerationMethod.CREATE_UPDATE,
                     pr_update: syncResult.prUpdate

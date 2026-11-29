@@ -14,6 +14,8 @@ import { validate } from 'class-validator';
 import { ImportSourceTypeEnum, ImportWorkDto } from '@src/dto/import-work.dto';
 import { WorksConfigService } from '@src/works-config/services/works-config.service';
 import { DataRepository } from '@src/generators/data-generator/data-repository';
+import { buildSiteContent } from '@src/generators/site-content/site-content.normalize';
+import { blogSiteCopy } from '@src/generators/site-content/__tests__/fixtures';
 
 function createWorksConfigRestoreServiceMock() {
     return {
@@ -1528,13 +1530,11 @@ describe('WorkImportService sync from a data repository — the source kind and 
         expect(sourceConfig).toHaveProperty('kind', 'repo');
     });
 
-    it.each([
-        ['landing page whose copy changed', 'landing-page', true, 1],
-        ['landing page with nothing new', 'landing-page', false, 0],
-    ] as const)(
-        'syncs the site copy of a %s, and regenerates the website only on a change',
-        async (_label, kind, siteContentWritten, websiteRuns) => {
-            const siteCopy = { version: 1, kind, name: 'Kiln' };
+    it.each([true, false])(
+        'hands a landing page sync its source site copy; a copy-only change (written: %s) waits in the pull request',
+        async (siteContentWritten) => {
+            const kind = 'landing-page';
+            const siteCopy = buildSiteContent(kind, blogSiteCopy({ name: 'Kiln' }), 'Kiln');
             const sourceData = {
                 // A landing page's data repository has no `data/` folder.
                 getItems: jest
@@ -1602,7 +1602,10 @@ describe('WorkImportService sync from a data repository — the source kind and 
             expect(result.success).toBe(true);
             const [, , importedData] = dataGenerator.updateWithImportedData.mock.calls[0];
             expect(importedData).toMatchObject({ items: [], siteContent: siteCopy });
-            expect(websiteGenerator.initialize).toHaveBeenCalledTimes(websiteRuns);
+            // The sync commits on a pull request branch; the website renders the
+            // default branch, which does not have the new copy until it is merged.
+            expect(markdownGenerator.initialize).not.toHaveBeenCalled();
+            expect(websiteGenerator.initialize).not.toHaveBeenCalled();
         },
     );
 });

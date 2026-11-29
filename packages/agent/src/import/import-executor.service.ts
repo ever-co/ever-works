@@ -108,7 +108,7 @@ export class ImportExecutorService {
             // A content kind also copies its `site.yml`, and may have no items.
             const { items, siteContent } = await readImportedDataRepositoryContent(
                 sourceData,
-                work.kind,
+                work,
                 this.logger,
             );
             const categories = await sourceData.getCategories().catch(() => []);
@@ -175,7 +175,11 @@ export class ImportExecutorService {
                 };
             }
 
-            await this.markdownGenerator.initialize(work, user);
+            // As after a generation: the markdown repository renders items, so a
+            // landing page (its copy only) has none to render.
+            if (items.length > 0) {
+                await this.markdownGenerator.initialize(work, user);
+            }
             await this.websiteGenerator.initialize(work, user);
 
             return {

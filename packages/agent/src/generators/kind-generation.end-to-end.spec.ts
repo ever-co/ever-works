@@ -52,6 +52,7 @@ import {
     WEBSITE_UPDATE_RUN_PAGES,
 } from './site-content/site-content-generator.service';
 import { SiteContentWebsiteRendererService } from './site-content/site-content-website-renderer.service';
+import type { SiteContent } from './site-content/site-content.types';
 import {
     entryBodySchema,
     entryPlanSchema,
@@ -916,8 +917,8 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
     it('a data_repo sync replaces the site copy with the source one, and says when it changed', async () => {
         const work = workOf('landing-page');
         await generator.initialize(work, user, firstRun);
-        const first = (await readSiteYml())!;
-        const sync = (siteContent: Record<string, unknown>) =>
+        const first = (await readSiteYml()) as unknown as SiteContent;
+        const sync = (siteContent: SiteContent) =>
             generator.updateWithImportedData(
                 work,
                 user,
@@ -926,7 +927,7 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
             ) as Promise<{ success: boolean; siteContentWritten?: boolean }>;
 
         // The source renamed the site, and its copy says another kind.
-        const renamed = await sync({ ...first, name: 'Kiln Studio', kind: 'blog' });
+        const renamed = await sync({ ...first, name: 'Kiln Studio', kind: 'blog' as const });
         expect(renamed).toMatchObject({ success: true, siteContentWritten: true });
         expect(await readSiteYml()).toEqual({
             ...first,

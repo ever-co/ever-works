@@ -51,7 +51,7 @@ import { PullRequestGateService } from '../../policy/pull-request-gate.service';
 import { SiteContentGeneratorService } from '../site-content/site-content-generator.service';
 import { isSiteContentProfile, resolveGenerationProfile } from '../site-content/generation-profile';
 import { readEntriesPerRun, type EntriesPerRunSource } from '../site-content/entries-per-run';
-import { SITE_CONTENT_OUTPUT_KEY } from '../site-content/site-content.types';
+import { SITE_CONTENT_OUTPUT_KEY, type SiteContent } from '../site-content/site-content.types';
 import { STORE_DATA_CONFIG, withStoreCatalogBrief, withStorePrices } from './store-catalog';
 
 const PARALLEL_WRITE_CONCURRENCY = 10;
@@ -1793,9 +1793,9 @@ export class DataGeneratorService {
     }
 
     /**
-     * Write the `site.yml` a `data_repo` import or sync copied from its source
-     * (already checked by `readImportedDataRepositoryContent`), with its `kind`
-     * set to the Work's generation profile (the `web` template decides from it
+     * Write the `site.yml` a `data_repo` import or sync copied from its source,
+     * rebuilt for the Work by `readImportedDataRepositoryContent`, with its
+     * `kind` the Work's generation profile (the `web` template decides from it
      * whether the entries are posts, pages or sections) and secret-like values
      * redacted, as generated copy is. A Work that is not a content kind writes
      * nothing. Answers whether the stored copy changed.
@@ -1803,17 +1803,11 @@ export class DataGeneratorService {
     private async writeImportedSiteContent(
         work: Work,
         data: DataRepository,
-        site: Record<string, unknown> | null | undefined,
+        site: SiteContent | null | undefined,
     ): Promise<boolean> {
         const profile = resolveGenerationProfile(work.kind);
         if (!site || !isSiteContentProfile(profile)) {
             return false;
-        }
-        if (site.kind !== profile) {
-            this.logger.log(
-                `The imported ${SITE_CONTENT_FILE} of "${work.slug}" has kind ${JSON.stringify(site.kind ?? null)}; ` +
-                    `writing "${profile}", the Work's kind.`,
-            );
         }
         const content = this.redactSiteContent(work, { ...site, kind: profile });
         // Unreadable counts as different: the copy is written over it.
@@ -2102,8 +2096,8 @@ export class DataGeneratorService {
             collections?: Identifiable[];
             config?: Record<string, any>;
             worksConfig?: ResolvedWorksConfig | null;
-            /** The source's `site.yml` (a content-kind Work only; see `readImportedDataRepositoryContent`). */
-            siteContent?: Record<string, unknown> | null;
+            /** The source's `site.yml` rebuilt for the Work (a content kind only; `readImportedDataRepositoryContent`). */
+            siteContent?: SiteContent | null;
             importRequest?: {
                 sourceUrl: string;
                 sourceType: string;
@@ -2304,8 +2298,8 @@ export class DataGeneratorService {
             collections?: Identifiable[];
             config?: Record<string, any>;
             worksConfig?: ResolvedWorksConfig | null;
-            /** The source's `site.yml` (a content-kind Work only; see `readImportedDataRepositoryContent`). */
-            siteContent?: Record<string, unknown> | null;
+            /** The source's `site.yml` rebuilt for the Work (a content kind only; `readImportedDataRepositoryContent`). */
+            siteContent?: SiteContent | null;
         },
         options: {
             updateWithPullRequest: boolean;
@@ -2452,7 +2446,8 @@ export class DataGeneratorService {
             await this.gitFacade.addAll(provider, data.dir);
             const commitMsg =
                 options.commitMessage ||
-                `sync: ${newItemsCount} new, ${updatedItemsCount} updated items`;
+                `sync: ${newItemsCount} new, ${updatedItemsCount} updated items` +
+                    (siteContentWritten ? `, ${SITE_CONTENT_FILE}` : '');
 
             await this.gitFacade.commit(provider, data.dir, commitMsg, committer);
 
@@ -2487,7 +2482,11 @@ export class DataGeneratorService {
                         head: newBranchName,
                         base: defaultBranch,
                         title: `Sync with source - ${format(new Date(), 'MM/dd/yyyy')}`,
-                        body: `Automated sync from source repository.\n\nNew items: ${newItemsCount}\nUpdated items: ${updatedItemsCount}`,
+                        body:
+                            `Automated sync from source repository.\n\nNew items: ${newItemsCount}\nUpdated items: ${updatedItemsCount}` +
+                            (siteContentWritten
+                                ? `\nSite copy (${SITE_CONTENT_FILE}): updated`
+                                : ''),
                     },
                     {
                         userId: user.id,
