@@ -16,6 +16,7 @@ export default class EverPinlerPlugin implements IResearchProviderPlugin {
 		'create_brief',
 		'list_briefs',
 		'get_dashboard',
+		'compare_answer_cohorts',
 		'list_watchlist',
 		'list_actions',
 		'compare_runs',
