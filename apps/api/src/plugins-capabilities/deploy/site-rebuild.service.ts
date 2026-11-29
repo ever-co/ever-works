@@ -193,19 +193,19 @@ export class SiteRebuildService {
         );
         const lastLive = live.get(work.id);
         if (!lastLive) {
-            return { status: 'skipped', reason: 'never-deployed' };
+            return this.skipCommit(work.id, headSha, 'never-deployed');
         }
         const ownerId = work.user?.id ?? work.userId;
         const next = await this.deployService.describeDeploy(work.id, ownerId);
         if (lastLive.provider && lastLive.provider !== next.pluginId) {
-            return { status: 'skipped', reason: 'provider-changed' };
+            return this.skipCommit(work.id, headSha, 'provider-changed');
         }
         if (next.prebuiltImage) {
             this.logger.warn(
                 `Work ${work.id}: its site deploys a prebuilt image (managed tier), so a redeploy cannot ` +
                     `show its new data; the image must be rebuilt first. No rebuild requested.`,
             );
-            return { status: 'skipped', reason: 'prebuilt-image' };
+            return this.skipCommit(work.id, headSha, 'prebuilt-image');
         }
 
         const lock = await this.taskLockService.runExclusive(
@@ -216,6 +216,23 @@ export class SiteRebuildService {
         return lock.acquired
             ? (lock.result as SiteRebuildOutcome)
             : { status: 'skipped', reason: 'in-progress' };
+    }
+
+    /**
+     * Skip this data commit for good when its HEAD is known: the member's
+     * next deploy builds the data as it is then, so nothing is lost, and the
+     * data sync's repeat announcements (a landing page's, on every poll) stop
+     * at the first cache read instead of reading settings again each time.
+     */
+    private async skipCommit(
+        workId: string,
+        headSha: string | undefined,
+        reason: SiteRebuildSkipReason,
+    ): Promise<SiteRebuildOutcome> {
+        if (headSha) {
+            await this.cache.set(LAST_REQUESTED_KEY(workId), headSha, LAST_REQUESTED_TTL_MS);
+        }
+        return { status: 'skipped', reason };
     }
 
     private async rebuildIfDataMoved(work: Work, ownerId: string): Promise<SiteRebuildOutcome> {

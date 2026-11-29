@@ -326,6 +326,50 @@ describe('SiteRebuildService', () => {
         expect(deployService.deploy).not.toHaveBeenCalled();
     });
 
+    it('settles a skipped data commit once: a managed site is checked and warned about once per commit', async () => {
+        const { service, deployService, deploymentRepository, workRepository } = build({
+            kind: 'landing-page',
+        });
+        deployService.describeDeploy.mockResolvedValue({ pluginId: 'k8s', prebuiltImage: true });
+        deploymentRepository.findLatestReadyForWorks.mockResolvedValue(
+            new Map([['work-1', { id: 'ready-1', state: 'READY', provider: 'k8s' }]]),
+        );
+        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+
+        for (let i = 0; i < 3; i++) {
+            await service.onDataRepositoryChanged({ workId: 'work-1', headSha: DATA_SHA } as any);
+        }
+
+        expect(workRepository.findById).toHaveBeenCalledTimes(1);
+        expect(deployService.describeDeploy).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(deployService.deploy).not.toHaveBeenCalled();
+    });
+
+    it('settles a never-deployed site the same way, and still asks for its next data commit', async () => {
+        const { service, deploymentRepository, workRepository, store } = build();
+        deploymentRepository.findLatestReadyForWorks.mockResolvedValue(new Map());
+
+        await service.onDataRepositoryChanged({ workId: 'work-1', headSha: DATA_SHA } as any);
+        await service.onDataRepositoryChanged({ workId: 'work-1', headSha: DATA_SHA } as any);
+        expect(workRepository.findById).toHaveBeenCalledTimes(1);
+        expect(store.get('site-rebuild:data-sha:work-1')).toBe(DATA_SHA);
+
+        await service.onDataRepositoryChanged({ workId: 'work-1', headSha: 'c'.repeat(40) } as any);
+        expect(workRepository.findById).toHaveBeenCalledTimes(2);
+    });
+
+    it('records nothing for a skip when the data commit is not known (a generation)', async () => {
+        const { service, deploymentRepository, cache } = build();
+        deploymentRepository.findLatestReadyForWorks.mockResolvedValue(new Map());
+
+        await expect(service.requestRebuild('work-1', 'generation')).resolves.toEqual({
+            status: 'skipped',
+            reason: 'never-deployed',
+        });
+        expect(cache.set).not.toHaveBeenCalled();
+    });
+
     it('skips when another request for the Work holds the lock', async () => {
         const { service, deployService, taskLockService } = build();
         taskLockService.runExclusive.mockResolvedValue({ acquired: false });
