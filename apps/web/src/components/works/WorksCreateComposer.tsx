@@ -9,7 +9,9 @@ import {
     FolderOpen,
     GitBranch,
     Globe,
+    Library,
     PenLine,
+    ShoppingBag,
     Star,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -49,8 +51,10 @@ type InitialWorkKind =
     | 'blog'
     | 'directory'
     | 'awesome-repo'
+    | 'knowledge-base'
     | 'repo'
-    | 'app';
+    | 'app'
+    | 'store';
 
 const WORK_KIND_ORDER: InitialWorkKind[] = [
     'website',
@@ -58,11 +62,15 @@ const WORK_KIND_ORDER: InitialWorkKind[] = [
     'blog',
     'directory',
     'awesome-repo',
+    // A generated help centre (how-to and reference articles in sections).
+    'knowledge-base',
     // Self-build slice D (EW-766) — an existing code repository as a Work.
     'repo',
     // APW-01 T23 — the App Work. Fail-closed: absent unless the caller says
     // the kind is enabled (see `disabledKinds` below).
     'app',
+    // A product catalog. Gated by `works-store`: "Soon" while that flag is off.
+    'store',
 ];
 
 const WORK_KIND_ICONS: Record<InitialWorkKind, LucideIcon> = {
@@ -71,8 +79,11 @@ const WORK_KIND_ICONS: Record<InitialWorkKind, LucideIcon> = {
     blog: BookOpen,
     directory: FolderOpen,
     'awesome-repo': Star,
+    // The Work-kind catalog's icons (`@/lib/work-kinds/catalog`).
+    'knowledge-base': Library,
     repo: GitBranch,
     app: AppWindow,
+    store: ShoppingBag,
 };
 
 const PLACEHOLDERS_BY_KIND: Record<InitialWorkKind, ReadonlyArray<string>> = {
@@ -106,6 +117,12 @@ const PLACEHOLDERS_BY_KIND: Record<InitialWorkKind, ReadonlyArray<string>> = {
         'e.g. "Awesome list of self-hostable open-source SaaS alternatives — categorized + docker-ready"',
         'e.g. "Awesome list of agent frameworks (LangChain, AutoGen, CrewAI…) with pros/cons"',
     ],
+    'knowledge-base': [
+        'e.g. "Help centre for a project-management app — getting started, billing, integrations, troubleshooting"',
+        'e.g. "Knowledge base for our open-source SDK — installation, configuration, API reference, FAQ"',
+        'e.g. "Support articles for a smart thermostat — setup, Wi-Fi pairing, schedules, error codes"',
+        'e.g. "Handbook for a remote team — onboarding, tools, expenses, on-call"',
+    ],
     repo: [
         'e.g. "https://github.com/ever-co/ever-works — the platform monorepo"',
         'e.g. "https://github.com/ever-works/directory-web-template — the directory template"',
@@ -118,6 +135,14 @@ const PLACEHOLDERS_BY_KIND: Record<InitialWorkKind, ReadonlyArray<string>> = {
         'e.g. "https://github.com/calcom/cal.com — scheduling I want to run on my own cluster"',
         'e.g. "https://github.com/umami-software/umami — analytics I want to host and evolve"',
     ],
+    // A store is a product catalog (no checkout): each product has a price
+    // and links to its own page.
+    store: [
+        'e.g. "Catalog of handmade ceramic mugs, bowls, and plates with prices and care notes"',
+        'e.g. "Specialty coffee beans by origin and roast, with tasting notes and prices"',
+        'e.g. "Refurbished laptops with specs, condition grades, and prices"',
+        'e.g. "Breads, pastries, and cakes from a neighbourhood bakery, with prices and allergens"',
+    ],
 };
 
 const PROMPT_INPUT_ID = 'works-quick-add';
@@ -128,8 +153,10 @@ const KIND_INTENT_LABEL: Record<InitialWorkKind, string> = {
     blog: 'blog',
     directory: 'directory',
     'awesome-repo': 'awesome list repo',
+    'knowledge-base': 'knowledge base',
     repo: 'code repository',
     app: 'app from a GitHub repository',
+    store: 'store',
 };
 
 export interface WorksCreateComposerProps {
@@ -173,6 +200,10 @@ export function WorksCreateComposer({
                     value: k,
                     label: t(`kinds.${k}`),
                     Icon: WORK_KIND_ICONS[k],
+                    // The same "Soon" rule as `/works/new`: a kind whose
+                    // `works-<value>` flag is off (today `store`) shows as an
+                    // inert chip the row never emits.
+                    comingSoon: disabledSet.has(k),
                 }),
             ),
         [t, disabledSet],

@@ -8468,11 +8468,13 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "Repozytorium",
                 "company": "Company",
                 "agent": "Agent",
                 "task": "Task",
-                "app": "Aplikacja"
+                "app": "Aplikacja",
+                "store": "Store"
             },
             "chipDescriptions": {
                 "mission": "An ongoing Goal the agent keeps working on — generates Ideas on a schedule or one-shot.",
@@ -8484,9 +8486,11 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "Istniejące repozytorium kodu jako Work — zadania, cele i uruchomienia floty są do niego przypisane. Nic nie jest generowane ani wdrażane.",
                 "company": "Register a new entity. Becomes an Organization in your account.",
-                "app": "Uruchamiaj i rozwijaj dowolne repozytorium GitHub — powiąż je lub zrób fork, a potem wybierz, gdzie ma działać."
+                "app": "Uruchamiaj i rozwijaj dowolne repozytorium GitHub — powiąż je lub zrób fork, a potem wybierz, gdzie ma działać.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "submit": "Create",
             "or": "or",
@@ -8901,8 +8905,10 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "Repozytorium",
-                "app": "Aplikacja"
+                "app": "Aplikacja",
+                "store": "Store"
             },
             "kindDescriptions": {
                 "website": "A multi-page site for a business, service, or brand — generated content + code.",
@@ -8910,8 +8916,10 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "Istniejące repozytorium kodu jako Work — zadania, cele i uruchomienia floty są do niego przypisane. Nic nie jest generowane ani wdrażane.",
-                "app": "Uruchamiaj i rozwijaj dowolne repozytorium GitHub — powiąż je lub zrób fork, a potem wybierz, gdzie ma działać."
+                "app": "Uruchamiaj i rozwijaj dowolne repozytorium GitHub — powiąż je lub zrób fork, a potem wybierz, gdzie ma działać.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "promptHints": {
                 "minLength": "Add a description (at least 10 characters) to start.",

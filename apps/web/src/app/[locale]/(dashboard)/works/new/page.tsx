@@ -84,10 +84,13 @@ const VALID_WORK_KINDS = [
     'blog',
     'directory',
     'awesome-repo',
+    'knowledge-base',
     'repo',
     // APW-01 T23 — `?kind=app` (from the `/new` App chip). A disabled App kind
     // still degrades through `safeInitialKind` below, exactly like any other.
     'app',
+    // `?kind=store` while `works-store` is off degrades the same way.
+    'store',
 ] as const;
 type InitialWorkKind = (typeof VALID_WORK_KINDS)[number];
 

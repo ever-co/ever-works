@@ -8468,11 +8468,13 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "리포지토리",
                 "company": "Company",
                 "agent": "Agent",
                 "task": "Task",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "chipDescriptions": {
                 "mission": "An ongoing Goal the agent keeps working on — generates Ideas on a schedule or one-shot.",
@@ -8484,9 +8486,11 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "기존 코드 리포지토리를 Work로 등록 — 태스크, 목표, 플릿 실행이 여기에 연결됩니다. 아무것도 생성되거나 배포되지 않습니다.",
                 "company": "Register a new entity. Becomes an Organization in your account.",
-                "app": "모든 GitHub 리포지토리를 실행하고 발전시키세요. 연결하거나 포크한 다음 실행할 위치를 선택합니다."
+                "app": "모든 GitHub 리포지토리를 실행하고 발전시키세요. 연결하거나 포크한 다음 실행할 위치를 선택합니다.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "submit": "Create",
             "or": "or",
@@ -8901,8 +8905,10 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "리포지토리",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "kindDescriptions": {
                 "website": "A multi-page site for a business, service, or brand — generated content + code.",
@@ -8910,8 +8916,10 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "기존 코드 리포지토리를 Work로 등록 — 태스크, 목표, 플릿 실행이 여기에 연결됩니다. 아무것도 생성되거나 배포되지 않습니다.",
-                "app": "모든 GitHub 리포지토리를 실행하고 발전시키세요. 연결하거나 포크한 다음 실행할 위치를 선택합니다."
+                "app": "모든 GitHub 리포지토리를 실행하고 발전시키세요. 연결하거나 포크한 다음 실행할 위치를 선택합니다.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "promptHints": {
                 "minLength": "Add a description (at least 10 characters) to start.",

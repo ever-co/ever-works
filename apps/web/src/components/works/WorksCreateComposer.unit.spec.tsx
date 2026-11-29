@@ -234,3 +234,55 @@ describe('WorksCreateComposer App chip (APW-01 T23, FR-47, ACC-01-13)', () => {
         expect(params.get('prompt')).toBe('https://github.com/calcom/cal.com');
     });
 });
+
+describe('WorksCreateComposer Knowledge Base and Store chips', () => {
+    it('offers Knowledge Base and routes it to the AI form with kind=knowledge-base', async () => {
+        startFromPromptMock.mockClear();
+        routerPushMock.mockClear();
+        const { container } = render(<WorksCreateComposer />);
+        const chip = container.querySelector(
+            'button[data-testid="works-quick-add-knowledge-base"]',
+        );
+        expect(chip).not.toBeNull();
+        fireEvent.click(chip as Element);
+        fireEvent.change(getTextarea(container), {
+            target: { value: 'Help center for our invoicing app' },
+        });
+        fireEvent.click(getSubmit(container));
+
+        await waitFor(() => expect(routerPushMock).toHaveBeenCalledTimes(1));
+        expect(startFromPromptMock).toHaveBeenCalledWith('Help center for our invoicing app', {
+            intent: 'knowledge base',
+        });
+        const href = routerPushMock.mock.calls[0][0] as string;
+        expect(href).toContain('mode=ai');
+        expect(href).toContain('kind=knowledge-base');
+        expect(href).not.toContain('prompt=');
+    });
+
+    it('shows Store as an inert "Soon" chip while `works-store` is off', () => {
+        const { container } = render(<WorksCreateComposer disabledKinds={['app', 'store']} />);
+        const store = container.querySelector('[data-testid="works-quick-add-store"]');
+        expect(store?.tagName).toBe('SPAN');
+        expect(store?.getAttribute('aria-disabled')).toBe('true');
+    });
+
+    it('routes a live Store chip to the AI form with kind=store', async () => {
+        startFromPromptMock.mockClear();
+        routerPushMock.mockClear();
+        const { container } = render(<WorksCreateComposer disabledKinds={['app']} />);
+        const chip = container.querySelector('button[data-testid="works-quick-add-store"]');
+        expect(chip).not.toBeNull();
+        fireEvent.click(chip as Element);
+        fireEvent.change(getTextarea(container), {
+            target: { value: 'Specialty coffee beans with prices' },
+        });
+        fireEvent.click(getSubmit(container));
+
+        await waitFor(() => expect(routerPushMock).toHaveBeenCalledTimes(1));
+        expect(startFromPromptMock).toHaveBeenCalledWith('Specialty coffee beans with prices', {
+            intent: 'store',
+        });
+        expect(routerPushMock.mock.calls[0][0] as string).toContain('kind=store');
+    });
+});

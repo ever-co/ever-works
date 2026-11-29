@@ -89,6 +89,10 @@ const workKindSchema = z.enum([
     // APW-01 T21 — an App Work: any GitHub repository, linked or forked, then
     // built, deployed and evolved. Manual-only, exactly like `repo`.
     'app',
+    // A generated help centre (articles in sections) and a product catalog.
+    // Both generate from the prompt, so the AI path takes them too.
+    'knowledge-base',
+    'store',
 ]);
 
 // `repo` is manual-only: registering one means naming an existing repository,
@@ -515,6 +519,8 @@ const AI_WORK_KIND_PROMPT_LABELS: Record<AIWorkKind, string> = {
     blog: 'blog',
     directory: 'directory',
     'awesome-repo': 'awesome repository list',
+    'knowledge-base': 'knowledge base',
+    store: 'store',
 };
 
 interface AIWorkOptions {

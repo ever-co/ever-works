@@ -24,10 +24,11 @@ import {
     FolderOpen,
     GitBranch,
     Globe,
+    Library,
     Megaphone,
     PenLine,
+    ShoppingBag,
     Star,
-    Store,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -72,8 +73,11 @@ const WORK_KIND_ICONS: Record<InitialWorkKind, LucideIcon> = {
     // makes the two chips visually indistinguishable in the chip row.
     directory: FolderOpen,
     'awesome-repo': Star,
+    // The Work-kind catalog's icons (`@/lib/work-kinds/catalog`).
+    'knowledge-base': Library,
     repo: GitBranch,
     app: AppWindow,
+    store: ShoppingBag,
 };
 
 const PLACEHOLDERS_BY_KIND: Record<InitialWorkKind, ReadonlyArray<string>> = {
@@ -107,6 +111,12 @@ const PLACEHOLDERS_BY_KIND: Record<InitialWorkKind, ReadonlyArray<string>> = {
         'e.g. "Awesome list of self-hostable open-source SaaS alternatives — categorized + docker-ready"',
         'e.g. "Awesome list of agent frameworks (LangChain, AutoGen, CrewAI…) with pros/cons"',
     ],
+    'knowledge-base': [
+        'e.g. "Help centre for a project-management app — getting started, billing, integrations, troubleshooting"',
+        'e.g. "Knowledge base for our open-source SDK — installation, configuration, API reference, FAQ"',
+        'e.g. "Support articles for a smart thermostat — setup, Wi-Fi pairing, schedules, error codes"',
+        'e.g. "Handbook for a remote team — onboarding, tools, expenses, on-call"',
+    ],
     repo: [
         'e.g. "https://github.com/ever-co/ever-works — the platform monorepo"',
         'e.g. "https://github.com/ever-works/directory-web-template — the directory template"',
@@ -118,6 +128,14 @@ const PLACEHOLDERS_BY_KIND: Record<InitialWorkKind, ReadonlyArray<string>> = {
         'e.g. "https://github.com/owner/repo — an open-source app you want your own copy of"',
         'e.g. "https://github.com/calcom/cal.com — scheduling I want to run on my own cluster"',
         'e.g. "https://github.com/umami-software/umami — analytics I want to host and evolve"',
+    ],
+    // A store is a product catalog (no checkout): each product has a price
+    // and links to its own page.
+    store: [
+        'e.g. "Catalog of handmade ceramic mugs, bowls, and plates with prices and care notes"',
+        'e.g. "Specialty coffee beans by origin and roast, with tasting notes and prices"',
+        'e.g. "Refurbished laptops with specs, condition grades, and prices"',
+        'e.g. "Breads, pastries, and cakes from a neighbourhood bakery, with prices and allergens"',
     ],
 };
 
@@ -215,8 +233,10 @@ export default function NewWorkClient({
         blog: 'blog',
         directory: 'directory',
         'awesome-repo': 'awesome list repo',
+        'knowledge-base': 'knowledge base',
         repo: 'code repository',
         app: 'app from a GitHub repository',
+        store: 'store',
     };
 
     const gitConnected = useMemo(() => {
@@ -225,11 +245,10 @@ export default function NewWorkClient({
         return selected?.connectionInfo?.connected ?? false;
     }, [selectedProviderId, providers]);
 
-    // `store` is now flag-controlled via `works-store` like every other
-    // kind (the flag currently resolves to `false`, so the chip still
-    // renders inert "Soon" today). `company` stays a hardcoded inert
-    // "Soon" baseline on this surface — the live company chip lives on
-    // `/new`, not `/works/new`.
+    // `store` is flag-controlled via `works-store` like every other kind
+    // (it renders inert "Soon" while that flag is off). `company` stays a
+    // hardcoded inert "Soon" baseline on this surface — the live company
+    // chip lives on `/new`, not `/works/new`.
     // `comingSoon` per live kind is purely driven by whether its
     // `works-<value>` PostHog flag resolved to `false` server-side.
     // Missing/undefined flags stay enabled (fail-open).
@@ -251,13 +270,11 @@ export default function NewWorkClient({
         [effectiveKind],
     );
 
-    // Full work-kind chip catalog. `store` is now flag-controlled via
-    // `works-store` like every other kind; `company` stays a hardcoded
-    // inert "Soon" baseline here (the live Company chip lives on `/new`).
-    // Both are appended after the live kinds so they match the marketing
-    // site's chip catalog without breaking the existing /works/new kind
-    // picker behavior.
-    const workKindChips = useMemo<ReadonlyArray<PromptChip<InitialWorkKind | 'store' | 'company'>>>(
+    // Full work-kind chip catalog, in `WORK_KIND_ORDER`. `store` is the
+    // last kind, flag-controlled via `works-store` like every other kind;
+    // `company` stays a hardcoded inert "Soon" baseline after it (the live
+    // Company chip lives on `/new`).
+    const workKindChips = useMemo<ReadonlyArray<PromptChip<InitialWorkKind | 'company'>>>(
         () => [
             // APW-01 T23 (FR-47, ACC-01-13) — a fail-closed kind that is
             // disabled is left OUT of the row, not rendered as "Soon".
@@ -269,18 +286,8 @@ export default function NewWorkClient({
                     comingSoon: disabledSet.has(k),
                 }),
             ),
-            // store is flag-controlled via works-store like every other kind.
-            // The `works-store` PostHog flag exists as `active: false`, so
-            // the chip continues to render as the inert "Soon" baseline
-            // until the flag is flipped — no code change required to enable.
             // `company` stays hardcoded coming-soon here (the live company
             // chip lives on `/new`, not `/works/new`).
-            {
-                value: 'store' as const,
-                label: 'Store',
-                Icon: Store,
-                comingSoon: disabledSet.has('store'),
-            },
             { value: 'company' as const, label: 'Company', Icon: Building2, comingSoon: true },
         ],
         [t, disabledSet],
@@ -351,11 +358,11 @@ export default function NewWorkClient({
                                 chips={workKindChips}
                                 value={effectiveKind}
                                 onChange={(next) => {
-                                    // `store` and `company` are inert "Soon"
-                                    // chips and never get emitted — narrow
-                                    // back to InitialWorkKind before
+                                    // "Soon" chips (`company`, and any kind
+                                    // whose flag is off) are never emitted —
+                                    // narrow back to InitialWorkKind before
                                     // persisting.
-                                    if (next === null || next === 'store' || next === 'company') {
+                                    if (next === null || next === 'company') {
                                         return;
                                     }
                                     setSelectedKind(next);
