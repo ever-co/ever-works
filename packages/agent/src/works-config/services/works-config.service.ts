@@ -4,6 +4,7 @@ import * as yaml from 'yaml';
 import { GitFacadeService } from '@src/facades/git.facade';
 import { normalizeWorkKind, type RepositoryTarget, type WorkKind } from '@src/entities/work.entity';
 import { validateWorksConfig } from '../schema/works-config.schema';
+import { copyWorksConfigSpec } from '../works-config-spec';
 
 const WORKS_CONFIG_FILEPATHS = ['.works/works.yml'] as const;
 
@@ -45,9 +46,13 @@ export interface WorksConfigSummary {
      */
     kind?: WorkKind;
     /**
-     * Kind-specific configuration (`spec:` in works.yml). Carried verbatim —
-     * the platform preserves keys it does not understand so a file written
-     * by a newer build survives a round-trip through an older one.
+     * Kind-specific configuration (`spec:` in works.yml), as a plain copy
+     * (`copyWorksConfigSpec`). Keys it does not understand are kept, so a
+     * file written by a newer build survives a round-trip through an older
+     * one; `__proto__` / `constructor` / `prototype` keys are dropped, and a
+     * `spec` that refers to itself (a recursive YAML alias) or is larger than
+     * any real one is left out with a schema warning. `raw` keeps the file as
+     * parsed.
      */
     spec?: Record<string, unknown>;
     /**
@@ -171,7 +176,16 @@ export class WorksConfigService {
 
         const rawSpec = raw.spec;
         if (rawSpec && typeof rawSpec === 'object' && !Array.isArray(rawSpec)) {
-            out.spec = rawSpec as Record<string, unknown>;
+            // A copy, never the parsed object: this summary travels (the import
+            // job's payload, the data repository's new file), and the parsed
+            // object may refer to itself or carry prototype keys.
+            const copied = copyWorksConfigSpec(rawSpec);
+            if (copied.spec) {
+                out.spec = copied.spec;
+            } else {
+                this.logger.warn(`.works/works.yml spec is ignored: ${copied.problem}.`);
+                messages.push(`spec: ${copied.problem}; it is ignored`);
+            }
         }
 
         if (messages.length > 0) {

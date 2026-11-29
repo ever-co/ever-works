@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as yaml from 'yaml';
@@ -7,6 +7,8 @@ import type { ProvidersDto } from '@ever-works/contracts/api';
 import { Work, type RepositoryTarget } from '@src/entities/work.entity';
 import type { DataRepository } from '@src/generators/data-generator/data-repository';
 import { WorksConfigService, type ResolvedWorksConfig } from './works-config.service';
+import { resolveImportedWorkKind } from '../imported-work-kind';
+import { copyWorksConfigSpec } from '../works-config-spec';
 
 const WORKS_CONFIG_FILEPATH = '.works/works.yml';
 
@@ -23,19 +25,26 @@ const WORKS_CONFIG_FILEPATH = '.works/works.yml';
 // `__proto__`/`constructor`/`prototype` key.
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-const stripPrototypePollution = <T>(value: T): T => {
-    if (Array.isArray(value)) {
-        value.forEach((entry) => stripPrototypePollution(entry));
+//
+// `seen` makes the walk safe on a file whose YAML alias points into its own
+// anchor (`spec: &a { self: *a }`): `yaml.parse` resolves that into an object
+// that refers to itself, and a walk without it never ends (a stack overflow
+// that failed the whole write).
+const stripPrototypePollution = <T>(value: T, seen: WeakSet<object> = new WeakSet()): T => {
+    if (!value || typeof value !== 'object' || seen.has(value)) {
         return value;
     }
-    if (value && typeof value === 'object') {
-        for (const key of Object.keys(value as Record<string, unknown>)) {
-            if (DANGEROUS_KEYS.has(key)) {
-                delete (value as Record<string, unknown>)[key];
-                continue;
-            }
-            stripPrototypePollution((value as Record<string, unknown>)[key]);
+    seen.add(value);
+    if (Array.isArray(value)) {
+        value.forEach((entry) => stripPrototypePollution(entry, seen));
+        return value;
+    }
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+        if (DANGEROUS_KEYS.has(key)) {
+            delete (value as Record<string, unknown>)[key];
+            continue;
         }
+        stripPrototypePollution((value as Record<string, unknown>)[key], seen);
     }
     return value;
 };
@@ -65,6 +74,8 @@ export type WriteWorksConfigOptions = {
 
 @Injectable()
 export class WorksConfigWriterService {
+    private readonly logger = new Logger(WorksConfigWriterService.name);
+
     constructor(private readonly worksConfigService: WorksConfigService) {}
 
     async writeToDataRepository(options: WriteWorksConfigOptions): Promise<void> {
@@ -142,7 +153,7 @@ export class WorksConfigWriterService {
         const activitySyncBlock =
             activitySyncMode !== undefined ? { mode: activitySyncMode } : undefined;
 
-        return this.withoutUndefined({
+        const config = this.withoutUndefined({
             ...baseRaw,
             name: request.name || imported?.name || options.work.name,
             kind: this.resolveKind(baseRaw.kind, options.work.kind),
@@ -154,6 +165,66 @@ export class WorksConfigWriterService {
             deployProvider,
             activity_sync: activitySyncBlock,
         });
+
+        // An imported file's `spec` (a blog's `generation.posts_per_run`, …) is
+        // carried into a data repository whose own file has none, so the
+        // setting holds on every later run and not only on the import run. A
+        // `spec` already in the file stays as the member wrote it.
+        if (baseRaw.spec === undefined || baseRaw.spec === null) {
+            const importedSpec = this.resolveImportedSpec(imported, options.work);
+            if (importedSpec) {
+                config.spec = importedSpec;
+            }
+        }
+
+        return config;
+    }
+
+    /**
+     * The imported `spec` to write into the data repository, or `undefined`
+     * to write none.
+     *
+     * Carried only for the kind it was written for, and only when that is the
+     * Work's kind: its own `kind:`, else the imported file's root `kind:` (a
+     * `spec` need not repeat it). A `spec` that names another kind, or none,
+     * is dropped rather than relabelled, since its keys mean something only
+     * for its own kind (a Repository Work's `tasks.checks` must never become
+     * a blog's settings). It is written with its `kind:` set to the Work's,
+     * so the file says which kind it is for even when the source left it to
+     * the root. A Work of a kind an import does not create (`default`, `repo`,
+     * …) gets none.
+     *
+     * The copy is a plain tree (see `copyWorksConfigSpec`): no prototype keys,
+     * never a `spec` that refers to itself or is larger than a real one.
+     */
+    private resolveImportedSpec(
+        imported: ResolvedWorksConfig | null | undefined,
+        work: Work,
+    ): Record<string, unknown> | undefined {
+        if (imported?.spec === undefined || imported.spec === null) {
+            return undefined;
+        }
+        const workKind = resolveImportedWorkKind(work.kind);
+        if (!workKind) {
+            return undefined;
+        }
+        const copied = copyWorksConfigSpec(imported.spec);
+        if (!copied.spec) {
+            this.logger.warn(
+                `The imported .works/works.yml spec of "${work.name}" is not carried: ${copied.problem}.`,
+            );
+            return undefined;
+        }
+        const { kind: ownKind, ...settings } = copied.spec;
+        const declaredKind = ownKind === undefined || ownKind === null ? imported.kind : ownKind;
+        if (resolveImportedWorkKind(declaredKind) !== workKind) {
+            this.logger.warn(
+                `The imported .works/works.yml spec of "${work.name}" is not carried: it is written for ` +
+                    `kind ${JSON.stringify(declaredKind ?? null)}, and the Work is a ${workKind}.`,
+            );
+            return undefined;
+        }
+        return { kind: workKind, ...settings };
     }
 
     /**
