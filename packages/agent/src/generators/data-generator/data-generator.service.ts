@@ -45,6 +45,7 @@ import type { WorkHistoryChangeEntry } from '@ever-works/contracts/api';
 import type { GenerationLogCollector } from './generation-log-collector';
 import { throwIfGenerationCancelled } from '@src/utils';
 import { WorksConfigWriterService } from '@src/works-config/services/works-config-writer.service';
+import { worksConfigSpecSource } from '@src/works-config/works-config-spec';
 import type { ResolvedWorksConfig } from '@src/works-config/services/works-config.service';
 import { redactSecrets } from '../../utils/secret-scan';
 import { PullRequestGateService } from '../../policy/pull-request-gate.service';
@@ -319,11 +320,19 @@ export class DataGeneratorService {
 
         const logCollector = options?.logCollector;
 
-        // A content kind's per-run count from `works.yml`: an imported file's
-        // when this run imports one, else the data repository's own.
+        // A content kind's per-run count from `works.yml`, by the rule the writer
+        // keeps the file by: the data repository's own `spec` once it has one, an
+        // imported file's only to seed one without (so a re-sync whose source
+        // says otherwise writes the same count as the runs before and after it).
         const profile = resolveGenerationProfile(work.kind);
         const entriesPerRun = isSiteContentProfile(profile)
-            ? readEntriesPerRun(profile, options?.worksConfig ?? storedWorksConfig)
+            ? readEntriesPerRun(
+                  profile,
+                  worksConfigSpecSource<EntriesPerRunSource>(
+                      storedWorksConfig,
+                      options?.worksConfig,
+                  ),
+              )
             : undefined;
 
         // Execute pipeline to generate items

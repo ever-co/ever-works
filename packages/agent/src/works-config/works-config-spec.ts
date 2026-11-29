@@ -127,3 +127,29 @@ function isPlainMapping(value: unknown): value is Record<string, unknown> {
     const prototype = Object.getPrototypeOf(value);
     return prototype === Object.prototype || prototype === null;
 }
+
+/**
+ * Whether a `works.yml` (the raw file or a parsed summary) has a `spec` block
+ * of its own. An empty `spec:` (YAML null) has none.
+ */
+export function hasWorksConfigSpec(config: { spec?: unknown } | null | undefined): boolean {
+    return config?.spec !== undefined && config?.spec !== null;
+}
+
+/**
+ * The `works.yml` whose `spec` a run follows, one rule for every run: the
+ * data repository's own once it has a `spec`; an imported file's only while
+ * the data repository has none (the writer then writes the imported `spec`
+ * in, so every later run reads that same one). The writer keeps a stored
+ * `spec` by the same rule (`hasWorksConfigSpec`), so a run never follows one
+ * `spec` and writes another.
+ */
+export function worksConfigSpecSource<T extends { spec?: unknown }>(
+    stored: T | null | undefined,
+    imported: T | null | undefined,
+): T | null {
+    if (hasWorksConfigSpec(stored)) {
+        return stored ?? null;
+    }
+    return imported ?? stored ?? null;
+}

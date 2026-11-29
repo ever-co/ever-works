@@ -729,6 +729,40 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
         });
     });
 
+    it('blog: a re-sync whose source asks for another posts_per_run writes the stored count, as later runs do', async () => {
+        const work = workOf('blog');
+        const worksYmlPath = path.join(dataDir, '.works', 'works.yml');
+        const sourceFile = (postsPerRun: number) =>
+            ({
+                kind: 'blog',
+                spec: { kind: 'blog', generation: { posts_per_run: postsPerRun } },
+            }) as unknown as Parameters<DataGeneratorService['initialize']>[3]['worksConfig'];
+        const postsOfRun = () =>
+            String(model.askJson.mock.calls[0][0]).match(/Plan (\d+) new posts/)?.[1];
+
+        // A works_config import: the source file seeds the new data repository.
+        await generator.initialize(work, user, firstRun, { worksConfig: sourceFile(2) });
+        expect(await writtenItems()).toHaveLength(2);
+        expect(yaml.parse(await readFile(worksYmlPath, 'utf-8')).spec).toMatchObject({
+            generation: { posts_per_run: 2 },
+        });
+
+        // A re-sync from a source that now asks for 4: the stored spec stays and is followed.
+        model.askJson.mockClear();
+        await generator.initialize(work, user, updateRun, { worksConfig: sourceFile(4) });
+        expect(postsOfRun()).toBe('2');
+        expect(await writtenItems()).toHaveLength(4);
+        expect(yaml.parse(await readFile(worksYmlPath, 'utf-8')).spec).toMatchObject({
+            generation: { posts_per_run: 2 },
+        });
+
+        // A scheduled run after it: the same count.
+        model.askJson.mockClear();
+        await generator.initialize(work, user, updateRun);
+        expect(postsOfRun()).toBe('2');
+        expect(await writtenItems()).toHaveLength(6);
+    });
+
     it('store: the pipeline gets the product brief, products carry a price, labels say Products', async () => {
         await generator.initialize(workOf('store'), user, firstRun);
 

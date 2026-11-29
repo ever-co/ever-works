@@ -8,7 +8,7 @@ import { Work, type RepositoryTarget } from '@src/entities/work.entity';
 import type { DataRepository } from '@src/generators/data-generator/data-repository';
 import { WorksConfigService, type ResolvedWorksConfig } from './works-config.service';
 import { resolveImportedWorkKind } from '../imported-work-kind';
-import { copyWorksConfigSpec } from '../works-config-spec';
+import { copyWorksConfigSpec, hasWorksConfigSpec } from '../works-config-spec';
 
 const WORKS_CONFIG_FILEPATH = '.works/works.yml';
 
@@ -169,7 +169,7 @@ export class WorksConfigWriterService {
         // carried into a data repository whose own file has none, so the
         // setting holds on every later run and not only on the import run. A
         // `spec` already in the file stays as the member wrote it.
-        if (baseRaw.spec === undefined || baseRaw.spec === null) {
+        if (!hasWorksConfigSpec(baseRaw)) {
             const importedSpec = this.resolveImportedSpec(imported, options.work);
             if (importedSpec) {
                 config.spec = importedSpec;

@@ -1,5 +1,11 @@
 import * as yaml from 'yaml';
-import { MAX_SPEC_DEPTH, MAX_SPEC_VALUES, copyWorksConfigSpec } from '../works-config-spec';
+import {
+    MAX_SPEC_DEPTH,
+    MAX_SPEC_VALUES,
+    copyWorksConfigSpec,
+    hasWorksConfigSpec,
+    worksConfigSpecSource,
+} from '../works-config-spec';
 
 /** The `spec` block of a works.yml text, as `yaml.parse` builds it. */
 const parsedSpec = (content: string): unknown => (yaml.parse(content) as { spec?: unknown }).spec;
@@ -166,5 +172,31 @@ describe('copyWorksConfigSpec', () => {
         });
 
         expect(copyWorksConfigSpec(spec).spec).toEqual({ kind: 'blog', feed: { enabled: true } });
+    });
+});
+
+describe('worksConfigSpecSource (whose spec a run follows)', () => {
+    type Config = { kind?: string; spec?: unknown };
+    const stored: Config = { kind: 'blog', spec: { generation: { posts_per_run: 2 } } };
+    const imported: Config = { kind: 'blog', spec: { generation: { posts_per_run: 6 } } };
+
+    it('follows the stored spec once there is one, whatever the import says', () => {
+        expect(worksConfigSpecSource(stored, imported)).toBe(stored);
+        expect(worksConfigSpecSource(stored, null)).toBe(stored);
+    });
+
+    it.each<[string, Config | null]>([
+        ['no stored file', null],
+        ['a stored file without a spec', { kind: 'blog' }],
+        ['an empty stored spec', { kind: 'blog', spec: null }],
+    ])('lets an import seed %s', (_label, without) => {
+        expect(worksConfigSpecSource(without, imported)).toBe(imported);
+        expect(hasWorksConfigSpec(without)).toBe(false);
+    });
+
+    it('falls back to the stored file when nothing is imported', () => {
+        const withoutSpec: Config = { kind: 'blog' };
+        expect(worksConfigSpecSource(withoutSpec, undefined)).toBe(withoutSpec);
+        expect(worksConfigSpecSource<Config>(null, null)).toBeNull();
     });
 });
