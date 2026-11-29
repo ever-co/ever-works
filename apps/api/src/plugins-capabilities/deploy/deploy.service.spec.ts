@@ -1540,6 +1540,21 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             expect(varByKey.DATA_REPOSITORY_URL).toBe('https://github.com/Someone/notes-data');
         });
 
+        it('never puts a user name or password from a stored URL into the plain-text variable', async () => {
+            const { service, githubPlugin, work, websiteTemplateResolver } = vercel();
+            // Assembled at run time: no credential-shaped literal in the source.
+            const userinfo = ['someone', 'not-a-credential'].join(':');
+            withDataRepo(work, `https://${userinfo}@github.com/Someone/notes-data`);
+            websiteTemplateResolver.resolveForWork.mockResolvedValue(webTemplate);
+
+            await service.deploy('work-1', 'user-1', {});
+
+            const varByKey = Object.fromEntries(
+                captureCalls(githubPlugin).variables.map((v: any) => [v.key, v.value]),
+            );
+            expect(varByKey.DATA_REPOSITORY_URL).toBe('https://github.com/Someone/notes-data');
+        });
+
         it.each([
             ['classic', { id: 'classic', repo: 'directory-web-template', branch: 'main' }],
             ['web-minimal', { id: 'web-minimal', repo: 'web-minimal-template', branch: 'main' }],

@@ -1746,6 +1746,26 @@ export class DeployService {
     }
 
     /**
+     * `url` without a user name or password: an Actions variable is plain
+     * text, and the build's credential travels separately (`GH_TOKEN`). A
+     * value that is not a URL (`git@host:owner/repo`) is returned as it is.
+     */
+    static withoutUrlCredentials(url: string): string {
+        let parsed: URL;
+        try {
+            parsed = new URL(url);
+        } catch {
+            return url;
+        }
+        if (!parsed.username && !parsed.password) {
+            return url;
+        }
+        parsed.username = '';
+        parsed.password = '';
+        return parsed.toString();
+    }
+
+    /**
      * Tell the site's BUILD where its data repository is, for a template that
      * reads it while it builds: the `web` template fetches its copy, posts and
      * pages from the data repository at build time
@@ -1776,7 +1796,7 @@ export class DeployService {
             await this.setVariable(
                 ctx,
                 SITE_BUILD_DATA_REPOSITORY_VARIABLE,
-                DeployService.dataRepositoryCloneUrl(work),
+                DeployService.withoutUrlCredentials(DeployService.dataRepositoryCloneUrl(work)),
             );
         } catch (error: unknown) {
             this.logger.error(

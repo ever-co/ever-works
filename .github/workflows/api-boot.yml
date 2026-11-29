@@ -16,8 +16,9 @@ name: API boot
 # (`scripts/check-migrations-load.cjs`): the boot runs on `synchronize`, so it cannot
 # see a loader that silently finds no migration (prod from 2026-11-07, #3107).
 # After the boots it runs the unit suites no other pull request check runs, each only when
-# the change touches its code: the agent's App spec and App runtime suites, the k8s
-# plugin's suites and the API's Ever Connect suites (see "Decide which unit suites").
+# the change touches its code: the agent's App spec, App runtime, App Works and generator
+# suites, the k8s plugin's suites, and the API's Ever Connect, website deploy and data-sync
+# suites (see "Decide which unit suites").
 on:
   pull_request:
     branches: [develop, stage, main]
@@ -50,8 +51,8 @@ jobs:
   boot:
     name: API boots on SQLite (/api/health 200)
     runs-on: ${{ vars.RUNNER_LINUX_X64_4 || 'ubuntu-latest' }}
-    # 30 for the build and the boots, plus room for the unit suites when a change needs all three.
-    timeout-minutes: 45
+    # 30 for the build and the boots, plus room for the unit suites when a change needs all of them.
+    timeout-minutes: 55
     env:
       NODE_OPTIONS: --max-old-space-size=6144
     steps:

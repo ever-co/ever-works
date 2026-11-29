@@ -1823,7 +1823,17 @@ export class DataGeneratorService {
             `${SITE_CONTENT_FILE} of "${work.slug}" has kind ${JSON.stringify(stored.kind ?? null)}; ` +
                 `writing "${profile}", the Work's kind, so the website shows its entries as that kind.`,
         );
-        await data.writeSiteContent({ ...stored, kind: profile });
+        try {
+            await data.writeSiteContent({ ...stored, kind: profile });
+        } catch (error) {
+            // A fix-up, not the run's purpose: the run's own writes go on, and
+            // the next run tries again. Never rejects (the caller awaits it later).
+            this.logger.warn(
+                `${SITE_CONTENT_FILE} of "${work.slug}" could not be rewritten with kind "${profile}": ${
+                    error instanceof Error ? error.message : String(error)
+                }`,
+            );
+        }
     }
 
     /**
