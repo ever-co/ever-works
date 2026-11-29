@@ -266,6 +266,7 @@ describe('McpToolSource', () => {
                 'list_reports',
                 'get_saved_view',
                 'apply_research_pack',
+                'get_audit_campaign',
                 'compare_audit_findings',
                 'disconnect_provider',
                 'publish_article',
@@ -286,6 +287,7 @@ describe('McpToolSource', () => {
                 'mcp__pinler__list_reports',
                 'mcp__pinler__get_saved_view',
                 'mcp__pinler__apply_research_pack',
+                'mcp__pinler__get_audit_campaign',
                 'mcp__pinler__compare_audit_findings',
             ]);
         });
