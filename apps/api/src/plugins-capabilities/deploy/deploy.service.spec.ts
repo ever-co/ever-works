@@ -21,6 +21,8 @@ jest.mock('@ever-works/agent/facades', () => ({
     GitFacadeService: class {},
 }));
 jest.mock('@ever-works/agent/generators', () => ({
+    isWebTemplate: (t?: { id?: string; repo?: string }) =>
+        t?.id === 'web' || t?.repo === 'web-template',
     WebsiteUpdateService: class {},
     getWebsiteTemplateBranch: () => 'main',
     getWebsiteTemplateConfig: () => ({ branch: 'main' }),
@@ -237,6 +239,7 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             subdomainAllocator,
             customDomainRepository,
             workRuntimeEnvService,
+            websiteTemplateResolver,
             websiteUpdateService,
         };
     };
@@ -1457,6 +1460,120 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             const { secrets, variables } = captureCalls(githubPlugin);
             expect(secrets.map((s: any) => s.key)).not.toContain('SITE_URL');
             expect(variables.map((v: any) => v.key)).not.toContain('SITE_URL');
+        });
+    });
+
+    describe('data repository for the site build (web template)', () => {
+        const vercel = () =>
+            buildService({
+                deployProvider: 'vercel',
+                plugin: {
+                    id: 'vercel',
+                    getWorkflowFilenames: () => ['deploy_vercel.yaml'],
+                    getDeploymentSecrets: jest.fn().mockResolvedValue({}),
+                },
+                token: 'vercel-token',
+            });
+        /** A Work whose data repo lives under a differently cased owner. */
+        const withDataRepo = (
+            work: ReturnType<typeof buildService>['work'],
+            dataRepo = 'my-site-data',
+        ) => {
+            work.getDataRepo = () => dataRepo;
+            (work as { getRepoOwner: (role?: string) => string }).getRepoOwner = (role) =>
+                role === 'data' ? 'Ever-Works' : 'acme';
+        };
+        const webTemplate = {
+            id: 'web',
+            owner: 'ever-works',
+            repo: 'web-template',
+            branch: 'main',
+        };
+
+        it('gives a web-template site its data repository as an https URL variable, the secret staying bare', async () => {
+            const { service, githubPlugin, work, websiteTemplateResolver } = vercel();
+            withDataRepo(work);
+            websiteTemplateResolver.resolveForWork.mockResolvedValue(webTemplate);
+
+            await expect(service.deploy('work-1', 'user-1', {})).resolves.toMatchObject({
+                dispatched: true,
+            });
+
+            const { secrets, variables } = captureCalls(githubPlugin);
+            const varByKey = Object.fromEntries(variables.map((v: any) => [v.key, v.value]));
+            const secretByKey = Object.fromEntries(secrets.map((s: any) => [s.key, s.value]));
+            expect(varByKey.DATA_REPOSITORY_URL).toBe('https://github.com/ever-works/my-site-data');
+            // Never a secret: it names a repository and grants nothing.
+            expect(secretByKey).not.toHaveProperty('DATA_REPOSITORY_URL');
+            // The classic workflows compose `https://github.com/<owner>/<this>`.
+            expect(secretByKey.DATA_REPOSITORY).toBe('my-site-data');
+            // The build's read credential, on every deploy of this path.
+            expect(secretByKey.GH_TOKEN).toBe('gh-token');
+        });
+
+        it('recognises a catalog copy of the web template by its repository', async () => {
+            const { service, githubPlugin, work, websiteTemplateResolver } = vercel();
+            withDataRepo(work);
+            websiteTemplateResolver.resolveForWork.mockResolvedValue({
+                id: 'catalog-copy',
+                owner: 'ever-works',
+                repo: 'web-template',
+                branch: 'main',
+            });
+
+            await service.deploy('work-1', 'user-1', {});
+
+            const keys = captureCalls(githubPlugin).variables.map((v: any) => v.key);
+            expect(keys).toContain('DATA_REPOSITORY_URL');
+        });
+
+        it('keeps a data repository already stored as a URL as it is', async () => {
+            const { service, githubPlugin, work, websiteTemplateResolver } = vercel();
+            withDataRepo(work, 'https://github.com/Someone/notes-data');
+            websiteTemplateResolver.resolveForWork.mockResolvedValue(webTemplate);
+
+            await service.deploy('work-1', 'user-1', {});
+
+            const varByKey = Object.fromEntries(
+                captureCalls(githubPlugin).variables.map((v: any) => [v.key, v.value]),
+            );
+            expect(varByKey.DATA_REPOSITORY_URL).toBe('https://github.com/Someone/notes-data');
+        });
+
+        it.each([
+            ['classic', { id: 'classic', repo: 'directory-web-template', branch: 'main' }],
+            ['web-minimal', { id: 'web-minimal', repo: 'web-minimal-template', branch: 'main' }],
+            ['an unresolved template', { branch: 'main' }],
+        ])('pushes exactly what it pushed before for %s', async (_name, template) => {
+            const { service, githubPlugin, work, websiteTemplateResolver } = vercel();
+            withDataRepo(work);
+            websiteTemplateResolver.resolveForWork.mockResolvedValue(template);
+
+            await service.deploy('work-1', 'user-1', {});
+
+            const { secrets, variables } = captureCalls(githubPlugin);
+            expect(variables.map((v: any) => v.key)).toEqual(['DEPLOY_PROVIDER']);
+            const secretByKey = Object.fromEntries(secrets.map((s: any) => [s.key, s.value]));
+            expect(secretByKey.DATA_REPOSITORY).toBe('my-site-data');
+        });
+
+        it('does not block the deploy when the variable cannot be written', async () => {
+            const { service, githubPlugin, work, websiteTemplateResolver } = vercel();
+            withDataRepo(work);
+            websiteTemplateResolver.resolveForWork.mockResolvedValue(webTemplate);
+            githubPlugin.setActionVariable.mockImplementation(async ({ key }: { key: string }) => {
+                if (key === 'DATA_REPOSITORY_URL') throw new Error('403 Resource not accessible');
+            });
+            const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+
+            await expect(service.deploy('work-1', 'user-1', {})).resolves.toMatchObject({
+                dispatched: true,
+            });
+            expect(githubPlugin.dispatchWorkflow).toHaveBeenCalled();
+            expect(errorSpy).toHaveBeenCalledWith(
+                expect.stringContaining('Failed to push DATA_REPOSITORY_URL for work work-1'),
+            );
+            errorSpy.mockRestore();
         });
     });
 
