@@ -55,6 +55,21 @@ describe('readEntriesPerRun (works.yml spec.generation.posts_per_run)', () => {
         expect(readEntriesPerRun('blog', source as never)).toBeUndefined();
     });
 
+    it('reads a blog spec under an empty kind, and never throws on a misshapen one', () => {
+        expect(
+            readEntriesPerRun('blog', { kind: null, spec: { generation: { posts_per_run: 2 } } }),
+        ).toBe(2);
+        // YAML `kind: { toString: 1 }` is an object String() cannot convert.
+        for (const kind of [{ toString: 1 }, ['blog'], 7, true]) {
+            expect(() =>
+                readEntriesPerRun('blog', { kind, spec: { generation: { posts_per_run: 2 } } }),
+            ).not.toThrow();
+            expect(
+                readEntriesPerRun('blog', { spec: { kind, generation: { posts_per_run: 2 } } }),
+            ).toBeUndefined();
+        }
+    });
+
     it('does not read a spec written for another kind', () => {
         expect(
             readEntriesPerRun('blog', {

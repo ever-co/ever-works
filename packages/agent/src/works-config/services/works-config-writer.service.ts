@@ -142,6 +142,15 @@ export class WorksConfigWriterService {
         const activitySyncBlock =
             activitySyncMode !== undefined ? { mode: activitySyncMode } : undefined;
 
+        // An imported file's kind-specific `spec` (a blog's `posts_per_run`, …)
+        // is carried into a data repository whose own file has none, so the
+        // setting holds on every later run and not only on the import run.
+        // A `spec` already in the file stays as the member wrote it.
+        const spec =
+            baseRaw.spec === undefined && imported?.spec
+                ? stripPrototypePollution(structuredClone(imported.spec))
+                : undefined;
+
         return this.withoutUndefined({
             ...baseRaw,
             name: request.name || imported?.name || options.work.name,
@@ -153,6 +162,7 @@ export class WorksConfigWriterService {
             schedule: this.buildSchedule(options.work, imported),
             deployProvider,
             activity_sync: activitySyncBlock,
+            ...(spec ? { spec } : {}),
         });
     }
 

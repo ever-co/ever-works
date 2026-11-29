@@ -563,11 +563,8 @@ describe('DataGeneratorService kind switch', () => {
             expect(entriesPerRunOfRun()).toBeUndefined();
         });
 
-        it('is a blog setting: a website run with the same file keeps its own counts', async () => {
-            (dataRepo.getConfig as jest.Mock).mockResolvedValue({
-                kind: 'website',
-                spec: { generation: { posts_per_run: 2 } },
-            });
+        it('is a blog setting: a website run keeps its own counts, even with a blog spec', async () => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue(blogWorksYml(2));
 
             await service.initialize(workOf('website'), user, {
                 ...recreate,

@@ -222,6 +222,83 @@ describe('WorksConfigWriterService', () => {
         await fs.rm(repoDir, { recursive: true, force: true });
     });
 
+    describe('spec (kind-specific settings)', () => {
+        const importedBlogSpec = {
+            kind: 'blog',
+            generation: { cadence: 'weekly', posts_per_run: 2 },
+        };
+
+        it('carries an imported spec into a data repository whose file has none', async () => {
+            const repoDir = await fs.mkdtemp(path.join(os.tmpdir(), 'works-config-writer-'));
+            const service = new WorksConfigWriterService(new WorksConfigService({} as any));
+
+            await service.writeToDataRepository({
+                work: createWork(),
+                dataRepository: { dir: repoDir } as any,
+                importedWorksConfig: { kind: 'blog', spec: importedBlogSpec },
+            });
+
+            const written = yaml.parse(
+                await fs.readFile(path.join(repoDir, '.works/works.yml'), 'utf-8'),
+            );
+            expect(written.spec).toEqual(importedBlogSpec);
+
+            // A later write without the import keeps it.
+            await service.writeToDataRepository({
+                work: createWork(),
+                dataRepository: { dir: repoDir } as any,
+                request: { name: 'Compare Cloud Pricing', prompt: 'Track cloud pricing' },
+            });
+            const rewritten = yaml.parse(
+                await fs.readFile(path.join(repoDir, '.works/works.yml'), 'utf-8'),
+            );
+            expect(rewritten.spec).toEqual(importedBlogSpec);
+
+            await fs.rm(repoDir, { recursive: true, force: true });
+        });
+
+        it('keeps the spec the file already has over an imported one', async () => {
+            const repoDir = await fs.mkdtemp(path.join(os.tmpdir(), 'works-config-writer-'));
+            await writeExistingConfig(repoDir, [
+                'name: Compare Cloud Pricing',
+                'spec:',
+                '  kind: blog',
+                '  generation:',
+                '    posts_per_run: 4',
+            ]);
+            const service = new WorksConfigWriterService(new WorksConfigService({} as any));
+
+            await service.writeToDataRepository({
+                work: createWork(),
+                dataRepository: { dir: repoDir } as any,
+                importedWorksConfig: { kind: 'blog', spec: importedBlogSpec },
+            });
+
+            const written = yaml.parse(
+                await fs.readFile(path.join(repoDir, '.works/works.yml'), 'utf-8'),
+            );
+            expect(written.spec).toEqual({ kind: 'blog', generation: { posts_per_run: 4 } });
+
+            await fs.rm(repoDir, { recursive: true, force: true });
+        });
+
+        it('writes no spec key when neither the file nor the import has one', async () => {
+            const repoDir = await fs.mkdtemp(path.join(os.tmpdir(), 'works-config-writer-'));
+            const service = new WorksConfigWriterService(new WorksConfigService({} as any));
+
+            await service.writeToDataRepository({
+                work: createWork(),
+                dataRepository: { dir: repoDir } as any,
+                importedWorksConfig: { initialPrompt: 'Imported prompt' },
+            });
+
+            const raw = await fs.readFile(path.join(repoDir, '.works/works.yml'), 'utf-8');
+            expect(raw).not.toContain('spec:');
+
+            await fs.rm(repoDir, { recursive: true, force: true });
+        });
+    });
+
     describe('deployProvider field (provider-agnostic)', () => {
         it('writes deployProvider when provided in the request', async () => {
             const repoDir = await fs.mkdtemp(path.join(os.tmpdir(), 'works-config-writer-deploy-'));

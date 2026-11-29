@@ -36,8 +36,14 @@ export function readEntriesPerRun(
         return undefined;
     }
     const spec = source.spec;
+    // An empty `kind:` (YAML null) declares nothing; any other value that is
+    // not a blog's kind, a non-string included, means the spec is not a blog's.
     const declaredKind = spec.kind ?? source.kind;
-    if (declaredKind !== undefined && normalizeWorkKind(String(declaredKind)) !== 'blog') {
+    if (
+        declaredKind !== undefined &&
+        declaredKind !== null &&
+        (typeof declaredKind !== 'string' || normalizeWorkKind(declaredKind) !== 'blog')
+    ) {
         return undefined;
     }
     const generation = spec.generation;
