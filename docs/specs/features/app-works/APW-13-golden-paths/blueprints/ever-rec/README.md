@@ -67,17 +67,17 @@ video streaming services (`MUX_*`, `APIVIDEO_*`), Sentry, Segment, and Ever ID s
 Then the portal joins this App as the primary component, on its own image (`components[].image`):
 
 ```yaml
-  components:
+components:
     - name: web
       role: web
       image: ghcr.io/ever-co/ever-rec-portal@sha256:<digest of the first image with the change>
-      port: 4200          # verified: EXPOSE 4200, PORT=4200 in today's image
-      runAsUser: 1000     # verified: USER node in today's image
-      writableRootFilesystem: true   # .next/cache
-      probes: { readiness: { tcp: true } }   # no health route in today's portal; / answers 307
-  env:
+      port: 4200 # verified: EXPOSE 4200, PORT=4200 in today's image
+      runAsUser: 1000 # verified: USER node in today's image
+      writableRootFilesystem: true # .next/cache
+      probes: { readiness: { tcp: true } } # no health route in today's portal; / answers 307
+env:
     - { name: API_INTERNAL_URL, from: components.api.internalUrl }
-  domains:
+domains:
     primaryComponent: web
 ```
 

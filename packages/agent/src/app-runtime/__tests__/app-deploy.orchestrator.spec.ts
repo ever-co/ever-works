@@ -1057,7 +1057,11 @@ describe('AppDeployOrchestrator.run — the image strategy (APW-06 T25, ACC-06-5
         h.images.resolve = async (input) => {
             h.images.calls.push(input);
             return input.reference === 'ghcr.io/acme/web:gone'
-                ? { status: 'refused', code: 'image_not_found', message: 'the registry answered 404' }
+                ? {
+                      status: 'refused',
+                      code: 'image_not_found',
+                      message: 'the registry answered 404',
+                  }
                 : {
                       status: 'resolved',
                       reference: 'ghcr.io/acme/app@sha256:abc',
