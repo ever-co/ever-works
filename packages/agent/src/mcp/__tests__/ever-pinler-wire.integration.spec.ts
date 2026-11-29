@@ -171,6 +171,36 @@ describeWire('Ever Works research provider with the Ever Pinler MCP and API', ()
         expect(run.recommendations.length).toBeGreaterThan(0);
         const brief = await call<{ id: string; runId: string }>('create_brief', selector);
         expect(brief.runId).toBe(runId);
+        const history = await call<{ items: Array<{ id: string }> }>('list_audit_history', {
+            projectId,
+        });
+        expect(history.items).toContainEqual(expect.objectContaining({ id: runId }));
+        const report = await call<{ totalGroups: number }>('get_report', {
+            projectId,
+            reportId: 'answer-topic-gaps',
+        });
+        expect(report.totalGroups).toBe(0);
+        expect(await call('list_agency_reports', { projectId })).toEqual([]);
+        expect(await call('list_alert_rules', { projectId })).toEqual([]);
+        const pack = { projectId, packId: 'retail-discovery' };
+        const preview = await call<{ revision: number }>('preview_research_pack', pack);
+        expect(
+            await call('apply_research_pack', { ...pack, revision: preview.revision }),
+        ).toMatchObject({ created: 3 });
+        expect(
+            await call('apply_research_pack', { ...pack, revision: preview.revision }),
+        ).toMatchObject({ created: 0 });
+        const view = await call<{ id: string }>('create_saved_view', {
+            projectId,
+            name: 'Recent audits',
+            report: 'audit-history',
+            filters: {},
+            requestKey: 'works-acceptance-view',
+        });
+        expect(await call('get_saved_view', { projectId, viewId: view.id })).toMatchObject({
+            id: view.id,
+            name: 'Recent audits',
+        });
         expect(await call('list_briefs', { projectId })).toContainEqual(
             expect.objectContaining({ id: brief.id }),
         );
