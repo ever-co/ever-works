@@ -28,9 +28,12 @@ import type { UserTemplatePreferenceRepository } from '../database/repositories/
 import { blogPostPlan, blogSiteCopy } from './site-content/__tests__/fixtures';
 import {
     BLOG_FIRST_RUN_POSTS,
+    BLOG_UPDATE_RUN_POSTS,
     KNOWLEDGE_BASE_FIRST_RUN_ARTICLES,
+    KNOWLEDGE_BASE_UPDATE_RUN_ARTICLES,
     SiteContentGeneratorService,
     WEBSITE_FIRST_RUN_PAGES,
+    WEBSITE_UPDATE_RUN_PAGES,
 } from './site-content/site-content-generator.service';
 import { SiteContentWebsiteRendererService } from './site-content/site-content-website-renderer.service';
 import {
@@ -121,10 +124,23 @@ const PIPELINE_ITEMS = [
     },
 ];
 
+/** The one new item the item-pipeline double finds on a later run. */
+const PIPELINE_UPDATE_ITEM = {
+    name: 'Bud vase',
+    description: 'A small vase. Price: $18.00',
+    slug: 'bud-vase',
+    source_url: 'https://kiln.example/vase',
+    category: 'vases',
+    tags: ['stoneware'],
+    markdown: 'A vase for one stem.',
+};
+
 type Generator = 'site-content' | 'item-pipeline';
 
 interface KindCase {
     kind: string;
+    /** Items a later (update) run adds to the first run's. */
+    updateItems: number;
     /** The website template a new Work of this kind gets. */
     template: 'web' | 'classic';
     generator: Generator;
@@ -143,6 +159,7 @@ interface KindCase {
 const KIND_CASES: KindCase[] = [
     {
         kind: 'directory',
+        updateItems: 1,
         template: 'classic',
         generator: 'item-pipeline',
         itemsLabel: 'items',
@@ -153,6 +170,7 @@ const KIND_CASES: KindCase[] = [
     },
     {
         kind: 'awesome-repo',
+        updateItems: 1,
         template: 'classic',
         generator: 'item-pipeline',
         itemsLabel: 'items',
@@ -163,6 +181,7 @@ const KIND_CASES: KindCase[] = [
     },
     {
         kind: 'store',
+        updateItems: 1,
         template: 'classic',
         generator: 'item-pipeline',
         itemsLabel: 'products',
@@ -173,6 +192,7 @@ const KIND_CASES: KindCase[] = [
     },
     {
         kind: 'blog',
+        updateItems: BLOG_UPDATE_RUN_POSTS,
         template: 'web',
         generator: 'site-content',
         itemsLabel: 'posts',
@@ -183,6 +203,7 @@ const KIND_CASES: KindCase[] = [
     },
     {
         kind: 'website',
+        updateItems: WEBSITE_UPDATE_RUN_PAGES,
         template: 'web',
         generator: 'site-content',
         itemsLabel: 'pages',
@@ -193,6 +214,7 @@ const KIND_CASES: KindCase[] = [
     },
     {
         kind: 'landing-page',
+        updateItems: 0,
         template: 'web',
         generator: 'site-content',
         itemsLabel: null,
@@ -203,6 +225,7 @@ const KIND_CASES: KindCase[] = [
     },
     {
         kind: 'knowledge-base',
+        updateItems: KNOWLEDGE_BASE_UPDATE_RUN_ARTICLES,
         template: 'web',
         generator: 'site-content',
         itemsLabel: 'articles',
@@ -221,6 +244,9 @@ const PLAN_TITLES = [
     'Fixing cracks',
     'Studio safety',
     'Glossary',
+    'Trimming feet',
+    'Pulling handles',
+    'Kiln maintenance',
 ];
 
 /**
@@ -235,7 +261,10 @@ function modelDouble() {
             return { result: copy };
         }
         if (schema === entryPlanSchema) {
-            const plan = blogPostPlan(PLAN_TITLES);
+            // Like a model told what already exists, plan only titles the
+            // prompt does not list (an update run lists every earlier entry).
+            const fresh = PLAN_TITLES.filter((title) => !prompt.includes(`- ${title}\n`));
+            const plan = blogPostPlan(fresh);
             // Two sections, so a knowledge base's grouping is visible.
             plan.entries.forEach((entry, index) => {
                 entry.category = index < 3 ? 'Getting started' : 'Reference';
@@ -338,11 +367,19 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
         };
         model = modelDouble();
         pipelineOrchestrator = {
+            // A later run finds one more item besides the ones it already had.
             execute: jest.fn(
-                async (): Promise<PipelineResult> => ({
+                async (
+                    _work: unknown,
+                    _request: unknown,
+                    existing: { items: unknown[] },
+                ): Promise<PipelineResult> => ({
                     success: true,
                     outputs: {
-                        items: PIPELINE_ITEMS.map((item) => ({ ...item })),
+                        items: [
+                            ...PIPELINE_ITEMS.map((item) => ({ ...item })),
+                            ...(existing.items.length > 0 ? [{ ...PIPELINE_UPDATE_ITEM }] : []),
+                        ],
                         categories: [
                             { id: 'mugs', name: 'Mugs' },
                             { id: 'bowls', name: 'Bowls' },
@@ -561,6 +598,73 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
                     expect(page).not.toMatch(/^section:/m);
                 }
             }
+        },
+    );
+
+    /** A later run of the same Work: what a scheduled update or a manual "Generate" does. */
+    const updateRun = { ...firstRun, generation_method: GenerationMethod.CREATE_UPDATE };
+
+    it.each(KIND_CASES)(
+        '$kind: a later run re-runs its own generation and adds $updateItems',
+        async (expected) => {
+            const work = workOf(expected.kind);
+            await generator.initialize(work, user, firstRun);
+            const siteAfterFirstRun = await readSiteYml();
+            const firstItems = await writtenItems();
+            model.askJson.mockClear();
+            pipelineOrchestrator.execute.mockClear();
+
+            const result = (await generator.initialize(work, user, updateRun)) as {
+                success: boolean;
+                hasExistingItems?: boolean;
+                stats?: { newItemsCount: number };
+                siteContentWritten?: boolean;
+                error?: { message: string; cause?: unknown };
+            };
+            if (!result.success) throw result.error?.cause ?? new Error(result.error?.message);
+            // The website step after an update runs on `hasExistingItems`.
+            expect(result).toMatchObject({ success: true, hasExistingItems: true });
+            expect(result.stats?.newItemsCount).toBe(expected.updateItems);
+
+            const items = (await writtenItems()).map((item) => item.slug);
+            expect(items).toHaveLength(expected.items + expected.updateItems);
+            expect(items).toEqual(expect.arrayContaining(firstItems.map((item) => item.slug)));
+
+            const prompts = model.askJson.mock.calls.map(([prompt]) => String(prompt));
+            if (expected.generator === 'item-pipeline') {
+                expect(model.askJson).not.toHaveBeenCalled();
+                expect(pipelineOrchestrator.execute).toHaveBeenCalledTimes(1);
+                // The pipeline is told what the Work already has.
+                expect(pipelineOrchestrator.execute.mock.calls[0][2].items).toHaveLength(
+                    expected.items,
+                );
+                expect(await readSiteYml()).toBeNull();
+            } else if (expected.kind === 'landing-page') {
+                // A landing page has nothing but its copy, so every run rewrites it.
+                expect(prompts).toHaveLength(1);
+                expect(prompts[0].startsWith(expected.copyPrompt!)).toBe(true);
+                expect(result.siteContentWritten).toBe(true);
+            } else {
+                // Entries are added after a plan that lists the existing ones; the
+                // stored copy is left alone (no copy prompt, `site.yml` unchanged).
+                expect(pipelineOrchestrator.execute).not.toHaveBeenCalled();
+                expect(prompts).toHaveLength(1 + expected.updateItems);
+                expect(prompts.some((prompt) => prompt.startsWith(expected.copyPrompt!))).toBe(
+                    false,
+                );
+                for (const item of firstItems) {
+                    expect(prompts[0]).toContain(`- ${String(item.yml.name)}\n`);
+                }
+                expect(await readSiteYml()).toEqual(siteAfterFirstRun);
+            }
+
+            if (!expected.website) return;
+            await renderer.render(work, user);
+            const published = [
+                ...(await markdownFiles(WEB_TEMPLATE_BLOG_DIR)),
+                ...(await markdownFiles(WEB_TEMPLATE_PAGES_DIR)),
+            ].map((file) => file.replace(/\.md$/, ''));
+            expect(published.sort()).toEqual([...items].sort());
         },
     );
 
