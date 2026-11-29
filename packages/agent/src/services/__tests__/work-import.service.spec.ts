@@ -1205,3 +1205,213 @@ describe('linked repository roles', () => {
         expect(update.sourceRepository).not.toHaveProperty('relatedRepositories');
     });
 });
+
+// An imported Work keeps the kind its source's `.works/works.yml` declares
+// (`kind:`), for the imports that copy (`data_repo`) or generate
+// (`works_config`) that kind's data repository. Anything else keeps the
+// column default, as every import did before.
+describe('WorkImportService.initiateImport — the imported Work keeps its kind', () => {
+    const user = { id: 'user-1', username: 'ever-works' } as any;
+
+    function createService(options: {
+        worksConfig: Record<string, unknown> | null;
+        templateId?: string | null;
+    }) {
+        const workRepository = {
+            findByOwnerAndSlug: jest.fn().mockResolvedValue(null),
+            create: jest.fn().mockImplementation(async (input: Record<string, unknown>) => ({
+                id: `work-${String(input.slug)}`,
+                ...input,
+            })),
+            update: jest.fn().mockResolvedValue(undefined),
+        };
+        const worksConfigService = {
+            loadFromRepository: jest.fn().mockResolvedValue(options.worksConfig),
+        };
+        const templateCatalog = {
+            getWebsiteTemplateIdForNewWork: jest.fn().mockResolvedValue(options.templateId ?? null),
+        };
+        const service = new WorkImportService(
+            workRepository as any,
+            {
+                createEntry: jest.fn().mockResolvedValue({
+                    id: 'history-1',
+                    startedAt: new Date('2026-11-29T00:00:00.000Z'),
+                }),
+            } as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            // No token: slug-conflict checks are skipped, as in the other suites.
+            { getAccessToken: jest.fn().mockResolvedValue(undefined) } as any,
+            {
+                parseGitUrl: jest.fn().mockImplementation((sourceUrl: string) => {
+                    const [, owner, repo] = new URL(sourceUrl).pathname.split('/');
+                    return { owner, repo, provider: 'github' };
+                }),
+            } as any,
+            {} as any,
+            worksConfigService as any,
+            createWorksConfigRestoreServiceMock() as any,
+            {} as any,
+            { validateSelectedProviders: jest.fn().mockResolvedValue(undefined) } as any,
+            { emit: jest.fn() } as any,
+            undefined,
+            undefined,
+            templateCatalog as any,
+        );
+        const dispatchImportTask = jest.fn().mockResolvedValue(undefined);
+        (service as any).dispatchImportTask = dispatchImportTask;
+
+        return { service, workRepository, worksConfigService, templateCatalog, dispatchImportTask };
+    }
+
+    function importDto(sourceType: ImportSourceTypeEnum, extra: Record<string, unknown> = {}) {
+        return {
+            sourceUrl: 'https://github.com/ever-works/acme-blog-data',
+            sourceType,
+            name: 'Acme Blog',
+            owner: 'ever-works',
+            organization: true,
+            sync: false,
+            gitProvider: 'github',
+            ...extra,
+        } as any;
+    }
+
+    function createdWork(workRepository: { create: jest.Mock }): Record<string, unknown> {
+        expect(workRepository.create).toHaveBeenCalledTimes(1);
+        return workRepository.create.mock.calls[0][0];
+    }
+
+    it.each([
+        [ImportSourceTypeEnum.WORKS_CONFIG, 'blog'],
+        [ImportSourceTypeEnum.WORKS_CONFIG, 'landing-page'],
+        [ImportSourceTypeEnum.DATA_REPO, 'website'],
+        [ImportSourceTypeEnum.DATA_REPO, 'knowledge-base'],
+        [ImportSourceTypeEnum.DATA_REPO, 'store'],
+        [ImportSourceTypeEnum.DATA_REPO, 'directory'],
+        [ImportSourceTypeEnum.DATA_REPO, 'awesome-repo'],
+    ])(
+        'a %s import of a file with kind %s creates a Work of that kind',
+        async (sourceType, kind) => {
+            const { service, workRepository } = createService({
+                worksConfig: { initialPrompt: 'Write about Acme', kind },
+            });
+
+            await expect(
+                service.initiateImport(importDto(sourceType), user),
+            ).resolves.toMatchObject({
+                status: 'success',
+            });
+
+            expect(createdWork(workRepository).kind).toBe(kind);
+        },
+    );
+
+    it('hands the created Work, with its kind, to the import run', async () => {
+        const { service, dispatchImportTask } = createService({
+            worksConfig: {
+                initialPrompt: 'Write about Acme',
+                kind: 'blog',
+                spec: { kind: 'blog' },
+            },
+        });
+
+        await service.initiateImport(importDto(ImportSourceTypeEnum.WORKS_CONFIG), user);
+
+        expect(dispatchImportTask).toHaveBeenCalledTimes(1);
+        expect(dispatchImportTask.mock.calls[0][0]).toMatchObject({ kind: 'blog' });
+    });
+
+    it('pins a retired saved default to the template the imported kind gets', async () => {
+        const { service, workRepository, templateCatalog } = createService({
+            worksConfig: { initialPrompt: 'Write about Acme', kind: 'blog' },
+            templateId: 'web',
+        });
+
+        await service.initiateImport(importDto(ImportSourceTypeEnum.WORKS_CONFIG), user);
+
+        expect(templateCatalog.getWebsiteTemplateIdForNewWork).toHaveBeenCalledWith(
+            'user-1',
+            'blog',
+        );
+        expect(createdWork(workRepository)).toMatchObject({
+            kind: 'blog',
+            websiteTemplateId: 'web',
+        });
+    });
+
+    it.each([['repo'], ['app'], ['company'], ['campaign'], ['project'], ['default']])(
+        'keeps the column default for kind %s, a kind an import may not create',
+        async (kind) => {
+            const { service, workRepository, templateCatalog } = createService({
+                worksConfig: { initialPrompt: 'Build it', kind },
+            });
+
+            await expect(
+                service.initiateImport(importDto(ImportSourceTypeEnum.DATA_REPO), user),
+            ).resolves.toMatchObject({ status: 'success' });
+
+            expect(createdWork(workRepository)).not.toHaveProperty('kind');
+            expect(templateCatalog.getWebsiteTemplateIdForNewWork).toHaveBeenCalledWith(
+                'user-1',
+                undefined,
+            );
+        },
+    );
+
+    it('keeps the column default for a kind this build does not know, and still imports', async () => {
+        const { service, workRepository } = createService({
+            worksConfig: { initialPrompt: 'Build it', kind: 'storefront' },
+        });
+
+        await expect(
+            service.initiateImport(importDto(ImportSourceTypeEnum.WORKS_CONFIG), user),
+        ).resolves.toMatchObject({ status: 'success' });
+
+        expect(createdWork(workRepository)).not.toHaveProperty('kind');
+    });
+
+    it.each([
+        ['no .works/works.yml', null],
+        ['a file without a kind', { initialPrompt: 'Build it' }],
+    ])('keeps the column default when the source has %s', async (_label, worksConfig) => {
+        const { service, workRepository } = createService({ worksConfig });
+
+        await service.initiateImport(importDto(ImportSourceTypeEnum.DATA_REPO), user);
+
+        expect(createdWork(workRepository)).not.toHaveProperty('kind');
+    });
+
+    it('keeps the column default when restoring the .works/works.yml settings is off', async () => {
+        const { service, workRepository, worksConfigService } = createService({
+            worksConfig: { initialPrompt: 'Write about Acme', kind: 'blog' },
+        });
+
+        await service.initiateImport(
+            importDto(ImportSourceTypeEnum.DATA_REPO, { restoreWorksConfig: false }),
+            user,
+        );
+
+        expect(worksConfigService.loadFromRepository).not.toHaveBeenCalled();
+        expect(createdWork(workRepository)).not.toHaveProperty('kind');
+    });
+
+    it('keeps the column default for an awesome README import, which always builds a directory', async () => {
+        const { service, workRepository, worksConfigService } = createService({
+            worksConfig: { kind: 'blog' },
+        });
+
+        await service.initiateImport(
+            importDto(ImportSourceTypeEnum.AWESOME_README, {
+                sourceUrl: 'https://github.com/ever-works/awesome-acme',
+                providers: { ai: 'openai' },
+            }),
+            user,
+        );
+
+        expect(worksConfigService.loadFromRepository).toHaveBeenCalled();
+        expect(createdWork(workRepository)).not.toHaveProperty('kind');
+    });
+});

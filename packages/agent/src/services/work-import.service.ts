@@ -30,6 +30,7 @@ import {
     type ResolvedWorksConfig,
 } from '@src/works-config/services/works-config.service';
 import { WorksConfigRestoreService } from '@src/works-config/services/works-config-restore.service';
+import { resolveImportedWorkKind } from '@src/works-config/imported-work-kind';
 import {
     AnalyzeRepositoryDto,
     AnalyzeRepositoryResponseDto,
@@ -169,14 +170,40 @@ export class WorkImportService {
      * `null` to store none and inherit the user's saved default as always.
      * An imported Work names no template, so when the saved default is a
      * RETIRED row (an App Blueprint) it would otherwise generate or update its
-     * website from the Blueprint (templates-catalog FR-5 f).
+     * website from the Blueprint (templates-catalog FR-5 f). `workKind` is the
+     * kind the Work is created with (`undefined`: the column default), so the
+     * pinned template is the one that kind gets.
      */
-    private async getWebsiteTemplateIdForNewWork(userId: string): Promise<string | null> {
+    private async getWebsiteTemplateIdForNewWork(
+        userId: string,
+        workKind?: string,
+    ): Promise<string | null> {
         if (!this.templateCatalogService) {
             return null;
         }
-        // Imported Works take the column's default kind.
-        return this.templateCatalogService.getWebsiteTemplateIdForNewWork(userId, undefined);
+        return this.templateCatalogService.getWebsiteTemplateIdForNewWork(userId, workKind);
+    }
+
+    /**
+     * The kind an import creates its Work with: the `kind:` the source's
+     * `.works/works.yml` declares, for an import that copies (`data_repo`) or
+     * generates (`works_config`) the data repository that kind's Work has.
+     * `undefined` keeps the column default, as every import did before: no
+     * restored file, a kind an import may not create (`resolveImportedWorkKind`),
+     * or an `awesome_readme` import, which always builds a directory from a
+     * README list (a `blog` kind would switch its run to writing posts).
+     */
+    private resolveImportedKind(
+        sourceType: ImportWorkDto['sourceType'],
+        worksConfig: ParsedWorksConfig | null,
+    ): ReturnType<typeof resolveImportedWorkKind> {
+        if (
+            sourceType !== ImportSourceTypeEnum.WORKS_CONFIG &&
+            sourceType !== ImportSourceTypeEnum.DATA_REPO
+        ) {
+            return undefined;
+        }
+        return resolveImportedWorkKind(worksConfig?.kind);
     }
 
     /**
@@ -432,7 +459,17 @@ export class WorkImportService {
                 gitProvider: dto.gitProvider,
                 deployProvider: dto.deployProvider,
             };
-            const pinnedWebsiteTemplateId = await this.getWebsiteTemplateIdForNewWork(user.id);
+            // The imported Work keeps the kind its `.works/works.yml` declares
+            // (a blog stays a blog), so generation, the website template and the
+            // `kind:` written to the new data repository follow it.
+            const importedKind = this.resolveImportedKind(dto.sourceType, worksConfig);
+            if (importedKind) {
+                workData.kind = importedKind;
+            }
+            const pinnedWebsiteTemplateId = await this.getWebsiteTemplateIdForNewWork(
+                user.id,
+                importedKind,
+            );
             if (pinnedWebsiteTemplateId) {
                 workData.websiteTemplateId = pinnedWebsiteTemplateId;
             }
