@@ -79,10 +79,13 @@ describe('SidebarAppLauncher', () => {
         expect(screen.getByTestId('sidebar-ever-mark')).toBeInTheDocument();
     });
 
-    it('is a plain mark beside the rail on desktop, and the launcher on phones', () => {
+    it('draws no mark beside the rail on desktop (the rail turns it), and is the launcher on phones', () => {
         setPlacement('rail');
         const { unmount } = render(<SidebarAppLauncher launcherEnabled />);
         expect(screen.queryByTestId('app-launcher-control')).toBeNull();
+        // One Ever figure, not two (owner, 2026-11-28): the rail's top item is the mark.
+        expect(screen.queryByTestId('ever-mark')).toBeNull();
+        expect(screen.queryByTestId('sidebar-ever-mark')).toBeNull();
         unmount();
 
         setDesktop(false);

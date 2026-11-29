@@ -9,7 +9,9 @@ import {
     FolderOpen,
     GitBranch,
     Globe,
+    Library,
     PenLine,
+    ShoppingBag,
     Star,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -49,8 +51,10 @@ type InitialWorkKind =
     | 'blog'
     | 'directory'
     | 'awesome-repo'
+    | 'knowledge-base'
     | 'repo'
-    | 'app';
+    | 'app'
+    | 'store';
 
 const WORK_KIND_ORDER: InitialWorkKind[] = [
     'website',
@@ -58,11 +62,15 @@ const WORK_KIND_ORDER: InitialWorkKind[] = [
     'blog',
     'directory',
     'awesome-repo',
+    // A generated help centre (how-to and reference articles in sections).
+    'knowledge-base',
     // Self-build slice D (EW-766) — an existing code repository as a Work.
     'repo',
     // APW-01 T23 — the App Work. Fail-closed: absent unless the caller says
     // the kind is enabled (see `disabledKinds` below).
     'app',
+    // A product catalog. Gated by `works-store`: "Soon" while that flag is off.
+    'store',
 ];
 
 const WORK_KIND_ICONS: Record<InitialWorkKind, LucideIcon> = {
@@ -71,8 +79,11 @@ const WORK_KIND_ICONS: Record<InitialWorkKind, LucideIcon> = {
     blog: BookOpen,
     directory: FolderOpen,
     'awesome-repo': Star,
+    // The Work-kind catalog's icons (`@/lib/work-kinds/catalog`).
+    'knowledge-base': Library,
     repo: GitBranch,
     app: AppWindow,
+    store: ShoppingBag,
 };
 
 const PLACEHOLDERS_BY_KIND: Record<InitialWorkKind, ReadonlyArray<string>> = {
@@ -106,6 +117,12 @@ const PLACEHOLDERS_BY_KIND: Record<InitialWorkKind, ReadonlyArray<string>> = {
         'e.g. "Awesome list of self-hostable open-source SaaS alternatives — categorized + docker-ready"',
         'e.g. "Awesome list of agent frameworks (LangChain, AutoGen, CrewAI…) with pros/cons"',
     ],
+    'knowledge-base': [
+        'e.g. "Help centre for a project-management app — getting started, billing, integrations, troubleshooting"',
+        'e.g. "Knowledge base for our open-source SDK — installation, configuration, API reference, FAQ"',
+        'e.g. "Support articles for a smart thermostat — setup, Wi-Fi pairing, schedules, error codes"',
+        'e.g. "Handbook for a remote team — onboarding, tools, expenses, on-call"',
+    ],
     repo: [
         'e.g. "https://github.com/ever-co/ever-works — the platform monorepo"',
         'e.g. "https://github.com/ever-works/directory-web-template — the directory template"',
@@ -118,6 +135,14 @@ const PLACEHOLDERS_BY_KIND: Record<InitialWorkKind, ReadonlyArray<string>> = {
         'e.g. "https://github.com/calcom/cal.com — scheduling I want to run on my own cluster"',
         'e.g. "https://github.com/umami-software/umami — analytics I want to host and evolve"',
     ],
+    // A store is a product catalog (no checkout): each product has a price
+    // and links to its own page.
+    store: [
+        'e.g. "Catalog of handmade ceramic mugs, bowls, and plates with prices and care notes"',
+        'e.g. "Specialty coffee beans by origin and roast, with tasting notes and prices"',
+        'e.g. "Refurbished laptops with specs, condition grades, and prices"',
+        'e.g. "Breads, pastries, and cakes from a neighbourhood bakery, with prices and allergens"',
+    ],
 };
 
 const PROMPT_INPUT_ID = 'works-quick-add';
@@ -128,8 +153,10 @@ const KIND_INTENT_LABEL: Record<InitialWorkKind, string> = {
     blog: 'blog',
     directory: 'directory',
     'awesome-repo': 'awesome list repo',
+    'knowledge-base': 'knowledge base',
     repo: 'code repository',
     app: 'app from a GitHub repository',
+    store: 'store',
 };
 
 export interface WorksCreateComposerProps {
@@ -159,12 +186,19 @@ export function WorksCreateComposer({
         inputId: PROMPT_INPUT_ID,
     });
 
-    const placeholderExamples = useMemo(
-        () => PLACEHOLDERS_BY_KIND[selectedKind] ?? PLACEHOLDERS_BY_KIND.website,
-        [selectedKind],
-    );
-
     const disabledSet = useMemo(() => new Set<string>(disabledKinds), [disabledKinds]);
+
+    // Effective selection, derived during render the way `/works/new` does
+    // it: a kind whose flag is off shows as an inert "Soon" chip, so it must
+    // never be the active selection either (not even the `website` default).
+    const effectiveKind: InitialWorkKind = disabledSet.has(selectedKind)
+        ? (WORK_KIND_ORDER.find((k) => !disabledSet.has(k)) ?? 'website')
+        : selectedKind;
+
+    const placeholderExamples = useMemo(
+        () => PLACEHOLDERS_BY_KIND[effectiveKind] ?? PLACEHOLDERS_BY_KIND.website,
+        [effectiveKind],
+    );
 
     const chips: ReadonlyArray<PromptChip<InitialWorkKind>> = useMemo(
         () =>
@@ -173,6 +207,10 @@ export function WorksCreateComposer({
                     value: k,
                     label: t(`kinds.${k}`),
                     Icon: WORK_KIND_ICONS[k],
+                    // The same "Soon" rule as `/works/new`: a kind whose
+                    // `works-<value>` flag is off (today `store`) shows as an
+                    // inert chip the row never emits.
+                    comingSoon: disabledSet.has(k),
                 }),
             ),
         [t, disabledSet],
@@ -189,7 +227,7 @@ export function WorksCreateComposer({
             // (a repo URL, typically) to the Repository form, no chat turn.
             // An App Work (APW-01 T23) also starts from a repository URL on its
             // own form; same canonical-only rule.
-            if (selectedKind === 'repo' || selectedKind === 'app') {
+            if (effectiveKind === 'repo' || effectiveKind === 'app') {
                 // Only canonical coordinates may ride in the query string:
                 // pasted remotes routinely carry a token in the user-info
                 // section, and a query parameter reaches browser history,
@@ -199,7 +237,7 @@ export function WorksCreateComposer({
                 const canonical = canonicalRepositoryUrl(description);
                 const params = new URLSearchParams({
                     mode: 'manual',
-                    kind: selectedKind,
+                    kind: effectiveKind,
                     ...(canonical ? { prompt: canonical } : {}),
                 });
                 router.push(`${ROUTES.DASHBOARD_WORKS_NEW}?${params.toString()}`);
@@ -208,8 +246,8 @@ export function WorksCreateComposer({
             // Send the prompt into chat so the AI can iterate while the
             // user lands on the AI form. `/works/new?mode=ai&kind=…`
             // skips the entry view and renders the form directly.
-            startFromPrompt(description, { intent: KIND_INTENT_LABEL[selectedKind] });
-            const params = new URLSearchParams({ mode: 'ai', kind: selectedKind });
+            startFromPrompt(description, { intent: KIND_INTENT_LABEL[effectiveKind] });
+            const params = new URLSearchParams({ mode: 'ai', kind: effectiveKind });
             router.push(`${ROUTES.DASHBOARD_WORKS_NEW}?${params.toString()}`);
         });
     };
@@ -231,7 +269,7 @@ export function WorksCreateComposer({
                     <div className="space-y-2">
                         <PromptChipsRow<InitialWorkKind>
                             chips={chips}
-                            value={selectedKind}
+                            value={effectiveKind}
                             onChange={(v) => {
                                 if (!v) return;
                                 setSelectedKind(v);
@@ -244,7 +282,7 @@ export function WorksCreateComposer({
                             testIdPrefix="works-quick-add"
                         />
                         <p className="text-xs text-text-muted dark:text-text-muted-dark px-1">
-                            {t(`kindDescriptions.${selectedKind}`)}
+                            {t(`kindDescriptions.${effectiveKind}`)}
                         </p>
                     </div>
                 }

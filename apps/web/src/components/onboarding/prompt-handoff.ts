@@ -21,7 +21,14 @@ export interface PromptHandoff {
     readonly cleanedHref: string;
 }
 
-export type HandoffWorkKind = 'website' | 'landing-page' | 'blog' | 'directory' | 'awesome-repo';
+export type HandoffWorkKind =
+    | 'website'
+    | 'landing-page'
+    | 'blog'
+    | 'directory'
+    | 'awesome-repo'
+    | 'knowledge-base'
+    | 'store';
 
 const CONSUMED_KEYS = ['prompt', 'corrId', 'type'] as const;
 /** `/onboarding`, optionally locale-prefixed (`/en/onboarding`) or with a trailing slash. */
@@ -30,10 +37,10 @@ const PROMPT_MAX_LENGTH = 5000;
 
 /**
  * Home-page chip → Work kind. Only chips that name a generated kind the
- * create path offers are mapped; every other chip (`knowledge-base`, `store`,
- * `mission`, `idea`, and `company`, which only the Register-Company flow may
- * set) leaves the kind to the platform default. `repo` and `app` are not
- * home-page chips and need a repository URL, so they are never set from here.
+ * create path offers are mapped; every other chip (`mission`, `idea`, and
+ * `company`, which only the Register-Company flow may set) leaves the kind to
+ * the platform default. `repo` and `app` are not home-page chips
+ * and need a repository URL, so they are never set from here.
  */
 const KIND_BY_LANDING_TYPE: Readonly<Record<string, HandoffWorkKind>> = {
     website: 'website',
@@ -43,6 +50,8 @@ const KIND_BY_LANDING_TYPE: Readonly<Record<string, HandoffWorkKind>> = {
     'directory-website': 'directory',
     directory: 'directory',
     'awesome-repo': 'awesome-repo',
+    'knowledge-base': 'knowledge-base',
+    store: 'store',
 };
 
 const KIND_LABELS: Readonly<Record<HandoffWorkKind, string>> = {
@@ -51,6 +60,8 @@ const KIND_LABELS: Readonly<Record<HandoffWorkKind, string>> = {
     blog: 'Blog',
     directory: 'Directory website',
     'awesome-repo': 'Awesome repo',
+    'knowledge-base': 'Knowledge base',
+    store: 'Store',
 };
 
 export function landingTypeToWorkKind(

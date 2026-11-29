@@ -47,7 +47,7 @@ export function ConversationPanelRouter({ onClose }: ConversationPanelRouterProp
             </>
         );
     } else if (participant.kind === 'assistant') {
-        body = <ChatInterface onSwitch={() => openSwitcher()} />;
+        body = <ChatInterface onSwitch={() => openSwitcher()} onClose={onClose} />;
     } else if (panel.view === 'list') {
         body = (
             <>

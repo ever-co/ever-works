@@ -1,6 +1,7 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { API_BASE, authedHeaders, registerUserViaAPI } from './helpers/api';
 import { loadSeededTestUser } from './helpers/seeded-test-user';
+import { clickAllChats } from './helpers/chat';
 
 /**
  * Chat conversation lifecycle — REAL multi-step orchestration.
@@ -400,7 +401,8 @@ test.describe('Chat conversation lifecycle — in-panel history UI (seeded user)
             const emptyState = page.getByTestId(HISTORY_EMPTY_TESTID);
 
             await expect(async () => {
-                await historyButton.click({ timeout: 5_000 }).catch(() => {});
+                // The clock opens the History menu; its "All chats…" the full view.
+                await clickAllChats(page);
                 // The History view replaces the toolbar; assert one of the two
                 // truthful terminal states is visible.
                 await expect(titleRow.or(emptyState).first()).toBeVisible({ timeout: 5_000 });

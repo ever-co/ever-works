@@ -7,10 +7,11 @@ import {
     FolderOpen,
     GitBranch,
     Globe,
+    Library,
     Lightbulb,
     ListChecks,
+    ShoppingBag,
     Star,
-    Store,
     Target,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -65,16 +66,18 @@ export const CHIP_ICONS: Record<ChipType, LucideIcon> = {
     // makes the two chips visually indistinguishable in the chip row.
     directory: FolderOpen,
     'awesome-repo': Star,
+    // The same icon the Work-kind catalog (`@/lib/work-kinds/catalog`) uses.
+    'knowledge-base': Library,
     repo: GitBranch,
     // APW-01 T23 — the same icon the Work-kind catalog uses for `app`.
     app: AppWindow,
     // EW-662 Phase 10 — same `Building2` icon the WorkspaceSwitcher
     // empty state uses for consistency.
     company: Building2,
+    // The same icon the Work-kind catalog uses for `store`, so a Store Work's
+    // chip and its kind badge match.
+    store: ShoppingBag,
 };
-
-/** The `store` chip's icon — inert today, flag-controlled like every other kind. */
-export const STORE_CHIP_ICON: LucideIcon = Store;
 
 export const PLACEHOLDERS_BY_CHIP: Record<ChipType, ReadonlyArray<string>> = {
     mission: [
@@ -138,6 +141,12 @@ export const PLACEHOLDERS_BY_CHIP: Record<ChipType, ReadonlyArray<string>> = {
         'e.g. "Awesome list of agent frameworks (LangChain, AutoGen, CrewAI…) with pros/cons"',
         'e.g. "Awesome list of free design resources for indie founders — icons, illustrations, fonts"',
     ],
+    'knowledge-base': [
+        'e.g. "Help centre for a project-management app — getting started, billing, integrations, troubleshooting"',
+        'e.g. "Knowledge base for our open-source SDK — installation, configuration, API reference, FAQ"',
+        'e.g. "Support articles for a smart thermostat — setup, Wi-Fi pairing, schedules, error codes"',
+        'e.g. "Handbook for a remote team — onboarding, tools, expenses, on-call"',
+    ],
     repo: [
         'e.g. "https://github.com/ever-co/ever-works — the platform monorepo"',
         'e.g. "https://github.com/ever-works/directory-web-template — the directory template"',
@@ -161,6 +170,14 @@ export const PLACEHOLDERS_BY_CHIP: Record<ChipType, ReadonlyArray<string>> = {
         'e.g. "Soylent Labs — research entity for AI experimentation"',
         'e.g. "Initech LLC — billing entity for our SaaS clients"',
     ],
+    // A store is a product catalog (no checkout): each product has a price
+    // and links to its own page.
+    store: [
+        'e.g. "Catalog of handmade ceramic mugs, bowls, and plates with prices and care notes"',
+        'e.g. "Specialty coffee beans by origin and roast, with tasting notes and prices"',
+        'e.g. "Refurbished laptops with specs, condition grades, and prices"',
+        'e.g. "Breads, pastries, and cakes from a neighbourhood bakery, with prices and allergens"',
+    ],
 };
 
 /** The intent prefix handed to the chat AI for each chip. */
@@ -174,9 +191,11 @@ export const CHIP_INTENT_LABEL: Record<ChipType, string> = {
     blog: 'blog',
     directory: 'directory',
     'awesome-repo': 'awesome list repo',
+    'knowledge-base': 'knowledge base',
     repo: 'code repository',
     app: 'app from a GitHub repository',
     company: 'Company',
+    store: 'store',
 };
 
 /** Chips whose submit lands on a dedicated canvas (no prompt prefill). */
@@ -188,8 +207,10 @@ export const CHIP_TO_CANVAS_ROUTE: Partial<Record<ChipType, string>> = {
     blog: ROUTES.DASHBOARD_WORKS_NEW,
     directory: ROUTES.DASHBOARD_WORKS_NEW,
     'awesome-repo': ROUTES.DASHBOARD_WORKS_NEW,
+    'knowledge-base': ROUTES.DASHBOARD_WORKS_NEW,
     repo: ROUTES.DASHBOARD_WORKS_NEW,
     app: ROUTES.DASHBOARD_WORKS_NEW,
+    store: ROUTES.DASHBOARD_WORKS_NEW,
 };
 
 /** Chips that create a Work of a named kind. */
@@ -199,8 +220,10 @@ export const CHIP_TO_WORK_KIND: Partial<Record<ChipType, string>> = {
     blog: 'blog',
     directory: 'directory',
     'awesome-repo': 'awesome-repo',
+    'knowledge-base': 'knowledge-base',
     repo: 'repo',
     app: 'app',
+    store: 'store',
 };
 
 /** Minimum trimmed prompt length the shared composer submits. */

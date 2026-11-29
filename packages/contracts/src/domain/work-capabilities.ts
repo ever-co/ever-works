@@ -18,9 +18,13 @@ export interface WorkCapabilities {
 	 * The Items surface: the Items tab, the `/items` routes, and the
 	 * submission / import / export endpoints that operate on them.
 	 * `labelKey` lets a kind keep the machinery but rename it — a blog's
-	 * items are "posts", a website's are "pages".
+	 * items are "posts", a website's are "pages", a knowledge base's are
+	 * "articles", a store's are "products".
 	 */
-	readonly items: { readonly enabled: boolean; readonly labelKey: 'items' | 'posts' | 'pages' };
+	readonly items: {
+		readonly enabled: boolean;
+		readonly labelKey: 'items' | 'posts' | 'pages' | 'articles' | 'products';
+	};
 	/** Categories / tags / collections CRUD and their tiles. */
 	readonly taxonomy: boolean;
 	/** The comparison generator sub-tab and its endpoints. */
@@ -137,6 +141,46 @@ export const WORK_KIND_CAPABILITIES: Record<WorkKind, WorkCapabilities> = {
 		builds: false,
 		appEnvironment: false,
 		metrics: ['page-views', 'registered-users', 'sessions', 'deploy-status', 'generation-status'],
+		repos: { data: true, work: true, website: true }
+	},
+
+	// A knowledge base is a help centre: how-to and reference articles, each
+	// in one section (its category) with tags, published as pages of the
+	// `web` template. Sections are categories, so taxonomy stays on; nothing
+	// else item-shaped applies (no outbound source to validate, no community
+	// intake, no CSV import of articles).
+	'knowledge-base': {
+		items: { enabled: true, labelKey: 'articles' },
+		taxonomy: true,
+		comparisons: false,
+		communityPr: false,
+		itemImportExport: false,
+		sourceValidation: false,
+		deploy: true,
+		kb: true,
+		builds: false,
+		appEnvironment: false,
+		metrics: ['total-items', 'categories', 'page-views', 'deploy-status', 'generation-status'],
+		repos: { data: true, work: true, website: true }
+	},
+
+	// A store is a product catalog built by the directory pipeline: items are
+	// products (each with its own page as source URL), categories and tags
+	// group them, and products can be imported from a spreadsheet and their
+	// links checked. Comparisons and community submissions are directory
+	// affordances a shop does not need.
+	store: {
+		items: { enabled: true, labelKey: 'products' },
+		taxonomy: true,
+		comparisons: false,
+		communityPr: false,
+		itemImportExport: true,
+		sourceValidation: true,
+		deploy: true,
+		kb: true,
+		builds: false,
+		appEnvironment: false,
+		metrics: ['total-items', 'categories', 'page-views', 'deploy-status', 'generation-status'],
 		repos: { data: true, work: true, website: true }
 	},
 

@@ -22,16 +22,24 @@ export interface ChatInterfaceProps {
     kind?: ConversationKind;
     /** Opens the docked panel's participant switcher from the assistant's toolbar. */
     onSwitch?: () => void;
+    /** The panel's close control, in the assistant's header. */
+    onClose?: () => void;
 }
 
-export function ChatInterface({ kind, onSwitch }: ChatInterfaceProps = {}) {
+export function ChatInterface({ kind, onSwitch, onClose }: ChatInterfaceProps = {}) {
     // The Conversation's id and participant are read from `ChatProvider`, so
     // the view stays mounted while a first message creates the Conversation.
     if (kind) return <AgentConversation />;
-    return <AssistantChatInterface onSwitch={onSwitch} />;
+    return <AssistantChatInterface onSwitch={onSwitch} onClose={onClose} />;
 }
 
-function AssistantChatInterface({ onSwitch }: { onSwitch?: () => void }) {
+function AssistantChatInterface({
+    onSwitch,
+    onClose,
+}: {
+    onSwitch?: () => void;
+    onClose?: () => void;
+}) {
     const {
         messages,
         status,
@@ -42,6 +50,11 @@ function AssistantChatInterface({ onSwitch }: { onSwitch?: () => void }) {
         providers,
         selectedProvider,
         setSelectedProvider,
+        conversations,
+        conversationId,
+        loadConversation,
+        deleteConv,
+        refreshConversations,
     } = useChatContext();
 
     const demoErrorMessage = useDemoErrorMessage();
@@ -63,6 +76,15 @@ function AssistantChatInterface({ onSwitch }: { onSwitch?: () => void }) {
                     onNewChat={resetChat}
                     onOpenHistory={() => setShowHistory(true)}
                     onSwitch={onSwitch}
+                    onClose={onClose}
+                    history={{
+                        conversations,
+                        currentConversationId: conversationId,
+                        hasMessages: messages.length > 0,
+                        onDeleteConversation: (id) => void deleteConv(id),
+                        onSelectConversation: (id) => void loadConversation(id),
+                        onRefresh: refreshConversations,
+                    }}
                 />
 
                 {messages.length === 0 ? (

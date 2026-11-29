@@ -29,7 +29,8 @@ export { ALL_NEW_CHIP_VALUES, type ChipType };
  *   - mission / idea  — the prompt goes to the chat AI, then the canvas.
  *   - agent / task    — route to their respective `/new` pages (one-pager
  *                       creators there collect any remaining bits).
- *   - website + 4 work kinds — forwarded to `/works/new` with the
+ *   - website + the other generated kinds (knowledge base and store
+ *                       included) — forwarded to `/works/new` with the
  *                       selected kind preserved.
  *   - repo            — the Repository form on the Work canvas, no chat turn.
  *   - company         — the Register-Company dialog (spec §5.4), which
@@ -40,13 +41,11 @@ export { ALL_NEW_CHIP_VALUES, type ChipType };
  *                       for v1 the manual-completion path is the only way
  *                       Company Works produce Orgs.
  *
- * `store` is a catalog entry telegraphing roadmap scope (see Workspace
- * notes `2026-05-23-missions-ideas-works-spec.md` + AGENTS.md "stores
- * + companies are in-scope future use cases"). It's flag-controlled via
- * the `works-store` PostHog flag like every other kind; today the flag
- * resolves to `false`, so the chip still renders as an inert "Soon"
- * chip matching how the marketing site telegraphs it — but it can be
- * flipped from PostHog without a code change.
+ * `store` creates a Store Work (a product catalog). It's flag-controlled
+ * via the `works-store` PostHog flag like every other kind: while the
+ * flag resolves to `false` the chip renders as an inert "Soon" chip,
+ * matching how the marketing site shows it, and flipping the flag in
+ * PostHog makes it live without a code change.
  *
  * The chat panel is auto-collapsed on mount so the prompt + chips
  * get the full main column on first land. Users can reopen it from
@@ -102,10 +101,14 @@ export function NewPageClient({
     // memoised by the provider so this effectively runs once on
     // mount. Hook is null-safe when rendered outside the dashboard
     // layout (e.g. previews/tests).
+    //
+    // `remember: false`: making room for the prompt is this page's doing,
+    // not the person's choice, so the panel's remembered state (and its
+    // default-open on a wide window) is left as it was (owner, 2026-11-28).
     const chat = useChatPanel();
     const setChatOpen = chat?.setOpen;
     useEffect(() => {
-        setChatOpen?.(false);
+        setChatOpen?.(false, { remember: false });
     }, [setChatOpen]);
 
     const {

@@ -4931,6 +4931,8 @@
                 "tasks": "Tugas",
                 "posts": "Postingan",
                 "pages": "Halaman",
+                "articles": "Artikel",
+                "products": "Produk",
                 "pullRequests": "Pull requests",
                 "builds": "Build"
             },
@@ -8466,11 +8468,13 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "Repositori",
                 "company": "Company",
                 "agent": "Agent",
                 "task": "Task",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "chipDescriptions": {
                 "mission": "An ongoing Goal the agent keeps working on — generates Ideas on a schedule or one-shot.",
@@ -8482,9 +8486,11 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "Repositori kode yang sudah ada sebagai Work — Task, Goal, dan eksekusi fleet melekat padanya. Tidak ada yang dibuat atau dideploy.",
                 "company": "Register a new entity. Becomes an Organization in your account.",
-                "app": "Jalankan dan kembangkan repositori GitHub apa pun — tautkan atau fork, lalu pilih tempat menjalankannya."
+                "app": "Jalankan dan kembangkan repositori GitHub apa pun — tautkan atau fork, lalu pilih tempat menjalankannya.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "submit": "Create",
             "or": "or",
@@ -8899,8 +8905,10 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "Repositori",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "kindDescriptions": {
                 "website": "A multi-page site for a business, service, or brand — generated content + code.",
@@ -8908,8 +8916,10 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "Repositori kode yang sudah ada sebagai Work — Task, Goal, dan eksekusi fleet melekat padanya. Tidak ada yang dibuat atau dideploy.",
-                "app": "Jalankan dan kembangkan repositori GitHub apa pun — tautkan atau fork, lalu pilih tempat menjalankannya."
+                "app": "Jalankan dan kembangkan repositori GitHub apa pun — tautkan atau fork, lalu pilih tempat menjalankannya.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "promptHints": {
                 "minLength": "Add a description (at least 10 characters) to start.",
@@ -9641,6 +9651,8 @@
             "aiChat": "Ever SI",
             "newWork": "Karya Baru",
             "new": "Baru",
+            "create": "Buat",
+            "createMore": "Lainnya…",
             "activityIndicator": "Karya sedang dibuat",
             "inboxUnread": "{count} unread messages",
             "navigation": {
@@ -9731,6 +9743,9 @@
             },
             "newChat": "Obrolan baru",
             "history": "Riwayat",
+            "recentChats": "Obrolan terbaru",
+            "allChats": "Semua obrolan…",
+            "deleteConversation": "Hapus percakapan ini",
             "loadingConversation": "Memuat percakapan…",
             "inputPlaceholder": "Tanya Ever SI",
             "sendButton": "Kirim",
@@ -9739,7 +9754,8 @@
             "closeChat": "Tutup Ever SI",
             "collapseChat": "Ciutkan Ever SI",
             "resizeChat": "Seret untuk mengubah ukuran Ever SI",
-            "expandChat": "Lebarkan Ever SI",
+            "expandChat": "Buka dalam halaman penuh",
+            "dockChat": "Tampilkan Ever SI di samping halaman",
             "openPanel": "Buka Ever SI",
             "providersError": "Penyedia AI tidak dapat dimuat. Ever SI mungkin tidak menjawab dengan benar.",
             "providerNotConfigured": "Penyedia ini belum dikonfigurasikan. Atur di Plugin.",
@@ -10649,6 +10665,8 @@
             "awesome-repo": "Awesome Repo",
             "repo": "Repositori",
             "app": "Aplikasi",
+            "knowledge-base": "Basis Pengetahuan",
+            "store": "Toko",
             "company": "Company",
             "campaign": "Kampanye",
             "project": "Proyek",
@@ -11171,7 +11189,8 @@
                 "targetOwnerRequired": "Pilih akun tempat repositori akan dibuat.",
                 "invalidUrl": "Masukkan URL repositori GitHub seperti https://github.com/owner/repo",
                 "inspectFailed": "Tidak dapat memeriksa repositori ini. Coba lagi."
-            }
+            },
+            "kindUnavailable": "Jenis karya ini belum tersedia."
         },
         "generator": {
             "promptRequired": "Prompt wajib diisi",

@@ -441,3 +441,79 @@ describe('the builds and appEnvironment capability flags (R-7)', () => {
 		expect(getWorkCapabilities(null).appEnvironment).toBe(false);
 	});
 });
+
+/**
+ * The knowledge-base kind — a generated help centre, appended to the
+ * selectable vocabulary after `app`, so nothing that already existed moves.
+ */
+describe('the knowledge-base work kind', () => {
+	it('is a known, user-selectable kind that no longer degrades to "default"', () => {
+		expect(normalizeWorkKind('knowledge-base')).toBe('knowledge-base');
+		expect(normalizeWorkKind('  Knowledge-Base ')).toBe('knowledge-base');
+		expect(isUserSelectableWorkKind('knowledge-base')).toBe(true);
+		expect(USER_SELECTABLE_WORK_KINDS.indexOf('knowledge-base')).toBe(
+			USER_SELECTABLE_WORK_KINDS.indexOf('app') + 1
+		);
+	});
+
+	it('has articles grouped in sections: items labelled "articles" and taxonomy on', () => {
+		const caps = WORK_KIND_CAPABILITIES['knowledge-base'];
+		expect(caps.items).toEqual({ enabled: true, labelKey: 'articles' });
+		expect(caps.taxonomy).toBe(true);
+		expect(workKindHasItems('knowledge-base')).toBe(true);
+	});
+
+	it('has nothing directory-only: no comparisons, community intake, CSV import or source validation', () => {
+		const caps = WORK_KIND_CAPABILITIES['knowledge-base'];
+		expect(caps.comparisons).toBe(false);
+		expect(caps.communityPr).toBe(false);
+		expect(caps.itemImportExport).toBe(false);
+		expect(caps.sourceValidation).toBe(false);
+		expect(caps.builds).toBe(false);
+		expect(caps.appEnvironment).toBe(false);
+	});
+
+	it('is a generated, deployable site with every repository and the knowledge base on', () => {
+		const caps = WORK_KIND_CAPABILITIES['knowledge-base'];
+		expect(caps.deploy).toBe(true);
+		expect(caps.kb).toBe(true);
+		expect(caps.repos).toEqual({ data: true, work: true, website: true });
+		expect(caps.metrics).toEqual(['total-items', 'categories', 'page-views', 'deploy-status', 'generation-status']);
+	});
+});
+
+/**
+ * The store kind — a product catalog built by the directory pipeline and the
+ * directory template, appended after `knowledge-base`.
+ */
+describe('the store work kind', () => {
+	it('is a known, user-selectable kind appended last', () => {
+		expect(normalizeWorkKind(' Store ')).toBe('store');
+		expect(isUserSelectableWorkKind('store')).toBe(true);
+		expect(USER_SELECTABLE_WORK_KINDS.at(-1)).toBe('store');
+	});
+
+	it('has products: items labelled "products", taxonomy, import/export and link checks on', () => {
+		const caps = WORK_KIND_CAPABILITIES.store;
+		expect(caps.items).toEqual({ enabled: true, labelKey: 'products' });
+		expect(caps.taxonomy).toBe(true);
+		expect(caps.itemImportExport).toBe(true);
+		expect(caps.sourceValidation).toBe(true);
+	});
+
+	it('leaves out comparisons and community submissions, and builds nothing', () => {
+		const caps = WORK_KIND_CAPABILITIES.store;
+		expect(caps.comparisons).toBe(false);
+		expect(caps.communityPr).toBe(false);
+		expect(caps.builds).toBe(false);
+		expect(caps.appEnvironment).toBe(false);
+	});
+
+	it('is a generated, deployable site with every repository and the knowledge base on', () => {
+		const caps = WORK_KIND_CAPABILITIES.store;
+		expect(caps.deploy).toBe(true);
+		expect(caps.kb).toBe(true);
+		expect(caps.repos).toEqual({ data: true, work: true, website: true });
+		expect(caps.metrics).toEqual(['total-items', 'categories', 'page-views', 'deploy-status', 'generation-status']);
+	});
+});

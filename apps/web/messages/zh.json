@@ -4931,6 +4931,8 @@
                 "tasks": "任务",
                 "posts": "文章",
                 "pages": "页面",
+                "articles": "文章",
+                "products": "商品",
                 "pullRequests": "Pull requests",
                 "builds": "构建"
             },
@@ -8466,11 +8468,13 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "代码仓库",
                 "company": "Company",
                 "agent": "Agent",
                 "task": "Task",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "chipDescriptions": {
                 "mission": "An ongoing Goal the agent keeps working on — generates Ideas on a schedule or one-shot.",
@@ -8482,9 +8486,11 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "将现有代码仓库注册为 Work — 任务、目标和车队运行都关联到它。不生成也不部署任何内容。",
                 "company": "Register a new entity. Becomes an Organization in your account.",
-                "app": "运行并持续改进任意 GitHub 仓库——关联或复刻它，然后选择它的运行位置。"
+                "app": "运行并持续改进任意 GitHub 仓库——关联或复刻它，然后选择它的运行位置。",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "submit": "Create",
             "or": "or",
@@ -8899,8 +8905,10 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "代码仓库",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "kindDescriptions": {
                 "website": "A multi-page site for a business, service, or brand — generated content + code.",
@@ -8908,8 +8916,10 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "将现有代码仓库注册为 Work — 任务、目标和车队运行都关联到它。不生成也不部署任何内容。",
-                "app": "运行并持续改进任意 GitHub 仓库——关联或复刻它，然后选择它的运行位置。"
+                "app": "运行并持续改进任意 GitHub 仓库——关联或复刻它，然后选择它的运行位置。",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "promptHints": {
                 "minLength": "Add a description (at least 10 characters) to start.",
@@ -9641,6 +9651,8 @@
             "aiChat": "Ever SI",
             "newWork": "新建作品",
             "new": "新建",
+            "create": "创建",
+            "createMore": "更多…",
             "activityIndicator": "作品生成中",
             "inboxUnread": "{count} unread messages",
             "navigation": {
@@ -9731,6 +9743,9 @@
             },
             "newChat": "新建聊天",
             "history": "历史记录",
+            "recentChats": "最近的聊天",
+            "allChats": "全部聊天…",
+            "deleteConversation": "删除此对话",
             "loadingConversation": "加载对话中…",
             "inputPlaceholder": "向 Ever SI 提问",
             "sendButton": "发送",
@@ -9739,7 +9754,8 @@
             "closeChat": "关闭 Ever SI",
             "collapseChat": "收起 Ever SI",
             "resizeChat": "拖动以调整 Ever SI 的大小",
-            "expandChat": "加宽 Ever SI",
+            "expandChat": "以整页打开",
+            "dockChat": "在页面旁显示 Ever SI",
             "openPanel": "打开 Ever SI",
             "providersError": "无法加载 AI 提供方。Ever SI 可能无法正确回答。",
             "providerNotConfigured": "此提供商未配置。请在插件中设置。",
@@ -10649,6 +10665,8 @@
             "awesome-repo": "Awesome Repo",
             "repo": "代码仓库",
             "app": "应用",
+            "knowledge-base": "知识库",
+            "store": "商店",
             "company": "Company",
             "campaign": "营销活动",
             "project": "项目",
@@ -11171,7 +11189,8 @@
                 "targetOwnerRequired": "请选择要在其中创建仓库的账户。",
                 "invalidUrl": "请输入 GitHub 仓库 URL，例如 https://github.com/owner/repo",
                 "inspectFailed": "无法检查此仓库。请重试。"
-            }
+            },
+            "kindUnavailable": "此类作品暂不可用。"
         },
         "generator": {
             "promptRequired": "提示必填",

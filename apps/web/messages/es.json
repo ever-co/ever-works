@@ -5005,6 +5005,8 @@
                 "tasks": "Tareas",
                 "posts": "Publicaciones",
                 "pages": "Páginas",
+                "articles": "Artículos",
+                "products": "Productos",
                 "pullRequests": "Pull requests",
                 "builds": "Compilaciones"
             },
@@ -8542,9 +8544,11 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "Repositorio",
                 "company": "Company",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "chipDescriptions": {
                 "mission": "An ongoing Goal the agent keeps working on — generates Ideas on a schedule or one-shot.",
@@ -8556,9 +8560,11 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "Un repositorio de código existente como Work: las tareas, los objetivos y las ejecuciones de la flota se vinculan a él. No se genera ni despliega nada.",
                 "company": "Register a new entity. Becomes an Organization in your account.",
-                "app": "Ejecuta y evoluciona cualquier repositorio de GitHub: vincúlalo o haz un fork y luego elige dónde se ejecuta."
+                "app": "Ejecuta y evoluciona cualquier repositorio de GitHub: vincúlalo o haz un fork y luego elige dónde se ejecuta.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "submit": "Create",
             "submitTitle": "Crear",
@@ -8603,8 +8609,10 @@
                 "blog": "Blog",
                 "directory": "Directorio",
                 "awesome-repo": "Repo Awesome",
+                "knowledge-base": "Base de conocimiento",
                 "repo": "Repositorio",
-                "app": "App"
+                "app": "App",
+                "store": "Tienda"
             },
             "kindDescriptions": {
                 "website": "Un sitio web de varias páginas para un negocio, servicio o marca — contenido generado + código.",
@@ -8612,8 +8620,10 @@
                 "blog": "Un blog con categorías, RSS, resaltado de código y contenido optimizado para SEO.",
                 "directory": "Un sitio de directorio curado con búsqueda, filtros y datos estructurados de elementos.",
                 "awesome-repo": "Un repo de lista awesome — índice markdown, enlaces categorizados y metadatos actualizables.",
+                "knowledge-base": "Un centro de ayuda con guías prácticas y artículos de referencia agrupados en secciones.",
                 "repo": "Un repositorio de código existente como Work: las tareas, los objetivos y las ejecuciones de la flota se vinculan a él. No se genera ni despliega nada.",
-                "app": "Ejecuta y evoluciona cualquier repositorio de GitHub: vincúlalo o haz un fork y luego elige dónde se ejecuta."
+                "app": "Ejecuta y evoluciona cualquier repositorio de GitHub: vincúlalo o haz un fork y luego elige dónde se ejecuta.",
+                "store": "Un catálogo de productos con precios, categorías y etiquetas; cada producto enlaza a su propia página. Aún sin pago en línea."
             },
             "promptHints": {
                 "minLength": "Añade una descripción (al menos 10 caracteres) para comenzar.",
@@ -9714,6 +9724,8 @@
             "aiChat": "Ever SI",
             "newWork": "Nuevo Trabajo",
             "new": "Nuevo",
+            "create": "Crear",
+            "createMore": "Más…",
             "activityIndicator": "Generando trabajo",
             "inboxUnread": "{count} unread messages",
             "navigation": {
@@ -9804,6 +9816,9 @@
             },
             "newChat": "Nuevo chat",
             "history": "Historial",
+            "recentChats": "Chats recientes",
+            "allChats": "Todos los chats…",
+            "deleteConversation": "Eliminar esta conversación",
             "loadingConversation": "Cargando conversación…",
             "inputPlaceholder": "Pregunta a Ever SI",
             "sendButton": "Enviar",
@@ -9812,7 +9827,8 @@
             "closeChat": "Cerrar Ever SI",
             "collapseChat": "Contraer Ever SI",
             "resizeChat": "Arrastra para cambiar el tamaño de Ever SI",
-            "expandChat": "Ampliar Ever SI",
+            "expandChat": "Abrir en página completa",
+            "dockChat": "Mostrar Ever SI junto a la página",
             "openPanel": "Abrir Ever SI",
             "providersError": "No se pudieron cargar los proveedores de IA. Puede que Ever SI no responda correctamente.",
             "providerNotConfigured": "Este proveedor no está configurado. Configúralo en Plugins.",
@@ -10679,6 +10695,8 @@
             "awesome-repo": "Awesome Repo",
             "repo": "Repositorio",
             "app": "App",
+            "knowledge-base": "Base de conocimiento",
+            "store": "Tienda",
             "company": "Company",
             "campaign": "Campaña",
             "project": "Proyecto",
@@ -11170,7 +11188,8 @@
                 "targetOwnerRequired": "Elige la cuenta en la que crear el repositorio.",
                 "invalidUrl": "Introduce la URL de un repositorio de GitHub, como https://github.com/owner/repo",
                 "inspectFailed": "No se pudo comprobar este repositorio. Inténtalo de nuevo."
-            }
+            },
+            "kindUnavailable": "Este tipo de trabajo aún no está disponible."
         },
         "generator": {
             "promptRequired": "El prompt es requerido",

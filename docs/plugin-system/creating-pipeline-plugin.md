@@ -533,6 +533,16 @@ const providerConfig = await execContext.aiFacade.getProviderConfig(facadeOption
 const searchResults = await execContext.searchFacade.search(query, facadeOptions);
 ```
 
+**Keep the platform's item brief.** For a Work kind whose items are not plain directory entries (today a store, whose items are products with a price), the platform sets `request.itemBrief` and also puts the same text at the start of `request.prompt`. A pipeline that only reads the prompt gets it for free. A pipeline that rewrites the prompt (the standard pipeline's prompt-processing step does) must not paraphrase or drop it: rewrite the prompt without the brief (cut it out wherever it is) and put the brief back in front, once.
+
+```typescript
+const brief = request.itemBrief?.trim() ?? '';
+const at = brief ? prompt.indexOf(brief) : -1;
+const rest = at < 0 ? prompt : `${prompt.slice(0, at)}\n\n${prompt.slice(at + brief.length)}`.trim();
+const rewritten = rest ? await rewrite(rest) : '';
+const promptForSteps = brief ? [brief, rewritten].filter(Boolean).join('\n\n') : rewritten;
+```
+
 ---
 
 ## Creating an Engine-Orchestratable Pipeline Plugin

@@ -71,6 +71,16 @@ export function blogSiteCopy(overrides: Partial<SiteCopy> = {}): SiteCopy {
             items: [{ question: 'How often do you post?', answer: 'Weekly.' }],
         },
         finalCta: { title: 'Start growing', subtitle: 'Read the latest posts.' },
+        about: {
+            eyebrow: 'Why Rooted',
+            title: 'Gardening for people without gardens',
+            body: ['Most advice assumes a backyard.', '  ', 'This blog starts from a balcony.'],
+            values: [
+                { title: 'Tested', description: 'Every tip was tried in a pot first.' },
+                { title: 'tested', description: 'A duplicate card.' },
+                { title: 'Plain', description: 'No jargon.' },
+            ],
+        },
         ...overrides,
     };
 }

@@ -55,12 +55,11 @@ function getSubmit(container: HTMLElement): HTMLButtonElement {
 }
 
 describe('NewPageClient (chat-open + canvas-route on submit)', () => {
-    it('renders all 11 live chips in the spec order: Mission, Idea, Agent, Task, Website, Landing Page, Blog, Directory, Awesome Repo, Repository, Company (with `works-store` disabled so the catalog matches its production state)', () => {
-        // `store` is now flag-controlled via `works-store` like every
-        // other kind. We pass `disabledKinds={['store']}` here to mirror
-        // its current PostHog state (`active: false`), which keeps `store`
-        // as the inert "Soon" span — i.e. the same 10 live chips this
-        // test has always asserted. With every other flag fail-open, the
+    it('renders all 12 live chips in the spec order: Mission, Idea, Agent, Task, Website, Landing Page, Blog, Directory, Awesome Repo, Knowledge Base, Repository, Company (with `works-store` disabled so the catalog matches its production state)', () => {
+        // `store` is flag-controlled via `works-store` like every other
+        // kind. We pass `disabledKinds={['store']}` here to mirror its
+        // current PostHog state (`active: false`), which keeps `store` as
+        // the inert "Soon" span. With every other flag fail-open, the
         // resulting button-option list is exactly the live chip order.
         // APW-01 T23 — `app` is fail-closed: the server pre-seeds it into the
         // disabled set unless `works-app` / EVER_WORKS_APP_WORKS_ENABLED turns it
@@ -69,12 +68,12 @@ describe('NewPageClient (chat-open + canvas-route on submit)', () => {
         const chipButtons = Array.from(
             container.querySelectorAll('button[role="option"][aria-selected]'),
         ) as HTMLButtonElement[];
-        // EW-662 Phase 10 — `company` joined the live chip set (10), and
+        // EW-662 Phase 10 — `company` joined the live chip set (10),
         // self-build slice D (EW-766) added `repo` — the Repository kind —
-        // so the total is now 11. `store` renders as an inert "Soon" chip
-        // (a `span[aria-disabled="true"]` — filtered out by the selector
-        // above).
-        expect(chipButtons).toHaveLength(11);
+        // and the Knowledge Base kind made it 12. `store` renders as an inert
+        // "Soon" chip (a `span[aria-disabled="true"]` — filtered out by the
+        // selector above).
+        expect(chipButtons).toHaveLength(12);
         const labels = chipButtons.map((b) => b.textContent?.trim());
         expect(labels).toEqual([
             'dashboard.newPage.chips.mission',
@@ -86,9 +85,13 @@ describe('NewPageClient (chat-open + canvas-route on submit)', () => {
             'dashboard.newPage.chips.blog',
             'dashboard.newPage.chips.directory',
             'dashboard.newPage.chips.awesome-repo',
+            'dashboard.newPage.chips.knowledge-base',
             'dashboard.newPage.chips.repo',
             'dashboard.newPage.chips.company',
         ]);
+        // The "Soon" Store chip keeps the last place in the row.
+        const all = Array.from(container.querySelectorAll('[role="option"]'));
+        expect(all.at(-1)?.getAttribute('data-testid')).toBe('new-chip-store');
     });
 
     describe('APW-01 T23 — the fail-closed App chip (FR-47, ACC-01-13)', () => {
@@ -152,13 +155,11 @@ describe('NewPageClient (chat-open + canvas-route on submit)', () => {
     });
 
     describe('store chip is flag-controlled like every other kind', () => {
-        // store graduated from a hardcoded `comingSoon: true` baseline to
-        // being driven by the `works-store` PostHog flag like every other
+        // store is driven by the `works-store` PostHog flag like every other
         // kind. With the flag resolving to `false` (its current PostHog
-        // state) it renders as the inert "Soon" span — same as before, so
-        // no user-facing change today. With the flag resolving to `true`
-        // (hypothetical — the flag does not currently activate it) it
-        // would render as a clickable button.
+        // state) it renders as the inert "Soon" span. With the flag
+        // resolving to `true` (or missing — fail-open) it is a Store Work
+        // chip.
         it('renders store as the inert "Soon" span when `works-store` is disabled (current PostHog state)', () => {
             const { container } = render(<NewPageClient disabledKinds={['store']} />);
             const storeSpan = container.querySelector('span[data-testid="new-chip-store"]');
@@ -167,7 +168,7 @@ describe('NewPageClient (chat-open + canvas-route on submit)', () => {
             // And it's NOT a clickable button-option.
             const storeButton = Array.from(
                 container.querySelectorAll('button[role="option"][aria-selected]'),
-            ).find((b) => b.textContent?.includes('Store'));
+            ).find((b) => b.textContent?.includes('chips.store'));
             expect(storeButton).toBeUndefined();
         });
 
@@ -180,8 +181,50 @@ describe('NewPageClient (chat-open + canvas-route on submit)', () => {
             expect(storeSpan).toBeNull();
             const storeButton = Array.from(
                 container.querySelectorAll('button[role="option"][aria-selected]'),
-            ).find((b) => b.textContent?.includes('Store'));
+            ).find((b) => b.textContent?.includes('chips.store'));
             expect(storeButton).toBeTruthy();
+        });
+
+        it('a picked Store chip creates a Store Work: chat intent "store", then /works/new with kind=store', () => {
+            startFromPromptMock.mockClear();
+            routerPushMock.mockClear();
+            const { container } = render(<NewPageClient disabledKinds={[]} />);
+            fireEvent.click(
+                container.querySelector(
+                    'button[data-testid="new-chip-store"]',
+                ) as HTMLButtonElement,
+            );
+            fireEvent.change(getTextarea(container), {
+                target: { value: 'Specialty coffee beans with prices' },
+            });
+            fireEvent.click(getSubmit(container));
+            expect(startFromPromptMock).toHaveBeenCalledWith(
+                'Specialty coffee beans with prices',
+                expect.objectContaining({ intent: 'store' }),
+            );
+            const href = routerPushMock.mock.calls[0][0] as string;
+            expect(href.startsWith('/works/new?')).toBe(true);
+            expect(href).toContain('mode=ai');
+            expect(href).toContain('kind=store');
+            expect(href).not.toContain('prompt=');
+        });
+
+        it('a Store chip preselected while `works-store` is off falls back to Mission and never submits as a store', () => {
+            startFromPromptMock.mockClear();
+            routerPushMock.mockClear();
+            const { container } = render(
+                <NewPageClient initialType="store" disabledKinds={['store']} />,
+            );
+            fireEvent.change(getTextarea(container), {
+                target: { value: 'Specialty coffee beans with prices' },
+            });
+            fireEvent.click(getSubmit(container));
+            expect(startFromPromptMock).toHaveBeenCalledWith(
+                'Specialty coffee beans with prices',
+                expect.objectContaining({ intent: 'Mission' }),
+            );
+            const href = routerPushMock.mock.calls[0][0] as string;
+            expect(href).not.toContain('kind=store');
         });
     });
 
@@ -298,6 +341,26 @@ describe('NewPageClient (chat-open + canvas-route on submit)', () => {
         expect(href).toContain('mode=ai');
         expect(href).toContain('kind=website');
         // Critically, the prompt is NOT in the URL — the chat carries it.
+        expect(href).not.toContain('prompt=');
+    });
+
+    it('Submit with chip=knowledge-base routes to /works/new with kind=knowledge-base (no prompt prefill)', () => {
+        startFromPromptMock.mockClear();
+        routerPushMock.mockClear();
+        const { container } = render(<NewPageClient initialType="knowledge-base" />);
+        fireEvent.change(getTextarea(container), {
+            target: { value: 'Help center for our invoicing app' },
+        });
+        fireEvent.click(getSubmit(container));
+        expect(startFromPromptMock).toHaveBeenCalledWith(
+            'Help center for our invoicing app',
+            expect.objectContaining({ intent: 'knowledge base' }),
+        );
+        expect(routerPushMock).toHaveBeenCalledTimes(1);
+        const href = routerPushMock.mock.calls[0][0] as string;
+        expect(href.startsWith('/works/new?')).toBe(true);
+        expect(href).toContain('mode=ai');
+        expect(href).toContain('kind=knowledge-base');
         expect(href).not.toContain('prompt=');
     });
 

@@ -50,6 +50,18 @@ export interface SiteFaq {
     answer: string;
 }
 
+/**
+ * The About page copy (`/about`), in the shape of the `web` template's
+ * `AboutPage` (`SiteConfig.about`, ever-works/web-template #8).
+ */
+export interface SiteAbout {
+    eyebrow?: string;
+    title: string;
+    /** One entry per paragraph. */
+    body: string[];
+    values?: { title: string; description: string }[];
+}
+
 export interface SiteContent {
     version: number;
     /** The profile that generated it. */
@@ -77,6 +89,11 @@ export interface SiteContent {
     testimonials: { eyebrow: string; title: string; items: SiteTestimonial[] };
     faq: { title: string; items: SiteFaq[] };
     finalCta: { title: string; subtitle: string; primary: SiteLink };
+    /**
+     * Absent in copy generated before the About page was generated, and
+     * whenever the model wrote none: the template then shows its own story.
+     */
+    about?: SiteAbout;
     footer: { columns: { title: string; links: SiteLink[] }[]; social: SiteLink[]; legal: string };
 }
 

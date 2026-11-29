@@ -4931,6 +4931,8 @@
                 "tasks": "Taken",
                 "posts": "Berichten",
                 "pages": "Pagina's",
+                "articles": "Artikelen",
+                "products": "Producten",
                 "pullRequests": "Pull requests",
                 "builds": "Builds"
             },
@@ -8466,11 +8468,13 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "Repository",
                 "company": "Company",
                 "agent": "Agent",
                 "task": "Task",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "chipDescriptions": {
                 "mission": "An ongoing Goal the agent keeps working on — generates Ideas on a schedule or one-shot.",
@@ -8482,9 +8486,11 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "Een bestaande code-repository als Work — taken, doelen en fleet-runs koppelen eraan. Er wordt niets gegenereerd of gedeployed.",
                 "company": "Register a new entity. Becomes an Organization in your account.",
-                "app": "Draai en ontwikkel elke GitHub-repository verder: koppel of fork hem en kies daarna waar hij draait."
+                "app": "Draai en ontwikkel elke GitHub-repository verder: koppel of fork hem en kies daarna waar hij draait.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "submit": "Create",
             "or": "or",
@@ -8899,8 +8905,10 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "Repository",
-                "app": "App"
+                "app": "App",
+                "store": "Store"
             },
             "kindDescriptions": {
                 "website": "A multi-page site for a business, service, or brand — generated content + code.",
@@ -8908,8 +8916,10 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "Een bestaande code-repository als Work — taken, doelen en fleet-runs koppelen eraan. Er wordt niets gegenereerd of gedeployed.",
-                "app": "Draai en ontwikkel elke GitHub-repository verder: koppel of fork hem en kies daarna waar hij draait."
+                "app": "Draai en ontwikkel elke GitHub-repository verder: koppel of fork hem en kies daarna waar hij draait.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "promptHints": {
                 "minLength": "Add a description (at least 10 characters) to start.",
@@ -9641,6 +9651,8 @@
             "aiChat": "Ever SI",
             "newWork": "Nieuwe werk",
             "new": "Nieuw",
+            "create": "Maken",
+            "createMore": "Meer…",
             "activityIndicator": "Werk genereren",
             "inboxUnread": "{count} unread messages",
             "navigation": {
@@ -9731,6 +9743,9 @@
             },
             "newChat": "Nieuwe chat",
             "history": "Geschiedenis",
+            "recentChats": "Recente chats",
+            "allChats": "Alle chats…",
+            "deleteConversation": "Dit gesprek verwijderen",
             "loadingConversation": "Gesprek laden…",
             "inputPlaceholder": "Vraag het Ever SI",
             "sendButton": "Verzenden",
@@ -9739,7 +9754,8 @@
             "closeChat": "Ever SI sluiten",
             "collapseChat": "Ever SI inklappen",
             "resizeChat": "Sleep om Ever SI te vergroten of te verkleinen",
-            "expandChat": "Ever SI verbreden",
+            "expandChat": "Als volledige pagina openen",
+            "dockChat": "Ever SI naast de pagina tonen",
             "openPanel": "Ever SI openen",
             "providersError": "De AI-providers konden niet worden geladen. Ever SI antwoordt mogelijk niet goed.",
             "providerNotConfigured": "Deze provider is niet geconfigureerd. Stel het in onder Plugins.",
@@ -10649,6 +10665,8 @@
             "awesome-repo": "Awesome Repo",
             "repo": "Repository",
             "app": "App",
+            "knowledge-base": "Kennisbank",
+            "store": "Winkel",
             "company": "Company",
             "campaign": "Campagne",
             "project": "Project",
@@ -11171,7 +11189,8 @@
                 "targetOwnerRequired": "Kies het account waarin de repository moet worden aangemaakt.",
                 "invalidUrl": "Voer een GitHub-repository-URL in, zoals https://github.com/owner/repo",
                 "inspectFailed": "Kon deze repository niet controleren. Probeer het opnieuw."
-            }
+            },
+            "kindUnavailable": "Dit soort werk is nog niet beschikbaar."
         },
         "generator": {
             "promptRequired": "Prompt is vereist",

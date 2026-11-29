@@ -127,25 +127,25 @@ test.describe('Conversation panel navigation', () => {
             await handle.dblclick();
             await expect
                 .poll(() => panelWidth(page))
-                .toEqual({ stated: 420, rendered: 420, borderGap: 1 });
+                .toEqual({ stated: 384, rendered: 384, borderGap: 1 });
 
             await handle.focus();
             await page.keyboard.press('ArrowRight');
             await page.keyboard.press('ArrowRight');
             await expect
                 .poll(() => panelWidth(page))
-                .toEqual({ stated: 452, rendered: 452, borderGap: 1 });
+                .toEqual({ stated: 416, rendered: 416, borderGap: 1 });
 
             await page.reload({ waitUntil: 'domcontentloaded' });
             await expect
                 .poll(() => panelWidth(page), { timeout: 30_000 })
-                .toEqual({ stated: 452, rendered: 452, borderGap: 1 });
+                .toEqual({ stated: 416, rendered: 416, borderGap: 1 });
 
             await page.getByTestId('chat-panel-resize-handle').focus();
             await page.keyboard.press('Home');
             await expect
                 .poll(() => panelWidth(page))
-                .toEqual({ stated: 420, rendered: 420, borderGap: 1 });
+                .toEqual({ stated: 384, rendered: 384, borderGap: 1 });
         } finally {
             await context.close();
         }

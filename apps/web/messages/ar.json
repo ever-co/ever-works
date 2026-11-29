@@ -5005,6 +5005,8 @@
                 "tasks": "المهام",
                 "posts": "المقالات",
                 "pages": "الصفحات",
+                "articles": "المقالات",
+                "products": "المنتجات",
                 "pullRequests": "Pull requests",
                 "builds": "عمليات البناء"
             },
@@ -8542,9 +8544,11 @@
                 "blog": "Blog",
                 "directory": "Directory",
                 "awesome-repo": "Awesome Repo",
+                "knowledge-base": "Knowledge Base",
                 "repo": "مستودع",
                 "company": "Company",
-                "app": "تطبيق"
+                "app": "تطبيق",
+                "store": "Store"
             },
             "chipDescriptions": {
                 "mission": "An ongoing Goal the agent keeps working on — generates Ideas on a schedule or one-shot.",
@@ -8556,9 +8560,11 @@
                 "blog": "A blog with categories, RSS, code highlighting, and SEO-ready content.",
                 "directory": "A curated directory site with search, filters, and structured item data.",
                 "awesome-repo": "An awesome-list repo — markdown index, categorized links, and refreshable metadata.",
+                "knowledge-base": "A help center of how-to guides and reference articles, grouped in sections.",
                 "repo": "مستودع كود موجود كعمل — ترتبط به المهام والأهداف وعمليات الأسطول. لا يتم توليد أو نشر أي شيء.",
                 "company": "Register a new entity. Becomes an Organization in your account.",
-                "app": "شغّل أي مستودع GitHub وطوّره — اربطه أو أنشئ نسخة متفرعة منه، ثم اختر مكان تشغيله."
+                "app": "شغّل أي مستودع GitHub وطوّره — اربطه أو أنشئ نسخة متفرعة منه، ثم اختر مكان تشغيله.",
+                "store": "A product catalog — products with prices, categories, and tags, each linking to its own page. No checkout yet."
             },
             "submit": "Create",
             "submitTitle": "إنشاء",
@@ -8603,8 +8609,10 @@
                 "blog": "مدونة",
                 "directory": "دليل",
                 "awesome-repo": "مستودع رائع",
+                "knowledge-base": "قاعدة المعرفة",
                 "repo": "مستودع",
-                "app": "تطبيق"
+                "app": "تطبيق",
+                "store": "متجر"
             },
             "kindDescriptions": {
                 "website": "موقع متعدد الصفحات للأعمال أو الخدمات أو العلامات التجارية — محتوى مولد + كود.",
@@ -8612,8 +8620,10 @@
                 "blog": "مدونة مع فئات، RSS، تمييز الكود، ومحتوى جاهز لمحركات البحث.",
                 "directory": "موقع دليل مختار مع بحث، فلتر، وبيانات عنصر منظم.",
                 "awesome-repo": "مستودق قائمة رائع — فهرس ماركداون، روابط مصنفة، وبيانات قابلة للتحديث.",
+                "knowledge-base": "مركز مساعدة يضم أدلة إرشادية ومقالات مرجعية مجمّعة في أقسام.",
                 "repo": "مستودع كود موجود كعمل — ترتبط به المهام والأهداف وعمليات الأسطول. لا يتم توليد أو نشر أي شيء.",
-                "app": "شغّل أي مستودع GitHub وطوّره — اربطه أو أنشئ نسخة متفرعة منه، ثم اختر مكان تشغيله."
+                "app": "شغّل أي مستودع GitHub وطوّره — اربطه أو أنشئ نسخة متفرعة منه، ثم اختر مكان تشغيله.",
+                "store": "كتالوج منتجات بأسعار وفئات ووسوم، ولكل منتج رابط إلى صفحته الخاصة. لا يتوفر إتمام الشراء بعد."
             },
             "promptHints": {
                 "minLength": "أضف وصفًا (على الأقل 10 أحرف) للبدء.",
@@ -9714,6 +9724,8 @@
             "aiChat": "Ever SI",
             "newWork": "عمل جديد",
             "new": "جديد",
+            "create": "إنشاء",
+            "createMore": "المزيد…",
             "activityIndicator": "جاري إنشاء العمل",
             "inboxUnread": "{count} unread messages",
             "navigation": {
@@ -9804,6 +9816,9 @@
             },
             "newChat": "دردشة جديدة",
             "history": "السجل",
+            "recentChats": "الدردشات الأخيرة",
+            "allChats": "كل الدردشات…",
+            "deleteConversation": "حذف هذه المحادثة",
             "loadingConversation": "جاري تحميل المحادثة…",
             "inputPlaceholder": "اسأل Ever SI",
             "sendButton": "إرسال",
@@ -9812,7 +9827,8 @@
             "closeChat": "إغلاق Ever SI",
             "collapseChat": "طي Ever SI",
             "resizeChat": "اسحب لتغيير حجم Ever SI",
-            "expandChat": "توسيع Ever SI",
+            "expandChat": "فتح في صفحة كاملة",
+            "dockChat": "عرض Ever SI بجانب الصفحة",
             "openPanel": "فتح Ever SI",
             "providersError": "تعذّر تحميل مزوّدي الذكاء الاصطناعي. قد لا يجيب Ever SI بشكل صحيح.",
             "providerNotConfigured": "هذا المزود غير مكوّن. قم بإعداده في الإضافات.",
@@ -10679,6 +10695,8 @@
             "awesome-repo": "Awesome Repo",
             "repo": "مستودع",
             "app": "تطبيق",
+            "knowledge-base": "قاعدة المعرفة",
+            "store": "متجر",
             "company": "Company",
             "campaign": "حملة",
             "project": "مشروع",
@@ -11170,7 +11188,8 @@
                 "targetOwnerRequired": "اختر الحساب الذي سيُنشأ فيه المستودع.",
                 "invalidUrl": "أدخل رابط مستودع GitHub مثل https://github.com/owner/repo",
                 "inspectFailed": "تعذّر فحص هذا المستودع. حاول مرة أخرى."
-            }
+            },
+            "kindUnavailable": "هذا النوع من الأعمال غير متاح بعد."
         },
         "generator": {
             "promptRequired": "الطلب مطلوب",

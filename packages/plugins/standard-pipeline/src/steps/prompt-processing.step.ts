@@ -180,22 +180,28 @@ export class PromptProcessingStep extends BasePipelineStep {
 
 		logger.log(`[${work.slug}] Prompt Processing - Starting`);
 
+		// A platform item brief (`request.itemBrief`, a store's product brief) is
+		// never rewritten: the model sees the prompt without it (cut out wherever
+		// it is, normally at the start), and the brief is put back in front of the
+		// rewritten prompt, once.
+		const itemBrief = typeof request.itemBrief === 'string' ? request.itemBrief.trim() : '';
+		const fullPrompt = request.prompt || '';
+		const briefAt = itemBrief ? fullPrompt.indexOf(itemBrief) : -1;
+		const promptToProcess = !itemBrief
+			? fullPrompt
+			: briefAt < 0
+				? fullPrompt.trim()
+				: `${fullPrompt.slice(0, briefAt)}\n\n${fullPrompt.slice(briefAt + itemBrief.length)}`.trim();
+
 		const {
 			extractedUrls: extractedUrlsFromPrompt,
 			suggestedCategories,
 			priorityCategories: promptPriorityCategories,
 			featuredItemHints,
 			subject,
-			rewrittenPrompt: prompt
-		} = await this.processPrompt(
-			context,
-			request.prompt || '',
-			metrics,
-			logger,
-			aiFacade,
-			facadeOptions,
-			promptFacade
-		);
+			rewrittenPrompt
+		} = await this.processPrompt(context, promptToProcess, metrics, logger, aiFacade, facadeOptions, promptFacade);
+		const prompt = itemBrief ? [itemBrief, rewrittenPrompt.trim()].filter(Boolean).join('\n\n') : rewrittenPrompt;
 
 		// Merge with request priority categories
 		const requestPriorityCategories = (config.priority_categories as string[]) || [];

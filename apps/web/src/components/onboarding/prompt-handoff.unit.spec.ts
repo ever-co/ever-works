@@ -79,22 +79,32 @@ describe('landingTypeToWorkKind', () => {
         expect(landingTypeToWorkKind('directory')).toBe('directory');
         expect(landingTypeToWorkKind('awesome-repo')).toBe('awesome-repo');
         expect(landingTypeToWorkKind(' Directory-Website ')).toBe('directory');
+        expect(landingTypeToWorkKind('knowledge-base')).toBe('knowledge-base');
+        expect(landingTypeToWorkKind('store')).toBe('store');
+    });
+
+    it('sends the Store chip through the prompt hand-off as its kind', () => {
+        const handoff = readPromptHandoff(`${BASE}#prompt=Handmade%20mugs&type=store`);
+
+        expect(handoff).toEqual({ prompt: 'Handmade mugs', kind: 'store', cleanedHref: BASE });
+        expect(workKindLabel('store')).toBe('Store');
+    });
+
+    it('sends the Knowledge Base chip through the prompt hand-off as its kind', () => {
+        const handoff = readPromptHandoff(`${BASE}#prompt=Help%20centre&type=knowledge-base`);
+
+        expect(handoff).toEqual({
+            prompt: 'Help centre',
+            kind: 'knowledge-base',
+            cleanedHref: BASE,
+        });
+        expect(workKindLabel('knowledge-base')).toBe('Knowledge base');
     });
 
     it('leaves the kind to the platform default for chips without a generated kind', () => {
         // `company` is reserved for the Register-Company flow; `repo` and `app`
         // need a repository URL; the rest have no Work kind of their own yet.
-        for (const type of [
-            'knowledge-base',
-            'store',
-            'company',
-            'mission',
-            'idea',
-            'repo',
-            'app',
-            'x',
-            '',
-        ]) {
+        for (const type of ['company', 'mission', 'idea', 'repo', 'app', 'x', '']) {
             expect(landingTypeToWorkKind(type)).toBeUndefined();
         }
         expect(landingTypeToWorkKind(null)).toBeUndefined();
