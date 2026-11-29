@@ -1,5 +1,12 @@
-import type { GenerationRequest } from '@ever-works/plugin';
-import { STORE_CATALOG_BRIEF, STORE_DATA_CONFIG, withStoreCatalogBrief } from './store-catalog';
+import type { GenerationRequest, PipelineResult } from '@ever-works/plugin';
+import {
+    STORE_CATALOG_BRIEF,
+    STORE_DATA_CONFIG,
+    normalizeStorePrice,
+    storePriceFromDescription,
+    withStoreCatalogBrief,
+    withStorePrices,
+} from './store-catalog';
 
 describe('store catalog brief', () => {
     const request: GenerationRequest = {
@@ -44,5 +51,129 @@ describe('store catalog brief', () => {
 
     it('labels the items as products for the directory template', () => {
         expect(STORE_DATA_CONFIG).toEqual({ item_name: 'Product', items_name: 'Products' });
+    });
+});
+
+describe('store prices', () => {
+    it.each([
+        ['A stoneware mug, 350 ml. Price: $24.00', '$24.00'],
+        ['A stoneware mug, 350 ml. Price: $24.00.', '$24.00'],
+        ['A stoneware mug. Price: €19,90  ', '€19,90'],
+        ['Set of four bowls — Price: from $48 per set', 'from $48 per set'],
+        ['A gift card (Price: $25)', '$25'],
+        ['Hand-thrown vase.\nPrice: 1 200 ₽', '1 200 ₽'],
+        ['A custom commission. Price on request.', 'Price on request'],
+        ['A custom commission — price on request', 'Price on request'],
+        ['A custom commission (Price on request)', 'Price on request'],
+        ['A custom commission. Price: on request', 'Price on request'],
+        ['A mug. Price: $24.00!', '$24.00'],
+        ['A kiln. Price: 1,299.00 USD', '1,299.00 USD'],
+        ['A mug. Price: $24 (VAT incl)', '$24 (VAT incl)'],
+        ['A mug. Price: $24.00 (was $30.00)', '$24.00 (was $30.00)'],
+        ['Great price: lowest in town. Price: $24.00', '$24.00'],
+    ])('reads the price the brief asks for at the end of %j', (description, price) => {
+        expect(storePriceFromDescription(description)).toBe(price);
+    });
+
+    it.each([
+        ['no price at all', 'A stoneware mug, 350 ml.'],
+        ['a price that is not at the end', 'A mug. Price: $24.00. Ships in two days.'],
+        ['a word that only contains "price"', 'Great value for the price'],
+        ['an empty price', 'A stoneware mug. Price:'],
+        ['a value over 40 characters', `A mug. Price: $${'9'.repeat(45)}`],
+        ['words, not a price', 'A mug. Price: very reasonable'],
+        ['a placeholder', 'A mug. Price: N/A'],
+        ['an address', 'A mug. Price: https://kiln.example/mug'],
+        [
+            'a label on the line before',
+            'A mug. Price:' + String.fromCharCode(10) + 'Ships worldwide',
+        ],
+        [
+            'a label with only blank lines after it',
+            'Price:' + String.fromCharCode(10).repeat(2) + 'Our studio is in Leeds',
+        ],
+        ['not text', 42],
+        ['nothing', undefined],
+    ])('finds no price in %s', (_label, description) => {
+        expect(storePriceFromDescription(description)).toBeUndefined();
+    });
+
+    it('reads any model output in bounded time (no backtracking on long whitespace)', () => {
+        const nl = String.fromCharCode(10);
+        const hostile = [
+            `price:${' '.repeat(50_000)}${nl}foo${nl}bar`,
+            'price: '.repeat(20_000),
+            `${'x '.repeat(30_000)}Price: $24.00`,
+        ];
+        const started = Date.now();
+        for (const text of hostile) storePriceFromDescription(text);
+        expect(Date.now() - started).toBeLessThan(500);
+        expect(storePriceFromDescription(hostile[2])).toBe('$24.00');
+    });
+
+    it('normalizes a price a pipeline returned, and refuses one that is not a price', () => {
+        expect(normalizeStorePrice('  $24.00 ')).toBe('$24.00');
+        expect(normalizeStorePrice('from  $9' + String.fromCharCode(10) + 'a month')).toBe(
+            'from $9 a month',
+        );
+        expect(normalizeStorePrice('Price on request')).toBe('Price on request');
+        for (const value of [
+            '',
+            '   ',
+            'N/A',
+            'cheap',
+            `$${'9'.repeat(45)}`,
+            24,
+            null,
+            undefined,
+        ]) {
+            expect(normalizeStorePrice(value)).toBeUndefined();
+        }
+    });
+
+    const resultOf = (items: Array<Record<string, unknown>>): PipelineResult =>
+        ({
+            success: true,
+            outputs: { items, categories: [], tags: [], collections: [], brands: [] },
+            duration: 1,
+            stepsCompleted: 1,
+            totalSteps: 1,
+        }) as unknown as PipelineResult;
+
+    it('copies each product price into its `price` field and keeps the description as it was', () => {
+        const mug = {
+            name: 'Mug',
+            description: 'A mug. Price: $24.00',
+            source_url: 'https://kiln.example/mug',
+        };
+        const bowl = {
+            name: 'Bowl',
+            description: 'A bowl with no stated price.',
+            source_url: 'https://kiln.example/bowl',
+        };
+        const input = resultOf([mug, bowl]);
+
+        const out = withStorePrices(input);
+
+        expect(out.outputs.items).toEqual([{ ...mug, price: '$24.00' }, bowl]);
+        expect(out.outputs.items[1]).not.toHaveProperty('price');
+        // The input is not mutated.
+        expect(mug).not.toHaveProperty('price');
+        expect(input.outputs.items[0]).not.toHaveProperty('price');
+    });
+
+    it('keeps a price a pipeline already wrote, and returns the same result when nothing changes', () => {
+        const priced = { name: 'Mug', description: 'A mug. Price: $24.00', price: '$22.00' };
+        const input = resultOf([priced]);
+        expect(withStorePrices(input)).toBe(input);
+        const empty = resultOf([]);
+        expect(withStorePrices(empty)).toBe(empty);
+    });
+    it("replaces a pipeline price that is not a price with the description's, and drops it when there is none", () => {
+        const blank = { name: 'Mug', description: 'A mug. Price: $24.00', price: '   ' };
+        const junk = { name: 'Bowl', description: 'A bowl.', price: 'N/A' };
+        const out = withStorePrices(resultOf([blank, junk]));
+        expect(out.outputs.items[0]).toEqual({ ...blank, price: '$24.00' });
+        expect(out.outputs.items[1]).toEqual({ name: 'Bowl', description: 'A bowl.' });
     });
 });
