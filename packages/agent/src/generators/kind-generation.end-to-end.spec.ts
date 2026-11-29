@@ -679,6 +679,35 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
         },
     );
 
+    it('blog: works.yml posts_per_run sets how many posts a later run writes', async () => {
+        const work = workOf('blog');
+        await generator.initialize(work, user, firstRun);
+
+        // The member edits the data repository's works.yml.
+        const worksYmlPath = path.join(dataDir, '.works', 'works.yml');
+        const worksYml = yaml.parse(await readFile(worksYmlPath, 'utf-8'));
+        await writeFile(
+            worksYmlPath,
+            yaml.stringify({
+                ...worksYml,
+                spec: { kind: 'blog', generation: { cadence: 'weekly', posts_per_run: 2 } },
+            }),
+        );
+        model.askJson.mockClear();
+
+        const result = (await generator.initialize(work, user, updateRun)) as {
+            stats?: { newItemsCount: number };
+        };
+
+        expect(result.stats?.newItemsCount).toBe(2);
+        expect(await writtenItems()).toHaveLength(BLOG_FIRST_RUN_POSTS + 2);
+        expect(String(model.askJson.mock.calls[0][0])).toContain('Plan 2 new posts');
+        // The setting is still in the file the run wrote back.
+        expect(yaml.parse(await readFile(worksYmlPath, 'utf-8')).spec).toMatchObject({
+            generation: { posts_per_run: 2 },
+        });
+    });
+
     it('store: the pipeline gets the product brief, products carry a price, labels say Products', async () => {
         await generator.initialize(workOf('store'), user, firstRun);
 
