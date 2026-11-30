@@ -368,6 +368,20 @@ export interface IDeploymentPlugin extends IPlugin {
 	getDeploymentSecrets?(settings: Record<string, unknown>): Promise<Record<string, string>>;
 
 	/**
+	 * Names of the secrets {@link getDeploymentSecrets} returns only when a
+	 * setting is set (an optional kube context, ingress class, ...).
+	 *
+	 * After a deploy pushes this plugin's secrets, the deploy service deletes
+	 * every name listed here that the push did not include, so a setting the
+	 * member cleared stops reaching the workflow instead of the old value
+	 * staying in the repository. List only names this plugin alone writes:
+	 * a name another part of the deploy also pushes would be deleted under it.
+	 *
+	 * **Optional.** A plugin that omits it gets nothing deleted.
+	 */
+	getOptionalDeploymentSecretNames?(): readonly string[];
+
+	/**
 	 * Whether this plugin implements the App members below.
 	 *
 	 * Added by APW-06 (T2). **Optional** — a plugin that does not implement it
