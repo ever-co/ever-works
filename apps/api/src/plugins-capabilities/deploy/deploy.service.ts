@@ -1271,6 +1271,27 @@ export class DeployService {
         }
     }
 
+    /**
+     * The hosts a Kubernetes-family deploy serves, primary first: the
+     * settings' `ingressHost`, then its custom domains (`extraHosts`), each
+     * trimmed, blanks dropped. A server-side deploy puts them on the Ingress
+     * in this order, and SITE_URL is the first one.
+     */
+    private static servedHosts(settings: Record<string, unknown> | undefined): string[] {
+        const hosts: string[] = [];
+        const ingressHost = settings?.ingressHost;
+        if (typeof ingressHost === 'string' && ingressHost.trim()) {
+            hosts.push(ingressHost.trim());
+        }
+        const extraHosts = settings?.extraHosts;
+        if (Array.isArray(extraHosts)) {
+            for (const h of extraHosts) {
+                if (typeof h === 'string' && h.trim()) hosts.push(h.trim());
+            }
+        }
+        return hosts;
+    }
+
     private async setRequiredSecrets(
         ctx: RepoContext,
         deployToken: string,
@@ -1337,18 +1358,25 @@ export class DeployService {
         // DEPLOY_PROVIDER's posture. It is platform-managed: every deploy
         // rewrites it to match where this deploy goes.
         //
-        // When this deploy resolved an `ingressHost` (the managed `ever-works`
-        // subdomain, or a k8s Work's own host), SITE_URL is
-        // `https://${ingressHost}`. Otherwise (Vercel, Cloudflare, a refused
-        // or unset host) it is DELETED: a value an earlier deploy wrote names
-        // the previous target, and after a provider switch (managed tier ->
+        // A Kubernetes-family deploy (the managed `ever-works` provider or
+        // `k8s`) serves the hosts in its settings: `ingressHost` (the managed
+        // subdomain, the Work's own `website` host, the allocated managed
+        // subdomain, or else the member's saved k8s `ingressHost`), then its
+        // custom domains (`extraHosts`). SITE_URL is `https://` + the first of
+        // them, the same host a server-side deploy gives the site as its
+        // primary one. Every other deploy (Vercel, Cloudflare), and one with no
+        // host left (refused or unset), DELETES it: a value an earlier deploy
+        // wrote names the previous target, and after a switch (managed tier ->
         // Vercel, say) the site's builds would keep using that old host. Those
         // providers' builds take the URL from their own platform (the Vercel
-        // project's env, the Cloudflare hostname).
-        const ingressHost = settings?.ingressHost;
-        if (typeof ingressHost === 'string' && ingressHost.trim().length > 0) {
+        // project's env, the Cloudflare hostname). When a host lookup failed
+        // this deploy, the variable is left as it is.
+        const siteHost = this.isKubernetesDeploy(work.deployProvider, plugin?.id)
+            ? DeployService.servedHosts(settings)[0]
+            : undefined;
+        if (siteHost) {
             try {
-                await this.setVariable(ctx, 'SITE_URL', `https://${ingressHost.trim()}`);
+                await this.setVariable(ctx, 'SITE_URL', `https://${siteHost}`);
             } catch (error: any) {
                 this.logger.error(
                     `Failed to push SITE_URL variable for work ${work.id} on ${ctx.owner}/${ctx.repo}: ${
@@ -1356,11 +1384,11 @@ export class DeployService {
                     }`,
                 );
             }
-        } else {
+        } else if (!options?.hostLookupFailed) {
             try {
                 if (await this.deleteVariable(ctx, 'SITE_URL')) {
                     this.logger.log(
-                        `Deleted the SITE_URL variable of ${ctx.owner}/${ctx.repo} for work ${work.id}: this deploy has no host of its own`,
+                        `Deleted the SITE_URL variable of ${ctx.owner}/${ctx.repo} for work ${work.id}: this deploy serves no host of its own`,
                     );
                 }
             } catch (error: unknown) {
@@ -1724,17 +1752,7 @@ export class DeployService {
             // ArgoCD Image Updater relies on elsewhere in this fleet.
             const gitSha = DeployService.branchImageAlias(targetBranch);
 
-            const hosts: string[] = [];
-            const ingressHost = deploySettings.ingressHost;
-            if (typeof ingressHost === 'string' && ingressHost.trim()) {
-                hosts.push(ingressHost.trim());
-            }
-            const extraHosts = deploySettings.extraHosts;
-            if (Array.isArray(extraHosts)) {
-                for (const h of extraHosts) {
-                    if (typeof h === 'string' && h.trim()) hosts.push(h.trim());
-                }
-            }
+            const hosts = DeployService.servedHosts(deploySettings);
 
             const ghcrReadToken = await this.resolveGhcrReadToken(work, userId, gitToken);
             const runtimeEnv = await this.collectServerSideRuntimeEnv(work, hosts[0], gitToken);
