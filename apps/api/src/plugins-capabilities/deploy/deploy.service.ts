@@ -63,6 +63,7 @@ import type {
     IDeploymentPlugin,
     SettingSource,
 } from '@ever-works/plugin';
+import { deployTargetOf } from './deploy-target';
 import type { BatchDeployItemDto, BatchDeployItemResultDto } from './dto/batch-deploy.dto';
 import {
     SITE_GIT_TOKEN_PLACEHOLDER,
@@ -477,6 +478,9 @@ export class DeployService {
             triggerSource: env.triggerSource,
             triggeredByUserId: userId,
             state: 'INITIALIZING',
+            // Where it goes (`provider` is `k8s` for every cluster), so a
+            // later check (`SiteRebuildService`) can tell a moved site.
+            deployTarget: deployTargetOf(work.deployProvider, plugin.id, effectiveContext),
         });
 
         // EW-617 G8 — funnel step 6: deploy started. Emit just before the
@@ -566,15 +570,17 @@ export class DeployService {
      * plugin's id (what the deployment row records as `provider`), and whether
      * it applies an image that is already built (the server-side path of the
      * managed tiers) instead of running the website repository's deploy
-     * workflow, which builds the site. Resolved as {@link deploy} resolves it
-     * (provider, plugin, settings, cluster source), with no side effect:
-     * nothing is pushed, enabled or dispatched. A Work whose deploy context is
-     * refused throws, as its deploy would.
+     * workflow, which builds the site; and where it would go (`target`, what
+     * the deployment row records as `deployTarget`, see {@link deployTargetOf}).
+     * Resolved as {@link deploy} resolves it (provider, plugin, settings,
+     * cluster source), with no side effect: nothing is pushed, enabled or
+     * dispatched. A Work whose deploy context is refused throws, as its deploy
+     * would.
      */
     async describeDeploy(
         workId: string,
         userId: string,
-    ): Promise<{ pluginId: string; prebuiltImage: boolean }> {
+    ): Promise<{ pluginId: string; prebuiltImage: boolean; target: string }> {
         const { plugin, token, work, settings, settingSources } =
             await this.deployFacade.getPluginAndTokenAndSettings({ userId, workId });
         const context = this.resolveDeploymentContext(
@@ -594,6 +600,7 @@ export class DeployService {
                 context.settings,
                 context.token,
             ),
+            target: deployTargetOf(work.deployProvider, plugin.id, context),
         };
     }
 

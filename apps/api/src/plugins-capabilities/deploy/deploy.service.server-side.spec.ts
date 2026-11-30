@@ -817,9 +817,22 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
 
     describe('describeDeploy (resolved as deploy() resolves it, with no side effect)', () => {
         it.each([
-            ['the managed shared tier', 'k8s', { clusterSource: 'k8s-works-shared' }, true],
-            ['custom-kubeconfig', 'k8s', { clusterSource: 'custom-kubeconfig' }, false],
-        ])('%s → %s', async (_name, deployProvider, settings, expected) => {
+            [
+                'the managed shared tier',
+                'k8s',
+                { clusterSource: 'k8s-works-shared' },
+                true,
+                'k8s:k8s-works-shared',
+            ],
+            [
+                'custom-kubeconfig',
+                'k8s',
+                { clusterSource: 'custom-kubeconfig' },
+                false,
+                'k8s:custom-kubeconfig',
+            ],
+            ['the managed ever-works provider', 'ever-works', {}, true, 'k8s:ever-works'],
+        ])('%s → %s', async (_name, deployProvider, settings, expected, target) => {
             const plugin = managedPlugin();
             const { service, githubPlugin, deploymentRepository } = buildService({
                 plugin,
@@ -830,6 +843,7 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
             await expect(service.describeDeploy('work-1', 'user-1')).resolves.toEqual({
                 pluginId: 'k8s',
                 prebuiltImage: expected,
+                target,
             });
 
             expect(plugin.deploy).not.toHaveBeenCalled();
@@ -850,7 +864,58 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
             await expect(service.describeDeploy('work-1', 'user-1')).resolves.toEqual({
                 pluginId: 'vercel',
                 prebuiltImage: false,
+                target: 'vercel',
             });
+        });
+    });
+
+    describe('the deployment row records where the deploy goes (deployTarget)', () => {
+        it.each([
+            ['the managed ever-works provider', 'ever-works', {}, 'k8s:ever-works'],
+            [
+                'the shared customer cluster',
+                'k8s',
+                { clusterSource: 'k8s-works-shared' },
+                'k8s:k8s-works-shared',
+            ],
+            [
+                "the member's own cluster",
+                'k8s',
+                { clusterSource: 'custom-kubeconfig' },
+                'k8s:custom-kubeconfig',
+            ],
+            // No source saved: the deploy defaults to the member's own cluster, and so does the row.
+            ['no cluster source saved', 'k8s', {}, 'k8s:custom-kubeconfig'],
+        ])('%s → %s', async (_name, deployProvider, settings, target) => {
+            const { service, deploymentRepository } = buildService({
+                plugin: managedPlugin(),
+                deployProvider,
+                settings,
+            });
+
+            await service.deploy('work-1', 'user-1');
+
+            expect(deploymentRepository.create).toHaveBeenCalledWith(
+                expect.objectContaining({ provider: 'k8s', deployTarget: target }),
+            );
+            // What the rebuild check compares the row with: the same string.
+            await expect(service.describeDeploy('work-1', 'user-1')).resolves.toMatchObject({
+                target,
+            });
+        });
+
+        it('a workflow-built provider (Vercel) records its plugin id', async () => {
+            const { service, deploymentRepository } = buildService({
+                plugin: { id: 'vercel', getWorkflowFilenames: () => ['deploy_vercel.yaml'] },
+                deployProvider: 'vercel',
+                token: 'vercel-token',
+            });
+
+            await service.deploy('work-1', 'user-1');
+
+            expect(deploymentRepository.create).toHaveBeenCalledWith(
+                expect.objectContaining({ provider: 'vercel', deployTarget: 'vercel' }),
+            );
         });
     });
 });

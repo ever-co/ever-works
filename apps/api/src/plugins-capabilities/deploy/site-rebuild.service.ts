@@ -31,6 +31,8 @@ export type SiteRebuildSkipReason =
     | 'generation-not-finished'
     | 'never-deployed'
     | 'provider-changed'
+    | 'target-changed'
+    | 'target-unknown'
     | 'prebuilt-image'
     | 'no-data-commit'
     | 'already-requested'
@@ -78,8 +80,12 @@ const LOCK_TTL_MS = 5 * 60 * 1000;
  * - the Work is a content kind (blog, website, knowledge base, landing page)
  *   on the `web` template: other templates read their data at run time;
  * - its production site is live: it has a `READY` production deployment
- *   made with the provider its next deploy would use, so a member who never
- *   deployed (or just switched provider) is never deployed for;
+ *   made with the provider its next deploy would use, to the same target
+ *   (`deployTarget`: which cluster or account), so a member who never
+ *   deployed (or just switched provider, or moved the site from the managed
+ *   tier to their own cluster) is never deployed for. A live deployment
+ *   written before targets were recorded has none: such a site waits for
+ *   its member's next deploy, which records one;
  * - its deploys build in the website repository's workflow. A managed
  *   (server-side) deploy applies an image that is already built, so a
  *   redeploy cannot bring new data; those sites need their image rebuilt
@@ -210,6 +216,22 @@ export class SiteRebuildService {
                     `show its new data; the image must be rebuilt first. No rebuild requested.`,
             );
             return this.skipCommit(work.id, headSha, 'prebuilt-image');
+        }
+        // The provider alone (`k8s` for every cluster) does not say where the
+        // site went: compare the target too. After the prebuilt-image check on
+        // purpose, so a managed site still settles each commit once. Neither
+        // skip is recorded, for the provider-changed reason: the member's
+        // first deploy to the new (or first recorded) target may be building
+        // right now from older data.
+        if (!lastLive.deployTarget) {
+            this.logger.log(
+                `Work ${work.id}: its live deployment ${lastLive.id} predates recorded deploy targets, so ` +
+                    `where it went is unknown; no rebuild until the next deploy records its target.`,
+            );
+            return { status: 'skipped', reason: 'target-unknown' };
+        }
+        if (lastLive.deployTarget !== next.target) {
+            return { status: 'skipped', reason: 'target-changed' };
         }
 
         const lock = await this.taskLockService.runExclusive(
