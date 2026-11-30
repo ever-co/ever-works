@@ -152,6 +152,21 @@ export async function connectReadPackagesOAuthProvider(
     }
 }
 
+/**
+ * Whether the user's stored read-packages token (GitHub plugin
+ * `readPackagesPat`) is broader than `read:packages`, so the settings can ask
+ * for a new Connect. Any failure reads as `unknown` (nothing shown).
+ */
+export async function getReadPackagesTokenScope(providerId: string) {
+    try {
+        if (!providerId) return { status: 'unknown' as const, extraScopes: [] as string[] };
+        return await oauthAPI.getReadPackagesTokenScope(providerId);
+    } catch (error) {
+        console.error('Failed to check the read-packages token scope:', error);
+        return { status: 'unknown' as const, extraScopes: [] as string[] };
+    }
+}
+
 export async function disconnectOAuthProvider(providerId: string) {
     try {
         if (!providerId) {

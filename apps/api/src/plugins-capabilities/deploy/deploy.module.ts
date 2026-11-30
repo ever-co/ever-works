@@ -21,6 +21,7 @@ import { ManagedSubdomainService } from './managed-subdomain.service';
 import { SiteGitTokenController } from './site-git-token.controller';
 import { SiteGitTokenService } from './site-git-token.service';
 import { SiteRebuildService } from './site-rebuild.service';
+import { ReadPackagesTokenScopeService } from '../oauth/read-packages-token-scope.service';
 
 @Module({
     imports: [
@@ -60,6 +61,9 @@ import { SiteRebuildService } from './site-rebuild.service';
         SubdomainAllocator,
         ManagedSubdomainService,
         EverWorksDbProvisionService,
+        // Skips a stored read-packages token GitHub reports broader than
+        // read:packages (`DeployService.usableReadPackagesToken`).
+        ReadPackagesTokenScopeService,
     ],
     exports: [DeployService, DeploymentVerifierService, ManagedSubdomainService],
 })

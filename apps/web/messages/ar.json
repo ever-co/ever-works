@@ -10005,6 +10005,7 @@
                 "clusterIngressClassEmpty": "لم يتم اكتشاف أي متحكم دخول. قم بتثبيت ingress-nginx أو Traefik أو متحكم آخر في كتلتك، ثم أعد الحفظ لتحديث هذه القائمة.",
                 "githubPackagesOAuthConnect": "التخويل عبر GitHub (read:packages)",
                 "githubPackagesOAuthFailed": "فشل بدء التخويل عبر GitHub. جرب مرة أخرى أو الصق PAT يدويًا.",
+                "githubPackagesTokenTooBroad": "يحمل هذا الرمز أيضًا {scopes}، لذا لم تعد عمليات النشر تستخدمه. خوّل مرة أخرى عبر GitHub لاستبداله برمز للقراءة فقط.",
                 "githubConnectHint": "Connect a GitHub account from the dashboard before configuring this plugin.",
                 "personalAccount": "(personal)",
                 "organizations": "Organizations",

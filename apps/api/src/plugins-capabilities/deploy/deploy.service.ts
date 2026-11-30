@@ -64,6 +64,7 @@ import type {
     SettingSource,
 } from '@ever-works/plugin';
 import { deployTargetOf } from './deploy-target';
+import { ReadPackagesTokenScopeService } from '../oauth/read-packages-token-scope.service';
 import type { BatchDeployItemDto, BatchDeployItemResultDto } from './dto/batch-deploy.dto';
 import {
     SITE_GIT_TOKEN_PLACEHOLDER,
@@ -215,6 +216,11 @@ export class DeployService {
         // in DI for the same reason as the three above; absent means "the
         // broker does not apply" and every site keeps the env-token path.
         private readonly siteGitTokenService?: SiteGitTokenService,
+        // Asks GitHub for a stored read-packages token's scopes, so a token
+        // broader than `read:packages` is not handed to a site. Optional in
+        // DI for the same reason as the four above; absent means "not
+        // checked" and the token is used as before.
+        private readonly readPackagesTokenScope?: ReadPackagesTokenScopeService,
     ) {}
 
     /**
@@ -1599,7 +1605,11 @@ export class DeployService {
      * | `REGISTRY_PASSWORD` | GHCR pull PAT (classic) | plugin | plugin |
      * | `REGISTRY_USERNAME` | that PAT's owner | plugin | plugin |
      * | `REGISTRY_SERVER` | deleted | deleted | plugin |
-     * | `REGISTRY_GHCR_READ_TOKEN` | member's read-packages token, when no classic PAT | deleted | deleted |
+     * | `REGISTRY_GHCR_READ_TOKEN` | member's read-packages token, when no classic PAT (1) | deleted | deleted |
+     *
+     * (1) And unless GitHub reports that token with more than
+     * `read:packages` (an older Connect token): then it is deleted, as if the
+     * member had none ({@link usableReadPackagesToken}).
      *
      * A kind not in the table leaves them all as they are.
      *
@@ -1722,8 +1732,15 @@ export class DeployService {
                 if (registryUsername) owned.REGISTRY_USERNAME = registryUsername;
             }
             // The member's own token only, and only when the workflow would
-            // reach it (no classic PAT in REGISTRY_PASSWORD).
-            if (userFineGrained && !classicPat) owned[GHCR_READ_TOKEN_SECRET] = userFineGrained;
+            // reach it (no classic PAT in REGISTRY_PASSWORD) and GitHub does
+            // not report it broader than read:packages.
+            if (userFineGrained && !classicPat) {
+                const usable = await this.usableReadPackagesToken(
+                    userFineGrained,
+                    `${ctx.owner}/${ctx.repo}`,
+                );
+                if (usable) owned[GHCR_READ_TOKEN_SECRET] = usable;
+            }
         } catch (error: unknown) {
             ghcrKnown = false;
             this.logger.warn(
@@ -2252,7 +2269,14 @@ export class DeployService {
             // the fine-grained PAT returns 403, the classic ghp_ one returns 200.
             // Preferring fineGrained would silently re-break image pulls the
             // moment someone adds a fine-grained PAT to the platform secret.
-            if (classic || fineGrained) return classic || fineGrained;
+            if (classic) return classic;
+            // A read-packages token GitHub reports broader than
+            // read:packages is not put in the pull Secret: the deploy goes
+            // on as for a member without one.
+            const usable = fineGrained
+                ? await this.usableReadPackagesToken(fineGrained, `work ${work.id}`)
+                : '';
+            if (usable) return usable;
 
             const platformDefaults = this.getPlatformGhcrCredentials(work.getRepoOwner('website'));
             const platformToken = platformDefaults.classic || platformDefaults.fineGrained;
@@ -2267,6 +2291,38 @@ export class DeployService {
         // The user's git token as an imagePullSecret lands in the tenant
         // namespace; TENANT_USER_GIT_TOKEN_ENABLED=false refuses that.
         return DeployService.userGitTokenAllowedInTenants() ? (gitToken ?? '') : '';
+    }
+
+    /**
+     * The member's stored read-packages token (`readPackagesPat`), or `''`
+     * when GitHub reports it with more than `read:packages`.
+     *
+     * A token from the GitHub plugin's Connect flow before 2026-11-30 also
+     * carries `write:packages`, and a deploy would copy it into the site's
+     * `REGISTRY_GHCR_READ_TOKEN` and image-pull Secret, where anyone who can
+     * read that namespace's Secrets could publish the member's packages. Such
+     * a token is skipped until the member clicks Connect again (the plugin
+     * settings say so). A token GitHub reports no scopes for (a fine-grained
+     * PAT) is used as before, and so is one the check could not answer for:
+     * a GitHub outage must not change what a deploy pulls with.
+     */
+    private async usableReadPackagesToken(token: string, where: string): Promise<string> {
+        if (!this.readPackagesTokenScope) return token;
+        const scope = await this.readPackagesTokenScope.check(token);
+        if (scope.status === 'broader') {
+            this.logger.warn(
+                `Not using the member's read-packages token for ${where}: GitHub reports it with more than ` +
+                    `read:packages (${scope.extraScopes.join(', ')}); it stays unused until the member clicks ` +
+                    `Connect again in the GitHub plugin settings`,
+            );
+            return '';
+        }
+        if (scope.status === 'unknown') {
+            this.logger.warn(
+                `Could not check the scopes of the member's read-packages token for ${where}; using it as before`,
+            );
+        }
+        return token;
     }
 
     /**

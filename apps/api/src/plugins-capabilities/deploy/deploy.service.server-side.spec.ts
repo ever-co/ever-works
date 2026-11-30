@@ -92,6 +92,8 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
         isPlatformAdmin?: boolean;
         /** Site git-token broker double (`siteEnvFor`). Absent = not wired. */
         siteGitTokenService?: { siteEnvFor: jest.Mock };
+        /** Read-packages token scope check double. Absent = not checked. */
+        readPackagesTokenScope?: { check: jest.Mock };
     }) => {
         const websiteOwner = overrides.websiteOwner ?? 'acme';
         const work = {
@@ -239,6 +241,7 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
             undefined,
             undefined,
             overrides.siteGitTokenService as any,
+            overrides.readPackagesTokenScope as any,
         );
 
         return {
@@ -313,6 +316,42 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
         expect(config.options.kubeContextOverride).toBeNull();
         // No workflow dispatch on the managed path.
         expect(githubPlugin.dispatchWorkflow).not.toHaveBeenCalled();
+    });
+
+    describe("the member's stored read-packages token in the pull Secret", () => {
+        const deployWith = async (status: string) => {
+            const plugin = managedPlugin();
+            const readPackagesTokenScope = {
+                check: jest.fn().mockResolvedValue({
+                    status,
+                    extraScopes: status === 'broader' ? ['write:packages'] : [],
+                }),
+            };
+            const { service } = buildService({
+                plugin,
+                settings: { clusterSource: 'k8s-works-shared' },
+                githubPluginSettings: { readPackagesPat: 'gho_member_connect_token' },
+                readPackagesTokenScope,
+            });
+            await service.deploy('work-1', 'user-1');
+            return { config: plugin.deploy.mock.calls[0][0], readPackagesTokenScope };
+        };
+
+        it('is skipped when GitHub reports it broader than read:packages (as for a member without one)', async () => {
+            const { config, readPackagesTokenScope } = await deployWith('broader');
+
+            expect(readPackagesTokenScope.check).toHaveBeenCalledWith('gho_member_connect_token');
+            expect(config.options.githubReadPackagesToken).not.toBe('gho_member_connect_token');
+        });
+
+        it.each(['within', 'not-reported', 'unknown'])(
+            'is used as before when the check answers %s',
+            async (status) => {
+                const { config } = await deployWith(status);
+
+                expect(config.options.githubReadPackagesToken).toBe('gho_member_connect_token');
+            },
+        );
     });
 
     it('managed tier → SITE_URL names the primary host the server-side deploy serves', async () => {

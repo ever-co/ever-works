@@ -10005,6 +10005,7 @@
                 "clusterIngressClassEmpty": "No se detectó controlador de entrada. Instala ingress-nginx, Traefik u otro controlador en tu clúster, luego vuelve a guardar para actualizar esta lista.",
                 "githubPackagesOAuthConnect": "Autorizar con GitHub (read:packages)",
                 "githubPackagesOAuthFailed": "Error al iniciar la autorización de GitHub. Vuelve a intentarlo o pega un PAT manualmente.",
+                "githubPackagesTokenTooBroad": "Este token también tiene {scopes}, por lo que los despliegues ya no lo usan. Vuelve a autorizar con GitHub para reemplazarlo por un token de solo lectura.",
                 "githubConnectHint": "Connect a GitHub account from the dashboard before configuring this plugin.",
                 "personalAccount": "(personal)",
                 "organizations": "Organizations",

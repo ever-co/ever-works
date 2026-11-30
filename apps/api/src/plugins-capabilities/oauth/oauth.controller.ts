@@ -233,6 +233,18 @@ export class OAuthController {
         }
     }
 
+    @Get(':providerId/read-packages/token-scope')
+    @ApiOperation({
+        summary: 'Check the stored read-packages token scope',
+        description:
+            "Whether the user's stored `readPackagesPat` carries more than `read:packages`, as GitHub reports it (`broader`: a token from an older Connect also carries `write:packages`; deploys skip it until the user connects again). `none` when no token is stored, `not-reported` for a fine-grained PAT, `unknown` when GitHub could not be asked. Never returns the token.",
+    })
+    @ApiParam({ name: 'providerId', description: 'OAuth provider ID' })
+    @ApiResponse({ status: 200, description: 'Token scope status' })
+    async getReadPackagesTokenScope(@Request() req, @Param('providerId') providerId: string) {
+        return this.oauthService.getReadPackagesTokenScope(req.user.userId, providerId);
+    }
+
     @Get(':providerId/callback/plugins/read-packages')
     @ApiOperation({
         summary: 'OAuth callback handler for the read-packages flow',

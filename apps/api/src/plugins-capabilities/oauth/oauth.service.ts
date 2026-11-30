@@ -9,6 +9,14 @@ import {
 import { PluginSettingsService } from '@ever-works/agent/plugins';
 import { config as agentConfig } from '@ever-works/agent/config';
 import type { OAuthConfig, OAuthProviderInfo } from '@ever-works/plugin';
+import {
+    READ_PACKAGES_OAUTH_SCOPES,
+    ReadPackagesTokenScopeService,
+    scopesBeyondReadPackages,
+    type ReadPackagesTokenScopeStatus,
+} from './read-packages-token-scope.service';
+
+export { READ_PACKAGES_OAUTH_SCOPES, scopesBeyondReadPackages };
 
 export interface OAuthConnectionInfo extends OAuthProviderInfo {
     connected: boolean;
@@ -26,6 +34,9 @@ export class OAuthService {
         private readonly oauthFacade: OAuthFacadeService,
         private readonly authAccountRepository: AuthAccountRepository,
         private readonly pluginSettingsService: PluginSettingsService,
+        // Optional so fixtures that build this service directly keep working;
+        // absent means the stored token's scope is `unknown`.
+        private readonly readPackagesTokenScope?: ReadPackagesTokenScopeService,
     ) {}
 
     isConfigured(): boolean {
@@ -279,6 +290,29 @@ export class OAuthService {
         return { providerId, connected: true };
     }
 
+    /**
+     * Whether the member's stored read-packages token (`readPackagesPat`) is
+     * broader than `read:packages`, as GitHub reports it: the plugin settings
+     * ask the member to click Connect again for `broader` (a deploy no longer
+     * uses such a token, `DeployService.usableReadPackagesToken`). `none`
+     * when no token is stored. Never returns the token.
+     */
+    async getReadPackagesTokenScope(
+        userId: string,
+        providerId: string,
+    ): Promise<{ status: ReadPackagesTokenScopeStatus | 'none'; extraScopes: string[] }> {
+        const settings = await this.pluginSettingsService.getSettings(providerId, {
+            userId,
+            includeSecrets: true,
+        });
+        const token =
+            typeof settings?.readPackagesPat === 'string' ? settings.readPackagesPat.trim() : '';
+        if (!token) return { status: 'none', extraScopes: [] };
+        if (!this.readPackagesTokenScope) return { status: 'unknown', extraScopes: [] };
+        const scope = await this.readPackagesTokenScope.check(token);
+        return { status: scope.status, extraScopes: [...scope.extraScopes] };
+    }
+
     private async getOAuthConfig(
         providerId: string,
         redirectUri?: string,
@@ -303,40 +337,6 @@ export class OAuthService {
             scopes: settings?.scopes as readonly string[] | undefined,
         };
     }
-}
-
-/**
- * The scopes the GitHub plugin's read-packages "Connect" flow asks for: pull
- * only. Its token (`readPackagesPat`) is only ever used to PULL a site image:
- * the `REGISTRY_GHCR_READ_TOKEN` repository secret, which a website template's
- * deploy workflow that reads it puts in the site's image-pull Secret, and the
- * server-side k8s deploy's pull Secret.
- * Both end up readable by anyone who can read Secrets in the site's namespace,
- * so the token must not be able to publish or overwrite the member's packages.
- * Nothing pushes with it: every GHCR push (website templates, App Works builds)
- * logs in with the workflow's own `GITHUB_TOKEN`.
- *
- * It asked for `write:packages` too before (changed 2026-11-30). GitHub keeps
- * a token's scopes for its lifetime, so a member who connected before keeps a
- * write-capable token until they click "Connect" again, which stores a new
- * `read:packages`-only token in its place; the old one still pulls, so nothing
- * breaks in the meantime.
- */
-export const READ_PACKAGES_OAUTH_SCOPES = ['read:packages'] as const;
-
-/**
- * The scopes in a token's granted-scope list (GitHub: comma separated) that
- * are not in {@link READ_PACKAGES_OAUTH_SCOPES}. Empty when nothing is
- * reported. A name that is not a plain scope id is reported as `unknown`, so
- * nothing the response carries is logged or shown verbatim.
- */
-export function scopesBeyondReadPackages(granted: string | undefined): string[] {
-    const allowed: readonly string[] = READ_PACKAGES_OAUTH_SCOPES;
-    const extra = (granted ?? '')
-        .split(/[\s,]+/)
-        .filter((scope) => scope.length > 0 && !allowed.includes(scope))
-        .map((scope) => (/^[a-z0-9:_-]{1,64}$/i.test(scope) ? scope : 'unknown'));
-    return [...new Set(extra)];
 }
 
 /**
