@@ -250,13 +250,6 @@ export class SiteRebuildService {
     }
 
     /**
-     * Skip this data commit for good when its HEAD is known (a managed site,
-     * which this service never redeploys): the data sync's repeat
-     * announcements (a landing page's, on every poll) then stop at the first
-     * cache read instead of reading the deploy settings, and warning, each
-     * time. The member's next deploy builds the data as it is then.
-     */
-    /**
      * Say once per live deployment (not on every data-sync poll) that its
      * target is unknown, so the site waits for its member's next deploy.
      */
@@ -270,6 +263,13 @@ export class SiteRebuildService {
         );
     }
 
+    /**
+     * Skip this data commit for good when its HEAD is known (a managed site,
+     * which this service never redeploys): the data sync's repeat
+     * announcements (a landing page's, on every poll) then stop at the first
+     * cache read instead of reading the deploy settings, and warning, each
+     * time. The member's next deploy builds the data as it is then.
+     */
     private async skipCommit(
         workId: string,
         headSha: string | undefined,
