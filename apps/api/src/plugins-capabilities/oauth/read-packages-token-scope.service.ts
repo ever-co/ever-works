@@ -71,6 +71,8 @@ export type ScopeCheckFetch = (
 const GITHUB_USER_URL = 'https://api.github.com/user';
 /** A token's scopes only change when its owner edits a classic PAT, so an hour is fresh enough. */
 const CACHE_TTL_MS = 60 * 60 * 1000;
+/** A failed check is remembered briefly, so a batch of deploys does not wait on GitHub once per Work. */
+const FAILED_CHECK_TTL_MS = 60 * 1000;
 const CACHE_MAX_ENTRIES = 500;
 const REQUEST_TIMEOUT_MS = 5000;
 
@@ -82,12 +84,17 @@ const REQUEST_TIMEOUT_MS = 5000;
  *
  * Definite answers are cached per token for an hour, keyed by the token's
  * SHA-256 (the token itself is never kept, logged or returned); a failed check
- * is not cached, so the next deploy asks again. Never throws.
+ * for a minute only, so a later deploy asks again. Checks of the same token at
+ * the same time share one request. Never throws.
+ *
+ * One instance for the API (`ReadPackagesTokenScopeModule`), so the plugin
+ * settings and the deploys share the cache.
  */
 @Injectable()
 export class ReadPackagesTokenScopeService {
     private readonly logger = new Logger(ReadPackagesTokenScopeService.name);
     private readonly cache = new Map<string, { scope: ReadPackagesTokenScope; at: number }>();
+    private readonly inFlight = new Map<string, Promise<ReadPackagesTokenScope>>();
 
     /** Test seam; the real `fetch` otherwise. */
     protected fetchImpl: ScopeCheckFetch = (url, init) => fetch(url, init);
@@ -97,19 +104,29 @@ export class ReadPackagesTokenScopeService {
     async check(token: string): Promise<ReadPackagesTokenScope> {
         const key = createHash('sha256').update(token).digest('hex');
         const cached = this.cache.get(key);
-        if (cached && this.now() - cached.at < CACHE_TTL_MS) return cached.scope;
-        if (cached) this.cache.delete(key);
+        if (cached) {
+            const ttl = cached.scope.status === 'unknown' ? FAILED_CHECK_TTL_MS : CACHE_TTL_MS;
+            if (this.now() - cached.at < ttl) return cached.scope;
+            this.cache.delete(key);
+        }
+        const pending = this.inFlight.get(key);
+        if (pending) return pending;
 
-        const scope = await this.ask(token);
-        if (scope.status !== 'unknown') {
+        const request = this.ask(token).then((scope) => {
             if (this.cache.size >= CACHE_MAX_ENTRIES) {
                 // Oldest first: a Map iterates in insertion order.
                 const oldest = this.cache.keys().next().value;
                 if (oldest !== undefined) this.cache.delete(oldest);
             }
             this.cache.set(key, { scope, at: this.now() });
+            return scope;
+        });
+        this.inFlight.set(key, request);
+        try {
+            return await request;
+        } finally {
+            this.inFlight.delete(key);
         }
-        return scope;
     }
 
     private async ask(token: string): Promise<ReadPackagesTokenScope> {

@@ -102,16 +102,38 @@ describe('ReadPackagesTokenScopeService', () => {
         expect(fetchImpl).toHaveBeenCalledTimes(3);
     });
 
-    it('does not cache a failed check, so the next deploy asks again', async () => {
+    it('remembers a failed check for a minute only, then asks again', async () => {
         const fetchImpl = jest
             .fn()
             .mockRejectedValueOnce(new Error('timeout'))
             .mockResolvedValue({ status: 200, headers: { get: () => 'read:packages' } });
-        const { service } = build(fetchImpl);
+        const { service, clock } = build(fetchImpl);
 
         await expect(service.check('t')).resolves.toMatchObject({ status: 'unknown' });
+        clock.now += 59 * 1000;
+        await expect(service.check('t')).resolves.toMatchObject({ status: 'unknown' });
+        expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+        clock.now += 2 * 1000;
         await expect(service.check('t')).resolves.toMatchObject({ status: 'within' });
         expect(fetchImpl).toHaveBeenCalledTimes(2);
+    });
+
+    it('shares one request between checks of the same token at the same time', async () => {
+        let answer: (value: unknown) => void = () => undefined;
+        const fetchImpl = jest.fn().mockReturnValue(
+            new Promise((resolve) => {
+                answer = resolve;
+            }),
+        );
+        const { service } = build(fetchImpl);
+
+        const checks = [service.check('t'), service.check('t'), service.check('t')];
+        answer({ status: 200, headers: { get: () => 'read:packages,write:packages' } });
+
+        const results = await Promise.all(checks);
+        expect(fetchImpl).toHaveBeenCalledTimes(1);
+        expect(results.map((r) => r.status)).toEqual(['broader', 'broader', 'broader']);
     });
 
     it('drops the oldest entry once the cache is full', async () => {

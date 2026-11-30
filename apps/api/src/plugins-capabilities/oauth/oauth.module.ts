@@ -4,7 +4,7 @@ import { DatabaseModule } from '@ever-works/agent/database';
 import { AuthModule } from '../../auth/auth.module';
 import { OAuthController } from './oauth.controller';
 import { OAuthService } from './oauth.service';
-import { ReadPackagesTokenScopeService } from './read-packages-token-scope.service';
+import { ReadPackagesTokenScopeModule } from './read-packages-token-scope.module';
 
 /**
  * OAuth module for plugin OAuth flow handling.
@@ -13,9 +13,9 @@ import { ReadPackagesTokenScopeService } from './read-packages-token-scope.servi
  * at the application root level. Do not import PluginsModule directly here.
  */
 @Module({
-    imports: [FacadesModule, DatabaseModule, AuthModule],
+    imports: [FacadesModule, DatabaseModule, AuthModule, ReadPackagesTokenScopeModule],
     controllers: [OAuthController],
-    providers: [OAuthService, ReadPackagesTokenScopeService],
+    providers: [OAuthService],
     exports: [OAuthService],
 })
 export class OAuthModule {}

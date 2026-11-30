@@ -295,12 +295,15 @@ export class OAuthService {
      * broader than `read:packages`, as GitHub reports it: the plugin settings
      * ask the member to click Connect again for `broader` (a deploy no longer
      * uses such a token, `DeployService.usableReadPackagesToken`). `none`
-     * when no token is stored. Never returns the token.
+     * when no token is stored, and for any plugin but GitHub (the only one
+     * with this field; nothing else is sent to GitHub). Never returns the
+     * token.
      */
     async getReadPackagesTokenScope(
         userId: string,
         providerId: string,
     ): Promise<{ status: ReadPackagesTokenScopeStatus | 'none'; extraScopes: string[] }> {
+        if (providerId !== 'github') return { status: 'none', extraScopes: [] };
         const settings = await this.pluginSettingsService.getSettings(providerId, {
             userId,
             includeSecrets: true,

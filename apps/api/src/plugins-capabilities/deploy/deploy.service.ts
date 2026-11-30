@@ -2270,13 +2270,16 @@ export class DeployService {
             // Preferring fineGrained would silently re-break image pulls the
             // moment someone adds a fine-grained PAT to the platform secret.
             if (classic) return classic;
-            // A read-packages token GitHub reports broader than
-            // read:packages is not put in the pull Secret: the deploy goes
-            // on as for a member without one.
-            const usable = fineGrained
-                ? await this.usableReadPackagesToken(fineGrained, `work ${work.id}`)
-                : '';
-            if (usable) return usable;
+            if (fineGrained) {
+                const usable = await this.usableReadPackagesToken(fineGrained, `work ${work.id}`);
+                if (usable) return usable;
+                // Skipped as broader than read:packages. Only the platform's
+                // classic pull token may stand in for it, never a broader
+                // credential (the platform fine-grained PAT, the member's git
+                // token below). Without one, a private image stops the deploy
+                // with the k8s plugin's "read:packages token required" error.
+                return this.getPlatformGhcrCredentials(work.getRepoOwner('website')).classic;
+            }
 
             const platformDefaults = this.getPlatformGhcrCredentials(work.getRepoOwner('website'));
             const platformToken = platformDefaults.classic || platformDefaults.fineGrained;

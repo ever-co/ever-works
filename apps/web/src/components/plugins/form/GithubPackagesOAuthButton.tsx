@@ -42,11 +42,14 @@ export function GithubPackagesOAuthButton({ pluginId }: GithubPackagesOAuthButto
 
     useEffect(() => {
         let cancelled = false;
-        getReadPackagesTokenScope(pluginId).then((scope) => {
-            if (!cancelled) {
-                setExtraScopes(scope.status === 'broader' ? scope.extraScopes : null);
-            }
-        });
+        getReadPackagesTokenScope(pluginId)
+            .then((scope) => {
+                if (!cancelled) {
+                    setExtraScopes(scope.status === 'broader' ? scope.extraScopes : null);
+                }
+            })
+            // Nothing to show when the check itself cannot be reached.
+            .catch(() => undefined);
         return () => {
             cancelled = true;
         };

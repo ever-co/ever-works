@@ -730,6 +730,16 @@ describe('OAuthService', () => {
             expect(check).not.toHaveBeenCalled();
         });
 
+        it('answers none for any plugin but GitHub, without reading its settings', async () => {
+            const check = jest.fn();
+
+            await expect(
+                withScopeCheck(check).getReadPackagesTokenScope('user-1', 'gitlab'),
+            ).resolves.toEqual({ status: 'none', extraScopes: [] });
+            expect(pluginSettingsService.getSettings).not.toHaveBeenCalled();
+            expect(check).not.toHaveBeenCalled();
+        });
+
         it('answers unknown when the scope check is not wired', async () => {
             pluginSettingsService.getSettings.mockResolvedValue({ readPackagesPat: 'gho_x' });
 

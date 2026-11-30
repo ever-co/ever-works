@@ -109,7 +109,7 @@ export const oauthAPI = {
      */
     getReadPackagesTokenScope: async (providerId: string) => {
         return serverFetch<ReadPackagesTokenScope>(
-            `/oauth/${providerId}/read-packages/token-scope`,
+            `/oauth/${encodeURIComponent(providerId)}/read-packages/token-scope`,
         );
     },
 
