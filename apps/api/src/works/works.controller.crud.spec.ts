@@ -16,10 +16,14 @@ jest.mock('@ever-works/agent/comparison-generator', () => ({}));
 jest.mock('@ever-works/agent/template-catalog', () => ({}));
 jest.mock('@ever-works/agent/generators', () => ({
     getDefaultWebsiteTemplateId: jest.fn(() => 'default-template'),
-    // The kind default of `website-template.config.ts`: `web` for the
-    // general-purpose kinds, the system default for every other kind.
+    // The kind default of `website-template.config.ts`
+    // (`KIND_DEFAULT_WEBSITE_TEMPLATE`): `web` for the general-purpose kinds
+    // and the knowledge base, the system default for every other kind.
     getWebsiteTemplateIdWithoutSavedDefault: jest.fn((kind?: string | null) =>
-        kind === 'website' || kind === 'landing-page' || kind === 'blog'
+        kind === 'website' ||
+        kind === 'landing-page' ||
+        kind === 'blog' ||
+        kind === 'knowledge-base'
             ? 'web'
             : 'default-template',
     ),
@@ -527,8 +531,8 @@ describe('WorksController — core CRUD endpoints', () => {
                 const result = await controller.getWebsiteTemplates(auth);
 
                 expect(result.templates.map((t: any) => [t.id, t.defaultForWorkKinds])).toEqual([
-                    ['default-template', ['directory', 'awesome-repo', 'default']],
-                    ['web', ['website', 'landing-page', 'blog']],
+                    ['default-template', ['directory', 'awesome-repo', 'store', 'default']],
+                    ['web', ['website', 'landing-page', 'blog', 'knowledge-base']],
                     ['custom-1', []],
                 ]);
                 // `isDefault` is unchanged: it is still the listing's default.
@@ -545,7 +549,16 @@ describe('WorksController — core CRUD endpoints', () => {
                 expect(result.templates.map((t: any) => [t.id, t.defaultForWorkKinds])).toEqual([
                     [
                         'default-template',
-                        ['website', 'landing-page', 'blog', 'directory', 'awesome-repo', 'default'],
+                        [
+                            'website',
+                            'landing-page',
+                            'blog',
+                            'directory',
+                            'awesome-repo',
+                            'knowledge-base',
+                            'store',
+                            'default',
+                        ],
                     ],
                     ['web', []],
                     ['custom-1', []],
@@ -559,8 +572,11 @@ describe('WorksController — core CRUD endpoints', () => {
 
                 const result = await controller.getWebsiteTemplates(auth);
 
+                // The eight kinds with a data and a website repository: the
+                // knowledge base and the store have one since they generate a
+                // help centre and a product catalog.
                 const kinds = result.templates.flatMap((t: any) => t.defaultForWorkKinds);
-                expect(kinds).toHaveLength(6);
+                expect(kinds).toHaveLength(8);
                 expect(kinds).not.toContain('repo');
                 expect(kinds).not.toContain('app');
                 expect(kinds).not.toContain('project');
