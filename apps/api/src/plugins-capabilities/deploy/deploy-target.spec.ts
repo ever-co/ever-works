@@ -221,6 +221,61 @@ describe('deployTargetOf', () => {
             expect(customTarget(kc)).toBe(CUSTOM_KUBECONFIG_TARGET);
         });
 
+        it('never lets the YAML parser print a line of the kubeconfig (it may hold a credential)', () => {
+            const emitWarning = jest
+                .spyOn(process, 'emitWarning')
+                .mockImplementation(() => undefined);
+            const consoleWarn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+            try {
+                const fingerprint = customClusterFingerprint(
+                    kubeconfig({ token: '!secret SUPERSECRETTOKEN123' }),
+                );
+
+                expect(fingerprint).toMatch(/^[0-9a-f]{12}$/);
+                expect(emitWarning).not.toHaveBeenCalled();
+                expect(consoleWarn).not.toHaveBeenCalled();
+            } finally {
+                emitWarning.mockRestore();
+                consoleWarn.mockRestore();
+            }
+        });
+
+        it('reads a JSON kubeconfig, merge keys and numeric names as kubectl does', () => {
+            const json = JSON.stringify({
+                'current-context': 'prod',
+                clusters: [
+                    { name: 'prod-cluster', cluster: { server: 'https://k8s.acme.example:6443' } },
+                ],
+                contexts: [
+                    { name: 'prod', context: { cluster: 'prod-cluster', user: 'deployer' } },
+                ],
+            });
+            expect(customClusterFingerprint(json)).toBe(customClusterFingerprint(kubeconfig()));
+
+            const merged = [
+                'base: &base { server: https://k8s.acme.example:6443 }',
+                'current-context: prod',
+                'clusters:',
+                '  - name: prod-cluster',
+                '    cluster: { <<: *base }',
+                'contexts:',
+                '  - name: prod',
+                '    context: { cluster: prod-cluster }',
+            ].join('\n');
+            expect(customClusterFingerprint(merged)).toBe(customClusterFingerprint(kubeconfig()));
+
+            const numeric = [
+                'current-context: 1',
+                'clusters:',
+                '  - name: 2',
+                '    cluster: { server: https://k8s.acme.example:6443 }',
+                'contexts:',
+                '  - name: 1',
+                '    context: { cluster: 2 }',
+            ].join('\n');
+            expect(customClusterFingerprint(numeric)).toMatch(/^[0-9a-f]{12}$/);
+        });
+
         it('isCustomClusterTarget tells the member-cluster targets apart', () => {
             expect(isCustomClusterTarget(customTarget(kubeconfig()))).toBe(true);
             expect(isCustomClusterTarget(CUSTOM_KUBECONFIG_TARGET)).toBe(true);
@@ -234,6 +289,7 @@ describe('deployTargetOf', () => {
         const target = deployTargetOf('some-provider', 'p'.repeat(80), {
             settings: {},
             clusterSource: undefined,
+            token: 'provider-token',
         });
 
         expect(target).toHaveLength(DEPLOY_TARGET_MAX_LENGTH);

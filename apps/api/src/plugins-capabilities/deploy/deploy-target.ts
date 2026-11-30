@@ -55,8 +55,10 @@ const CLUSTER_FINGERPRINT_LENGTH = 12;
 export function deployTargetOf(
     deployProvider: string | null | undefined,
     pluginId: string,
-    context: Pick<EffectiveDeploymentContext, 'clusterSource' | 'settings'> &
-        Partial<Pick<EffectiveDeploymentContext, 'token' | 'lookupContext'>>,
+    context: Pick<
+        EffectiveDeploymentContext,
+        'clusterSource' | 'settings' | 'token' | 'lookupContext'
+    >,
 ): string {
     let place: string | undefined;
     if (deployProvider === EVER_WORKS_DEPLOY_PROVIDER_ID) {
@@ -110,19 +112,27 @@ export function customClusterFingerprint(
     if (typeof kubeconfig !== 'string' || !kubeconfig.trim()) return null;
     let doc: unknown;
     try {
-        doc = parseYaml(kubeconfig);
+        // Silent: the parser's warnings quote the source line, which may
+        // hold a credential. `merge`: kubectl reads `<<` merge keys too.
+        doc = parseYaml(kubeconfig, { logLevel: 'silent', prettyErrors: false, merge: true });
     } catch {
         return null;
     }
     if (!isRecord(doc)) return null;
+    const current = doc['current-context'];
     const contextName =
         (typeof kubeContext === 'string' && kubeContext.trim()) ||
-        (typeof doc['current-context'] === 'string' ? doc['current-context'].trim() : '');
+        (typeof current === 'string' || typeof current === 'number' ? String(current).trim() : '');
     if (!contextName) return null;
     const contextEntry = namedEntry(doc.contexts, contextName);
     const clusterName = isRecord(contextEntry?.context) ? contextEntry.context.cluster : undefined;
-    if (typeof clusterName !== 'string' || !clusterName) return null;
-    const clusterEntry = namedEntry(doc.clusters, clusterName);
+    if (
+        (typeof clusterName !== 'string' && typeof clusterName !== 'number') ||
+        clusterName === ''
+    ) {
+        return null;
+    }
+    const clusterEntry = namedEntry(doc.clusters, String(clusterName));
     const server = isRecord(clusterEntry?.cluster) ? clusterEntry.cluster.server : undefined;
     if (typeof server !== 'string' || !server.trim()) return null;
     return createHash('sha256')
@@ -139,6 +149,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function namedEntry(list: unknown, name: string): Record<string, unknown> | undefined {
     if (!Array.isArray(list)) return undefined;
     return list.find(
-        (entry): entry is Record<string, unknown> => isRecord(entry) && entry.name === name,
+        (entry): entry is Record<string, unknown> =>
+            isRecord(entry) &&
+            (typeof entry.name === 'string' || typeof entry.name === 'number') &&
+            String(entry.name) === name,
     );
 }
