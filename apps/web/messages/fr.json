@@ -10003,7 +10003,7 @@
                 "clusterIngressClassUnknown": "contrôleur inconnu",
                 "clusterIngressClassPreVerify": "Enregistrez & vérifiez pour détecter la liste des IngressClass de ce cluster. Laissez vide pour utiliser le défaut du cluster.",
                 "clusterIngressClassEmpty": "Aucun contrôleur d'entrée détecté. Installez ingress-nginx, Traefik ou un autre contrôleur dans votre cluster, puis enregistrez à nouveau pour actualiser cette liste.",
-                "githubPackagesOAuthConnect": "Autoriser avec GitHub (read:packages + write:packages)",
+                "githubPackagesOAuthConnect": "Autoriser avec GitHub (read:packages)",
                 "githubPackagesOAuthFailed": "Échec du démarrage de l'autorisation GitHub. Essayez à nouveau ou collez un PAT manuellement.",
                 "githubConnectHint": "Connect a GitHub account from the dashboard before configuring this plugin.",
                 "personalAccount": "(personal)",

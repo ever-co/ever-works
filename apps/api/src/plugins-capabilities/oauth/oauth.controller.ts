@@ -197,9 +197,9 @@ export class OAuthController {
 
     @Get(':providerId/read-packages/connect/url')
     @ApiOperation({
-        summary: 'Get OAuth authorization URL for read:packages + write:packages',
+        summary: 'Get OAuth authorization URL for read:packages',
         description:
-            'Variant of `connect/url` that requests `read:packages` + `write:packages` scopes. The resulting token is stored on the plugin settings under `readPackagesPat` instead of replacing the main OAuth connection.',
+            'Variant of `connect/url` that requests the `read:packages` scope only (the token only pulls images). The resulting token is stored on the plugin settings under `readPackagesPat` instead of replacing the main OAuth connection.',
     })
     @ApiParam({ name: 'providerId', description: 'OAuth provider ID' })
     @ApiQuery({ name: 'callbackUrl', required: false })

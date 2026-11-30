@@ -299,7 +299,7 @@ test.describe('flow: read-packages OAuth variant is a SEPARATE token track from 
         // STEP 2 — The read-packages connect/url shares the same credential
         // requirement as the main connect/url. Both are environment-adaptive: a
         // truthful "not configured" 400 here OR a github authorize url. The
-        // resulting token (when configured) requests read:packages+write:packages
+        // resulting token (when configured) requests read:packages only
         // and lands in plugin settings, NOT the main OAuth connection.
         const rpUrl = await request.get(
             `${API_BASE}/api/oauth/${PROVIDER}/read-packages/connect/url`,

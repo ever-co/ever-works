@@ -1151,7 +1151,7 @@ export const WAVE2_OPERATIONS: OperationSpec[] = [
         toolName: 'get_oauth_read_packages_connect_url',
         method: 'GET',
         path: '/api/oauth/{providerId}/read-packages/connect/url',
-        summary: 'Get OAuth URL for read:packages + write:packages scopes',
+        summary: 'Get OAuth URL for the read:packages scope',
         kind: 'action',
         params: [
             {

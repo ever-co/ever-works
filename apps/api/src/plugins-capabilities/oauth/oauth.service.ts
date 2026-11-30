@@ -180,8 +180,8 @@ export class OAuthService {
     }
 
     /**
-     * Variant of {@link getOAuthUrl} that requests the GitHub `read:packages`
-     * and `write:packages` scopes regardless of the plugin's configured
+     * Variant of {@link getOAuthUrl} that requests {@link READ_PACKAGES_OAUTH_SCOPES}
+     * (GitHub `read:packages`) regardless of the plugin's configured
      * scopes. Used by the "Authorize with GitHub" button on the GitHub
      * plugin's `readPackagesPat` field — the resulting token is stored in
      * plugin settings instead of replacing the user's main OAuth connection.
@@ -209,7 +209,7 @@ export class OAuthService {
         const config = await this.getOAuthConfig(providerId, redirectUri);
         const url = await this.oauthFacade.getAuthorizationUrl(providerId, finalState, {
             ...config,
-            scopes: ['read:packages', 'write:packages'],
+            scopes: [...READ_PACKAGES_OAUTH_SCOPES],
             forceConsent,
         });
 
@@ -229,6 +229,11 @@ export class OAuthService {
      *
      * EW-722 #20: like {@link handleOAuthCallback}, the `state` CSRF check
      * happens in the controller before this method runs.
+     *
+     * A token GitHub reports with any scope beyond
+     * {@link READ_PACKAGES_OAUTH_SCOPES} is refused and not stored: it would
+     * end up in a site's image-pull Secret. One reported without scopes is
+     * stored as before.
      */
     async handleReadPackagesOAuthCallback(
         userId: string,
@@ -237,6 +242,17 @@ export class OAuthService {
     ): Promise<{ providerId: string; connected: true }> {
         const config = await this.getOAuthConfig(providerId);
         const token = await this.oauthFacade.exchangeCodeForToken(providerId, code, config);
+        const extraScopes = scopesBeyondReadPackages(token.scope);
+        if (extraScopes.length > 0) {
+            this.logger.warn(
+                `Refused the read-packages token for user ${userId} on plugin ${providerId}: ` +
+                    `granted more than read:packages (${extraScopes.join(', ')}); not stored`,
+            );
+            throw new BadRequestException(
+                `GitHub granted more than read:packages (${extraScopes.join(', ')}), so the token was not saved. ` +
+                    'Paste a classic token with only read:packages instead.',
+            );
+        }
         let readPackagesPatOwner = '';
 
         try {
@@ -287,6 +303,40 @@ export class OAuthService {
             scopes: settings?.scopes as readonly string[] | undefined,
         };
     }
+}
+
+/**
+ * The scopes the GitHub plugin's read-packages "Connect" flow asks for: pull
+ * only. Its token (`readPackagesPat`) is only ever used to PULL a site image:
+ * the `REGISTRY_GHCR_READ_TOKEN` repository secret, which a website template's
+ * deploy workflow that reads it puts in the site's image-pull Secret, and the
+ * server-side k8s deploy's pull Secret.
+ * Both end up readable by anyone who can read Secrets in the site's namespace,
+ * so the token must not be able to publish or overwrite the member's packages.
+ * Nothing pushes with it: every GHCR push (website templates, App Works builds)
+ * logs in with the workflow's own `GITHUB_TOKEN`.
+ *
+ * It asked for `write:packages` too before (changed 2026-11-30). GitHub keeps
+ * a token's scopes for its lifetime, so a member who connected before keeps a
+ * write-capable token until they click "Connect" again, which stores a new
+ * `read:packages`-only token in its place; the old one still pulls, so nothing
+ * breaks in the meantime.
+ */
+export const READ_PACKAGES_OAUTH_SCOPES = ['read:packages'] as const;
+
+/**
+ * The scopes in a token's granted-scope list (GitHub: comma separated) that
+ * are not in {@link READ_PACKAGES_OAUTH_SCOPES}. Empty when nothing is
+ * reported. A name that is not a plain scope id is reported as `unknown`, so
+ * nothing the response carries is logged or shown verbatim.
+ */
+export function scopesBeyondReadPackages(granted: string | undefined): string[] {
+    const allowed: readonly string[] = READ_PACKAGES_OAUTH_SCOPES;
+    const extra = (granted ?? '')
+        .split(/[\s,]+/)
+        .filter((scope) => scope.length > 0 && !allowed.includes(scope))
+        .map((scope) => (/^[a-z0-9:_-]{1,64}$/i.test(scope) ? scope : 'unknown'));
+    return [...new Set(extra)];
 }
 
 /**

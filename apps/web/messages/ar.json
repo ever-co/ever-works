@@ -10003,7 +10003,7 @@
                 "clusterIngressClassUnknown": "متحكم غير معروف",
                 "clusterIngressClassPreVerify": "احفظ وتحقق لاكتشاف قائمة IngressClass لهذه الكتلة. اتركها فارغة للكتلة الافتراضية.",
                 "clusterIngressClassEmpty": "لم يتم اكتشاف أي متحكم دخول. قم بتثبيت ingress-nginx أو Traefik أو متحكم آخر في كتلتك، ثم أعد الحفظ لتحديث هذه القائمة.",
-                "githubPackagesOAuthConnect": "التخويل عبر GitHub (read:packages + write:packages)",
+                "githubPackagesOAuthConnect": "التخويل عبر GitHub (read:packages)",
                 "githubPackagesOAuthFailed": "فشل بدء التخويل عبر GitHub. جرب مرة أخرى أو الصق PAT يدويًا.",
                 "githubConnectHint": "Connect a GitHub account from the dashboard before configuring this plugin.",
                 "personalAccount": "(personal)",
