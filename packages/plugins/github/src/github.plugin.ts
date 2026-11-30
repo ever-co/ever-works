@@ -841,6 +841,25 @@ export class GitHubPlugin implements IPlugin, IGitProviderPlugin, IOAuthPlugin, 
 		return this.actionsService.setActionSecret(data, publicKey, token, settings.apiBaseUrl);
 	}
 
+	/**
+	 * When the repository Actions secret was last set (GitHub's `updated_at`), or `null` when the repository has
+	 * none by that name. Never its value: GitHub does not return one.
+	 */
+	async getActionSecretUpdatedAt(
+		data: { key: string; repo: string; owner: string },
+		token: string
+	): Promise<string | null> {
+		const settings = await this.getSettings();
+		const secret = await this.actionsService.getActionSecret(
+			data.owner,
+			data.repo,
+			data.key,
+			token,
+			settings.apiBaseUrl
+		);
+		return secret?.updated_at ?? null;
+	}
+
 	/** `true` when the secret was deleted, `false` when the repository had none by that name. */
 	async deleteActionSecret(data: { key: string; repo: string; owner: string }, token: string): Promise<boolean> {
 		const settings = await this.getSettings();

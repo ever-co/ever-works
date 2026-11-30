@@ -125,16 +125,24 @@ export class WorkDeploymentRepository {
     /**
      * The `platformRegistrySecrets` of the Work's newest deploy row that has
      * one (any environment: the registry secrets belong to the website
-     * repository), or `null` when none has.
+     * repository), or `null` when none has. Entries that are not
+     * name -> time strings are dropped.
      */
-    async findLatestPlatformRegistrySecrets(workId: string): Promise<string[] | null> {
+    async findLatestPlatformRegistrySecrets(
+        workId: string,
+    ): Promise<Record<string, string> | null> {
         const row = await this.repository.findOne({
             where: { workId, platformRegistrySecrets: Not(IsNull()) },
             order: { createdAt: 'DESC', id: 'DESC' },
             select: { id: true, platformRegistrySecrets: true },
         });
-        const names = row?.platformRegistrySecrets;
-        return Array.isArray(names) ? names.filter((name) => typeof name === 'string') : null;
+        const recorded: unknown = row?.platformRegistrySecrets;
+        if (!recorded || typeof recorded !== 'object' || Array.isArray(recorded)) return null;
+        return Object.fromEntries(
+            Object.entries(recorded).filter(
+                (entry): entry is [string, string] => typeof entry[1] === 'string',
+            ),
+        );
     }
 
     findByPr(workId: string, prNumber: number): Promise<WorkDeployment | null> {

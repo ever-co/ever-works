@@ -81,10 +81,10 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
          *  stored token is used unchecked, as before the check existed. */
         readPackagesTokenScope?: { check: jest.Mock };
         /** The registry secrets the newest deploy row says the platform
-         *  wrote (`findLatestPlatformRegistrySecrets`). Defaults to all four,
-         *  as if every one had been written by the platform; an Error makes
-         *  the lookup fail. */
-        registryRecord?: string[] | null | Error;
+         *  wrote, with when (`findLatestPlatformRegistrySecrets`). Defaults to
+         *  all four at an unknown time, as if every one had been written by
+         *  the platform; an Error makes the lookup fail. */
+        registryRecord?: Record<string, string> | null | Error;
     }) => {
         const websiteOwner = overrides.websiteOwner ?? 'acme';
         const work = {
@@ -126,12 +126,12 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
         };
         const registryRecord =
             overrides.registryRecord === undefined
-                ? [
-                      'REGISTRY_GHCR_READ_TOKEN',
-                      'REGISTRY_PASSWORD',
-                      'REGISTRY_SERVER',
-                      'REGISTRY_USERNAME',
-                  ]
+                ? {
+                      REGISTRY_GHCR_READ_TOKEN: '',
+                      REGISTRY_PASSWORD: '',
+                      REGISTRY_SERVER: '',
+                      REGISTRY_USERNAME: '',
+                  }
                 : overrides.registryRecord;
         const deploymentRepository = {
             create: jest.fn().mockResolvedValue({ id: 'deployment-1' }),
@@ -149,6 +149,8 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             setActionSecret: jest.fn().mockResolvedValue(undefined),
             setActionVariable: jest.fn().mockResolvedValue(undefined),
             deleteActionSecret: jest.fn().mockResolvedValue(true),
+            // When a secret was last set; long ago unless a test says otherwise.
+            getActionSecretUpdatedAt: jest.fn().mockResolvedValue('2000-01-01T00:00:00Z'),
             // `false` = the repository had no such variable (GitHub's 404).
             deleteActionVariable: jest.fn().mockResolvedValue(false),
             dispatchWorkflow: jest.fn().mockResolvedValue(undefined),
@@ -1378,8 +1380,9 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
         describe('only registry secrets the platform wrote are deleted', () => {
             const recordOnRow = (repo: ReturnType<typeof buildService>['deploymentRepository']) =>
                 repo.create.mock.calls[0][0].platformRegistrySecrets;
+            const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
-            it('deletes none for a Work with no record yet (they may be set by hand), and records what it writes', async () => {
+            it('for a Work with no record yet deletes only the read token (a platform-only name), and records what it writes', async () => {
                 const { service, githubPlugin, deploymentRepository } = buildService({
                     plugin: k8sWithRegistry({ K8S_REGISTRY_KIND: 'github' }),
                     settings: { kubeconfig: 'apiVersion: v1' },
@@ -1395,11 +1398,11 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
                 expect(pushedValues(githubPlugin, 'REGISTRY_PASSWORD')).toEqual([
                     'ghp_classic_user_pat',
                 ]);
-                expect(deletedKeys(githubPlugin)).toEqual([]);
-                expect(recordOnRow(deploymentRepository)).toEqual([
-                    'REGISTRY_PASSWORD',
-                    'REGISTRY_USERNAME',
-                ]);
+                // REGISTRY_SERVER may be set by hand: kept.
+                expect(deletedKeys(githubPlugin)).toEqual(['REGISTRY_GHCR_READ_TOKEN']);
+                const record = recordOnRow(deploymentRepository);
+                expect(Object.keys(record)).toEqual(['REGISTRY_PASSWORD', 'REGISTRY_USERNAME']);
+                expect(record.REGISTRY_PASSWORD).toMatch(ISO);
             });
 
             it('deletes a name the platform wrote and keeps one it did not', async () => {
@@ -1408,7 +1411,7 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
                     plugin: k8sWithRegistry({}),
                     settings: { kubeconfig: 'apiVersion: v1' },
                     githubPluginSettings: {},
-                    registryRecord: ['REGISTRY_PASSWORD', 'REGISTRY_USERNAME'],
+                    registryRecord: { REGISTRY_PASSWORD: '', REGISTRY_USERNAME: '' },
                 });
 
                 await service.deploy('work-1', 'user-1', {});
@@ -1418,7 +1421,64 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
                     'REGISTRY_PASSWORD',
                     'REGISTRY_USERNAME',
                 ]);
-                expect(recordOnRow(deploymentRepository)).toEqual([]);
+                expect(recordOnRow(deploymentRepository)).toEqual({});
+            });
+
+            describe('a name the platform wrote at a known time', () => {
+                const WRITTEN = '2026-11-30T10:00:00.000Z';
+                const deployWith = async (updatedAt: string | null | Error) => {
+                    const built = buildService({
+                        plugin: k8sWithRegistry({}),
+                        settings: { kubeconfig: 'apiVersion: v1' },
+                        githubPluginSettings: {},
+                        registryRecord: { REGISTRY_PASSWORD: WRITTEN },
+                    });
+                    if (updatedAt instanceof Error) {
+                        built.githubPlugin.getActionSecretUpdatedAt.mockRejectedValue(updatedAt);
+                    } else {
+                        built.githubPlugin.getActionSecretUpdatedAt.mockResolvedValue(updatedAt);
+                    }
+                    await built.service.deploy('work-1', 'user-1', {});
+                    return built;
+                };
+
+                it('is deleted when GitHub says it has not changed since', async () => {
+                    const { githubPlugin, deploymentRepository } =
+                        await deployWith('2026-11-30T10:00:30Z');
+
+                    expect(githubPlugin.getActionSecretUpdatedAt).toHaveBeenCalledWith(
+                        expect.objectContaining({ key: 'REGISTRY_PASSWORD' }),
+                        expect.anything(),
+                    );
+                    expect(deletedKeys(githubPlugin)).toEqual(['REGISTRY_PASSWORD']);
+                    expect(recordOnRow(deploymentRepository)).toEqual({});
+                });
+
+                it('is kept, and leaves the record, when it changed after the platform wrote it (set by hand)', async () => {
+                    const { githubPlugin, deploymentRepository } =
+                        await deployWith('2026-11-30T12:00:00Z');
+
+                    expect(deletedKeys(githubPlugin)).toEqual([]);
+                    expect(recordOnRow(deploymentRepository)).toEqual({});
+                });
+
+                it('is kept, and stays recorded, when the check fails', async () => {
+                    const { githubPlugin, deploymentRepository } = await deployWith(
+                        new Error('GitHub 502'),
+                    );
+
+                    expect(deletedKeys(githubPlugin)).toEqual([]);
+                    expect(recordOnRow(deploymentRepository)).toEqual({
+                        REGISTRY_PASSWORD: WRITTEN,
+                    });
+                });
+
+                it('leaves the record without a delete when it is already gone', async () => {
+                    const { githubPlugin, deploymentRepository } = await deployWith(null);
+
+                    expect(deletedKeys(githubPlugin)).toEqual([]);
+                    expect(recordOnRow(deploymentRepository)).toEqual({});
+                });
             });
 
             it('keeps a name in the record when its delete fails, so a later deploy tries again', async () => {
@@ -1426,7 +1486,7 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
                     plugin: k8sWithRegistry({}),
                     settings: { kubeconfig: 'apiVersion: v1' },
                     githubPluginSettings: {},
-                    registryRecord: ['REGISTRY_PASSWORD', 'REGISTRY_USERNAME'],
+                    registryRecord: { REGISTRY_PASSWORD: '', REGISTRY_USERNAME: '' },
                 });
                 githubPlugin.deleteActionSecret.mockImplementation(
                     async (input: { key: string }) => {
@@ -1437,21 +1497,21 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
 
                 await service.deploy('work-1', 'user-1', {});
 
-                expect(recordOnRow(deploymentRepository)).toEqual(['REGISTRY_PASSWORD']);
+                expect(recordOnRow(deploymentRepository)).toEqual({ REGISTRY_PASSWORD: '' });
             });
 
-            it('treats an already-absent secret (404) as gone', async () => {
+            it('treats an already-absent secret (404 on delete) as gone', async () => {
                 const { service, githubPlugin, deploymentRepository } = buildService({
                     plugin: k8sWithRegistry({}),
                     settings: { kubeconfig: 'apiVersion: v1' },
                     githubPluginSettings: {},
-                    registryRecord: ['REGISTRY_PASSWORD'],
+                    registryRecord: { REGISTRY_PASSWORD: '' },
                 });
                 githubPlugin.deleteActionSecret.mockResolvedValue(false);
 
                 await service.deploy('work-1', 'user-1', {});
 
-                expect(recordOnRow(deploymentRepository)).toEqual([]);
+                expect(recordOnRow(deploymentRepository)).toEqual({});
             });
 
             it('does not record a name whose write failed (what is there may be set by hand)', async () => {
@@ -1462,7 +1522,7 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
                         readPackagesPatClassic: 'ghp_classic_user_pat',
                         readPackagesPatOwner: 'octocat',
                     },
-                    registryRecord: [],
+                    registryRecord: {},
                 });
                 githubPlugin.setActionSecret.mockImplementation(async (input: { key: string }) => {
                     if (input.key === 'REGISTRY_USERNAME') throw new Error('GitHub 502');
@@ -1470,7 +1530,9 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
 
                 await service.deploy('work-1', 'user-1', {});
 
-                expect(recordOnRow(deploymentRepository)).toEqual(['REGISTRY_PASSWORD']);
+                expect(Object.keys(recordOnRow(deploymentRepository))).toEqual([
+                    'REGISTRY_PASSWORD',
+                ]);
             });
 
             it('deletes nothing and records nothing when the record cannot be read', async () => {
@@ -1491,24 +1553,76 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
                 expect(recordOnRow(deploymentRepository)).toBeNull();
             });
 
+            it('keeps the GHCR names (record carried) when the GitHub settings cannot be read, and still drops a recorded server', async () => {
+                const { service, githubPlugin, deploymentRepository, deployFacade } = buildService({
+                    plugin: k8sWithRegistry({ K8S_REGISTRY_KIND: 'github' }),
+                    settings: { kubeconfig: 'apiVersion: v1' },
+                    registryRecord: { REGISTRY_PASSWORD: '', REGISTRY_SERVER: '' },
+                });
+                deployFacade.getOtherPluginSettings.mockImplementation(async (pluginId: string) => {
+                    if (pluginId === 'github') throw new Error('settings down');
+                    return {};
+                });
+
+                await service.deploy('work-1', 'user-1', {});
+
+                expect(deletedKeys(githubPlugin)).toEqual(['REGISTRY_SERVER']);
+                expect(recordOnRow(deploymentRepository)).toEqual({ REGISTRY_PASSWORD: '' });
+            });
+
             it("records a Docker Hub login the plugin pushed, and deletes only the platform's unused names", async () => {
                 const { service, githubPlugin, deploymentRepository } = buildService({
                     plugin: k8sWithRegistry(DOCKERHUB),
                     settings: { kubeconfig: 'apiVersion: v1' },
                     githubPluginSettings: {},
-                    registryRecord: ['REGISTRY_GHCR_READ_TOKEN'],
+                    registryRecord: { REGISTRY_GHCR_READ_TOKEN: '' },
                 });
 
                 await service.deploy('work-1', 'user-1', {});
 
                 expect(deletedKeys(githubPlugin)).toEqual(['REGISTRY_GHCR_READ_TOKEN']);
-                expect(recordOnRow(deploymentRepository)).toEqual([
+                expect(Object.keys(recordOnRow(deploymentRepository))).toEqual([
                     'REGISTRY_PASSWORD',
                     'REGISTRY_USERNAME',
                 ]);
             });
 
-            it('carries the record forward unchanged when the plugin secrets failed (registry unknown)', async () => {
+            it('a later GHCR deploy cleans up the login a generic registry deploy recorded', async () => {
+                const first = buildService({
+                    plugin: k8sWithRegistry(GENERIC),
+                    settings: { kubeconfig: 'apiVersion: v1' },
+                    githubPluginSettings: {},
+                    registryRecord: null,
+                });
+                await first.service.deploy('work-1', 'user-1', {});
+                const afterGeneric = recordOnRow(first.deploymentRepository);
+                expect(Object.keys(afterGeneric)).toEqual([
+                    'REGISTRY_PASSWORD',
+                    'REGISTRY_SERVER',
+                    'REGISTRY_USERNAME',
+                ]);
+
+                const second = buildService({
+                    plugin: k8sWithRegistry({}),
+                    settings: { kubeconfig: 'apiVersion: v1' },
+                    githubPluginSettings: {},
+                    registryRecord: afterGeneric,
+                });
+                // GitHub's updated_at is the time the platform wrote them.
+                second.githubPlugin.getActionSecretUpdatedAt.mockResolvedValue(
+                    afterGeneric.REGISTRY_SERVER,
+                );
+                await second.service.deploy('work-1', 'user-1', {});
+
+                expect(deletedKeys(second.githubPlugin)).toEqual([
+                    'REGISTRY_PASSWORD',
+                    'REGISTRY_SERVER',
+                    'REGISTRY_USERNAME',
+                ]);
+                expect(recordOnRow(second.deploymentRepository)).toEqual({});
+            });
+
+            it('carries the record forward when the plugin secrets failed (registry unknown)', async () => {
                 const { service, githubPlugin, deploymentRepository } = buildService({
                     plugin: {
                         ...k8sWithRegistry({}),
@@ -1518,13 +1632,33 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
                     },
                     settings: { kubeconfig: 'apiVersion: v1' },
                     githubPluginSettings: {},
-                    registryRecord: ['REGISTRY_PASSWORD'],
+                    registryRecord: { REGISTRY_PASSWORD: '' },
                 });
 
                 await service.deploy('work-1', 'user-1', {});
 
                 expect(deletedKeys(githubPlugin)).toEqual([]);
-                expect(recordOnRow(deploymentRepository)).toEqual(['REGISTRY_PASSWORD']);
+                expect(recordOnRow(deploymentRepository)).toEqual({ REGISTRY_PASSWORD: '' });
+            });
+
+            it('records the registry names a partly failed plugin push did land, and deletes nothing', async () => {
+                const { service, githubPlugin, deploymentRepository } = buildService({
+                    plugin: k8sWithRegistry(DOCKERHUB),
+                    settings: { kubeconfig: 'apiVersion: v1' },
+                    githubPluginSettings: {},
+                    registryRecord: { REGISTRY_GHCR_READ_TOKEN: '' },
+                });
+                githubPlugin.setActionSecret.mockImplementation(async (input: { key: string }) => {
+                    if (input.key === 'REGISTRY_USERNAME') throw new Error('GitHub 502');
+                });
+
+                await service.deploy('work-1', 'user-1', {});
+
+                expect(deletedKeys(githubPlugin)).toEqual([]);
+                expect(Object.keys(recordOnRow(deploymentRepository))).toEqual([
+                    'REGISTRY_GHCR_READ_TOKEN',
+                    'REGISTRY_PASSWORD',
+                ]);
             });
 
             it('records nothing for a provider other than k8s', async () => {
