@@ -313,18 +313,33 @@ describe('FleetAiCompletionService.awaitResult', () => {
     });
 
     it('wakes as soon as the completion event for its job fires', async () => {
-        const { service, setJob, events } = harness();
-        setTimeout(() => {
+        // Fake clock: the poll that would also pick the result up
+        // (FLEET_AI_COMPLETION_POLL_INTERVAL_MS) never fires, so a wait that settles was
+        // woken by the event. A wall-clock bound could not tell the two apart (the poll
+        // comes 750 ms in) and only measured how busy the runner was.
+        // `setImmediate` stays real: it lets every pending promise step run.
+        jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
+        const settle = () => new Promise((resolve) => setImmediate(resolve));
+        try {
+            const { service, setJob, events } = harness();
+            let outcome: Awaited<ReturnType<typeof service.awaitResult>> | undefined;
+            void service
+                .awaitResult({ userId: USER, jobId: JOB_ID, waitMs: 15_000 })
+                .then((settled) => (outcome = settled));
+            await settle();
+            expect(outcome).toBeUndefined();
+
             setJob({ status: 'done', result });
             events.emit(
                 FleetJobCompletedEvent.EVENT_NAME,
                 new FleetJobCompletedEvent({ id: JOB_ID } as FleetJobView, USER, 'node-report'),
             );
-        }, 30);
-        const started = Date.now();
-        const outcome = await service.awaitResult({ userId: USER, jobId: JOB_ID, waitMs: 15_000 });
-        expect(outcome.state).toBe('done');
-        expect(Date.now() - started).toBeLessThan(2_000);
+            await settle();
+
+            expect(outcome?.state).toBe('done');
+        } finally {
+            jest.useRealTimers();
+        }
     });
 
     it('keeps ONE bus listener however many requests wait (no emitter leak warning)', async () => {

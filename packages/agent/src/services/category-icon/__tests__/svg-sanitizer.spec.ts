@@ -4,6 +4,7 @@ import {
     MAX_SVG_LENGTH,
     sanitizeSvg,
 } from '../svg-sanitizer';
+import { cpuMs } from '../../../../test/cpu-time';
 
 describe('sanitizeSvg', () => {
     describe('rejection', () => {
@@ -334,18 +335,13 @@ describe('sanitizeSvg', () => {
     // (a pasted SVG, or model output steered by a category name) cost time
     // quadratic in its length — about 5 s for 200 KB of `<!--` on a dev box.
     describe('bounded work on hostile input', () => {
-        const elapsedMs = (run: () => void): number => {
-            const started = performance.now();
-            run();
-            return performance.now() - started;
-        };
-
         // Sized, not tightly timed: each repeat count makes the old regex passes
         // (no input cap, retried from every unterminated opener) need tens of
         // seconds on a dev box, while today's sanitizer answers in milliseconds,
         // so a 2 s bound can be failed neither by a CPU-throttled CI runner nor
         // passed by the old passes. The counts differ because the old cost per
         // repeat differs by construct (a `<?` is far cheaper than a `<script`).
+        // Timed in this thread's CPU time (`test/cpu-time.ts`): a stall is not counted.
         // (A "< 200 ms" at 50,000 repeats was one scheduler stall from red —
         // develop CI, 2026-10-09.)
         it.each<[string, number, string]>([
@@ -360,9 +356,8 @@ describe('sanitizeSvg', () => {
             const input = `<svg viewBox="0 0 24 24"><circle r="1"/></svg>${unit.repeat(repeats)}x`;
             let result: ReturnType<typeof sanitizeSvg> | undefined;
 
-            const tookMs = elapsedMs(() => (result = sanitizeSvg(input)));
-
-            expect(tookMs).toBeLessThan(2_000);
+            const ceilingMs = 2_000;
+            expect(cpuMs(() => (result = sanitizeSvg(input)), ceilingMs)).toBeLessThan(ceilingMs);
             expect(result?.ok).toBe(false);
         });
 
@@ -387,10 +382,10 @@ describe('sanitizeSvg', () => {
             const text = `url(${' '.repeat(150_000)}x`;
 
             let external: boolean | undefined;
-            const tookMs = elapsedMs(() => (external = EXTERNAL_URL_REF_RE.test(text)));
-
+            const ceilingMs = 2_000;
+            const scan = () => (external = EXTERNAL_URL_REF_RE.test(text));
+            expect(cpuMs(scan, ceilingMs)).toBeLessThan(ceilingMs);
             expect(external).toBe(false);
-            expect(tookMs).toBeLessThan(2_000);
         });
 
         it.each<[string, boolean]>([

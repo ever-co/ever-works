@@ -1,4 +1,5 @@
 import { redactErrorText, redactGenerationText } from '../error-text-redaction';
+import { cpuMs } from '../../../test/cpu-time';
 
 // Credential-shaped fixtures are assembled at runtime so the source never holds a literal that
 // secret scanners (GitGuardian) take for a real key. Every value here is made up.
@@ -187,18 +188,20 @@ describe('redactErrorText', () => {
     });
 
     it('stays linear on a prefixed key whose mask never completes', () => {
-        const started = Date.now();
-        redactErrorText(`sk-proj-${'a*'.repeat(10_000)}`);
-        redactErrorText(`sk-proj-${'a'.repeat(100_000)}!`);
-        redactErrorText(`tvly-${'a.'.repeat(10_000)}`);
-        expect(Date.now() - started).toBeLessThan(2_000);
+        const ceilingMs = 2_000;
+        const redactAll = () => {
+            redactErrorText(`sk-proj-${'a*'.repeat(10_000)}`);
+            redactErrorText(`sk-proj-${'a'.repeat(100_000)}!`);
+            redactErrorText(`tvly-${'a.'.repeat(10_000)}`);
+        };
+        expect(cpuMs(redactAll, ceilingMs)).toBeLessThan(ceilingMs);
     });
 
     it('stays linear on long hostile input', () => {
         const hostile = `${'a'.repeat(50_000)}!${'*'.repeat(50_000)}${'.'.repeat(50_000)}`;
-        const started = Date.now();
-        redactErrorText(`sk-${hostile} Bearer ${hostile} key ${hostile}`);
-        expect(Date.now() - started).toBeLessThan(2_000);
+        const ceilingMs = 2_000;
+        const redact = () => redactErrorText(`sk-${hostile} Bearer ${hostile} key ${hostile}`);
+        expect(cpuMs(redact, ceilingMs)).toBeLessThan(ceilingMs);
     });
 });
 

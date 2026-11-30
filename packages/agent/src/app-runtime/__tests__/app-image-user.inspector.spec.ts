@@ -5,6 +5,7 @@ import {
     platformManifestDigest,
     trustedRealm,
 } from '../app-image-user.inspector';
+import { cpuMs } from '../../../test/cpu-time';
 
 /**
  * App Works follow-up (d), 2026-10-21 — the registry `USER` pre-check.
@@ -91,9 +92,12 @@ describe('the credential only ever reaches its own registry', () => {
             ),
         ).toBeNull();
         const hostile = `/${'/'.repeat(100_000)}x`;
-        const started = Date.now();
-        expect(matchingCredential({ ...PULL, server: hostile }, 'ghcr.io', 'ghcr.io')).toBeNull();
-        expect(Date.now() - started).toBeLessThan(1_000);
+        let matched: unknown;
+        const ceilingMs = 1_000;
+        const match = () =>
+            (matched = matchingCredential({ ...PULL, server: hostile }, 'ghcr.io', 'ghcr.io'));
+        expect(cpuMs(match, ceilingMs)).toBeLessThan(ceilingMs);
+        expect(matched).toBeNull();
     });
 
     it('trusts a token realm on the registry itself or Docker Hub auth, never a named third host', () => {

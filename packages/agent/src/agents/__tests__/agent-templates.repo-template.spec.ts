@@ -19,6 +19,7 @@ import {
     type RepoAgentTemplateFileRequest,
     type RepoAgentTemplateSource,
 } from '../repo-agent-template.reader';
+import { cpuMs } from '../../../test/cpu-time';
 
 /**
  * APW-04 T2 — repo-backed Agent template instantiation (plan §7.1).
@@ -255,12 +256,12 @@ describe('repo-agent-template pure guards', () => {
     it('strips 200,000 unclosed tag openers in linear time', () => {
         const openers = '<'.repeat(200_000);
 
-        const started = performance.now();
-        const stripped = stripTemplateHtml(openers);
-        const elapsedMs = performance.now() - started;
-
+        let stripped: unknown;
+        const ceilingMs = 2_000;
+        expect(cpuMs(() => (stripped = stripTemplateHtml(openers)), ceilingMs)).toBeLessThan(
+            ceilingMs,
+        );
         expect(stripped).toBe('');
-        expect(elapsedMs).toBeLessThan(2_000);
     });
 
     it('refuses a skills.yml with no required Skills', () => {

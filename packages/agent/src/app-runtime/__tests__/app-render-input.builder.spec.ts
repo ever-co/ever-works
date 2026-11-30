@@ -68,6 +68,7 @@ import {
     type AppRuntimeEnvSource,
     type AppsTierPolicy,
 } from '../ports';
+import { cpuMs } from '../../../test/cpu-time';
 
 /* -------------------------------------------------------------------------- *
  * Sentinels — values that must never appear in the built input
@@ -1701,12 +1702,12 @@ describe('memoryLimit default (APW-03 schema §10)', () => {
         const memory = `${'0'.repeat(200_000)}\nx`;
         const spec = appSpec({ components: [{ name: 'web', role: 'web', resources: { memory } }] });
 
-        const started = performance.now();
-        const memoryLimit = componentInputs(spec, LIVE_NAMESPACE)[0]?.resources.memoryLimit;
-        const elapsedMs = performance.now() - started;
-
+        let memoryLimit: unknown;
+        const ceilingMs = 2_000;
+        const build = () =>
+            (memoryLimit = componentInputs(spec, LIVE_NAMESPACE)[0]?.resources.memoryLimit);
+        expect(cpuMs(build, ceilingMs)).toBeLessThan(ceilingMs);
         expect(memoryLimit).toBe(memory);
-        expect(elapsedMs).toBeLessThan(2_000);
     });
 
     it.each<[string, string]>([

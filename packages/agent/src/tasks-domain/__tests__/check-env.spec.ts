@@ -12,6 +12,7 @@ import {
     NO_CWD_IN_EXE_PATH_ENV,
     PLATFORM_OWNED_ENV_PATTERN,
 } from '../check-env';
+import { cpuMs } from '../../../test/cpu-time';
 
 /**
  * Quality gates — the scrubbed environment an acceptance-check subprocess
@@ -173,12 +174,16 @@ describe('buildCheckEnv — platform secrets never reach a user-authored check',
     });
 
     it('checks a long value in linear time (CodeQL js/polynomial-redos)', () => {
-        const started = Date.now();
-        const env = buildCheckEnv({
-            parentEnv: { ...PLATFORM_ENV, NO_PROXY: `${'a'.repeat(30_000)}${':'.repeat(30_000)}` },
-        });
+        const parentEnv = {
+            ...PLATFORM_ENV,
+            NO_PROXY: `${'a'.repeat(30_000)}${':'.repeat(30_000)}`,
+        };
+        let env: ReturnType<typeof buildCheckEnv>;
+        const ceilingMs = 1_000;
+        expect(cpuMs(() => (env = buildCheckEnv({ parentEnv })), ceilingMs)).toBeLessThan(
+            ceilingMs,
+        );
         expect(env.NO_PROXY).toBeDefined();
-        expect(Date.now() - started).toBeLessThan(1_000);
     });
 
     it('matches parent variables case-insensitively (Windows spells them Path/TEMP)', () => {

@@ -20,6 +20,7 @@ import {
     EverIdIdentityUnlinkedEvent,
     EverIdSignedInEvent,
 } from './ever-id.events';
+import { cpuMs } from '../../test/cpu-time';
 
 /**
  * Mirrors the existing `apps/api/src/events/index.spec.ts` style: every
@@ -258,9 +259,11 @@ describe('agent/events submodule', () => {
                 expect(e.errorMessage).toBe('x https://[REDACTED]@github.com/o/r y');
             }
 
-            const started = Date.now();
-            new WorksConfigSyncFailedEvent('w', 'u', 'provider_changed', 'r', 'a'.repeat(50_000));
-            expect(Date.now() - started).toBeLessThan(1_000);
+            const letters = 'a'.repeat(50_000);
+            const ceilingMs = 1_000;
+            const build = () =>
+                new WorksConfigSyncFailedEvent('w', 'u', 'provider_changed', 'r', letters);
+            expect(cpuMs(build, ceilingMs)).toBeLessThan(ceilingMs);
         });
 
         it('shares the WorksConfigSyncReason union with the *Requested* event', () => {

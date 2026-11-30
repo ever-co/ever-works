@@ -7,6 +7,7 @@ import {
     withStoreCatalogBrief,
     withStorePrices,
 } from './store-catalog';
+import { cpuMs } from '../../../test/cpu-time';
 
 describe('store catalog brief', () => {
     const request: GenerationRequest = {
@@ -111,9 +112,11 @@ describe('store prices', () => {
             'price: '.repeat(20_000),
             `${'x '.repeat(30_000)}Price: $24.00`,
         ];
-        const started = Date.now();
-        for (const text of hostile) storePriceFromDescription(text);
-        expect(Date.now() - started).toBeLessThan(500);
+        const ceilingMs = 500;
+        const readAll = () => {
+            for (const text of hostile) storePriceFromDescription(text);
+        };
+        expect(cpuMs(readAll, ceilingMs)).toBeLessThan(ceilingMs);
         expect(storePriceFromDescription(hostile[2])).toBe('$24.00');
     });
 
