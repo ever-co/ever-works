@@ -1835,7 +1835,8 @@ export class KubernetesPlugin implements IPlugin, IDeploymentPlugin {
 	 * The secrets {@link getDeploymentSecrets} writes only when their setting is set: the deploy
 	 * service deletes the ones a deploy leaves out, so clearing a setting (the kube context, the
 	 * custom domains, ...) takes effect instead of the old value staying in the website repository.
-	 * Not `REGISTRY_*`: the deploy service also writes those (the GHCR pull credentials).
+	 * Not `REGISTRY_*`: the deploy service owns those (`syncKubernetesRegistrySecrets`), as the GHCR pull
+	 * credentials share them; it writes or deletes them to match the registry kind.
 	 */
 	getOptionalDeploymentSecretNames(): readonly string[] {
 		return OPTIONAL_DEPLOYMENT_SECRET_NAMES;

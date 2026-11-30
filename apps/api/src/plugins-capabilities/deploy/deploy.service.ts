@@ -76,6 +76,29 @@ const KUBERNETES_DEPLOY_PROVIDER_ID = 'k8s';
 const EVER_WORKS_DEPLOY_PROVIDER_ID = 'ever-works';
 
 /**
+ * The website repository secret holding the fine-grained GHCR pull PAT. It was
+ * `GITHUB_READ_PACKAGES_TOKEN`, which GitHub refuses (no Actions secret name
+ * may start with `GITHUB_`), so it never landed.
+ */
+export const GHCR_READ_PACKAGES_TOKEN_SECRET = 'GHCR_READ_PACKAGES_TOKEN';
+/** The registry secrets a GHCR (`github` registry) deploy writes from the GHCR pull PATs. */
+const GHCR_REGISTRY_SECRET_NAMES: readonly string[] = [
+    'REGISTRY_PASSWORD',
+    'REGISTRY_USERNAME',
+    GHCR_READ_PACKAGES_TOKEN_SECRET,
+];
+
+/**
+ * What the deployment plugin's `getDeploymentSecrets` gave this deploy:
+ * nothing to give (`none`: no such method), its secrets (`computed`, whether
+ * or not every push landed), or nothing because it threw (`failed`).
+ */
+type PluginSecretsOutcome =
+    | { status: 'none' }
+    | { status: 'computed'; secrets: Record<string, string> }
+    | { status: 'failed' };
+
+/**
  * Default workflow filenames to dispatch when a deployment plugin does not
  * implement `getWorkflowFilenames()` (e.g. older plugins without the optional
  * contract method). Vercel returns ['deploy_vercel.yaml', 'deploy_prod.yaml']
@@ -432,12 +455,19 @@ export class DeployService {
 
         const template = await this.websiteTemplateResolver.resolveForWork(work);
 
-        await this.setRequiredSecrets(ctx, effectiveDeployToken, work, plugin, deploySettings, {
-            omitDeployToken: serverSide,
-            hostLookupFailed: hostLookup.failed,
-        });
+        const pluginSecrets = await this.setRequiredSecrets(
+            ctx,
+            effectiveDeployToken,
+            work,
+            plugin,
+            deploySettings,
+            {
+                omitDeployToken: serverSide,
+                hostLookupFailed: hostLookup.failed,
+            },
+        );
         await this.setSiteBuildDataRepository(ctx, work, template);
-        await this.setKubernetesGhcrPullSecret(ctx, work, userId, plugin);
+        await this.syncKubernetesRegistrySecrets(ctx, work, userId, plugin, pluginSecrets);
         // GH_TOKEN pushed to the website repo is the SITE's data-repo
         // credential (build-time clone + runtime env on the workflow path),
         // so it gets the same least-privilege token as the server-side path,
@@ -1315,7 +1345,7 @@ export class DeployService {
              */
             hostLookupFailed?: boolean;
         },
-    ) {
+    ): Promise<PluginSecretsOutcome> {
         const provider = work.deployProvider || EVER_WORKS_DEPLOY_PROVIDER_ID;
         const tokenSecretProvider = plugin?.id || provider;
         try {
@@ -1455,36 +1485,39 @@ export class DeployService {
         // The plugin returns a Record<string, string> of secret name → value;
         // the deploy service pushes each one as a GitHub Actions secret.
         // Older plugins without `getDeploymentSecrets` simply contribute
-        // nothing here.
-        if (plugin?.getDeploymentSecrets && settings) {
-            let pushed: Record<string, string> | undefined;
-            try {
-                const extras = await plugin.getDeploymentSecrets(settings);
-                const entries = Object.entries(extras);
-                if (entries.length > 0) {
-                    await Promise.all(
-                        entries.map(([key, value]) => this.setSecret(ctx, key, value)),
-                    );
-                    this.logger.log(
-                        `Pushed ${entries.length} plugin-specific secrets for ${plugin.id} to ${ctx.owner}/${ctx.repo}`,
-                    );
-                }
-                pushed = extras;
-            } catch (error: any) {
-                this.logger.error(
-                    `Failed to push plugin-specific secrets for ${plugin.id} on ${ctx.owner}/${ctx.repo}: ${
-                        error instanceof Error ? error.message : String(error)
-                    }`,
-                );
-            }
-            if (pushed && options?.hostLookupFailed) {
-                this.logger.warn(
-                    `A host lookup failed for work ${work.id}; ${plugin.id}'s optional secrets on ${ctx.owner}/${ctx.repo} are kept as they are this deploy`,
-                );
-            } else if (pushed) {
-                await this.deleteClearedPluginSecrets(ctx, plugin, pushed);
-            }
+        // nothing here. What the plugin computed is returned, so a later step
+        // (`syncKubernetesRegistrySecrets`) knows the registry it chose.
+        if (!plugin?.getDeploymentSecrets || !settings) {
+            return { status: 'none' };
         }
+        let computed: Record<string, string> | undefined;
+        let pushed: Record<string, string> | undefined;
+        try {
+            const extras = await plugin.getDeploymentSecrets(settings);
+            computed = extras;
+            const entries = Object.entries(extras);
+            if (entries.length > 0) {
+                await Promise.all(entries.map(([key, value]) => this.setSecret(ctx, key, value)));
+                this.logger.log(
+                    `Pushed ${entries.length} plugin-specific secrets for ${plugin.id} to ${ctx.owner}/${ctx.repo}`,
+                );
+            }
+            pushed = extras;
+        } catch (error: any) {
+            this.logger.error(
+                `Failed to push plugin-specific secrets for ${plugin.id} on ${ctx.owner}/${ctx.repo}: ${
+                    error instanceof Error ? error.message : String(error)
+                }`,
+            );
+        }
+        if (pushed && options?.hostLookupFailed) {
+            this.logger.warn(
+                `A host lookup failed for work ${work.id}; ${plugin.id}'s optional secrets on ${ctx.owner}/${ctx.repo} are kept as they are this deploy`,
+            );
+        } else if (pushed) {
+            await this.deleteClearedPluginSecrets(ctx, plugin, pushed);
+        }
+        return computed ? { status: 'computed', secrets: computed } : { status: 'failed' };
     }
 
     /**
@@ -1541,58 +1574,101 @@ export class DeployService {
     }
 
     /**
-     * For k8s deploys, push GHCR image-pull credentials to the website
-     * repo as GitHub Actions secrets, so the `deploy_k8s.yaml` workflow
-     * can mint a Kubernetes `<work-slug>-pull` imagePullSecret that
-     * kubelet uses to fetch the private container image.
+     * For k8s deploys, make the website repository's registry secrets match
+     * the registry this deploy uses: each one is written by its owner or
+     * deleted. They serve two steps of `deploy_k8s.yaml`: the registry login
+     * of the image build (Docker Hub / generic) and the `<work-slug>-pull`
+     * imagePullSecret kubelet uses to fetch the image (password chain
+     * `REGISTRY_PASSWORD` → `GHCR_READ_PACKAGES_TOKEN` → `GITHUB_TOKEN`).
      *
-     * Three secrets are written (when a credential is available):
+     * Who writes what, by the k8s plugin's registry kind (`K8S_REGISTRY_KIND`,
+     * `github` when the plugin names none):
      *
-     *   - `REGISTRY_PASSWORD` — classic GitHub PAT (`ghp_…`). The
-     *     workflow's docker-registry secret step uses this first.
-     *     Classic PATs honor org membership directly and bypass the
-     *     fragile package↔repo auto-link required by fine-grained
-     *     PATs. See `Workspace/knowledge/runbooks/EVER_WORKS_K8S_DEPLOY_TROUBLESHOOTING.md`
-     *     gotcha #1 for the full why.
-     *   - `REGISTRY_USERNAME` — the PAT owner's GitHub login. Without
-     *     this, the workflow defaults to `github.actor` which may be
-     *     the platform's deploy bot rather than the PAT owner.
-     *   - `GITHUB_READ_PACKAGES_TOKEN` — fine-grained PAT, legacy slot
-     *     kept for back-compat. Workflow uses it as a fallback when
-     *     `REGISTRY_PASSWORD` is unset.
+     * | Secret | `github` (GHCR) | `dockerhub` | `generic` |
+     * | --- | --- | --- | --- |
+     * | `REGISTRY_PASSWORD` | GHCR pull PAT (classic) | plugin | plugin |
+     * | `REGISTRY_USERNAME` | that PAT's owner | plugin | plugin |
+     * | `REGISTRY_SERVER` | deleted | deleted | plugin |
+     * | `GHCR_READ_PACKAGES_TOKEN` | GHCR pull PAT (fine-grained) | deleted | deleted |
      *
-     * Source priority per PAT:
+     * A kind not in the table leaves them all as they are.
+     *
+     * The plugin's values were pushed by `setRequiredSecrets` just before; this
+     * never overwrites them (before, a GHCR PAT replaced a Docker Hub login).
+     * The GHCR values, per PAT:
      *
      *   1. The user's GitHub plugin settings (`readPackagesPatClassic`
      *      for the classic PAT, `readPackagesPat` for the fine-grained
      *      one). Required for Works that push to a customer-owned
-     *      GitHub org — cells B/D of the EW-615 deploy matrix.
+     *      GitHub org — cells B/D of the EW-615 deploy matrix. A classic PAT
+     *      honours org membership directly and bypasses the fragile
+     *      package↔repo auto-link a fine-grained PAT needs (see
+     *      `Workspace/knowledge/runbooks/EVER_WORKS_K8S_DEPLOY_TROUBLESHOOTING.md`
+     *      gotcha #1), so the workflow tries it first.
      *   2. Platform-side env vars when the website repo owner matches
      *      an Ever Works org — `EVER_WORKS_GITHUB_PAT_CLASSIC` /
      *      `EVER_WORKS_GITHUB_PAT` for `ever-works` org,
      *      `EVER_WORKS_CUSTOMERS_GITHUB_PAT_CLASSIC` /
      *      `EVER_WORKS_CUSTOMERS_GITHUB_PAT` for `ever-works-cloud`.
      *      Covers cells A/C — the customer doesn't supply any PAT.
-     *   3. If neither source has a value, that secret is skipped. The
-     *      workflow has its own fallback chain
-     *      (REGISTRY_PASSWORD → GITHUB_READ_PACKAGES_TOKEN → DEPLOY_TOKEN
-     *      → GITHUB_TOKEN), so a fully-skipped path still attempts pull
-     *      with the workflow's auto-issued GITHUB_TOKEN — which works
-     *      only when the package lives in the same repo as the workflow.
+     *   3. Neither: the secret is deleted, and the workflow pulls with its
+     *      own `GITHUB_TOKEN`, which works when the package lives in the
+     *      website repository itself (the generated site's own image).
      *
-     * For non-k8s providers this is a no-op. Errors are logged but
-     * never thrown — a failed secret push degrades to "image pull may
-     * 403" rather than blocking the whole deploy.
+     * `REGISTRY_USERNAME` (GHCR) is the PAT owner: without it the workflow
+     * uses `github.actor`, which may be the platform's deploy bot.
+     *
+     * The fine-grained PAT's secret was `GITHUB_READ_PACKAGES_TOKEN`, a name
+     * GitHub refuses (no secret may start with `GITHUB_`), so it never landed;
+     * it is {@link GHCR_READ_PACKAGES_TOKEN_SECRET} now. The website templates'
+     * `deploy_k8s.yaml` must read the new name after `REGISTRY_PASSWORD`; until
+     * a template does, its sites do not use the fine-grained PAT (as before).
+     *
+     * Nothing is deleted when a lookup behind it failed: when the plugin's
+     * secrets could not be computed (the registry is unknown) every registry
+     * secret is left as it is, and when the GitHub plugin settings could not
+     * be read the GHCR-owned ones are. A 404 on delete means already gone.
+     *
+     * For non-k8s providers this is a no-op. Errors are logged but never
+     * thrown — a failed push degrades to "image pull may 403" rather than
+     * blocking the whole deploy.
      */
-    private async setKubernetesGhcrPullSecret(
+    private async syncKubernetesRegistrySecrets(
         ctx: RepoContext,
         work: Work,
         userId: string,
-        plugin?: IDeploymentPlugin,
+        plugin: IDeploymentPlugin | undefined,
+        pluginSecrets: PluginSecretsOutcome,
     ) {
         if (!this.isKubernetesDeploy(work.deployProvider, plugin?.id)) {
             return;
         }
+        if (pluginSecrets.status === 'failed') {
+            this.logger.warn(
+                `The k8s secrets for ${ctx.owner}/${ctx.repo} could not be computed, so its registry is unknown; ` +
+                    `its registry secrets are kept as they are this deploy`,
+            );
+            return;
+        }
+        const registryKind =
+            (pluginSecrets.status === 'computed'
+                ? pluginSecrets.secrets.K8S_REGISTRY_KIND
+                : undefined) || 'github';
+        if (registryKind !== 'github') {
+            // The plugin owns the login; only the names its registry does not use go.
+            const unused =
+                registryKind === 'generic'
+                    ? [GHCR_READ_PACKAGES_TOKEN_SECRET]
+                    : registryKind === 'dockerhub'
+                      ? ['REGISTRY_SERVER', GHCR_READ_PACKAGES_TOKEN_SECRET]
+                      : [];
+            await this.deleteRegistrySecrets(ctx, unused);
+            return;
+        }
+
+        // GHCR. `REGISTRY_SERVER` is a generic registry's alone.
+        const owned: Record<string, string> = {};
+        let ghcrKnown = true;
         try {
             const githubSettings = await this.deployFacade.getOtherPluginSettings('github', {
                 userId,
@@ -1621,41 +1697,68 @@ export class DeployService {
                     ? userRegistryUsername || platformDefaults.username || 'x-access-token'
                     : platformDefaults.username;
 
-            const writes: Promise<unknown>[] = [];
-            const written: string[] = [];
-
             if (classicPat) {
-                writes.push(this.setSecret(ctx, 'REGISTRY_PASSWORD', classicPat));
-                written.push('REGISTRY_PASSWORD');
-                if (registryUsername) {
-                    writes.push(this.setSecret(ctx, 'REGISTRY_USERNAME', registryUsername));
-                    written.push('REGISTRY_USERNAME');
-                }
+                owned.REGISTRY_PASSWORD = classicPat;
+                if (registryUsername) owned.REGISTRY_USERNAME = registryUsername;
             }
+            if (fineGrainedPat) owned[GHCR_READ_PACKAGES_TOKEN_SECRET] = fineGrainedPat;
+        } catch (error: unknown) {
+            ghcrKnown = false;
+            this.logger.warn(
+                `Failed to read the GHCR pull credentials for ${ctx.owner}/${ctx.repo}; its GHCR registry ` +
+                    `secrets are kept as they are this deploy: ${
+                        error instanceof Error ? error.message : String(error)
+                    }`,
+            );
+        }
 
-            if (fineGrainedPat) {
-                writes.push(this.setSecret(ctx, 'GITHUB_READ_PACKAGES_TOKEN', fineGrainedPat));
-                written.push('GITHUB_READ_PACKAGES_TOKEN');
+        const written = Object.keys(owned);
+        if (written.length > 0) {
+            try {
+                await Promise.all(written.map((key) => this.setSecret(ctx, key, owned[key])));
+                this.logger.log(
+                    `Pushed GHCR pull credentials to ${ctx.owner}/${ctx.repo} for k8s deploy: ${written.join(', ')}`,
+                );
+            } catch (error: unknown) {
+                // Don't block the deploy on this — the workflow has a safe
+                // fallback. Just log so operators can debug if pulls fail.
+                this.logger.warn(
+                    `Failed to push GHCR pull credentials for ${ctx.owner}/${ctx.repo}: ${
+                        error instanceof Error ? error.message : String(error)
+                    }`,
+                );
             }
+        }
+        const stale = ghcrKnown
+            ? GHCR_REGISTRY_SECRET_NAMES.filter((name) => !Object.hasOwn(owned, name))
+            : [];
+        await this.deleteRegistrySecrets(ctx, ['REGISTRY_SERVER', ...stale]);
+    }
 
-            if (writes.length === 0) {
-                // Workflow falls back to GITHUB_TOKEN; that works when the
-                // image and the workflow are in the same repo (the default
-                // case for the generated website's own GHCR image).
+    /** Delete registry secrets this deploy's registry does not use; best effort, a 404 is already gone. */
+    private async deleteRegistrySecrets(ctx: RepoContext, names: readonly string[]): Promise<void> {
+        if (names.length === 0) return;
+        const results = await Promise.allSettled(
+            names.map((key) =>
+                this.deleteActionSecret({ key, owner: ctx.owner, repo: ctx.repo }, ctx.token),
+            ),
+        );
+        const deleted: string[] = [];
+        results.forEach((result, index) => {
+            if (result.status === 'fulfilled') {
+                if (result.value) deleted.push(names[index]);
                 return;
             }
-
-            await Promise.all(writes);
-            this.logger.log(
-                `Pushed GHCR pull credentials to ${ctx.owner}/${ctx.repo} for k8s deploy: ${written.join(', ')}`,
-            );
-        } catch (error: any) {
-            // Don't block the deploy on this — the workflow has a safe
-            // fallback. Just log so operators can debug if pulls fail.
-            this.logger.warn(
-                `Failed to push GHCR pull credentials for ${ctx.owner}/${ctx.repo}: ${
-                    error instanceof Error ? error.message : String(error)
+            const reason = result.reason;
+            this.logger.error(
+                `Failed to delete registry secret ${names[index]} on ${ctx.owner}/${ctx.repo}: ${
+                    reason instanceof Error ? reason.message : String(reason)
                 }`,
+            );
+        });
+        if (deleted.length > 0) {
+            this.logger.log(
+                `Deleted registry secrets the current registry does not use on ${ctx.owner}/${ctx.repo}: ${deleted.join(', ')}`,
             );
         }
     }
@@ -2095,7 +2198,7 @@ export class DeployService {
      * The read:packages credential the server-side deploy hands the k8s plugin
      * so it can mint the image-pull Secret for a private GHCR image.
      *
-     * Same resolution order `setKubernetesGhcrPullSecret` uses for the workflow
+     * Same resolution order `syncKubernetesRegistrySecrets` uses for the workflow
      * path (per-Work GitHub plugin settings -> platform defaults for the repo
      * owner), with the caller's git token as the last resort — the server-side
      * equivalent of the workflow's `secrets.GITHUB_TOKEN` fallback.
