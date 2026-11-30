@@ -11,6 +11,24 @@ import {
 } from '../dedup-utils.js';
 import { normalizeReferenceUrl } from '../references.js';
 
+/**
+ * CPU time this thread spent in `run`, in ms: the best of up to three runs, stopping at the
+ * first one under `ceilingMs`. Not wall clock: in `ci.yml`'s `lint-and-test` turbo runs every
+ * package's tests at once in one pod, and a descheduled test counts that wait on the wall
+ * clock (round 27: 1,177 ms against 1,000 for about 20 ms of work) but not in its CPU time.
+ * A backtracking blowup is CPU on every run. Retrying absorbs a collection that lands in one.
+ */
+function cpuMs(run: () => unknown, ceilingMs: number): number {
+	let best = Number.POSITIVE_INFINITY;
+	for (let attempt = 0; attempt < 3 && best >= ceilingMs; attempt += 1) {
+		const before = process.threadCpuUsage();
+		run();
+		const used = process.threadCpuUsage(before);
+		best = Math.min(best, (used.user + used.system) / 1000);
+	}
+	return best;
+}
+
 describe('isTrackingQueryParam', () => {
 	it('matches the tracking names and the utm_ prefix, in any case', () => {
 		for (const key of ['utm_source', 'UTM_Medium', 'utm_', 'fbclid', 'GCLID', 'msclkid', 'srsltid']) {
@@ -168,16 +186,22 @@ describe('normalizeUrl', () => {
 		expect(normalizeUrl('https://example.com/docs/index.html?utm_source=x')).toBe('example.com/docs');
 	});
 
-	it('stays linear on hostile input (CodeQL js/polynomial-redos)', () => {
-		const started = Date.now();
-		normalizeUrl(`x?${'&'.repeat(50_000)}`);
+	it.each([
+		['an empty query of 100,000 separators', `x?${'&'.repeat(100_000)}`],
 		// 50,000 distinct kept keys: one split, one filter, one sort.
-		normalizeUrl(`x?${Array.from({ length: 50_000 }, (_, i) => `k${i}=v`).join('&')}`);
-		normalizeUrl(`${'#'.repeat(50_000)}\nx`);
+		['50,000 distinct kept keys', `x?${Array.from({ length: 50_000 }, (_, i) => `k${i}=v`).join('&')}`],
+		// `/#.*$/` was retried from every `#` before the newline.
+		['100,000 fragment marks before a newline', `${'#'.repeat(100_000)}\nx`],
 		// The slash stops `[^/]+` while `.` stops at the newline: the old pattern's worst case.
-		normalizeUrl(`/tree/${'.'.repeat(50_000)}/\nx`);
-		normalizeUrl('/tree/a'.repeat(20_000));
-		expect(Date.now() - started).toBeLessThan(1_000);
+		['a 100,000-character branch ref before a newline', `/tree/${'.'.repeat(100_000)}/\nx`],
+		['20,000 repeated branch segments', '/tree/a'.repeat(20_000)],
+		// `/\/+$/` (before the lookbehind) was retried from every slash of a run that ends short of the end.
+		['100,000 slashes before a last character', `${'/'.repeat(100_000)}x`]
+	])('stays linear on hostile input: %s (CodeQL js/polynomial-redos)', (_name, url) => {
+		// Linear work here costs well under 50 ms of CPU; the patterns these inputs were built
+		// against take seconds on each of them (about 1 s at 50,000 characters, 4x that at 100,000).
+		const ceilingMs = 500;
+		expect(cpuMs(() => normalizeUrl(url), ceilingMs)).toBeLessThan(ceilingMs);
 	});
 });
 
