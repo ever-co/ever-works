@@ -80,6 +80,11 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
         /** The read-packages token scope check. Absent by default: the
          *  stored token is used unchecked, as before the check existed. */
         readPackagesTokenScope?: { check: jest.Mock };
+        /** The registry secrets the newest deploy row says the platform
+         *  wrote (`findLatestPlatformRegistrySecrets`). Defaults to all four,
+         *  as if every one had been written by the platform; an Error makes
+         *  the lookup fail. */
+        registryRecord?: string[] | null | Error;
     }) => {
         const websiteOwner = overrides.websiteOwner ?? 'acme';
         const work = {
@@ -119,9 +124,22 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             findById: jest.fn().mockResolvedValue(work),
             update: jest.fn().mockResolvedValue(undefined),
         };
+        const registryRecord =
+            overrides.registryRecord === undefined
+                ? [
+                      'REGISTRY_GHCR_READ_TOKEN',
+                      'REGISTRY_PASSWORD',
+                      'REGISTRY_SERVER',
+                      'REGISTRY_USERNAME',
+                  ]
+                : overrides.registryRecord;
         const deploymentRepository = {
             create: jest.fn().mockResolvedValue({ id: 'deployment-1' }),
             markTerminal: jest.fn().mockResolvedValue(undefined),
+            findLatestPlatformRegistrySecrets:
+                registryRecord instanceof Error
+                    ? jest.fn().mockRejectedValue(registryRecord)
+                    : jest.fn().mockResolvedValue(registryRecord),
         };
 
         // Single shared GitHub plugin stub returned by every
@@ -1355,6 +1373,173 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             const names = githubPlugin.setActionSecret.mock.calls.map((c: any[]) => c[0].key);
             expect(names.filter((name: string) => name.startsWith('GITHUB_'))).toEqual([]);
             expect(names).toContain('REGISTRY_GHCR_READ_TOKEN');
+        });
+
+        describe('only registry secrets the platform wrote are deleted', () => {
+            const recordOnRow = (repo: ReturnType<typeof buildService>['deploymentRepository']) =>
+                repo.create.mock.calls[0][0].platformRegistrySecrets;
+
+            it('deletes none for a Work with no record yet (they may be set by hand), and records what it writes', async () => {
+                const { service, githubPlugin, deploymentRepository } = buildService({
+                    plugin: k8sWithRegistry({ K8S_REGISTRY_KIND: 'github' }),
+                    settings: { kubeconfig: 'apiVersion: v1' },
+                    githubPluginSettings: {
+                        readPackagesPatClassic: 'ghp_classic_user_pat',
+                        readPackagesPatOwner: 'octocat',
+                    },
+                    registryRecord: null,
+                });
+
+                await service.deploy('work-1', 'user-1', {});
+
+                expect(pushedValues(githubPlugin, 'REGISTRY_PASSWORD')).toEqual([
+                    'ghp_classic_user_pat',
+                ]);
+                expect(deletedKeys(githubPlugin)).toEqual([]);
+                expect(recordOnRow(deploymentRepository)).toEqual([
+                    'REGISTRY_PASSWORD',
+                    'REGISTRY_USERNAME',
+                ]);
+            });
+
+            it('deletes a name the platform wrote and keeps one it did not', async () => {
+                const { service, githubPlugin, deploymentRepository } = buildService({
+                    // No PAT anywhere: all three GHCR names and the server are unused.
+                    plugin: k8sWithRegistry({}),
+                    settings: { kubeconfig: 'apiVersion: v1' },
+                    githubPluginSettings: {},
+                    registryRecord: ['REGISTRY_PASSWORD', 'REGISTRY_USERNAME'],
+                });
+
+                await service.deploy('work-1', 'user-1', {});
+
+                // REGISTRY_SERVER and REGISTRY_GHCR_READ_TOKEN were not the platform's.
+                expect(deletedKeys(githubPlugin)).toEqual([
+                    'REGISTRY_PASSWORD',
+                    'REGISTRY_USERNAME',
+                ]);
+                expect(recordOnRow(deploymentRepository)).toEqual([]);
+            });
+
+            it('keeps a name in the record when its delete fails, so a later deploy tries again', async () => {
+                const { service, githubPlugin, deploymentRepository } = buildService({
+                    plugin: k8sWithRegistry({}),
+                    settings: { kubeconfig: 'apiVersion: v1' },
+                    githubPluginSettings: {},
+                    registryRecord: ['REGISTRY_PASSWORD', 'REGISTRY_USERNAME'],
+                });
+                githubPlugin.deleteActionSecret.mockImplementation(
+                    async (input: { key: string }) => {
+                        if (input.key === 'REGISTRY_PASSWORD') throw new Error('GitHub 502');
+                        return true;
+                    },
+                );
+
+                await service.deploy('work-1', 'user-1', {});
+
+                expect(recordOnRow(deploymentRepository)).toEqual(['REGISTRY_PASSWORD']);
+            });
+
+            it('treats an already-absent secret (404) as gone', async () => {
+                const { service, githubPlugin, deploymentRepository } = buildService({
+                    plugin: k8sWithRegistry({}),
+                    settings: { kubeconfig: 'apiVersion: v1' },
+                    githubPluginSettings: {},
+                    registryRecord: ['REGISTRY_PASSWORD'],
+                });
+                githubPlugin.deleteActionSecret.mockResolvedValue(false);
+
+                await service.deploy('work-1', 'user-1', {});
+
+                expect(recordOnRow(deploymentRepository)).toEqual([]);
+            });
+
+            it('does not record a name whose write failed (what is there may be set by hand)', async () => {
+                const { service, githubPlugin, deploymentRepository } = buildService({
+                    plugin: k8sWithRegistry({ K8S_REGISTRY_KIND: 'github' }),
+                    settings: { kubeconfig: 'apiVersion: v1' },
+                    githubPluginSettings: {
+                        readPackagesPatClassic: 'ghp_classic_user_pat',
+                        readPackagesPatOwner: 'octocat',
+                    },
+                    registryRecord: [],
+                });
+                githubPlugin.setActionSecret.mockImplementation(async (input: { key: string }) => {
+                    if (input.key === 'REGISTRY_USERNAME') throw new Error('GitHub 502');
+                });
+
+                await service.deploy('work-1', 'user-1', {});
+
+                expect(recordOnRow(deploymentRepository)).toEqual(['REGISTRY_PASSWORD']);
+            });
+
+            it('deletes nothing and records nothing when the record cannot be read', async () => {
+                const { service, githubPlugin, deploymentRepository } = buildService({
+                    plugin: k8sWithRegistry({}),
+                    settings: { kubeconfig: 'apiVersion: v1' },
+                    githubPluginSettings: { readPackagesPatClassic: 'ghp_classic_user_pat' },
+                    registryRecord: new Error('db down'),
+                });
+
+                await service.deploy('work-1', 'user-1', {});
+
+                // Writes still happen (the platform owns that value now).
+                expect(pushedValues(githubPlugin, 'REGISTRY_PASSWORD')).toEqual([
+                    'ghp_classic_user_pat',
+                ]);
+                expect(deletedKeys(githubPlugin)).toEqual([]);
+                expect(recordOnRow(deploymentRepository)).toBeNull();
+            });
+
+            it("records a Docker Hub login the plugin pushed, and deletes only the platform's unused names", async () => {
+                const { service, githubPlugin, deploymentRepository } = buildService({
+                    plugin: k8sWithRegistry(DOCKERHUB),
+                    settings: { kubeconfig: 'apiVersion: v1' },
+                    githubPluginSettings: {},
+                    registryRecord: ['REGISTRY_GHCR_READ_TOKEN'],
+                });
+
+                await service.deploy('work-1', 'user-1', {});
+
+                expect(deletedKeys(githubPlugin)).toEqual(['REGISTRY_GHCR_READ_TOKEN']);
+                expect(recordOnRow(deploymentRepository)).toEqual([
+                    'REGISTRY_PASSWORD',
+                    'REGISTRY_USERNAME',
+                ]);
+            });
+
+            it('carries the record forward unchanged when the plugin secrets failed (registry unknown)', async () => {
+                const { service, githubPlugin, deploymentRepository } = buildService({
+                    plugin: {
+                        ...k8sWithRegistry({}),
+                        getDeploymentSecrets: jest
+                            .fn()
+                            .mockRejectedValue(new Error('bad settings')),
+                    },
+                    settings: { kubeconfig: 'apiVersion: v1' },
+                    githubPluginSettings: {},
+                    registryRecord: ['REGISTRY_PASSWORD'],
+                });
+
+                await service.deploy('work-1', 'user-1', {});
+
+                expect(deletedKeys(githubPlugin)).toEqual([]);
+                expect(recordOnRow(deploymentRepository)).toEqual(['REGISTRY_PASSWORD']);
+            });
+
+            it('records nothing for a provider other than k8s', async () => {
+                const { service, deploymentRepository } = buildService({
+                    plugin: { id: 'vercel' },
+                    deployProvider: 'vercel',
+                });
+
+                await service.deploy('work-1', 'user-1', {});
+
+                expect(recordOnRow(deploymentRepository)).toBeNull();
+                expect(
+                    deploymentRepository.findLatestPlatformRegistrySecrets,
+                ).not.toHaveBeenCalled();
+            });
         });
 
         describe('a read-packages token GitHub reports broader than read:packages', () => {

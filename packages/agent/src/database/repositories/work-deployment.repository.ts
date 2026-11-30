@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
 import { WorkDeployment, DeploymentEnvironment } from '../../entities/work-deployment.entity';
 
 @Injectable()
@@ -120,6 +120,21 @@ export class WorkDeploymentRepository {
             .getMany();
 
         return new Map(rows.map((row) => [row.workId, row]));
+    }
+
+    /**
+     * The `platformRegistrySecrets` of the Work's newest deploy row that has
+     * one (any environment: the registry secrets belong to the website
+     * repository), or `null` when none has.
+     */
+    async findLatestPlatformRegistrySecrets(workId: string): Promise<string[] | null> {
+        const row = await this.repository.findOne({
+            where: { workId, platformRegistrySecrets: Not(IsNull()) },
+            order: { createdAt: 'DESC', id: 'DESC' },
+            select: { id: true, platformRegistrySecrets: true },
+        });
+        const names = row?.platformRegistrySecrets;
+        return Array.isArray(names) ? names.filter((name) => typeof name === 'string') : null;
     }
 
     findByPr(workId: string, prNumber: number): Promise<WorkDeployment | null> {

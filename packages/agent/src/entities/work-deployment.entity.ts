@@ -122,6 +122,22 @@ export class WorkDeployment {
     @Column({ type: 'varchar', length: 64, nullable: true })
     deployTarget?: string | null;
 
+    /**
+     * The registry secret names (`REGISTRY_PASSWORD`, `REGISTRY_USERNAME`,
+     * `REGISTRY_SERVER`, `REGISTRY_GHCR_READ_TOKEN`) the platform wrote in the
+     * Work's website repository and has not deleted, as of this k8s deploy:
+     * the previous record, plus what this deploy wrote, minus what it
+     * deleted. The next deploy deletes only a name listed here, so a secret
+     * set by hand is never deleted. Names only, never a value.
+     *
+     * `null` on rows of other providers, on rows written before the column
+     * existed, and when the previous record could not be read (the next
+     * deploy then reads an older row's). Written by
+     * `DeployService.syncKubernetesRegistrySecrets`.
+     */
+    @Column({ type: 'simple-json', nullable: true })
+    platformRegistrySecrets?: string[] | null;
+
     @Column({ type: 'uuid', nullable: true })
     triggeredByUserId?: string | null;
 
