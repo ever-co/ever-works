@@ -106,6 +106,22 @@ export class WorkDeployment {
     @Column({ type: 'varchar', length: 20, default: DeploymentTriggerSource.MANUAL })
     triggerSource: DeploymentTriggerSource;
 
+    /**
+     * Where a website deploy went: the deployment plugin's id plus, for a
+     * provider with more than one place, which one (`k8s:ever-works`,
+     * `k8s:k8s-works-shared`, `k8s:custom-kubeconfig`, `cloudflare:own`,
+     * `vercel`, ...; the shape is documented at `deployTargetOf`,
+     * `apps/api/src/plugins-capabilities/deploy/deploy-target.ts`). Written by
+     * the website deploy when it creates the row, so `provider` alone (the
+     * plugin id: `k8s` for every cluster) is not the only record of it.
+     *
+     * `null` on rows written before the column existed (where they went is
+     * unknown, not guessed) and on App Work rows, which record theirs in
+     * {@link appTarget}. Never a credential, host or URL.
+     */
+    @Column({ type: 'varchar', length: 64, nullable: true })
+    deployTarget?: string | null;
+
     @Column({ type: 'uuid', nullable: true })
     triggeredByUserId?: string | null;
 

@@ -2944,7 +2944,14 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
 
         it('allocates the managed subdomain from the slug without awesome-, hands it to the plugin and dispatches deploy_cloudflare.yaml', async () => {
             const plugin = cloudflarePlugin();
-            const { service, work, githubPlugin, subdomainAllocator, dnsService } = buildService({
+            const {
+                service,
+                work,
+                githubPlugin,
+                subdomainAllocator,
+                dnsService,
+                deploymentRepository,
+            } = buildService({
                 plugin,
                 deployProvider: 'cloudflare',
                 token: 'cf-member-token',
@@ -2980,6 +2987,14 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             expect(dispatches.map((d: any) => d.workflow)).toEqual(['deploy_cloudflare.yaml']);
             // A Workers Custom Domain brings its own DNS record: no CNAME.
             expect(dnsService.ensureWorkSubdomain).not.toHaveBeenCalled();
+            // The member's own account: a target of its own (deployTarget).
+            expect(deploymentRepository.create).toHaveBeenCalledWith(
+                expect.objectContaining({ provider: 'cloudflare', deployTarget: 'cloudflare:own' }),
+            );
+            // The rebuild check compares the row with the same string.
+            await expect(service.describeDeploy('work-1', 'user-1')).resolves.toMatchObject({
+                target: 'cloudflare:own',
+            });
         });
 
         it('refuses the deploy for a persisted reserved managed subdomain (the Worker would take the host)', async () => {
@@ -3069,7 +3084,7 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
 
         it('deploys an ever-works org website on the platform token in platform-managed mode', async () => {
             const plugin = cloudflarePlugin();
-            const { service, deployFacade, githubPlugin } = buildService({
+            const { service, deployFacade, githubPlugin, deploymentRepository } = buildService({
                 plugin,
                 deployProvider: 'cloudflare',
                 token: 'cf-platform-token',
@@ -3087,6 +3102,15 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
                 expect.objectContaining({ platformManaged: true }),
             );
             expect(captureCalls(githubPlugin).dispatches).toHaveLength(1);
+            expect(deploymentRepository.create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    provider: 'cloudflare',
+                    deployTarget: 'cloudflare:platform',
+                }),
+            );
+            await expect(service.describeDeploy('work-1', 'user-1')).resolves.toMatchObject({
+                target: 'cloudflare:platform',
+            });
         });
     });
 });
