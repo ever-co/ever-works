@@ -410,11 +410,11 @@ describe('SiteRebuildService', () => {
         it.each([
             ['k8s', 'k8s:custom-kubeconfig', null],
             ['k8s', 'k8s:custom-kubeconfig', undefined],
-            ['vercel', 'vercel', null],
+            ['cloudflare', 'cloudflare:own', null],
         ])(
             'waits for the next deploy when the live %s row predates targets (next %s, row %s)',
             async (provider, next, recorded) => {
-                const { service, deployService, deploymentRepository, workRepository, cache } =
+                const { service, deployService, deploymentRepository, workRepository, store } =
                     build();
                 deploymentRepository.findLatestReadyForWorks.mockResolvedValue(
                     liveOn(provider, recorded),
@@ -435,15 +435,53 @@ describe('SiteRebuildService', () => {
                 );
                 // Not settled: once the next deploy records a target, the same
                 // data commit is still built.
-                expect(cache.set).not.toHaveBeenCalled();
+                expect(store.get('site-rebuild:data-sha:work-1')).toBeUndefined();
                 deploymentRepository.findLatestReadyForWorks.mockResolvedValue(
-                    liveOn(provider, next),
+                    new Map([
+                        ['work-1', { id: 'ready-2', state: 'READY', provider, deployTarget: next }],
+                    ]),
                 );
                 await service.requestRebuild('work-1', 'data-change', DATA_SHA);
                 expect(workRepository.findById).toHaveBeenCalledTimes(2);
                 expect(deployService.deploy).toHaveBeenCalledTimes(1);
             },
         );
+
+        it('says so once per live deployment, not on every data-sync poll', async () => {
+            const { service, deployService, deploymentRepository } = build({
+                kind: 'landing-page',
+            });
+            deploymentRepository.findLatestReadyForWorks.mockResolvedValue(liveOn('k8s', null));
+            deployService.describeDeploy.mockResolvedValue({
+                pluginId: 'k8s',
+                prebuiltImage: false,
+                target: 'k8s:custom-kubeconfig',
+            });
+            const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+
+            for (let i = 0; i < 3; i++) {
+                await expect(
+                    service.requestRebuild('work-1', 'data-change', DATA_SHA),
+                ).resolves.toEqual({ status: 'skipped', reason: 'target-unknown' });
+            }
+
+            expect(
+                log.mock.calls.filter(([message]) =>
+                    String(message).includes('predates recorded deploy targets'),
+                ),
+            ).toHaveLength(1);
+            expect(deployService.deploy).not.toHaveBeenCalled();
+        });
+
+        it('rebuilds a Vercel site whose live row predates targets: the provider says where it went', async () => {
+            const { service, deployService, deploymentRepository } = build();
+            deploymentRepository.findLatestReadyForWorks.mockResolvedValue(liveOn('vercel', null));
+
+            await expect(service.requestRebuild('work-1', 'data-change')).resolves.toMatchObject({
+                status: 'requested',
+            });
+            expect(deployService.deploy).toHaveBeenCalledTimes(1);
+        });
 
         it('still settles a managed site once per commit when its live row predates targets', async () => {
             const { service, deployService, deploymentRepository } = build({

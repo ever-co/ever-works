@@ -47,6 +47,8 @@ export type SiteRebuildOutcome =
 export const SITE_REBUILD_ENV = 'SITE_REBUILD_ON_DATA_CHANGE';
 /** One rebuild request per data commit: the last commit a rebuild was requested for. */
 const LAST_REQUESTED_KEY = (workId: string) => `site-rebuild:data-sha:${workId}`;
+/** The live deployment whose unknown target was last logged (logged once per row). */
+const TARGET_UNKNOWN_LOGGED_KEY = (workId: string) => `site-rebuild:target-unknown:${workId}`;
 /**
  * Long on purpose: an entry that expires makes the next sync of an unchanged
  * data repository (a landing page's sync never records its HEAD) redeploy it.
@@ -84,7 +86,8 @@ const LOCK_TTL_MS = 5 * 60 * 1000;
  *   (`deployTarget`: which cluster or account), so a member who never
  *   deployed (or just switched provider, or moved the site from the managed
  *   tier to their own cluster) is never deployed for. A live deployment
- *   written before targets were recorded has none: such a site waits for
+ *   written before targets were recorded has none: on a provider with more
+ *   than one place (k8s clusters, Cloudflare accounts) such a site waits for
  *   its member's next deploy, which records one;
  * - its deploys build in the website repository's workflow. A managed
  *   (server-side) deploy applies an image that is already built, so a
@@ -223,14 +226,16 @@ export class SiteRebuildService {
         // skip is recorded, for the provider-changed reason: the member's
         // first deploy to the new (or first recorded) target may be building
         // right now from older data.
-        if (!lastLive.deployTarget) {
-            this.logger.log(
-                `Work ${work.id}: its live deployment ${lastLive.id} predates recorded deploy targets, so ` +
-                    `where it went is unknown; no rebuild until the next deploy records its target.`,
-            );
+        const liveTarget = lastLive.deployTarget || null;
+        if (!liveTarget && next.target !== next.pluginId) {
+            // A row from before targets were recorded, for a provider with
+            // more than one place (k8s clusters, Cloudflare accounts). For a
+            // provider whose target is its plugin id (Vercel), the provider
+            // check above already said all a target would.
+            await this.logTargetUnknownOnce(work.id, lastLive.id);
             return { status: 'skipped', reason: 'target-unknown' };
         }
-        if (lastLive.deployTarget !== next.target) {
+        if (liveTarget && liveTarget !== next.target) {
             return { status: 'skipped', reason: 'target-changed' };
         }
 
@@ -251,6 +256,20 @@ export class SiteRebuildService {
      * cache read instead of reading the deploy settings, and warning, each
      * time. The member's next deploy builds the data as it is then.
      */
+    /**
+     * Say once per live deployment (not on every data-sync poll) that its
+     * target is unknown, so the site waits for its member's next deploy.
+     */
+    private async logTargetUnknownOnce(workId: string, deploymentId: string): Promise<void> {
+        const key = TARGET_UNKNOWN_LOGGED_KEY(workId);
+        if ((await this.cache.get<string>(key)) === deploymentId) return;
+        await this.cache.set(key, deploymentId, LAST_REQUESTED_TTL_MS);
+        this.logger.log(
+            `Work ${workId}: its live deployment ${deploymentId} predates recorded deploy targets, so ` +
+                `where it went is unknown; no automatic rebuild until its next deploy records one.`,
+        );
+    }
+
     private async skipCommit(
         workId: string,
         headSha: string | undefined,

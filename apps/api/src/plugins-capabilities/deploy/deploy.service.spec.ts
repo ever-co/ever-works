@@ -2991,6 +2991,10 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             expect(deploymentRepository.create).toHaveBeenCalledWith(
                 expect.objectContaining({ provider: 'cloudflare', deployTarget: 'cloudflare:own' }),
             );
+            // The rebuild check compares the row with the same string.
+            await expect(service.describeDeploy('work-1', 'user-1')).resolves.toMatchObject({
+                target: 'cloudflare:own',
+            });
         });
 
         it('refuses the deploy for a persisted reserved managed subdomain (the Worker would take the host)', async () => {
@@ -3104,6 +3108,9 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
                     deployTarget: 'cloudflare:platform',
                 }),
             );
+            await expect(service.describeDeploy('work-1', 'user-1')).resolves.toMatchObject({
+                target: 'cloudflare:platform',
+            });
         });
     });
 });
