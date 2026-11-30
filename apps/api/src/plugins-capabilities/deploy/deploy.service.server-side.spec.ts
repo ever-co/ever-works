@@ -92,6 +92,8 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
         isPlatformAdmin?: boolean;
         /** Site git-token broker double (`siteEnvFor`). Absent = not wired. */
         siteGitTokenService?: { siteEnvFor: jest.Mock };
+        /** Read-packages token scope check double. Absent = not checked. */
+        readPackagesTokenScope?: { check: jest.Mock };
     }) => {
         const websiteOwner = overrides.websiteOwner ?? 'acme';
         const work = {
@@ -239,6 +241,7 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
             undefined,
             undefined,
             overrides.siteGitTokenService as any,
+            overrides.readPackagesTokenScope as any,
         );
 
         return {
@@ -313,6 +316,73 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
         expect(config.options.kubeContextOverride).toBeNull();
         // No workflow dispatch on the managed path.
         expect(githubPlugin.dispatchWorkflow).not.toHaveBeenCalled();
+    });
+
+    describe("the member's stored read-packages token in the pull Secret", () => {
+        const deployWith = async (status: string, websiteOwner = 'acme') => {
+            const plugin = managedPlugin();
+            const readPackagesTokenScope = {
+                check: jest.fn().mockResolvedValue({
+                    status,
+                    extraScopes: status === 'broader' ? ['write:packages'] : [],
+                }),
+            };
+            const { service } = buildService({
+                plugin,
+                websiteOwner,
+                settings: { clusterSource: 'k8s-works-shared' },
+                githubPluginSettings: { readPackagesPat: 'gho_member_connect_token' },
+                readPackagesTokenScope,
+            });
+            await service.deploy('work-1', 'user-1');
+            return { config: plugin.deploy.mock.calls[0][0], readPackagesTokenScope };
+        };
+
+        it('is skipped when GitHub reports it broader than read:packages (as for a member without one)', async () => {
+            const { config, readPackagesTokenScope } = await deployWith('broader');
+
+            expect(readPackagesTokenScope.check).toHaveBeenCalledWith('gho_member_connect_token');
+            // Not the member's git token either ('gh-token', broader still):
+            // no token, so a private image stops with the plugin's
+            // "read:packages token required" error instead.
+            expect(config.options.githubReadPackagesToken).toBe('');
+        });
+
+        it("takes the platform's classic pull token in its place for a platform-org site, never a broader one", async () => {
+            const saved = { ...process.env };
+            process.env.EVER_WORKS_CUSTOMERS_GHCR_PULL_TOKEN = 'ghp-platform-read-packages-only';
+            process.env.EVER_WORKS_CUSTOMERS_GITHUB_PAT = 'github_pat_platform_broad';
+            try {
+                const { config } = await deployWith('broader', 'ever-works-cloud');
+
+                expect(config.options.githubReadPackagesToken).toBe(
+                    'ghp-platform-read-packages-only',
+                );
+            } finally {
+                process.env = saved;
+            }
+        });
+
+        it('never stands in the platform fine-grained PAT for it', async () => {
+            const saved = { ...process.env };
+            process.env.EVER_WORKS_CUSTOMERS_GITHUB_PAT = 'github_pat_platform_broad';
+            try {
+                const { config } = await deployWith('broader', 'ever-works-cloud');
+
+                expect(config.options.githubReadPackagesToken).toBe('');
+            } finally {
+                process.env = saved;
+            }
+        });
+
+        it.each(['within', 'not-reported', 'unknown'])(
+            'is used as before when the check answers %s',
+            async (status) => {
+                const { config } = await deployWith(status);
+
+                expect(config.options.githubReadPackagesToken).toBe('gho_member_connect_token');
+            },
+        );
     });
 
     it('managed tier → SITE_URL names the primary host the server-side deploy serves', async () => {

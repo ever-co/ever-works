@@ -10005,6 +10005,7 @@
                 "clusterIngressClassEmpty": "לא זוהה בקר קלאסטר. התקן ingress-nginx, Traefik או בקר אחר בקלאסטר שלך, ואז שמור מחדש כדי לרענן רשימה זו.",
                 "githubPackagesOAuthConnect": "הרשה עם GitHub (read:packages)",
                 "githubPackagesOAuthFailed": "ההרשמה ל-GitHub נכשלה. נסה שוב או הדבק PAT ידנית.",
+                "githubPackagesTokenTooBroad": "לאסימון הזה יש גם {scopes}, ולכן הפריסות כבר לא משתמשות בו. הרשה שוב עם GitHub כדי להחליף אותו באסימון לקריאה בלבד.",
                 "githubConnectHint": "Connect a GitHub account from the dashboard before configuring this plugin.",
                 "personalAccount": "(personal)",
                 "organizations": "Organizations",

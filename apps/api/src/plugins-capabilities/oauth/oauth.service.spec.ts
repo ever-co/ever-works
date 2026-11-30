@@ -691,6 +691,65 @@ describe('OAuthService', () => {
         );
     });
 
+    describe('getReadPackagesTokenScope', () => {
+        const withScopeCheck = (check: jest.Mock) =>
+            new OAuthService(
+                oauthFacade as unknown as OAuthFacadeService,
+                authAccountRepository as unknown as AuthAccountRepository,
+                pluginSettingsService as unknown as PluginSettingsService,
+                { check } as any,
+            );
+
+        it("checks the user's own stored token and never returns it", async () => {
+            pluginSettingsService.getSettings.mockResolvedValue({ readPackagesPat: ' gho_old ' });
+            const check = jest
+                .fn()
+                .mockResolvedValue({ status: 'broader', extraScopes: ['write:packages'] });
+
+            const result = await withScopeCheck(check).getReadPackagesTokenScope(
+                'user-1',
+                'github',
+            );
+
+            expect(pluginSettingsService.getSettings).toHaveBeenCalledWith('github', {
+                userId: 'user-1',
+                includeSecrets: true,
+            });
+            expect(check).toHaveBeenCalledWith('gho_old');
+            expect(result).toEqual({ status: 'broader', extraScopes: ['write:packages'] });
+            expect(JSON.stringify(result)).not.toContain('gho_old');
+        });
+
+        it('answers none without asking GitHub when no token is stored', async () => {
+            pluginSettingsService.getSettings.mockResolvedValue({ readPackagesPat: '   ' });
+            const check = jest.fn();
+
+            await expect(
+                withScopeCheck(check).getReadPackagesTokenScope('user-1', 'github'),
+            ).resolves.toEqual({ status: 'none', extraScopes: [] });
+            expect(check).not.toHaveBeenCalled();
+        });
+
+        it('answers none for any plugin but GitHub, without reading its settings', async () => {
+            const check = jest.fn();
+
+            await expect(
+                withScopeCheck(check).getReadPackagesTokenScope('user-1', 'gitlab'),
+            ).resolves.toEqual({ status: 'none', extraScopes: [] });
+            expect(pluginSettingsService.getSettings).not.toHaveBeenCalled();
+            expect(check).not.toHaveBeenCalled();
+        });
+
+        it('answers unknown when the scope check is not wired', async () => {
+            pluginSettingsService.getSettings.mockResolvedValue({ readPackagesPat: 'gho_x' });
+
+            await expect(service.getReadPackagesTokenScope('user-1', 'github')).resolves.toEqual({
+                status: 'unknown',
+                extraScopes: [],
+            });
+        });
+    });
+
     describe('scopesBeyondReadPackages', () => {
         it.each([
             [undefined, []],

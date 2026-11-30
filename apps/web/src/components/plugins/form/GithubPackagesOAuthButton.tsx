@@ -1,10 +1,13 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import { useTranslations } from 'next-intl';
 import { usePathname } from 'next/navigation';
 import { Github, ExternalLink, Loader2 } from 'lucide-react';
-import { connectReadPackagesOAuthProvider } from '@/app/actions/dashboard/oauth';
+import {
+    connectReadPackagesOAuthProvider,
+    getReadPackagesTokenScope,
+} from '@/app/actions/dashboard/oauth';
 import { isValidRedirectUrl } from '@/lib/utils';
 
 interface GithubPackagesOAuthButtonProps {
@@ -25,12 +28,32 @@ interface GithubPackagesOAuthButtonProps {
  * user's `readPackagesPat` plugin setting. The page reloads with
  * `oauth_connected=true&oauth_intent=read_packages` so existing toast
  * machinery surfaces the result.
+ *
+ * When the stored token is one GitHub reports broader than `read:packages`
+ * (a Connect from before it asked for `read:packages` only), it says so:
+ * deploys skip that token until the member connects again.
  */
 export function GithubPackagesOAuthButton({ pluginId }: GithubPackagesOAuthButtonProps) {
     const t = useTranslations('dashboard.plugins.settingsField');
     const pathname = usePathname();
     const [isPending, startTransition] = useTransition();
     const [error, setError] = useState<string | null>(null);
+    const [extraScopes, setExtraScopes] = useState<string[] | null>(null);
+
+    useEffect(() => {
+        let cancelled = false;
+        getReadPackagesTokenScope(pluginId)
+            .then((scope) => {
+                if (!cancelled) {
+                    setExtraScopes(scope.status === 'broader' ? scope.extraScopes : null);
+                }
+            })
+            // Nothing to show when the check itself cannot be reached.
+            .catch(() => undefined);
+        return () => {
+            cancelled = true;
+        };
+    }, [pluginId]);
 
     const handleConnect = () => {
         setError(null);
@@ -79,6 +102,11 @@ export function GithubPackagesOAuthButton({ pluginId }: GithubPackagesOAuthButto
                 {t('githubPackagesOAuthConnect')}
                 {!isPending && <ExternalLink className="w-3.5 h-3.5 opacity-60" />}
             </button>
+            {extraScopes && (
+                <p className="text-xs text-warning dark:text-warning">
+                    {t('githubPackagesTokenTooBroad', { scopes: extraScopes.join(', ') })}
+                </p>
+            )}
             {error && <p className="text-xs text-danger">{error}</p>}
         </div>
     );
