@@ -76,26 +76,30 @@ const KUBERNETES_DEPLOY_PROVIDER_ID = 'k8s';
 const EVER_WORKS_DEPLOY_PROVIDER_ID = 'ever-works';
 
 /**
- * The website repository secret holding the fine-grained GHCR pull PAT. It was
- * `GITHUB_READ_PACKAGES_TOKEN`, which GitHub refuses (no Actions secret name
- * may start with `GITHUB_`), so it never landed.
+ * The website repository secret holding the member's own `readPackagesPat`
+ * (the GitHub plugin's read-packages token: the "Connect" OAuth token, or a
+ * pasted fine-grained PAT). It was `GITHUB_READ_PACKAGES_TOKEN`, which GitHub
+ * refuses (no Actions secret name may start with `GITHUB_`), so it never
+ * landed. The `REGISTRY_` prefix keeps it out of the runtime env the classic
+ * template's `deploy_k8s.yaml` copies from the repository's secrets.
  */
-export const GHCR_READ_PACKAGES_TOKEN_SECRET = 'GHCR_READ_PACKAGES_TOKEN';
+export const GHCR_READ_TOKEN_SECRET = 'REGISTRY_GHCR_READ_TOKEN';
 /** The registry secrets a GHCR (`github` registry) deploy writes from the GHCR pull PATs. */
 const GHCR_REGISTRY_SECRET_NAMES: readonly string[] = [
     'REGISTRY_PASSWORD',
     'REGISTRY_USERNAME',
-    GHCR_READ_PACKAGES_TOKEN_SECRET,
+    GHCR_READ_TOKEN_SECRET,
 ];
 
 /**
  * What the deployment plugin's `getDeploymentSecrets` gave this deploy:
- * nothing to give (`none`: no such method), its secrets (`computed`, whether
- * or not every push landed), or nothing because it threw (`failed`).
+ * nothing to give (`none`: no such method), its secrets, all pushed
+ * (`pushed`), or `failed`: it threw, or a push of one of them failed, so what
+ * the repository holds now is not known.
  */
 type PluginSecretsOutcome =
     | { status: 'none' }
-    | { status: 'computed'; secrets: Record<string, string> }
+    | { status: 'pushed'; secrets: Record<string, string> }
     | { status: 'failed' };
 
 /**
@@ -1485,16 +1489,14 @@ export class DeployService {
         // The plugin returns a Record<string, string> of secret name → value;
         // the deploy service pushes each one as a GitHub Actions secret.
         // Older plugins without `getDeploymentSecrets` simply contribute
-        // nothing here. What the plugin computed is returned, so a later step
+        // nothing here. What the plugin pushed is returned, so a later step
         // (`syncKubernetesRegistrySecrets`) knows the registry it chose.
         if (!plugin?.getDeploymentSecrets || !settings) {
             return { status: 'none' };
         }
-        let computed: Record<string, string> | undefined;
         let pushed: Record<string, string> | undefined;
         try {
             const extras = await plugin.getDeploymentSecrets(settings);
-            computed = extras;
             const entries = Object.entries(extras);
             if (entries.length > 0) {
                 await Promise.all(entries.map(([key, value]) => this.setSecret(ctx, key, value)));
@@ -1517,7 +1519,7 @@ export class DeployService {
         } else if (pushed) {
             await this.deleteClearedPluginSecrets(ctx, plugin, pushed);
         }
-        return computed ? { status: 'computed', secrets: computed } : { status: 'failed' };
+        return pushed ? { status: 'pushed', secrets: pushed } : { status: 'failed' };
     }
 
     /**
@@ -1578,8 +1580,9 @@ export class DeployService {
      * the registry this deploy uses: each one is written by its owner or
      * deleted. They serve two steps of `deploy_k8s.yaml`: the registry login
      * of the image build (Docker Hub / generic) and the `<work-slug>-pull`
-     * imagePullSecret kubelet uses to fetch the image (password chain
-     * `REGISTRY_PASSWORD` → `GHCR_READ_PACKAGES_TOKEN` → `GITHUB_TOKEN`).
+     * imagePullSecret kubelet uses to fetch the image (password
+     * `REGISTRY_PASSWORD`, else the workflow's own `GITHUB_TOKEN`; a template
+     * may read {@link GHCR_READ_TOKEN_SECRET} in between).
      *
      * Who writes what, by the k8s plugin's registry kind (`K8S_REGISTRY_KIND`,
      * `github` when the plugin names none):
@@ -1589,7 +1592,7 @@ export class DeployService {
      * | `REGISTRY_PASSWORD` | GHCR pull PAT (classic) | plugin | plugin |
      * | `REGISTRY_USERNAME` | that PAT's owner | plugin | plugin |
      * | `REGISTRY_SERVER` | deleted | deleted | plugin |
-     * | `GHCR_READ_PACKAGES_TOKEN` | GHCR pull PAT (fine-grained) | deleted | deleted |
+     * | `REGISTRY_GHCR_READ_TOKEN` | member's read-packages token, when no classic PAT | deleted | deleted |
      *
      * A kind not in the table leaves them all as they are.
      *
@@ -1598,8 +1601,8 @@ export class DeployService {
      * The GHCR values, per PAT:
      *
      *   1. The user's GitHub plugin settings (`readPackagesPatClassic`
-     *      for the classic PAT, `readPackagesPat` for the fine-grained
-     *      one). Required for Works that push to a customer-owned
+     *      for the classic PAT, `readPackagesPat` for the read-packages
+     *      token). Required for Works that push to a customer-owned
      *      GitHub org — cells B/D of the EW-615 deploy matrix. A classic PAT
      *      honours org membership directly and bypasses the fragile
      *      package↔repo auto-link a fine-grained PAT needs (see
@@ -1610,7 +1613,11 @@ export class DeployService {
      *      `EVER_WORKS_GITHUB_PAT` for `ever-works` org,
      *      `EVER_WORKS_CUSTOMERS_GITHUB_PAT_CLASSIC` /
      *      `EVER_WORKS_CUSTOMERS_GITHUB_PAT` for `ever-works-cloud`.
-     *      Covers cells A/C — the customer doesn't supply any PAT.
+     *      Covers cells A/C — the customer doesn't supply any PAT. Only the
+     *      classic one: the platform's fine-grained PATs are broad (org-wide
+     *      write) and a fine-grained PAT gets a 403 from GHCR anyway (see
+     *      `resolveGhcrReadToken`), so they are never pushed to a website
+     *      repository.
      *   3. Neither: the secret is deleted, and the workflow pulls with its
      *      own `GITHUB_TOKEN`, which works when the package lives in the
      *      website repository itself (the generated site's own image).
@@ -1618,16 +1625,23 @@ export class DeployService {
      * `REGISTRY_USERNAME` (GHCR) is the PAT owner: without it the workflow
      * uses `github.actor`, which may be the platform's deploy bot.
      *
-     * The fine-grained PAT's secret was `GITHUB_READ_PACKAGES_TOKEN`, a name
-     * GitHub refuses (no secret may start with `GITHUB_`), so it never landed;
-     * it is {@link GHCR_READ_PACKAGES_TOKEN_SECRET} now. The website templates'
-     * `deploy_k8s.yaml` must read the new name after `REGISTRY_PASSWORD`; until
-     * a template does, its sites do not use the fine-grained PAT (as before).
+     * The read-packages token's secret was `GITHUB_READ_PACKAGES_TOKEN`, a
+     * name GitHub refuses (no secret may start with `GITHUB_`), so it never
+     * landed; it is {@link GHCR_READ_TOKEN_SECRET} now, written only when no
+     * classic PAT is (the workflow tries `REGISTRY_PASSWORD` first, so it
+     * would never be read). A website template's `deploy_k8s.yaml` must read
+     * the new name; until it does, its sites do not use that token (as
+     * before).
      *
      * Nothing is deleted when a lookup behind it failed: when the plugin's
-     * secrets could not be computed (the registry is unknown) every registry
-     * secret is left as it is, and when the GitHub plugin settings could not
-     * be read the GHCR-owned ones are. A 404 on delete means already gone.
+     * secrets could not be computed or pushed (the registry, or what the
+     * repository says it is, is unknown) every registry secret is left as it
+     * is, and when the GitHub plugin settings could not be read the
+     * GHCR-owned ones are. A 404 on delete means already gone.
+     *
+     * These names are platform-managed: a value set by hand in the repository
+     * is replaced or deleted too. The supported place for a GHCR pull PAT is
+     * the GitHub plugin settings.
      *
      * For non-k8s providers this is a no-op. Errors are logged but never
      * thrown — a failed push degrades to "image pull may 403" rather than
@@ -1645,22 +1659,22 @@ export class DeployService {
         }
         if (pluginSecrets.status === 'failed') {
             this.logger.warn(
-                `The k8s secrets for ${ctx.owner}/${ctx.repo} could not be computed, so its registry is unknown; ` +
-                    `its registry secrets are kept as they are this deploy`,
+                `The k8s secrets for ${ctx.owner}/${ctx.repo} could not be computed or pushed, so its registry ` +
+                    `is unknown; its registry secrets are kept as they are this deploy`,
             );
             return;
         }
         const registryKind =
-            (pluginSecrets.status === 'computed'
+            (pluginSecrets.status === 'pushed'
                 ? pluginSecrets.secrets.K8S_REGISTRY_KIND
                 : undefined) || 'github';
         if (registryKind !== 'github') {
             // The plugin owns the login; only the names its registry does not use go.
             const unused =
                 registryKind === 'generic'
-                    ? [GHCR_READ_PACKAGES_TOKEN_SECRET]
+                    ? [GHCR_READ_TOKEN_SECRET]
                     : registryKind === 'dockerhub'
-                      ? ['REGISTRY_SERVER', GHCR_READ_PACKAGES_TOKEN_SECRET]
+                      ? ['REGISTRY_SERVER', GHCR_READ_TOKEN_SECRET]
                       : [];
             await this.deleteRegistrySecrets(ctx, unused);
             return;
@@ -1691,7 +1705,6 @@ export class DeployService {
             const platformDefaults = this.getPlatformGhcrCredentials(ctx.owner);
 
             const classicPat = userClassic || platformDefaults.classic;
-            const fineGrainedPat = userFineGrained || platformDefaults.fineGrained;
             const registryUsername =
                 userClassic || userFineGrained
                     ? userRegistryUsername || platformDefaults.username || 'x-access-token'
@@ -1701,7 +1714,9 @@ export class DeployService {
                 owned.REGISTRY_PASSWORD = classicPat;
                 if (registryUsername) owned.REGISTRY_USERNAME = registryUsername;
             }
-            if (fineGrainedPat) owned[GHCR_READ_PACKAGES_TOKEN_SECRET] = fineGrainedPat;
+            // The member's own token only, and only when the workflow would
+            // reach it (no classic PAT in REGISTRY_PASSWORD).
+            if (userFineGrained && !classicPat) owned[GHCR_READ_TOKEN_SECRET] = userFineGrained;
         } catch (error: unknown) {
             ghcrKnown = false;
             this.logger.warn(

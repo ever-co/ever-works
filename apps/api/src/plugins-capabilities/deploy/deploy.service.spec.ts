@@ -682,13 +682,26 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             'REGISTRY_SERVER',
             'REGISTRY_USERNAME',
             'REGISTRY_PASSWORD',
-            'GHCR_READ_PACKAGES_TOKEN',
+            'REGISTRY_GHCR_READ_TOKEN',
         ]);
         const deletedKeys = (gh: ReturnType<typeof buildService>['githubPlugin']) =>
             gh.deleteActionSecret.mock.calls
                 .map((c: any[]) => c[0].key)
                 .filter((key: string) => !REGISTRY_SECRETS.has(key))
                 .sort();
+        const registryDeletedKeys = (gh: ReturnType<typeof buildService>['githubPlugin']) =>
+            gh.deleteActionSecret.mock.calls
+                .map((c: any[]) => c[0].key)
+                .filter((key: string) => REGISTRY_SECRETS.has(key))
+                .sort();
+        // A GHCR site with no PAT anywhere: the registry step's own deletes,
+        // which a host lookup has no say in.
+        const GHCR_WITHOUT_PAT_DELETES = [
+            'REGISTRY_GHCR_READ_TOKEN',
+            'REGISTRY_PASSWORD',
+            'REGISTRY_SERVER',
+            'REGISTRY_USERNAME',
+        ];
 
         it('deletes K8S_KUBE_CONTEXT from the website repo when the context was cleared', async () => {
             const { service, githubPlugin } = buildService({
@@ -834,6 +847,7 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             });
 
             expect(deletedKeys(githubPlugin)).toEqual([]);
+            expect(registryDeletedKeys(githubPlugin)).toEqual(GHCR_WITHOUT_PAT_DELETES);
             expect(
                 warnSpy.mock.calls.some((c) =>
                     String(c[0]).includes("k8s's optional secrets on acme/acme-site are kept"),
@@ -892,6 +906,7 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
 
                 expect(subdomainAllocator.allocate).toHaveBeenCalled();
                 expect(deletedKeys(githubPlugin)).toEqual([]);
+                expect(registryDeletedKeys(githubPlugin)).toEqual(GHCR_WITHOUT_PAT_DELETES);
             } finally {
                 errorSpy.mockRestore();
                 delete process.env.K8S_MANAGED_SUBDOMAIN;
@@ -1057,7 +1072,7 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
     });
 
     describe('Kubernetes GHCR pull token (bug D)', () => {
-        it('pushes GHCR_READ_PACKAGES_TOKEN when deployProvider=k8s and the user has saved a PAT', async () => {
+        it('pushes REGISTRY_GHCR_READ_TOKEN when deployProvider=k8s and the user has saved a PAT', async () => {
             const { service, githubPlugin, deployFacade } = buildService({
                 plugin: {
                     id: 'k8s',
@@ -1078,11 +1093,11 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             });
 
             const { secrets } = captureCalls(githubPlugin);
-            const pat = secrets.find((s: any) => s.key === 'GHCR_READ_PACKAGES_TOKEN');
+            const pat = secrets.find((s: any) => s.key === 'REGISTRY_GHCR_READ_TOKEN');
             expect(pat?.value).toBe('ghp_fine_grained_pat_value');
         });
 
-        it('does NOT push GHCR_READ_PACKAGES_TOKEN when no PAT is saved', async () => {
+        it('does NOT push REGISTRY_GHCR_READ_TOKEN when no PAT is saved', async () => {
             const { service, githubPlugin, deployFacade } = buildService({
                 plugin: {
                     id: 'k8s',
@@ -1096,7 +1111,7 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
 
             expect(deployFacade.getOtherPluginSettings).toHaveBeenCalledTimes(1);
             const { secrets } = captureCalls(githubPlugin);
-            expect(secrets.find((s: any) => s.key === 'GHCR_READ_PACKAGES_TOKEN')).toBeUndefined();
+            expect(secrets.find((s: any) => s.key === 'REGISTRY_GHCR_READ_TOKEN')).toBeUndefined();
         });
 
         it('skips the cross-plugin read entirely for non-k8s providers', async () => {
@@ -1116,7 +1131,7 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             // a no-op for non-k8s flows so we don't even ask.
             expect(deployFacade.getOtherPluginSettings).not.toHaveBeenCalled();
             const { secrets } = captureCalls(githubPlugin);
-            expect(secrets.find((s: any) => s.key === 'GHCR_READ_PACKAGES_TOKEN')).toBeUndefined();
+            expect(secrets.find((s: any) => s.key === 'REGISTRY_GHCR_READ_TOKEN')).toBeUndefined();
         });
 
         it('does not block the deploy when the GitHub plugin settings lookup throws', async () => {
@@ -1152,7 +1167,7 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             await service.deploy('work-1', 'user-1', {});
 
             const { secrets } = captureCalls(githubPlugin);
-            expect(secrets.find((s: any) => s.key === 'GHCR_READ_PACKAGES_TOKEN')).toBeUndefined();
+            expect(secrets.find((s: any) => s.key === 'REGISTRY_GHCR_READ_TOKEN')).toBeUndefined();
         });
 
         it('uses readPackagesPatOwner as REGISTRY_USERNAME when a user classic PAT is saved', async () => {
@@ -1195,7 +1210,7 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
         });
     });
 
-    describe('registry secrets follow the current registry (REGISTRY_* + GHCR_READ_PACKAGES_TOKEN)', () => {
+    describe('registry secrets follow the current registry (REGISTRY_* + REGISTRY_GHCR_READ_TOKEN)', () => {
         const k8sWithRegistry = (secrets: Record<string, string>) => ({
             id: 'k8s',
             getWorkflowFilenames: () => ['deploy_k8s.yaml'],
@@ -1237,10 +1252,10 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
 
             expect(pushedValues(githubPlugin, 'REGISTRY_PASSWORD')).toEqual(['dockerhub-password']);
             expect(pushedValues(githubPlugin, 'REGISTRY_USERNAME')).toEqual(['acme']);
-            expect(pushedValues(githubPlugin, 'GHCR_READ_PACKAGES_TOKEN')).toEqual([]);
+            expect(pushedValues(githubPlugin, 'REGISTRY_GHCR_READ_TOKEN')).toEqual([]);
             // A Docker Hub registry has no server and no use for the GHCR token.
             expect(deletedKeys(githubPlugin)).toEqual([
-                'GHCR_READ_PACKAGES_TOKEN',
+                'REGISTRY_GHCR_READ_TOKEN',
                 'REGISTRY_SERVER',
             ]);
             // Nothing GHCR to resolve, so the GitHub settings are not read.
@@ -1258,7 +1273,7 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
 
             expect(pushedValues(githubPlugin, 'REGISTRY_SERVER')).toEqual(['registry.example.com']);
             expect(pushedValues(githubPlugin, 'REGISTRY_PASSWORD')).toEqual(['generic-password']);
-            expect(deletedKeys(githubPlugin)).toEqual(['GHCR_READ_PACKAGES_TOKEN']);
+            expect(deletedKeys(githubPlugin)).toEqual(['REGISTRY_GHCR_READ_TOKEN']);
         });
 
         it('after a switch to GHCR: the GHCR PAT replaces the old login and the old server goes', async () => {
@@ -1278,7 +1293,7 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             ]);
             expect(pushedValues(githubPlugin, 'REGISTRY_USERNAME')).toEqual(['octocat']);
             expect(deletedKeys(githubPlugin)).toEqual([
-                'GHCR_READ_PACKAGES_TOKEN',
+                'REGISTRY_GHCR_READ_TOKEN',
                 'REGISTRY_SERVER',
             ]);
         });
@@ -1295,14 +1310,14 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
 
             expect(pushedValues(githubPlugin, 'REGISTRY_PASSWORD')).toEqual([]);
             expect(deletedKeys(githubPlugin)).toEqual([
-                'GHCR_READ_PACKAGES_TOKEN',
+                'REGISTRY_GHCR_READ_TOKEN',
                 'REGISTRY_PASSWORD',
                 'REGISTRY_SERVER',
                 'REGISTRY_USERNAME',
             ]);
         });
 
-        it('GHCR with only a fine-grained PAT writes GHCR_READ_PACKAGES_TOKEN and drops a stale login', async () => {
+        it('GHCR with only a fine-grained PAT writes REGISTRY_GHCR_READ_TOKEN and drops a stale login', async () => {
             const { service, githubPlugin } = buildService({
                 plugin: k8sWithRegistry({ K8S_REGISTRY_KIND: 'github' }),
                 settings: { kubeconfig: 'apiVersion: v1' },
@@ -1311,7 +1326,7 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
 
             await service.deploy('work-1', 'user-1', {});
 
-            expect(pushedValues(githubPlugin, 'GHCR_READ_PACKAGES_TOKEN')).toEqual([
+            expect(pushedValues(githubPlugin, 'REGISTRY_GHCR_READ_TOKEN')).toEqual([
                 'github_pat_fine',
             ]);
             expect(deletedKeys(githubPlugin)).toEqual([
@@ -1325,17 +1340,130 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             const { service, githubPlugin } = buildService({
                 plugin: k8sWithRegistry({ K8S_REGISTRY_KIND: 'github' }),
                 settings: { kubeconfig: 'apiVersion: v1' },
-                githubPluginSettings: {
-                    readPackagesPatClassic: 'ghp_classic_user_pat',
-                    readPackagesPat: 'github_pat_fine',
-                },
+                githubPluginSettings: { readPackagesPat: 'gho_oauth_read_packages' },
             });
 
             await service.deploy('work-1', 'user-1', {});
 
             const names = githubPlugin.setActionSecret.mock.calls.map((c: any[]) => c[0].key);
             expect(names.filter((name: string) => name.startsWith('GITHUB_'))).toEqual([]);
-            expect(names).toContain('GHCR_READ_PACKAGES_TOKEN');
+            expect(names).toContain('REGISTRY_GHCR_READ_TOKEN');
+        });
+
+        it("does not push the member's read-packages token next to a classic PAT (the workflow would never read it)", async () => {
+            const { service, githubPlugin } = buildService({
+                plugin: k8sWithRegistry({ K8S_REGISTRY_KIND: 'github' }),
+                settings: { kubeconfig: 'apiVersion: v1' },
+                githubPluginSettings: {
+                    readPackagesPatClassic: 'ghp_classic_user_pat',
+                    readPackagesPat: 'gho_oauth_read_packages',
+                },
+            });
+
+            await service.deploy('work-1', 'user-1', {});
+
+            expect(pushedValues(githubPlugin, 'REGISTRY_PASSWORD')).toEqual([
+                'ghp_classic_user_pat',
+            ]);
+            expect(pushedValues(githubPlugin, 'REGISTRY_GHCR_READ_TOKEN')).toEqual([]);
+            expect(deletedKeys(githubPlugin)).toEqual([
+                'REGISTRY_GHCR_READ_TOKEN',
+                'REGISTRY_SERVER',
+            ]);
+        });
+
+        it("a platform-org site gets the platform's GHCR pull token, never its broad fine-grained PAT", async () => {
+            const saved = { ...process.env };
+            process.env.EVER_WORKS_GHCR_PULL_TOKEN = 'ghp_platform_pull_only';
+            process.env.EVER_WORKS_GITHUB_PAT_CLASSIC = 'ghp_platform_broad_classic';
+            process.env.EVER_WORKS_GITHUB_PAT = 'github_pat_platform_broad';
+            process.env.EVER_WORKS_GITHUB_PAT_OWNER = 'ever-works-bot';
+            try {
+                const { service, githubPlugin } = buildService({
+                    deployProvider: 'ever-works',
+                    websiteOwner: 'ever-works',
+                    plugin: k8sWithRegistry({ K8S_REGISTRY_KIND: 'github' }),
+                    settings: {},
+                    githubPluginSettings: {},
+                });
+
+                await service.deploy('work-1', 'user-1', {});
+
+                expect(pushedValues(githubPlugin, 'REGISTRY_PASSWORD')).toEqual([
+                    'ghp_platform_pull_only',
+                ]);
+                expect(pushedValues(githubPlugin, 'REGISTRY_USERNAME')).toEqual(['ever-works-bot']);
+                const values = githubPlugin.setActionSecret.mock.calls.map(
+                    (c: any[]) => c[0].value,
+                );
+                expect(values).not.toContain('github_pat_platform_broad');
+                expect(deletedKeys(githubPlugin)).toEqual([
+                    'REGISTRY_GHCR_READ_TOKEN',
+                    'REGISTRY_SERVER',
+                ]);
+            } finally {
+                process.env = saved;
+            }
+        });
+
+        it('leaves every registry secret alone for a registry kind it does not know', async () => {
+            const { service, githubPlugin, deployFacade } = buildService({
+                plugin: k8sWithRegistry({ K8S_REGISTRY_KIND: 'ecr' }),
+                settings: { kubeconfig: 'apiVersion: v1' },
+                githubPluginSettings: { readPackagesPatClassic: 'ghp_classic_user_pat' },
+            });
+
+            await service.deploy('work-1', 'user-1', {});
+
+            expect(githubPlugin.deleteActionSecret).not.toHaveBeenCalled();
+            expect(pushedValues(githubPlugin, 'REGISTRY_PASSWORD')).toEqual([]);
+            expect(deployFacade.getOtherPluginSettings).not.toHaveBeenCalled();
+        });
+
+        it("keeps every registry secret when one of the plugin's pushes failed (the repository's registry is not known)", async () => {
+            const errorSpy = jest
+                .spyOn(Logger.prototype, 'error')
+                .mockImplementation(() => undefined);
+            const { service, githubPlugin } = buildService({
+                plugin: k8sWithRegistry({ K8S_REGISTRY_KIND: 'github' }),
+                settings: { kubeconfig: 'apiVersion: v1' },
+                githubPluginSettings: {},
+            });
+            githubPlugin.setActionSecret.mockImplementation(async ({ key }: { key: string }) => {
+                if (key === 'K8S_REGISTRY_KIND') throw new Error('GitHub 500');
+            });
+
+            await service.deploy('work-1', 'user-1', {});
+
+            expect(githubPlugin.deleteActionSecret).not.toHaveBeenCalled();
+            errorSpy.mockRestore();
+        });
+
+        it('never deletes a GHCR secret whose push failed this deploy', async () => {
+            const warnSpy = jest
+                .spyOn(Logger.prototype, 'warn')
+                .mockImplementation(() => undefined);
+            const { service, githubPlugin } = buildService({
+                plugin: k8sWithRegistry({ K8S_REGISTRY_KIND: 'github' }),
+                settings: { kubeconfig: 'apiVersion: v1' },
+                githubPluginSettings: {
+                    readPackagesPatClassic: 'ghp_classic_user_pat',
+                    readPackagesPatOwner: 'octocat',
+                },
+            });
+            githubPlugin.setActionSecret.mockImplementation(async ({ key }: { key: string }) => {
+                if (key === 'REGISTRY_PASSWORD') throw new Error('GitHub 502');
+            });
+
+            await expect(service.deploy('work-1', 'user-1', {})).resolves.toMatchObject({
+                dispatched: true,
+            });
+
+            expect(deletedKeys(githubPlugin)).toEqual([
+                'REGISTRY_GHCR_READ_TOKEN',
+                'REGISTRY_SERVER',
+            ]);
+            warnSpy.mockRestore();
         });
 
         it('keeps the GHCR-owned secrets as they are when the GitHub settings lookup failed', async () => {
