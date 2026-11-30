@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { API_BASE, authedHeaders, registerUserViaAPI } from './helpers/api';
 
 /**
- * Plugin OAuth — GitHub `read:packages` / `write:packages` subflow.
+ * Plugin OAuth — GitHub `read:packages` subflow.
  *
  *   - `GET /api/oauth/:p/read-packages/connect/url`        — issue auth URL
  *   - `GET /api/oauth/:p/callback/plugins/read-packages`   — handle callback
@@ -42,8 +42,10 @@ test.describe('Read-packages OAuth — initiation URL', () => {
         expect(typeof body?.url).toBe('string');
         expect(typeof body?.state).toBe('string');
         expect(body.state.length).toBeGreaterThan(16);
-        // The provider URL should encode the read:packages scope.
+        // The provider URL should encode the read:packages scope, and only it:
+        // the token only pulls images and lands in the site's pull Secret.
         expect(body.url).toMatch(/read[:%3A]packages/i);
+        expect(body.url).not.toMatch(/write[:%3A]packages/i);
     });
 });
 

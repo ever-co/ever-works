@@ -10003,7 +10003,7 @@
                 "clusterIngressClassUnknown": "unbekannter Controller",
                 "clusterIngressClassPreVerify": "Speichern & überprüfen, um die Ingress-Liste dieses Clusters zu erkennen. Leer lassen für den Cluster-Standard.",
                 "clusterIngressClassEmpty": "Keing Ingress-Controller erkannt. Installieren Sie ingress-nginx, Traefik oder einen anderen Controller in Ihrem Cluster, speichern Sie dann erneut, um diese Liste zu aktualisieren.",
-                "githubPackagesOAuthConnect": "Mit GitHub autorisieren (read:packages + write:packages)",
+                "githubPackagesOAuthConnect": "Mit GitHub autorisieren (read:packages)",
                 "githubPackagesOAuthFailed": "GitHub-Autorisierung konnte nicht gestartet werden. Versuchen Sie es erneut oder fügen Sie manuell einen PAT hinzu.",
                 "githubConnectHint": "Connect a GitHub account from the dashboard before configuring this plugin.",
                 "personalAccount": "(personal)",

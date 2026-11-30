@@ -180,8 +180,8 @@ export class OAuthService {
     }
 
     /**
-     * Variant of {@link getOAuthUrl} that requests the GitHub `read:packages`
-     * and `write:packages` scopes regardless of the plugin's configured
+     * Variant of {@link getOAuthUrl} that requests {@link READ_PACKAGES_OAUTH_SCOPES}
+     * (GitHub `read:packages`) regardless of the plugin's configured
      * scopes. Used by the "Authorize with GitHub" button on the GitHub
      * plugin's `readPackagesPat` field — the resulting token is stored in
      * plugin settings instead of replacing the user's main OAuth connection.
@@ -209,7 +209,7 @@ export class OAuthService {
         const config = await this.getOAuthConfig(providerId, redirectUri);
         const url = await this.oauthFacade.getAuthorizationUrl(providerId, finalState, {
             ...config,
-            scopes: ['read:packages', 'write:packages'],
+            scopes: [...READ_PACKAGES_OAUTH_SCOPES],
             forceConsent,
         });
 
@@ -288,6 +288,24 @@ export class OAuthService {
         };
     }
 }
+
+/**
+ * The scopes the GitHub plugin's read-packages "Connect" flow asks for: pull
+ * only. Its token (`readPackagesPat`) is only ever used to PULL a site image:
+ * the `REGISTRY_GHCR_READ_TOKEN` repository secret the deploy workflow puts in
+ * the site's image-pull Secret, and the server-side k8s deploy's pull Secret.
+ * Both end up readable by anyone who can read Secrets in the site's namespace,
+ * so the token must not be able to publish or overwrite the member's packages.
+ * Nothing pushes with it: every GHCR push (website templates, App Works builds)
+ * logs in with the workflow's own `GITHUB_TOKEN`.
+ *
+ * It asked for `write:packages` too before (changed 2026-11-30). GitHub keeps
+ * a token's scopes for its lifetime, so a member who connected before keeps a
+ * write-capable token until they click "Connect" again, which stores a new
+ * `read:packages`-only token in its place; the old one still pulls, so nothing
+ * breaks in the meantime.
+ */
+export const READ_PACKAGES_OAUTH_SCOPES = ['read:packages'] as const;
 
 /**
  * The GitHub scopes App Works cannot build without (2026-10-17, lane aw-builds-2).

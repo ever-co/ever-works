@@ -18,7 +18,7 @@ interface GithubPackagesOAuthButtonProps {
  * `readPackagesPat` secret input on the GitHub plugin settings form.
  *
  * Click → call `connectReadPackagesOAuthProvider` server action → server
- * builds the GitHub OAuth URL (with `scope=read:packages write:packages`
+ * builds the GitHub OAuth URL (with `scope=read:packages`
  * forced) → we redirect the whole window to GitHub. After auth GitHub
  * redirects back to `/api/oauth/github/read-packages/callback/plugins`,
  * which exchanges the code and writes the resulting token into the

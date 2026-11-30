@@ -10003,7 +10003,7 @@
                 "clusterIngressClassUnknown": "неизвестен контролер",
                 "clusterIngressClassPreVerify": "Запазете и проверете, за да откриете списъка с IngressClass на този клъстер. Оставете празно за стойността по подразбиране на клъстера.",
                 "clusterIngressClassEmpty": "Не е открит контролер за вход. Инсталирайте ingress-nginx, Traefik или друг контролер във вашия клъстер, след което запазете отново за опресняване на този списък.",
-                "githubPackagesOAuthConnect": "Упълномощаване с GitHub (четене:пакети + запис:пакети)",
+                "githubPackagesOAuthConnect": "Упълномощаване с GitHub (read:packages)",
                 "githubPackagesOAuthFailed": "Неуспешно стартиране на упълномощаването с GitHub. Опитайте отново или поставете PAT ръчно.",
                 "githubConnectHint": "Connect a GitHub account from the dashboard before configuring this plugin.",
                 "personalAccount": "(personal)",

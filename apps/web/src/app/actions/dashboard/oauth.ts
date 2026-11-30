@@ -99,10 +99,10 @@ export async function connectGitProvider(
 /**
  * Start the GitHub read-packages OAuth flow. Mirrors `connectOAuthProvider`
  * but hits the dedicated `/oauth/:providerId/read-packages/connect/url`
- * endpoint, which forces `scope=read:packages write:packages` and routes
+ * endpoint, which forces `scope=read:packages` (pull only) and routes
  * the callback into plugin settings (`readPackagesPat`) instead of the
  * user's main OAuth connection. Used by the GitHub plugin's
- * "Connect via GitHub (read:packages + write:packages)" button.
+ * "Authorize with GitHub (read:packages)" button.
  */
 export async function connectReadPackagesOAuthProvider(
     providerId: string,

@@ -10003,7 +10003,7 @@
                 "clusterIngressClassUnknown": "בקרלר לא ידוע",
                 "clusterIngressClassPreVerify": "שמור ואמת כדי לזהות את רשימת IngressClass של הקלאסטר הזה. השאר ריק לבררת המחדל של הקלאסטר.",
                 "clusterIngressClassEmpty": "לא זוהה בקר קלאסטר. התקן ingress-nginx, Traefik או בקר אחר בקלאסטר שלך, ואז שמור מחדש כדי לרענן רשימה זו.",
-                "githubPackagesOAuthConnect": "הרשה עם GitHub (read:packages + write:packages)",
+                "githubPackagesOAuthConnect": "הרשה עם GitHub (read:packages)",
                 "githubPackagesOAuthFailed": "ההרשמה ל-GitHub נכשלה. נסה שוב או הדבק PAT ידנית.",
                 "githubConnectHint": "Connect a GitHub account from the dashboard before configuring this plugin.",
                 "personalAccount": "(personal)",
