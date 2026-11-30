@@ -109,7 +109,7 @@ export class WorkDeployment {
     /**
      * Where a website deploy went: the deployment plugin's id plus, for a
      * provider with more than one place, which one (`k8s:ever-works`,
-     * `k8s:k8s-works-shared`, `k8s:custom-kubeconfig`, `cloudflare:own`,
+     * `k8s:k8s-works-shared`, `k8s:custom-kubeconfig:<fingerprint>`, `cloudflare:own`,
      * `vercel`, ...; the shape is documented at `deployTargetOf`,
      * `apps/api/src/plugins-capabilities/deploy/deploy-target.ts`). Written by
      * the website deploy when it creates the row, so `provider` alone (the

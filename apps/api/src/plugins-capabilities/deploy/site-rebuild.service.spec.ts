@@ -342,6 +342,63 @@ describe('SiteRebuildService', () => {
     describe('the deploy target (the provider alone is `k8s` for every cluster)', () => {
         const liveOn = (provider: string, deployTarget: string | null | undefined) =>
             new Map([['work-1', { id: 'ready-1', state: 'READY', provider, deployTarget }]]);
+        /** Two of the member's own clusters, as `deployTargetOf` fingerprints them. */
+        const CLUSTER_A = 'k8s:custom-kubeconfig:0123456789ab';
+        const CLUSTER_B = 'k8s:custom-kubeconfig:ba9876543210';
+
+        describe("the member's own clusters (a kubeconfig fingerprint in the target)", () => {
+            const rebuildFrom = async (live: string, next: string) => {
+                const built = build();
+                built.deploymentRepository.findLatestReadyForWorks.mockResolvedValue(
+                    liveOn('k8s', live),
+                );
+                built.deployService.describeDeploy.mockResolvedValue({
+                    pluginId: 'k8s',
+                    prebuiltImage: false,
+                    target: next,
+                });
+                const outcome = await built.service.requestRebuild(
+                    'work-1',
+                    'data-change',
+                    DATA_SHA,
+                );
+                return { ...built, outcome };
+            };
+
+            it('treats a switch from one of their clusters to another as a target change', async () => {
+                const { outcome, deployService } = await rebuildFrom(CLUSTER_A, CLUSTER_B);
+
+                expect(outcome).toEqual({ status: 'skipped', reason: 'target-changed' });
+                expect(deployService.deploy).not.toHaveBeenCalled();
+            });
+
+            it.each([
+                ['a live row from before fingerprints', 'k8s:custom-kubeconfig', CLUSTER_A],
+                ['a next kubeconfig that gives no fingerprint', CLUSTER_A, 'k8s:custom-kubeconfig'],
+                ['both sides without one', 'k8s:custom-kubeconfig', 'k8s:custom-kubeconfig'],
+            ])('waits for the next deploy with %s (unknown cluster)', async (_name, live, next) => {
+                const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+
+                const { outcome, deployService, store } = await rebuildFrom(live, next);
+
+                expect(outcome).toEqual({ status: 'skipped', reason: 'target-unknown' });
+                expect(deployService.deploy).not.toHaveBeenCalled();
+                expect(log).toHaveBeenCalledWith(
+                    expect.stringContaining('without a cluster fingerprint'),
+                );
+                // Not settled: once a deploy records a fingerprint, this commit is still built.
+                expect(store.get('site-rebuild:data-sha:work-1')).toBeUndefined();
+            });
+
+            it('still calls a move from a pre-fingerprint row to a managed cluster a target change', async () => {
+                const { outcome } = await rebuildFrom(
+                    'k8s:custom-kubeconfig',
+                    'k8s:k8s-works-shared',
+                );
+
+                expect(outcome).toEqual({ status: 'skipped', reason: 'target-changed' });
+            });
+        });
 
         it("does not deploy to the member's own cluster when the site was live on the managed tier", async () => {
             const { service, deployService, deploymentRepository, cache } = build();
@@ -393,12 +450,12 @@ describe('SiteRebuildService', () => {
         it("rebuilds a site whose next deploy goes where it is live (the member's own cluster)", async () => {
             const { service, deployService, deploymentRepository } = build();
             deploymentRepository.findLatestReadyForWorks.mockResolvedValue(
-                liveOn('k8s', 'k8s:custom-kubeconfig'),
+                liveOn('k8s', CLUSTER_A),
             );
             deployService.describeDeploy.mockResolvedValue({
                 pluginId: 'k8s',
                 prebuiltImage: false,
-                target: 'k8s:custom-kubeconfig',
+                target: CLUSTER_A,
             });
 
             await expect(service.requestRebuild('work-1', 'data-change')).resolves.toMatchObject({
@@ -408,8 +465,8 @@ describe('SiteRebuildService', () => {
         });
 
         it.each([
-            ['k8s', 'k8s:custom-kubeconfig', null],
-            ['k8s', 'k8s:custom-kubeconfig', undefined],
+            ['k8s', CLUSTER_A, null],
+            ['k8s', CLUSTER_A, undefined],
             ['cloudflare', 'cloudflare:own', null],
         ])(
             'waits for the next deploy when the live %s row predates targets (next %s, row %s)',

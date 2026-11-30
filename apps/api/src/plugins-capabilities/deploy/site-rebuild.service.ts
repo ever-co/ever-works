@@ -18,6 +18,7 @@ import {
 } from '@ever-works/agent/generators';
 import { DataRepositoryChangedEvent } from '../../data-sync/data-repository-changed.event';
 import { DeployService } from './deploy.service';
+import { CUSTOM_KUBECONFIG_TARGET, isCustomClusterTarget } from './deploy-target';
 import { DeploymentVerifierService } from './tasks/deployment-verifier.service';
 
 /** What started a rebuild request. */
@@ -85,10 +86,12 @@ const LOCK_TTL_MS = 5 * 60 * 1000;
  *   made with the provider its next deploy would use, to the same target
  *   (`deployTarget`: which cluster or account), so a member who never
  *   deployed (or just switched provider, or moved the site from the managed
- *   tier to their own cluster) is never deployed for. A live deployment
- *   written before targets were recorded has none: on a provider with more
- *   than one place (k8s clusters, Cloudflare accounts) such a site waits for
- *   its member's next deploy, which records one;
+ *   tier to their own cluster, or from one of their clusters to another) is
+ *   never deployed for. A live deployment written before targets were
+ *   recorded has none: on a provider with more than one place (k8s
+ *   clusters, Cloudflare accounts) such a site waits for its member's next
+ *   deploy, which records one. So does one on the member's own cluster
+ *   without a cluster fingerprint (`deploy-target.ts`);
  * - its deploys build in the website repository's workflow. A managed
  *   (server-side) deploy applies an image that is already built, so a
  *   redeploy cannot bring new data; those sites need their image rebuilt
@@ -235,6 +238,17 @@ export class SiteRebuildService {
             await this.logTargetUnknownOnce(work.id, lastLive.id);
             return { status: 'skipped', reason: 'target-unknown' };
         }
+        if (
+            isCustomClusterTarget(liveTarget) &&
+            isCustomClusterTarget(next.target) &&
+            (liveTarget === CUSTOM_KUBECONFIG_TARGET || next.target === CUSTOM_KUBECONFIG_TARGET)
+        ) {
+            // The member's own cluster, on a side without a fingerprint (a
+            // row from before fingerprints, or a kubeconfig that gives none):
+            // which of their clusters it is cannot be compared.
+            await this.logTargetUnknownOnce(work.id, lastLive.id, 'no-cluster-fingerprint');
+            return { status: 'skipped', reason: 'target-unknown' };
+        }
         if (liveTarget && liveTarget !== next.target) {
             return { status: 'skipped', reason: 'target-changed' };
         }
@@ -253,13 +267,21 @@ export class SiteRebuildService {
      * Say once per live deployment (not on every data-sync poll) that its
      * target is unknown, so the site waits for its member's next deploy.
      */
-    private async logTargetUnknownOnce(workId: string, deploymentId: string): Promise<void> {
+    private async logTargetUnknownOnce(
+        workId: string,
+        deploymentId: string,
+        why: 'no-target' | 'no-cluster-fingerprint' = 'no-target',
+    ): Promise<void> {
         const key = TARGET_UNKNOWN_LOGGED_KEY(workId);
         if ((await this.cache.get<string>(key)) === deploymentId) return;
         await this.cache.set(key, deploymentId, LAST_REQUESTED_TTL_MS);
         this.logger.log(
-            `Work ${workId}: its live deployment ${deploymentId} predates recorded deploy targets, so ` +
-                `where it went is unknown; no automatic rebuild until its next deploy records one.`,
+            why === 'no-target'
+                ? `Work ${workId}: its live deployment ${deploymentId} predates recorded deploy targets, so ` +
+                      `where it went is unknown; no automatic rebuild until its next deploy records one.`
+                : `Work ${workId}: its live deployment ${deploymentId} or its next deploy is on the member's ` +
+                      `own cluster without a cluster fingerprint, so whether it is the same cluster is ` +
+                      `unknown; no automatic rebuild until a deploy records one.`,
         );
     }
 
