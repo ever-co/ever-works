@@ -831,6 +831,63 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             warnSpy.mockRestore();
         });
 
+        it('a k8s-works-shared deploy also drops a saved kube context, so its stale secret is deleted', async () => {
+            process.env.EVER_WORKS_K8S_WORKS_SHARED_KUBECONFIG = 'shared-yaml';
+            try {
+                const { service, githubPlugin } = buildService({
+                    deployProvider: 'k8s',
+                    websiteOwner: 'ever-works-cloud',
+                    plugin: k8sPlugin(
+                        {},
+                        {
+                            getDeploymentSecrets: jest.fn(async (s: Record<string, unknown>) =>
+                                typeof s.kubeContext === 'string' && s.kubeContext
+                                    ? { K8S_NAMESPACE: 'apps', K8S_KUBE_CONTEXT: s.kubeContext }
+                                    : { K8S_NAMESPACE: 'apps' },
+                            ),
+                        },
+                    ),
+                    settings: { clusterSource: 'k8s-works-shared', kubeContext: 'member-ctx' },
+                });
+
+                await service.deploy('work-1', 'user-1', {});
+
+                const pushed = captureCalls(githubPlugin).secrets.map((s: any) => s.key);
+                expect(pushed).not.toContain('K8S_KUBE_CONTEXT');
+                expect(deletedKeys(githubPlugin)).toContain('K8S_KUBE_CONTEXT');
+            } finally {
+                delete process.env.EVER_WORKS_K8S_WORKS_SHARED_KUBECONFIG;
+            }
+        });
+
+        it('keeps the optional secrets when the managed-subdomain allocator failed (flag ON)', async () => {
+            process.env.K8S_MANAGED_SUBDOMAIN = 'true';
+            process.env.EVER_WORKS_DEPLOY_LB_HOSTNAME = 'lb.ever.works';
+            const errorSpy = jest
+                .spyOn(Logger.prototype, 'error')
+                .mockImplementation(() => undefined);
+            try {
+                const { service, githubPlugin, dnsService, subdomainAllocator } = buildService({
+                    deployProvider: 'k8s',
+                    plugin: k8sPlugin({ K8S_NAMESPACE: 'apps' }),
+                    settings: { kubeconfig: 'apiVersion: v1' },
+                });
+                (dnsService.getProvider as jest.Mock).mockReturnValue({
+                    ensureRecord: jest.fn().mockResolvedValue(undefined),
+                });
+                subdomainAllocator.allocate.mockRejectedValueOnce(new Error('db down'));
+
+                await service.deploy('work-1', 'user-1', {});
+
+                expect(subdomainAllocator.allocate).toHaveBeenCalled();
+                expect(githubPlugin.deleteActionSecret).not.toHaveBeenCalled();
+            } finally {
+                errorSpy.mockRestore();
+                delete process.env.K8S_MANAGED_SUBDOMAIN;
+                delete process.env.EVER_WORKS_DEPLOY_LB_HOSTNAME;
+            }
+        });
+
         it('deletes nothing for a plugin that lists no optional secrets', async () => {
             const { service, githubPlugin } = buildService({
                 plugin: {
