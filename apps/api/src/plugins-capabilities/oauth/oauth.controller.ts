@@ -197,9 +197,9 @@ export class OAuthController {
 
     @Get(':providerId/read-packages/connect/url')
     @ApiOperation({
-        summary: 'Get OAuth authorization URL for read:packages + write:packages',
+        summary: 'Get OAuth authorization URL for read:packages',
         description:
-            'Variant of `connect/url` that requests `read:packages` + `write:packages` scopes. The resulting token is stored on the plugin settings under `readPackagesPat` instead of replacing the main OAuth connection.',
+            'Variant of `connect/url` that requests the `read:packages` scope only (the token only pulls images). The resulting token is stored on the plugin settings under `readPackagesPat` instead of replacing the main OAuth connection.',
     })
     @ApiParam({ name: 'providerId', description: 'OAuth provider ID' })
     @ApiQuery({ name: 'callbackUrl', required: false })
@@ -231,6 +231,18 @@ export class OAuthController {
                 error instanceof Error ? error.message : 'Failed to get OAuth URL',
             );
         }
+    }
+
+    @Get(':providerId/read-packages/token-scope')
+    @ApiOperation({
+        summary: 'Check the stored read-packages token scope',
+        description:
+            "Whether the user's stored `readPackagesPat` carries more than `read:packages`, as GitHub reports it (`broader`: a token from an older Connect also carries `write:packages`; deploys skip it until the user connects again). `none` when no token is stored, `not-reported` for a fine-grained PAT, `unknown` when GitHub could not be asked. Never returns the token.",
+    })
+    @ApiParam({ name: 'providerId', description: 'OAuth provider ID' })
+    @ApiResponse({ status: 200, description: 'Token scope status' })
+    async getReadPackagesTokenScope(@Request() req, @Param('providerId') providerId: string) {
+        return this.oauthService.getReadPackagesTokenScope(req.user.userId, providerId);
     }
 
     @Get(':providerId/callback/plugins/read-packages')

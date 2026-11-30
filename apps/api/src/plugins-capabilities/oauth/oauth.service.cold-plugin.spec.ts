@@ -87,7 +87,7 @@ describe('OAuthService — authorization URL over a cold OAuth provider', () => 
         expect(onLoadRan).toBe(true);
     });
 
-    it('getReadPackagesOAuthUrl answers the URL as a string with the package scopes', async () => {
+    it('getReadPackagesOAuthUrl answers the URL as a string with the read:packages scope only', async () => {
         const result = await build().getReadPackagesOAuthUrl({
             userId: 'user-1',
             providerId: 'github',
@@ -98,7 +98,7 @@ describe('OAuthService — authorization URL over a cold OAuth provider', () => 
         expect(typeof result.url).toBe('string');
         expect(result.url).toBe(
             'https://github.com/login/oauth/authorize?client_id=cid&state=csrf-2' +
-                '&scope=read:packages write:packages',
+                '&scope=read:packages',
         );
     });
 });

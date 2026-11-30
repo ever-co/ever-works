@@ -18,6 +18,12 @@ export interface OAuthConnectionInfo extends OAuthProviderInfo {
     connectionSource?: 'plugin' | 'social';
 }
 
+/** What the API says about the stored read-packages token; see `getReadPackagesTokenScope`. */
+export interface ReadPackagesTokenScope {
+    status: 'none' | 'within' | 'broader' | 'not-reported' | 'unknown';
+    extraScopes: string[];
+}
+
 export const oauthAPI = {
     list: async () => {
         return serverFetch<{
@@ -93,6 +99,18 @@ export const oauthAPI = {
             url: string;
             state: string;
         }>(`/oauth/${providerId}/read-packages/connect/url${query}`);
+    },
+
+    /**
+     * Whether the user's stored read-packages token carries more than
+     * `read:packages`, as GitHub reports it (`broader`: a token from an older
+     * Connect; deploys skip it until the user connects again). Never returns
+     * the token.
+     */
+    getReadPackagesTokenScope: async (providerId: string) => {
+        return serverFetch<ReadPackagesTokenScope>(
+            `/oauth/${encodeURIComponent(providerId)}/read-packages/token-scope`,
+        );
     },
 
     /**
