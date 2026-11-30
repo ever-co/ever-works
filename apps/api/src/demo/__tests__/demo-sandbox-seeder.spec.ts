@@ -346,8 +346,10 @@ describe('DemoSandboxSeederService', () => {
      * `ms` is the CPU time this thread spent while the seed ran, not wall clock. In
      * `ci.yml`'s `lint-and-test` turbo runs every package's tests at once in one pod, and a
      * descheduled test counts that wait on the wall clock (round 27 stage: 4,285 ms against
-     * 3,000) but not in its CPU time. The seed's work is this thread's: the SQLite driver
-     * (better-sqlite3) is synchronous, and AI / git calls are refused.
+     * 3,000) but mostly not in its own CPU time. The seed's work is this thread's: the SQLite
+     * driver (better-sqlite3) is synchronous, and AI / git calls are refused. Idle, CPU and
+     * wall clock read the same here (about 0.5 s each). Waiting (a sleep, a backoff) is not
+     * CPU: the 30 s timeout of the hook that runs both seeds still bounds it.
      */
     async function seedTimed(user: User): Promise<Seeded & { ms: number }> {
         const startedAt = new Date();

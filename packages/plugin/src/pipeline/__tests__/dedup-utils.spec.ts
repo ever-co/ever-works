@@ -12,19 +12,22 @@ import {
 import { normalizeReferenceUrl } from '../references.js';
 
 /**
- * CPU time this thread spent in `run`, in ms: the best of up to three runs, stopping at the
- * first one under `ceilingMs`. Not wall clock: in `ci.yml`'s `lint-and-test` turbo runs every
- * package's tests at once in one pod, and a descheduled test counts that wait on the wall
- * clock (round 27: 1,177 ms against 1,000 for about 20 ms of work) but not in its CPU time.
- * A backtracking blowup is CPU on every run. Retrying absorbs a collection that lands in one.
+ * CPU time this thread spent in `run(attempt)`, in ms: the best of up to three runs, stopping at
+ * the first one under `ceilingMs`. Not wall clock: in `ci.yml`'s `lint-and-test` turbo runs every
+ * package's tests at once in one pod, and a descheduled test counts that wait on the wall clock
+ * (round 27: 1,177 ms against 1,000 for about 20 ms of work) but mostly not in its own CPU time.
+ * A backtracking blowup is CPU on every run. A retry absorbs a collection that landed in one run;
+ * it gets its own `attempt` so a cache in front of the code could not make it read cheap, and a
+ * reading over four times the ceiling is a blowup, not a stall, so it is not retried.
  */
-function cpuMs(run: () => unknown, ceilingMs: number): number {
+function cpuMs(run: (attempt: number) => unknown, ceilingMs: number): number {
 	let best = Number.POSITIVE_INFINITY;
-	for (let attempt = 0; attempt < 3 && best >= ceilingMs; attempt += 1) {
+	for (let attempt = 0; attempt < 3; attempt += 1) {
 		const before = process.threadCpuUsage();
-		run();
+		run(attempt);
 		const used = process.threadCpuUsage(before);
 		best = Math.min(best, (used.user + used.system) / 1000);
+		if (best < ceilingMs || best >= 4 * ceilingMs) break;
 	}
 	return best;
 }
@@ -187,21 +190,25 @@ describe('normalizeUrl', () => {
 	});
 
 	it.each([
+		// The query: one split, one filter, one sort (#3270).
 		['an empty query of 100,000 separators', `x?${'&'.repeat(100_000)}`],
-		// 50,000 distinct kept keys: one split, one filter, one sort.
 		['50,000 distinct kept keys', `x?${Array.from({ length: 50_000 }, (_, i) => `k${i}=v`).join('&')}`],
-		// `/#.*$/` was retried from every `#` before the newline.
+		// CodeQL js/polynomial-redos: each old pattern's worst case. `/#.*$/` was retried from
+		// every `#` before the newline.
 		['100,000 fragment marks before a newline', `${'#'.repeat(100_000)}\nx`],
-		// The slash stops `[^/]+` while `.` stops at the newline: the old pattern's worst case.
+		// The slash stops `[^/]+` while `.` stops at the newline: the old tree/blob pattern's worst case.
 		['a 100,000-character branch ref before a newline', `/tree/${'.'.repeat(100_000)}/\nx`],
 		['20,000 repeated branch segments', '/tree/a'.repeat(20_000)],
 		// `/\/+$/` (before the lookbehind) was retried from every slash of a run that ends short of the end.
 		['100,000 slashes before a last character', `${'/'.repeat(100_000)}x`]
-	])('stays linear on hostile input: %s (CodeQL js/polynomial-redos)', (_name, url) => {
-		// Linear work here costs well under 50 ms of CPU; the patterns these inputs were built
-		// against take seconds on each of them (about 1 s at 50,000 characters, 4x that at 100,000).
+	])('stays linear on hostile input: %s', (_name, url) => {
+		// Linear work costs well under 50 ms of CPU on each input. The old patterns take seconds
+		// on their inputs (about 1 s at 50,000 characters, 4x that at 100,000), and a quadratic
+		// sort of the kept keys about 1 s. A leading digit on a retry changes none of that.
 		const ceilingMs = 500;
-		expect(cpuMs(() => normalizeUrl(url), ceilingMs)).toBeLessThan(ceilingMs);
+		expect(cpuMs((attempt) => normalizeUrl(attempt === 0 ? url : `${attempt}${url}`), ceilingMs)).toBeLessThan(
+			ceilingMs
+		);
 	});
 });
 
