@@ -92,17 +92,29 @@ const GHCR_REGISTRY_SECRET_NAMES: readonly string[] = [
     'REGISTRY_USERNAME',
     GHCR_READ_TOKEN_SECRET,
 ];
+/** Every registry secret `syncKubernetesRegistrySecrets` writes or deletes. */
+const REGISTRY_SECRET_NAMES: readonly string[] = ['REGISTRY_SERVER', ...GHCR_REGISTRY_SECRET_NAMES];
+/**
+ * A registry secret GitHub says changed more than this after the platform
+ * last wrote it was set by hand since (the slack covers clock skew between
+ * the API and GitHub).
+ */
+const REGISTRY_SECRET_CLOCK_SKEW_MS = 60_000;
+
+/** `work_deployments.platformRegistrySecrets`: name -> when the platform last wrote it (ISO; '' = unknown). */
+type PlatformRegistrySecrets = Record<string, string>;
 
 /**
  * What the deployment plugin's `getDeploymentSecrets` gave this deploy:
  * nothing to give (`none`: no such method), its secrets, all pushed
  * (`pushed`), or `failed`: it threw, or a push of one of them failed, so what
- * the repository holds now is not known.
+ * the repository holds now is not known (`landed`: the names whose push
+ * went through).
  */
 type PluginSecretsOutcome =
     | { status: 'none' }
     | { status: 'pushed'; secrets: Record<string, string> }
-    | { status: 'failed' };
+    | { status: 'failed'; landed: string[] };
 
 /**
  * Default workflow filenames to dispatch when a deployment plugin does not
@@ -478,7 +490,13 @@ export class DeployService {
             },
         );
         await this.setSiteBuildDataRepository(ctx, work, template);
-        await this.syncKubernetesRegistrySecrets(ctx, work, userId, plugin, pluginSecrets);
+        const platformRegistrySecrets = await this.syncKubernetesRegistrySecrets(
+            ctx,
+            work,
+            userId,
+            plugin,
+            pluginSecrets,
+        );
         // GH_TOKEN pushed to the website repo is the SITE's data-repo
         // credential (build-time clone + runtime env on the workflow path),
         // so it gets the same least-privilege token as the server-side path,
@@ -521,6 +539,9 @@ export class DeployService {
             // Where it goes (`provider` is `k8s` for every cluster), so a
             // later check (`SiteRebuildService`) can tell a moved site.
             deployTarget: deployTargetOf(work.deployProvider, plugin.id, effectiveContext),
+            // Which registry secrets the platform wrote in the website
+            // repository, so the next deploy deletes only those.
+            platformRegistrySecrets,
         });
 
         // EW-617 G8 — funnel step 6: deploy started. Emit just before the
@@ -1508,11 +1529,21 @@ export class DeployService {
             return { status: 'none' };
         }
         let pushed: Record<string, string> | undefined;
+        const landed: string[] = [];
         try {
             const extras = await plugin.getDeploymentSecrets(settings);
             const entries = Object.entries(extras);
             if (entries.length > 0) {
-                await Promise.all(entries.map(([key, value]) => this.setSecret(ctx, key, value)));
+                const results = await Promise.allSettled(
+                    entries.map(([key, value]) => this.setSecret(ctx, key, value)),
+                );
+                entries.forEach(([key], index) => {
+                    if (results[index].status === 'fulfilled') landed.push(key);
+                });
+                const failed = results.find(
+                    (result): result is PromiseRejectedResult => result.status === 'rejected',
+                );
+                if (failed) throw failed.reason;
                 this.logger.log(
                     `Pushed ${entries.length} plugin-specific secrets for ${plugin.id} to ${ctx.owner}/${ctx.repo}`,
                 );
@@ -1532,7 +1563,7 @@ export class DeployService {
         } else if (pushed) {
             await this.deleteClearedPluginSecrets(ctx, plugin, pushed);
         }
-        return pushed ? { status: 'pushed', secrets: pushed } : { status: 'failed' };
+        return pushed ? { status: 'pushed', secrets: pushed } : { status: 'failed', landed };
     }
 
     /**
@@ -1656,9 +1687,21 @@ export class DeployService {
      * is, and when the GitHub plugin settings could not be read the
      * GHCR-owned ones are. A 404 on delete means already gone.
      *
-     * These names are platform-managed: a value set by hand in the repository
-     * is replaced or deleted too. The supported place for a GHCR pull PAT is
-     * the GitHub plugin settings.
+     * Only a name the platform itself wrote is ever deleted. Each k8s deploy
+     * row records them with when it last wrote each
+     * (`work_deployments.platformRegistrySecrets`: the previous record, plus
+     * the names this deploy wrote, minus the ones it deleted), and the next
+     * deploy deletes a name only when that record has it and GitHub does not
+     * say it changed since (`updated_at`: then it was set by hand, and it
+     * leaves the record). A name set by hand is never deleted, though it is
+     * replaced when the platform has a value for it (the supported place for
+     * a GHCR pull PAT is the GitHub plugin settings). A Work deployed before
+     * the record existed starts with {@link GHCR_READ_TOKEN_SECRET} only
+     * ({@link recordedPlatformRegistrySecrets}); a deploy whose record could
+     * not be read deletes nothing.
+     *
+     * Returns the record for this deploy's row (`null`: not a k8s deploy, or
+     * the previous record could not be read).
      *
      * For non-k8s providers this is a no-op. Errors are logged but never
      * thrown — a failed push degrades to "image pull may 403" rather than
@@ -1670,31 +1713,46 @@ export class DeployService {
         userId: string,
         plugin: IDeploymentPlugin | undefined,
         pluginSecrets: PluginSecretsOutcome,
-    ) {
+    ): Promise<PlatformRegistrySecrets | null> {
         if (!this.isKubernetesDeploy(work.deployProvider, plugin?.id)) {
-            return;
+            return null;
         }
+        const recorded = await this.recordedPlatformRegistrySecrets(work.id);
+        // What the platform wrote and has not deleted, kept current below.
+        const record = new Map(Object.entries(recorded ?? {}));
+        const noteWritten = (names: readonly string[]) => {
+            const at = new Date().toISOString();
+            for (const name of names) {
+                if (REGISTRY_SECRET_NAMES.includes(name)) record.set(name, at);
+            }
+        };
+        const result = () => (recorded ? Object.fromEntries([...record].sort()) : null);
+
         if (pluginSecrets.status === 'failed') {
             this.logger.warn(
                 `The k8s secrets for ${ctx.owner}/${ctx.repo} could not be computed or pushed, so its registry ` +
                     `is unknown; its registry secrets are kept as they are this deploy`,
             );
-            return;
+            // Nothing deleted; a name the plugin pushed before the failure is the platform's.
+            noteWritten(pluginSecrets.landed);
+            return result();
         }
         const registryKind =
             (pluginSecrets.status === 'pushed'
                 ? pluginSecrets.secrets.K8S_REGISTRY_KIND
                 : undefined) || 'github';
         if (registryKind !== 'github') {
-            // The plugin owns the login; only the names its registry does not use go.
+            // The plugin owns the login (pushed just before, all of it);
+            // only the names its registry does not use go.
+            if (pluginSecrets.status === 'pushed') noteWritten(Object.keys(pluginSecrets.secrets));
             const unused =
                 registryKind === 'generic'
                     ? [GHCR_READ_TOKEN_SECRET]
                     : registryKind === 'dockerhub'
                       ? ['REGISTRY_SERVER', GHCR_READ_TOKEN_SECRET]
                       : [];
-            await this.deleteRegistrySecrets(ctx, unused);
-            return;
+            await this.deletePlatformRegistrySecrets(ctx, unused, record);
+            return result();
         }
 
         // GHCR. `REGISTRY_SERVER` is a generic registry's alone.
@@ -1753,17 +1811,29 @@ export class DeployService {
 
         const written = Object.keys(owned);
         if (written.length > 0) {
-            try {
-                await Promise.all(written.map((key) => this.setSecret(ctx, key, owned[key])));
+            const results = await Promise.allSettled(
+                written.map((key) => this.setSecret(ctx, key, owned[key])),
+            );
+            const landed = written.filter((_, index) => results[index].status === 'fulfilled');
+            // Only a name that landed is the platform's: a failed write left
+            // whatever was there (maybe a value set by hand).
+            noteWritten(landed);
+            if (landed.length > 0) {
                 this.logger.log(
-                    `Pushed GHCR pull credentials to ${ctx.owner}/${ctx.repo} for k8s deploy: ${written.join(', ')}`,
+                    `Pushed GHCR pull credentials to ${ctx.owner}/${ctx.repo} for k8s deploy: ${landed.join(', ')}`,
                 );
-            } catch (error: unknown) {
+            }
+            const failed = results.find(
+                (result): result is PromiseRejectedResult => result.status === 'rejected',
+            );
+            if (failed) {
                 // Don't block the deploy on this — the workflow has a safe
                 // fallback. Just log so operators can debug if pulls fail.
                 this.logger.warn(
                     `Failed to push GHCR pull credentials for ${ctx.owner}/${ctx.repo}: ${
-                        error instanceof Error ? error.message : String(error)
+                        failed.reason instanceof Error
+                            ? failed.reason.message
+                            : String(failed.reason)
                     }`,
                 );
             }
@@ -1771,20 +1841,138 @@ export class DeployService {
         const stale = ghcrKnown
             ? GHCR_REGISTRY_SECRET_NAMES.filter((name) => !Object.hasOwn(owned, name))
             : [];
-        await this.deleteRegistrySecrets(ctx, ['REGISTRY_SERVER', ...stale]);
+        await this.deletePlatformRegistrySecrets(ctx, ['REGISTRY_SERVER', ...stale], record);
+        return result();
     }
 
-    /** Delete registry secrets this deploy's registry does not use; best effort, a 404 is already gone. */
-    private async deleteRegistrySecrets(ctx: RepoContext, names: readonly string[]): Promise<void> {
-        if (names.length === 0) return;
+    /**
+     * The registry secrets the platform wrote in this Work's website
+     * repository and has not deleted, with when it last wrote each, as the
+     * Work's newest deploy row with a record says. `undefined` when the record
+     * could not be read (nothing is deleted then).
+     *
+     * A Work with no record yet (deployed before it existed) starts from
+     * {@link GHCR_READ_TOKEN_SECRET} alone, stamped now: that name is new
+     * (2026-11-30) and only the platform writes it, and a token it wrote
+     * there before the read-packages scope check must still be cleaned up.
+     * Stamped, not timeless, so a value set by hand after this deploy is
+     * still kept if the entry is carried forward.
+     */
+    private async recordedPlatformRegistrySecrets(
+        workId: string,
+    ): Promise<PlatformRegistrySecrets | undefined> {
+        try {
+            const recorded =
+                await this.deploymentRepository.findLatestPlatformRegistrySecrets(workId);
+            if (!recorded) return { [GHCR_READ_TOKEN_SECRET]: new Date().toISOString() };
+            return Object.fromEntries(
+                Object.entries(recorded).filter(([name]) => REGISTRY_SECRET_NAMES.includes(name)),
+            );
+        } catch (error: unknown) {
+            this.logger.warn(
+                `Could not read which registry secrets the platform wrote for work ${workId}; none is deleted ` +
+                    `this deploy: ${error instanceof Error ? error.message : String(error)}`,
+            );
+            return undefined;
+        }
+    }
+
+    /**
+     * Delete the registry secrets this deploy's registry does not use, of the
+     * ones the platform wrote (`record`); any other name is left alone, as it
+     * may have been set by hand. So is one GitHub says changed after the
+     * platform last wrote it (its `updated_at`): someone set it by hand since,
+     * so it leaves the record. A name that is gone afterwards leaves `record`;
+     * one whose check or delete failed stays, for a later deploy.
+     */
+    private async deletePlatformRegistrySecrets(
+        ctx: RepoContext,
+        unused: readonly string[],
+        record: Map<string, string>,
+    ): Promise<void> {
+        const notOurs = unused.filter((name) => !record.has(name));
+        if (notOurs.length > 0) {
+            this.logger.debug(
+                `Not deleting ${notOurs.join(', ')} on ${ctx.owner}/${ctx.repo}: the platform has no record of ` +
+                    `writing them (they may be set by hand)`,
+            );
+        }
+        const ours: string[] = [];
+        for (const name of unused.filter((candidate) => record.has(candidate))) {
+            const writtenAt = Date.parse(record.get(name) ?? '');
+            if (Number.isNaN(writtenAt)) {
+                ours.push(name);
+                continue;
+            }
+            let updatedAt: string | null;
+            try {
+                updatedAt = await this.getActionSecretUpdatedAt(ctx, name);
+            } catch (error: unknown) {
+                this.logger.warn(
+                    `Could not check registry secret ${name} on ${ctx.owner}/${ctx.repo}; kept this deploy: ${
+                        error instanceof Error ? error.message : String(error)
+                    }`,
+                );
+                continue;
+            }
+            if (updatedAt === null) {
+                record.delete(name);
+                continue;
+            }
+            const changedAt = Date.parse(updatedAt);
+            if (Number.isNaN(changedAt)) {
+                this.logger.warn(
+                    `Could not read when registry secret ${name} on ${ctx.owner}/${ctx.repo} changed; kept this deploy`,
+                );
+                continue;
+            }
+            if (changedAt > writtenAt + REGISTRY_SECRET_CLOCK_SKEW_MS) {
+                this.logger.log(
+                    `Not deleting ${name} on ${ctx.owner}/${ctx.repo}: it changed after the platform last wrote it ` +
+                        `(set by hand), so it is no longer the platform's`,
+                );
+                record.delete(name);
+                continue;
+            }
+            ours.push(name);
+        }
+        for (const name of await this.deleteRegistrySecrets(ctx, ours)) record.delete(name);
+    }
+
+    /** When a repository Actions secret was last set (GitHub's `updated_at`), or `null` when there is none. */
+    private async getActionSecretUpdatedAt(ctx: RepoContext, key: string): Promise<string | null> {
+        const plugin = this.getGitHubPlugin();
+        if (typeof plugin.getActionSecretUpdatedAt !== 'function') {
+            // An older GitHub plugin build: the check cannot run, so nothing recorded is deleted.
+            throw new Error(
+                "the loaded GitHub plugin cannot read a secret's updated_at (older version)",
+            );
+        }
+        return plugin.getActionSecretUpdatedAt(
+            { key, owner: ctx.owner, repo: ctx.repo },
+            ctx.token,
+        );
+    }
+
+    /**
+     * Delete registry secrets; best effort, a 404 is already gone. Returns
+     * the names that are gone (deleted or already absent).
+     */
+    private async deleteRegistrySecrets(
+        ctx: RepoContext,
+        names: readonly string[],
+    ): Promise<string[]> {
+        if (names.length === 0) return [];
         const results = await Promise.allSettled(
             names.map((key) =>
                 this.deleteActionSecret({ key, owner: ctx.owner, repo: ctx.repo }, ctx.token),
             ),
         );
         const deleted: string[] = [];
+        const gone: string[] = [];
         results.forEach((result, index) => {
             if (result.status === 'fulfilled') {
+                gone.push(names[index]);
                 if (result.value) deleted.push(names[index]);
                 return;
             }
@@ -1800,6 +1988,7 @@ export class DeployService {
                 `Deleted registry secrets the current registry does not use on ${ctx.owner}/${ctx.repo}: ${deleted.join(', ')}`,
             );
         }
+        return gone;
     }
 
     private isKubernetesDeploy(deployProvider?: string, pluginId?: string): boolean {
