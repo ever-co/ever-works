@@ -13,7 +13,11 @@ jest.mock('crypto', () => ({
 }));
 
 import { BadRequestException } from '@nestjs/common';
-import { OAuthService, READ_PACKAGES_OAUTH_SCOPES } from './oauth.service';
+import {
+    OAuthService,
+    READ_PACKAGES_OAUTH_SCOPES,
+    scopesBeyondReadPackages,
+} from './oauth.service';
 import type { OAuthFacadeService } from '@ever-works/agent/facades';
 import type { AuthAccountRepository } from '@ever-works/agent/database';
 import type { PluginSettingsService } from '@ever-works/agent/plugins';
@@ -643,6 +647,61 @@ describe('OAuthService', () => {
                 { secretKeys: ['readPackagesPat'] },
             );
             expect(result).toEqual({ providerId: 'github', connected: true });
+        });
+
+        it.each(['read:packages,write:packages', 'read:packages, repo', 'write:packages'])(
+            'refuses and does not store a token granted more than read:packages (%s)',
+            async (scope) => {
+                oauthFacade.exchangeCodeForToken.mockResolvedValueOnce({
+                    accessToken: 'broad-token',
+                    tokenType: 'Bearer',
+                    scope,
+                });
+
+                const error = await service
+                    .handleReadPackagesOAuthCallback('user-1', 'github', 'code-abc')
+                    .catch((e: unknown) => e);
+
+                expect(error).toBeInstanceOf(BadRequestException);
+                expect((error as Error).message).toMatch(/granted more than read:packages/);
+                expect((error as Error).message).not.toContain('broad-token');
+                expect(oauthFacade.getAuthenticatedUser).not.toHaveBeenCalled();
+                expect(pluginSettingsService.updateUserSettings).not.toHaveBeenCalled();
+            },
+        );
+
+        it.each([undefined, '', 'read:packages', ' read:packages '])(
+            'stores a token reported with read:packages only or no scopes (%p)',
+            async (scope) => {
+                oauthFacade.exchangeCodeForToken.mockResolvedValueOnce({
+                    accessToken: 'packages-token',
+                    tokenType: 'Bearer',
+                    scope,
+                });
+
+                await service.handleReadPackagesOAuthCallback('user-1', 'github', 'code-abc');
+
+                expect(pluginSettingsService.updateUserSettings).toHaveBeenCalledWith(
+                    'github',
+                    'user-1',
+                    { readPackagesPat: 'packages-token', readPackagesPatOwner: 'octocat' },
+                    { secretKeys: ['readPackagesPat'] },
+                );
+            },
+        );
+    });
+
+    describe('scopesBeyondReadPackages', () => {
+        it.each([
+            [undefined, []],
+            ['', []],
+            ['read:packages', []],
+            ['read:packages,write:packages', ['write:packages']],
+            ['repo read:packages workflow', ['repo', 'workflow']],
+            ['write:packages,write:packages', ['write:packages']],
+            ['read:packages,bad\u0007name', ['unknown']],
+        ])('%p -> %p', (granted, extra) => {
+            expect(scopesBeyondReadPackages(granted)).toEqual(extra);
         });
     });
 });

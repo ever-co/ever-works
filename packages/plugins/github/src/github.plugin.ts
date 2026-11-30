@@ -129,7 +129,7 @@ export class GitHubPlugin implements IPlugin, IGitProviderPlugin, IOAuthPlugin, 
 				type: 'string',
 				title: 'Read packages PAT (fine-grained)',
 				description:
-					'Fine-grained PAT used by the Kubernetes deploy provider to pull private GHCR images. Click "Connect" to authorize via GitHub (recommended — least-privilege token with `read:packages` only; a token from an older Connect also carries `write:packages`, so click Connect again to replace it) or paste a fine-grained PAT manually. Leave blank if your generated website repo is public OR if you supply a classic PAT below. Note: GHCR has known compatibility issues with fine-grained PATs when packages are not explicitly repo-linked — the classic PAT below is more reliable.',
+					'Token used by the Kubernetes deploy provider to pull private GHCR images. Click "Connect" to authorize via GitHub (recommended — least-privilege token with `read:packages` only; a token from an older Connect also carries `write:packages`, so click Connect again to replace it) or paste a fine-grained PAT manually. Leave blank if your generated website repo is public OR if you supply a classic PAT below. Note: GHCR has known compatibility issues with fine-grained PATs when packages are not explicitly repo-linked — the classic PAT below is more reliable.',
 				'x-secret': true,
 				'x-scope': 'user',
 				'x-widget': 'github-packages-oauth'
