@@ -1852,9 +1852,11 @@ export class DeployService {
      * could not be read (nothing is deleted then).
      *
      * A Work with no record yet (deployed before it existed) starts from
-     * {@link GHCR_READ_TOKEN_SECRET} alone, write time unknown: that name is
-     * new (2026-11-30) and only the platform writes it, and a token it wrote
+     * {@link GHCR_READ_TOKEN_SECRET} alone, stamped now: that name is new
+     * (2026-11-30) and only the platform writes it, and a token it wrote
      * there before the read-packages scope check must still be cleaned up.
+     * Stamped, not timeless, so a value set by hand after this deploy is
+     * still kept if the entry is carried forward.
      */
     private async recordedPlatformRegistrySecrets(
         workId: string,
@@ -1862,7 +1864,7 @@ export class DeployService {
         try {
             const recorded =
                 await this.deploymentRepository.findLatestPlatformRegistrySecrets(workId);
-            if (!recorded) return { [GHCR_READ_TOKEN_SECRET]: '' };
+            if (!recorded) return { [GHCR_READ_TOKEN_SECRET]: new Date().toISOString() };
             return Object.fromEntries(
                 Object.entries(recorded).filter(([name]) => REGISTRY_SECRET_NAMES.includes(name)),
             );
@@ -1917,7 +1919,14 @@ export class DeployService {
                 record.delete(name);
                 continue;
             }
-            if (Date.parse(updatedAt) > writtenAt + REGISTRY_SECRET_CLOCK_SKEW_MS) {
+            const changedAt = Date.parse(updatedAt);
+            if (Number.isNaN(changedAt)) {
+                this.logger.warn(
+                    `Could not read when registry secret ${name} on ${ctx.owner}/${ctx.repo} changed; kept this deploy`,
+                );
+                continue;
+            }
+            if (changedAt > writtenAt + REGISTRY_SECRET_CLOCK_SKEW_MS) {
                 this.logger.log(
                     `Not deleting ${name} on ${ctx.owner}/${ctx.repo}: it changed after the platform last wrote it ` +
                         `(set by hand), so it is no longer the platform's`,
@@ -1933,6 +1942,12 @@ export class DeployService {
     /** When a repository Actions secret was last set (GitHub's `updated_at`), or `null` when there is none. */
     private async getActionSecretUpdatedAt(ctx: RepoContext, key: string): Promise<string | null> {
         const plugin = this.getGitHubPlugin();
+        if (typeof plugin.getActionSecretUpdatedAt !== 'function') {
+            // An older GitHub plugin build: the check cannot run, so nothing recorded is deleted.
+            throw new Error(
+                "the loaded GitHub plugin cannot read a secret's updated_at (older version)",
+            );
+        }
         return plugin.getActionSecretUpdatedAt(
             { key, owner: ctx.owner, repo: ctx.repo },
             ctx.token,

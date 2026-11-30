@@ -1398,8 +1398,14 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
                 expect(pushedValues(githubPlugin, 'REGISTRY_PASSWORD')).toEqual([
                     'ghp_classic_user_pat',
                 ]);
-                // REGISTRY_SERVER may be set by hand: kept.
+                // REGISTRY_SERVER may be set by hand: kept. The read token is
+                // checked against this deploy's time, so one set by hand later
+                // would be kept.
                 expect(deletedKeys(githubPlugin)).toEqual(['REGISTRY_GHCR_READ_TOKEN']);
+                expect(githubPlugin.getActionSecretUpdatedAt).toHaveBeenCalledWith(
+                    expect.objectContaining({ key: 'REGISTRY_GHCR_READ_TOKEN' }),
+                    expect.anything(),
+                );
                 const record = recordOnRow(deploymentRepository);
                 expect(Object.keys(record)).toEqual(['REGISTRY_PASSWORD', 'REGISTRY_USERNAME']);
                 expect(record.REGISTRY_PASSWORD).toMatch(ISO);
@@ -1469,6 +1475,32 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
 
                     expect(deletedKeys(githubPlugin)).toEqual([]);
                     expect(recordOnRow(deploymentRepository)).toEqual({
+                        REGISTRY_PASSWORD: WRITTEN,
+                    });
+                });
+
+                it('is kept, and stays recorded, when GitHub answers a time it cannot read', async () => {
+                    const { githubPlugin, deploymentRepository } = await deployWith('not a time');
+
+                    expect(deletedKeys(githubPlugin)).toEqual([]);
+                    expect(recordOnRow(deploymentRepository)).toEqual({
+                        REGISTRY_PASSWORD: WRITTEN,
+                    });
+                });
+
+                it('is kept when the loaded GitHub plugin cannot read updated_at (older build)', async () => {
+                    const built = buildService({
+                        plugin: k8sWithRegistry({}),
+                        settings: { kubeconfig: 'apiVersion: v1' },
+                        githubPluginSettings: {},
+                        registryRecord: { REGISTRY_PASSWORD: WRITTEN },
+                    });
+                    delete (built.githubPlugin as Record<string, unknown>).getActionSecretUpdatedAt;
+
+                    await built.service.deploy('work-1', 'user-1', {});
+
+                    expect(deletedKeys(built.githubPlugin)).toEqual([]);
+                    expect(recordOnRow(built.deploymentRepository)).toEqual({
                         REGISTRY_PASSWORD: WRITTEN,
                     });
                 });
