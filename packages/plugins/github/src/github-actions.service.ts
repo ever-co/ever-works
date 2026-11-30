@@ -75,6 +75,38 @@ export class GitHubActionsService {
 		});
 	}
 
+	/**
+	 * Delete a repository Actions secret. Idempotent: `true` when a secret was deleted, `false` when the
+	 * repository had none by that name (GitHub's 404). Any other failure throws.
+	 */
+	async deleteActionSecret(
+		data: { key: string; repo: string; owner: string },
+		token: string,
+		baseUrl?: string
+	): Promise<boolean> {
+		if (!/^[A-Z_][A-Z0-9_]{0,254}$/.test(data.key) || data.key.startsWith('GITHUB_')) {
+			throw new Error(
+				`Invalid secret name "${data.key}": must be 1-255 characters, contain only uppercase letters, digits, and underscores, start with a letter or underscore, and must not begin with "GITHUB_".`
+			);
+		}
+
+		const octokit = this.createOctokit(token, baseUrl);
+
+		try {
+			await octokit.rest.actions.deleteRepoSecret({
+				owner: data.owner,
+				repo: data.repo,
+				secret_name: data.key
+			});
+			return true;
+		} catch (err) {
+			if (err instanceof RequestError && err.status === 404) {
+				return false;
+			}
+			throw err;
+		}
+	}
+
 	async setActionVariable(
 		data: { key: string; value: string; repo: string; owner: string },
 		token: string,

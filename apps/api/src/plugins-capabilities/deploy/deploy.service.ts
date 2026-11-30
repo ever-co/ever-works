@@ -97,6 +97,17 @@ interface RepoContext {
     publicKey: { key_id: string; key: string };
 }
 
+/**
+ * Filled while a deploy resolves its hosts. `failed` = a lookup behind them
+ * (the Work's custom domains, the managed-subdomain allocator) failed and the
+ * deploy went on without its answer, so a host missing from the settings may
+ * still be in use: the deploy then deletes none of the plugin's optional
+ * secrets (`deleteClearedPluginSecrets`); the next deploy does.
+ */
+interface HostLookupNotes {
+    failed: boolean;
+}
+
 export interface DeployOptions {
     teamScope?: string;
     correlationId?: string;
@@ -393,7 +404,12 @@ export class DeployService {
         // the user's directory is reachable at that subdomain without any
         // manual DNS. If env vars are missing the DNS service no-ops; the
         // k8s plugin's default LB hostname remains the fallback.
-        const deploySettings = await this.applyManagedSubdomain(work, effectiveContext.settings);
+        const hostLookup: HostLookupNotes = { failed: false };
+        const deploySettings = await this.applyManagedSubdomain(
+            work,
+            effectiveContext.settings,
+            hostLookup,
+        );
 
         // EW — server-side deploy for platform-managed cluster tiers.
         //
@@ -418,6 +434,7 @@ export class DeployService {
 
         await this.setRequiredSecrets(ctx, effectiveDeployToken, work, plugin, deploySettings, {
             omitDeployToken: serverSide,
+            hostLookupFailed: hostLookup.failed,
         });
         await this.setSiteBuildDataRepository(ctx, work, template);
         await this.setKubernetesGhcrPullSecret(ctx, work, userId, plugin);
@@ -776,6 +793,7 @@ export class DeployService {
     private async applyManagedSubdomain(
         work: Work,
         settings: Record<string, unknown> | undefined,
+        hostLookup?: HostLookupNotes,
     ): Promise<Record<string, unknown> | undefined> {
         // (1) Legacy behavior — unchanged. This handles ever-works deploys
         // (CNAME + ingressHost) and k8s deploys with an explicit website.
@@ -787,7 +805,7 @@ export class DeployService {
         // Every active `WorkCustomDomain` row is appended as an additional
         // Ingress rule via `extraHosts`. The managed subdomain is never
         // removed — adding a custom domain is purely additive (spec §4.6).
-        const mergedAfterLegacy = await this.mergeCustomDomainHosts(work, legacy);
+        const mergedAfterLegacy = await this.mergeCustomDomainHosts(work, legacy, hostLookup);
 
         // (1b) Cloudflare Workers — the managed subdomain is the hostname
         // label and the Worker name. No flag: the provider is new, so no
@@ -902,6 +920,7 @@ export class DeployService {
             this.logger.error(
                 `EW-734 k8s managed-subdomain allocation failed for work ${work.id}: ${(cause as Error).message}`,
             );
+            if (hostLookup) hostLookup.failed = true;
             return mergedAfterLegacy;
         }
     }
@@ -980,6 +999,7 @@ export class DeployService {
     private async mergeCustomDomainHosts(
         work: Work,
         settings: Record<string, unknown> | undefined,
+        hostLookup?: HostLookupNotes,
     ): Promise<Record<string, unknown> | undefined> {
         if (!this.customDomainRepository) {
             return settings;
@@ -991,6 +1011,7 @@ export class DeployService {
             this.logger.warn(
                 `EW-741 custom-domain lookup failed for work ${work.id}: ${(cause as Error).message}`,
             );
+            if (hostLookup) hostLookup.failed = true;
             return settings;
         }
         if (!domains || domains.length === 0) {
@@ -1261,6 +1282,12 @@ export class DeployService {
              * CI builds keep working unchanged.
              */
             omitDeployToken?: boolean;
+            /**
+             * A lookup behind this deploy's hosts failed (`HostLookupNotes`):
+             * a host missing from `settings` may still be in use, so the
+             * plugin's optional secrets are not deleted this time.
+             */
+            hostLookupFailed?: boolean;
         },
     ) {
         const provider = work.deployProvider || EVER_WORKS_DEPLOY_PROVIDER_ID;
@@ -1382,6 +1409,7 @@ export class DeployService {
         // Older plugins without `getDeploymentSecrets` simply contribute
         // nothing here.
         if (plugin?.getDeploymentSecrets && settings) {
+            let pushed: Record<string, string> | undefined;
             try {
                 const extras = await plugin.getDeploymentSecrets(settings);
                 const entries = Object.entries(extras);
@@ -1393,6 +1421,7 @@ export class DeployService {
                         `Pushed ${entries.length} plugin-specific secrets for ${plugin.id} to ${ctx.owner}/${ctx.repo}`,
                     );
                 }
+                pushed = extras;
             } catch (error: any) {
                 this.logger.error(
                     `Failed to push plugin-specific secrets for ${plugin.id} on ${ctx.owner}/${ctx.repo}: ${
@@ -1400,6 +1429,66 @@ export class DeployService {
                     }`,
                 );
             }
+            if (pushed && options?.hostLookupFailed) {
+                this.logger.warn(
+                    `A host lookup failed for work ${work.id}; ${plugin.id}'s optional secrets on ${ctx.owner}/${ctx.repo} are kept as they are this deploy`,
+                );
+            } else if (pushed) {
+                await this.deleteClearedPluginSecrets(ctx, plugin, pushed);
+            }
+        }
+    }
+
+    /**
+     * Delete the plugin's optional secrets (`getOptionalDeploymentSecretNames`)
+     * that this deploy's push left out, so a setting the member cleared (the
+     * k8s kube context, say) stops reaching the workflow: without this the
+     * value from an earlier deploy stays in the repository and keeps being
+     * used. Idempotent (an absent secret is not an error) and best effort, like
+     * the push: a failed delete is logged and the deploy goes on.
+     */
+    private async deleteClearedPluginSecrets(
+        ctx: RepoContext,
+        plugin: IDeploymentPlugin,
+        pushed: Record<string, string>,
+    ): Promise<void> {
+        let optional: readonly string[];
+        try {
+            optional = plugin.getOptionalDeploymentSecretNames?.() ?? [];
+        } catch (error: unknown) {
+            this.logger.error(
+                `Failed to list ${plugin.id}'s optional secrets for ${ctx.owner}/${ctx.repo}: ${
+                    error instanceof Error ? error.message : String(error)
+                }`,
+            );
+            return;
+        }
+        const cleared = optional.filter((name) => !Object.hasOwn(pushed, name));
+        if (cleared.length === 0) {
+            return;
+        }
+        const results = await Promise.allSettled(
+            cleared.map((key) =>
+                this.deleteActionSecret({ key, owner: ctx.owner, repo: ctx.repo }, ctx.token),
+            ),
+        );
+        const deleted: string[] = [];
+        results.forEach((result, index) => {
+            if (result.status === 'fulfilled') {
+                if (result.value) deleted.push(cleared[index]);
+                return;
+            }
+            const reason = result.reason;
+            this.logger.error(
+                `Failed to delete cleared ${plugin.id} secret ${cleared[index]} on ${ctx.owner}/${ctx.repo}: ${
+                    reason instanceof Error ? reason.message : String(reason)
+                }`,
+            );
+        });
+        if (deleted.length > 0) {
+            this.logger.log(
+                `Deleted ${deleted.length} cleared ${plugin.id} secrets on ${ctx.owner}/${ctx.repo}: ${deleted.join(', ')}`,
+            );
         }
     }
 
@@ -2741,6 +2830,15 @@ export class DeployService {
     ): Promise<void> {
         const plugin = this.getGitHubPlugin();
         return plugin.setActionSecret(data, publicKey, token);
+    }
+
+    /** `true` when the secret was deleted, `false` when the repository had none by that name. */
+    private async deleteActionSecret(
+        data: { key: string; owner: string; repo: string },
+        token: string,
+    ): Promise<boolean> {
+        const plugin = this.getGitHubPlugin();
+        return plugin.deleteActionSecret(data, token);
     }
 
     private async setActionVariable(

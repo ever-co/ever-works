@@ -127,6 +127,7 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
         const githubPlugin = {
             setActionSecret: jest.fn().mockResolvedValue(undefined),
             setActionVariable: jest.fn().mockResolvedValue(undefined),
+            deleteActionSecret: jest.fn().mockResolvedValue(true),
             dispatchWorkflow: jest.fn().mockResolvedValue(undefined),
             getRepositoryPublicKey: jest.fn().mockResolvedValue({ key_id: 'k', key: 'pubkey' }),
             enableDeploymentWorkflows: jest.fn().mockResolvedValue(undefined),
@@ -660,6 +661,188 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
         );
         // No K8S_-prefixed extras (they only come from getDeploymentSecrets).
         expect(keys.filter((k: string) => k.startsWith('K8S_INGRESS'))).toEqual([]);
+    });
+
+    describe('cleared plugin settings delete their secret (K8S_KUBE_CONTEXT & co.)', () => {
+        const k8sPlugin = (
+            secrets: Record<string, string>,
+            extra: Record<string, unknown> = {},
+        ) => ({
+            id: 'k8s',
+            getWorkflowFilenames: () => ['deploy_k8s.yaml'],
+            getDeploymentSecrets: jest.fn().mockResolvedValue(secrets),
+            getOptionalDeploymentSecretNames: () => ['K8S_KUBE_CONTEXT', 'K8S_INGRESS_CLASS'],
+            ...extra,
+        });
+        const deletedKeys = (gh: ReturnType<typeof buildService>['githubPlugin']) =>
+            gh.deleteActionSecret.mock.calls.map((c: any[]) => c[0].key).sort();
+
+        it('deletes K8S_KUBE_CONTEXT from the website repo when the context was cleared', async () => {
+            const { service, githubPlugin } = buildService({
+                plugin: k8sPlugin({ K8S_NAMESPACE: 'apps', K8S_INGRESS_CLASS: 'nginx' }),
+                settings: { kubeconfig: 'apiVersion: v1' },
+            });
+
+            await service.deploy('work-1', 'user-1', {});
+
+            expect(deletedKeys(githubPlugin)).toEqual(['K8S_KUBE_CONTEXT']);
+            expect(githubPlugin.deleteActionSecret).toHaveBeenCalledWith(
+                { key: 'K8S_KUBE_CONTEXT', owner: 'acme', repo: 'acme-site' },
+                'gh-token',
+            );
+            // The pushed optional secret is kept, and never deleted after its push.
+            const pushed = captureCalls(githubPlugin).secrets.map((s: any) => s.key);
+            expect(pushed).toContain('K8S_INGRESS_CLASS');
+            expect(pushed).not.toContain('K8S_KUBE_CONTEXT');
+        });
+
+        it('deletes nothing when every optional setting is set', async () => {
+            const { service, githubPlugin } = buildService({
+                plugin: k8sPlugin({
+                    K8S_NAMESPACE: 'apps',
+                    K8S_KUBE_CONTEXT: 'member-ctx',
+                    K8S_INGRESS_CLASS: 'nginx',
+                }),
+                settings: { kubeconfig: 'apiVersion: v1' },
+            });
+
+            await service.deploy('work-1', 'user-1', {});
+
+            expect(githubPlugin.deleteActionSecret).not.toHaveBeenCalled();
+            const byKey = Object.fromEntries(
+                captureCalls(githubPlugin).secrets.map((s: any) => [s.key, s.value]),
+            );
+            expect(byKey.K8S_KUBE_CONTEXT).toBe('member-ctx');
+        });
+
+        it('treats an already-absent secret (false) as done and a failed delete as non-fatal', async () => {
+            const errorSpy = jest
+                .spyOn(Logger.prototype, 'error')
+                .mockImplementation(() => undefined);
+            const { service, githubPlugin } = buildService({
+                plugin: k8sPlugin({ K8S_NAMESPACE: 'apps' }),
+                settings: { kubeconfig: 'apiVersion: v1' },
+            });
+            githubPlugin.deleteActionSecret.mockImplementation(async ({ key }: { key: string }) => {
+                if (key === 'K8S_INGRESS_CLASS') throw new Error('GitHub 500');
+                return false;
+            });
+
+            await expect(service.deploy('work-1', 'user-1', {})).resolves.toMatchObject({
+                dispatched: true,
+            });
+
+            expect(deletedKeys(githubPlugin)).toEqual(['K8S_INGRESS_CLASS', 'K8S_KUBE_CONTEXT']);
+            expect(
+                errorSpy.mock.calls.some((c) =>
+                    String(c[0]).includes('Failed to delete cleared k8s secret K8S_INGRESS_CLASS'),
+                ),
+            ).toBe(true);
+            errorSpy.mockRestore();
+        });
+
+        it('deletes nothing when the plugin secrets could not be computed', async () => {
+            const errorSpy = jest
+                .spyOn(Logger.prototype, 'error')
+                .mockImplementation(() => undefined);
+            const { service, githubPlugin } = buildService({
+                plugin: k8sPlugin(
+                    {},
+                    {
+                        getDeploymentSecrets: jest
+                            .fn()
+                            .mockRejectedValue(new Error('bad settings')),
+                    },
+                ),
+                settings: { kubeconfig: 'apiVersion: v1' },
+            });
+
+            await service.deploy('work-1', 'user-1', {});
+
+            expect(githubPlugin.deleteActionSecret).not.toHaveBeenCalled();
+            errorSpy.mockRestore();
+        });
+
+        it('a managed tier drops a saved kube context, so its stale secret is deleted', async () => {
+            const { service, githubPlugin } = buildService({
+                deployProvider: 'ever-works',
+                plugin: k8sPlugin(
+                    {},
+                    {
+                        // As the real plugin: K8S_KUBE_CONTEXT only when the
+                        // settings it is handed still carry a context.
+                        getDeploymentSecrets: jest.fn(async (s: Record<string, unknown>) =>
+                            typeof s.kubeContext === 'string' && s.kubeContext
+                                ? { K8S_NAMESPACE: 'apps', K8S_KUBE_CONTEXT: s.kubeContext }
+                                : { K8S_NAMESPACE: 'apps' },
+                        ),
+                    },
+                ),
+                settings: { kubeconfig: 'apiVersion: v1', kubeContext: 'member-ctx' },
+            });
+
+            await service.deploy('work-1', 'user-1', {});
+
+            const pushed = captureCalls(githubPlugin).secrets.map((s: any) => s.key);
+            expect(pushed).not.toContain('K8S_KUBE_CONTEXT');
+            expect(deletedKeys(githubPlugin)).toContain('K8S_KUBE_CONTEXT');
+        });
+
+        it('deletes nothing when pushing the plugin secrets failed', async () => {
+            const errorSpy = jest
+                .spyOn(Logger.prototype, 'error')
+                .mockImplementation(() => undefined);
+            const { service, githubPlugin } = buildService({
+                plugin: k8sPlugin({ K8S_NAMESPACE: 'apps' }),
+                settings: { kubeconfig: 'apiVersion: v1' },
+            });
+            githubPlugin.setActionSecret.mockImplementation(async ({ key }: { key: string }) => {
+                if (key === 'K8S_NAMESPACE') throw new Error('GitHub 500');
+            });
+
+            await service.deploy('work-1', 'user-1', {});
+
+            expect(githubPlugin.deleteActionSecret).not.toHaveBeenCalled();
+            errorSpy.mockRestore();
+        });
+
+        it('keeps the optional secrets when the custom-domain lookup failed (K8S_EXTRA_HOSTS may still be in use)', async () => {
+            const warnSpy = jest
+                .spyOn(Logger.prototype, 'warn')
+                .mockImplementation(() => undefined);
+            const { service, githubPlugin, customDomainRepository } = buildService({
+                plugin: k8sPlugin({ K8S_NAMESPACE: 'apps' }),
+                settings: { kubeconfig: 'apiVersion: v1' },
+            });
+            customDomainRepository.findByWork.mockRejectedValueOnce(new Error('db down'));
+
+            await expect(service.deploy('work-1', 'user-1', {})).resolves.toMatchObject({
+                dispatched: true,
+            });
+
+            expect(githubPlugin.deleteActionSecret).not.toHaveBeenCalled();
+            expect(
+                warnSpy.mock.calls.some((c) =>
+                    String(c[0]).includes("k8s's optional secrets on acme/acme-site are kept"),
+                ),
+            ).toBe(true);
+            warnSpy.mockRestore();
+        });
+
+        it('deletes nothing for a plugin that lists no optional secrets', async () => {
+            const { service, githubPlugin } = buildService({
+                plugin: {
+                    id: 'k8s',
+                    getWorkflowFilenames: () => ['deploy_k8s.yaml'],
+                    getDeploymentSecrets: jest.fn().mockResolvedValue({ K8S_NAMESPACE: 'apps' }),
+                },
+                settings: { kubeconfig: 'apiVersion: v1' },
+            });
+
+            await service.deploy('work-1', 'user-1', {});
+
+            expect(githubPlugin.deleteActionSecret).not.toHaveBeenCalled();
+        });
     });
 
     describe('Activity Feed dual-mode sync secrets (EW-120)', () => {
