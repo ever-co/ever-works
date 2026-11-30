@@ -128,6 +128,8 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             setActionSecret: jest.fn().mockResolvedValue(undefined),
             setActionVariable: jest.fn().mockResolvedValue(undefined),
             deleteActionSecret: jest.fn().mockResolvedValue(true),
+            // `false` = the repository had no such variable (GitHub's 404).
+            deleteActionVariable: jest.fn().mockResolvedValue(false),
             dispatchWorkflow: jest.fn().mockResolvedValue(undefined),
             getRepositoryPublicKey: jest.fn().mockResolvedValue({ key_id: 'k', key: 'pubkey' }),
             enableDeploymentWorkflows: jest.fn().mockResolvedValue(undefined),
@@ -827,6 +829,63 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
                 ),
             ).toBe(true);
             warnSpy.mockRestore();
+        });
+
+        it('a k8s-works-shared deploy also drops a saved kube context, so its stale secret is deleted', async () => {
+            process.env.EVER_WORKS_K8S_WORKS_SHARED_KUBECONFIG = 'shared-yaml';
+            try {
+                const { service, githubPlugin } = buildService({
+                    deployProvider: 'k8s',
+                    websiteOwner: 'ever-works-cloud',
+                    plugin: k8sPlugin(
+                        {},
+                        {
+                            getDeploymentSecrets: jest.fn(async (s: Record<string, unknown>) =>
+                                typeof s.kubeContext === 'string' && s.kubeContext
+                                    ? { K8S_NAMESPACE: 'apps', K8S_KUBE_CONTEXT: s.kubeContext }
+                                    : { K8S_NAMESPACE: 'apps' },
+                            ),
+                        },
+                    ),
+                    settings: { clusterSource: 'k8s-works-shared', kubeContext: 'member-ctx' },
+                });
+
+                await service.deploy('work-1', 'user-1', {});
+
+                const pushed = captureCalls(githubPlugin).secrets.map((s: any) => s.key);
+                expect(pushed).not.toContain('K8S_KUBE_CONTEXT');
+                expect(deletedKeys(githubPlugin)).toContain('K8S_KUBE_CONTEXT');
+            } finally {
+                delete process.env.EVER_WORKS_K8S_WORKS_SHARED_KUBECONFIG;
+            }
+        });
+
+        it('keeps the optional secrets when the managed-subdomain allocator failed (flag ON)', async () => {
+            process.env.K8S_MANAGED_SUBDOMAIN = 'true';
+            process.env.EVER_WORKS_DEPLOY_LB_HOSTNAME = 'lb.ever.works';
+            const errorSpy = jest
+                .spyOn(Logger.prototype, 'error')
+                .mockImplementation(() => undefined);
+            try {
+                const { service, githubPlugin, dnsService, subdomainAllocator } = buildService({
+                    deployProvider: 'k8s',
+                    plugin: k8sPlugin({ K8S_NAMESPACE: 'apps' }),
+                    settings: { kubeconfig: 'apiVersion: v1' },
+                });
+                (dnsService.getProvider as jest.Mock).mockReturnValue({
+                    ensureRecord: jest.fn().mockResolvedValue(undefined),
+                });
+                subdomainAllocator.allocate.mockRejectedValueOnce(new Error('db down'));
+
+                await service.deploy('work-1', 'user-1', {});
+
+                expect(subdomainAllocator.allocate).toHaveBeenCalled();
+                expect(githubPlugin.deleteActionSecret).not.toHaveBeenCalled();
+            } finally {
+                errorSpy.mockRestore();
+                delete process.env.K8S_MANAGED_SUBDOMAIN;
+                delete process.env.EVER_WORKS_DEPLOY_LB_HOSTNAME;
+            }
         });
 
         it('deletes nothing for a plugin that lists no optional secrets', async () => {
@@ -1627,7 +1686,7 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             expect(secretKeys).not.toContain('SITE_URL');
         });
 
-        it('does NOT push SITE_URL when ingressHost is unset (non-ever-works providers, or DNS unconfigured)', async () => {
+        it('does NOT push SITE_URL when ingressHost is unset, and deletes the one an earlier deploy wrote', async () => {
             const { service, githubPlugin } = buildService({
                 deployProvider: 'vercel',
                 plugin: {
@@ -1643,6 +1702,227 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
             const { secrets, variables } = captureCalls(githubPlugin);
             expect(secrets.map((s: any) => s.key)).not.toContain('SITE_URL');
             expect(variables.map((v: any) => v.key)).not.toContain('SITE_URL');
+            expect(githubPlugin.deleteActionVariable).toHaveBeenCalledWith(
+                { key: 'SITE_URL', owner: 'acme', repo: 'acme-site' },
+                'gh-token',
+            );
+        });
+
+        it('a switch from the managed host to Vercel removes the stale SITE_URL', async () => {
+            const { service, githubPlugin, dnsService, deployFacade, work } = buildService({
+                deployProvider: 'ever-works',
+                plugin: {
+                    id: 'k8s',
+                    getWorkflowFilenames: () => ['deploy_k8s.yaml'],
+                    getDeploymentSecrets: jest.fn().mockResolvedValue({}),
+                },
+                settings: { kubeconfig: 'apiVersion: v1' },
+            });
+            (dnsService.getProvider as jest.Mock).mockReturnValue({});
+
+            await service.deploy('work-1', 'user-1', {});
+            expect(githubPlugin.setActionVariable).toHaveBeenCalledWith(
+                expect.objectContaining({ key: 'SITE_URL', value: 'https://my-site.ever.works' }),
+                'gh-token',
+            );
+            expect(githubPlugin.deleteActionVariable).not.toHaveBeenCalled();
+
+            // The member moves the Work to Vercel.
+            work.deployProvider = 'vercel';
+            deployFacade.getPluginAndTokenAndSettings.mockResolvedValue({
+                plugin: {
+                    id: 'vercel',
+                    getWorkflowFilenames: () => ['deploy_vercel.yaml'],
+                    getDeploymentSecrets: jest.fn().mockResolvedValue({}),
+                },
+                token: 'vercel-token',
+                work,
+                settings: { token: 'v1' },
+            });
+            githubPlugin.setActionVariable.mockClear();
+
+            await service.deploy('work-1', 'user-1', {});
+
+            expect(captureCalls(githubPlugin).variables.map((v: any) => v.key)).not.toContain(
+                'SITE_URL',
+            );
+            expect(githubPlugin.deleteActionVariable).toHaveBeenCalledWith(
+                expect.objectContaining({ key: 'SITE_URL' }),
+                'gh-token',
+            );
+        });
+
+        it('deletes SITE_URL when the managed host was refused (an explicit empty ingressHost)', async () => {
+            const { service, githubPlugin, dnsService } = buildService({
+                deployProvider: 'ever-works',
+                plugin: {
+                    id: 'k8s',
+                    getWorkflowFilenames: () => ['deploy_k8s.yaml'],
+                    getDeploymentSecrets: jest.fn().mockResolvedValue({}),
+                },
+                settings: { kubeconfig: 'apiVersion: v1' },
+            });
+            (dnsService.getProvider as jest.Mock).mockReturnValue({});
+            (dnsService.ensureWorkSubdomain as jest.Mock).mockResolvedValue(false);
+
+            await service.deploy('work-1', 'user-1', {});
+
+            expect(captureCalls(githubPlugin).variables.map((v: any) => v.key)).not.toContain(
+                'SITE_URL',
+            );
+            expect(githubPlugin.deleteActionVariable).toHaveBeenCalledWith(
+                expect.objectContaining({ key: 'SITE_URL' }),
+                'gh-token',
+            );
+        });
+
+        const k8sSite = (overrides: Partial<Parameters<typeof buildService>[0]> = {}) =>
+            buildService({
+                deployProvider: 'k8s',
+                plugin: {
+                    id: 'k8s',
+                    getWorkflowFilenames: () => ['deploy_k8s.yaml'],
+                    getDeploymentSecrets: jest.fn().mockResolvedValue({}),
+                },
+                settings: { kubeconfig: 'apiVersion: v1' },
+                ...overrides,
+            });
+        const siteUrlWrites = (gh: ReturnType<typeof buildService>['githubPlugin']) =>
+            captureCalls(gh)
+                .variables.filter((v: any) => v.key === 'SITE_URL')
+                .map((v: any) => v.value);
+
+        it('k8s: a Work website host sets SITE_URL and deletes nothing', async () => {
+            const { service, githubPlugin } = k8sSite({ website: 'https://tools.example.com' });
+
+            await service.deploy('work-1', 'user-1', {});
+
+            expect(siteUrlWrites(githubPlugin)).toEqual(['https://tools.example.com']);
+            expect(githubPlugin.deleteActionVariable).not.toHaveBeenCalled();
+        });
+
+        it('k8s: the saved plugin ingressHost sets SITE_URL when the Work has no website', async () => {
+            const { service, githubPlugin } = k8sSite({
+                settings: { kubeconfig: 'apiVersion: v1', ingressHost: 'saved.example.com' },
+            });
+
+            await service.deploy('work-1', 'user-1', {});
+
+            expect(siteUrlWrites(githubPlugin)).toEqual(['https://saved.example.com']);
+            expect(githubPlugin.deleteActionVariable).not.toHaveBeenCalled();
+        });
+
+        it('k8s: no host at all deletes SITE_URL (and logs when one was there)', async () => {
+            const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+            const { service, githubPlugin } = k8sSite();
+            githubPlugin.deleteActionVariable.mockResolvedValueOnce(true);
+
+            await service.deploy('work-1', 'user-1', {});
+
+            expect(siteUrlWrites(githubPlugin)).toEqual([]);
+            expect(githubPlugin.deleteActionVariable).toHaveBeenCalledWith(
+                expect.objectContaining({ key: 'SITE_URL' }),
+                'gh-token',
+            );
+            expect(
+                logSpy.mock.calls.some((c) =>
+                    String(c[0]).includes('Deleted the SITE_URL variable of acme/acme-site'),
+                ),
+            ).toBe(true);
+            logSpy.mockRestore();
+        });
+
+        it('k8s: a refused website host falls back to the first custom domain', async () => {
+            const warnSpy = jest
+                .spyOn(Logger.prototype, 'warn')
+                .mockImplementation(() => undefined);
+            const { service, githubPlugin, customDomainRepository } = k8sSite({
+                website: 'https://ever.works',
+            });
+            customDomainRepository.findByWork.mockResolvedValue([{ domain: 'shop.example.com' }]);
+
+            await service.deploy('work-1', 'user-1', {});
+
+            expect(siteUrlWrites(githubPlugin)).toEqual(['https://shop.example.com']);
+            expect(githubPlugin.deleteActionVariable).not.toHaveBeenCalled();
+            warnSpy.mockRestore();
+        });
+
+        it('k8s: a refused website host with no custom domain deletes SITE_URL', async () => {
+            const warnSpy = jest
+                .spyOn(Logger.prototype, 'warn')
+                .mockImplementation(() => undefined);
+            const { service, githubPlugin } = k8sSite({ website: 'https://ever.works' });
+
+            await service.deploy('work-1', 'user-1', {});
+
+            expect(siteUrlWrites(githubPlugin)).toEqual([]);
+            expect(githubPlugin.deleteActionVariable).toHaveBeenCalledWith(
+                expect.objectContaining({ key: 'SITE_URL' }),
+                'gh-token',
+            );
+            warnSpy.mockRestore();
+        });
+
+        it('keeps SITE_URL as it is when the custom-domain lookup failed', async () => {
+            const warnSpy = jest
+                .spyOn(Logger.prototype, 'warn')
+                .mockImplementation(() => undefined);
+            const { service, githubPlugin, customDomainRepository } = k8sSite();
+            customDomainRepository.findByWork.mockRejectedValueOnce(new Error('db down'));
+
+            await service.deploy('work-1', 'user-1', {});
+
+            expect(siteUrlWrites(githubPlugin)).toEqual([]);
+            expect(githubPlugin.deleteActionVariable).not.toHaveBeenCalled();
+            warnSpy.mockRestore();
+        });
+
+        it('Vercel with a custom domain still deletes SITE_URL (the Vercel project owns its URL)', async () => {
+            const { service, githubPlugin, customDomainRepository } = buildService({
+                deployProvider: 'vercel',
+                plugin: {
+                    id: 'vercel',
+                    getWorkflowFilenames: () => ['deploy_vercel.yaml'],
+                    getDeploymentSecrets: jest.fn().mockResolvedValue({}),
+                },
+                settings: { token: 'v1' },
+            });
+            customDomainRepository.findByWork.mockResolvedValue([{ domain: 'shop.example.com' }]);
+
+            await service.deploy('work-1', 'user-1', {});
+
+            expect(siteUrlWrites(githubPlugin)).toEqual([]);
+            expect(githubPlugin.deleteActionVariable).toHaveBeenCalledWith(
+                expect.objectContaining({ key: 'SITE_URL' }),
+                'gh-token',
+            );
+        });
+
+        it('a failed SITE_URL delete is logged and does not stop the deploy', async () => {
+            const errorSpy = jest
+                .spyOn(Logger.prototype, 'error')
+                .mockImplementation(() => undefined);
+            const { service, githubPlugin } = buildService({
+                deployProvider: 'vercel',
+                plugin: {
+                    id: 'vercel',
+                    getWorkflowFilenames: () => ['deploy_vercel.yaml'],
+                    getDeploymentSecrets: jest.fn().mockResolvedValue({}),
+                },
+                settings: { token: 'v1' },
+            });
+            githubPlugin.deleteActionVariable.mockRejectedValueOnce(new Error('GitHub 500'));
+
+            await expect(service.deploy('work-1', 'user-1', {})).resolves.toMatchObject({
+                dispatched: true,
+            });
+            expect(
+                errorSpy.mock.calls.some((c) =>
+                    String(c[0]).includes('Failed to delete SITE_URL variable for work work-1'),
+                ),
+            ).toBe(true);
+            errorSpy.mockRestore();
         });
     });
 

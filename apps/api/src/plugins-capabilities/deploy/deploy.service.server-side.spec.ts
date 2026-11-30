@@ -142,6 +142,7 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
         const githubPlugin = {
             setActionSecret: jest.fn().mockResolvedValue(undefined),
             setActionVariable: jest.fn().mockResolvedValue(undefined),
+            deleteActionVariable: jest.fn().mockResolvedValue(false),
             dispatchWorkflow: jest.fn().mockResolvedValue(undefined),
             getRepositoryPublicKey: jest.fn().mockResolvedValue({ key_id: 'k', key: 'pubkey' }),
             enableDeploymentWorkflows: jest.fn().mockResolvedValue(undefined),
@@ -312,6 +313,24 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
         expect(config.options.kubeContextOverride).toBeNull();
         // No workflow dispatch on the managed path.
         expect(githubPlugin.dispatchWorkflow).not.toHaveBeenCalled();
+    });
+
+    it('managed tier → SITE_URL names the primary host the server-side deploy serves', async () => {
+        const plugin = managedPlugin();
+        const { service, githubPlugin } = buildService({
+            plugin,
+            website: 'https://site.example.com',
+            settings: { clusterSource: 'k8s-works-shared' },
+        });
+
+        await service.deploy('work-1', 'user-1');
+
+        expect(plugin.deploy.mock.calls[0][0].options.hosts[0]).toBe('site.example.com');
+        expect(githubPlugin.setActionVariable).toHaveBeenCalledWith(
+            expect.objectContaining({ key: 'SITE_URL', value: 'https://site.example.com' }),
+            expect.anything(),
+        );
+        expect(githubPlugin.deleteActionVariable).not.toHaveBeenCalled();
     });
 
     it('managed tier → a web-template site still gets its data repository URL as a variable (the in-cluster build reads variables only)', async () => {

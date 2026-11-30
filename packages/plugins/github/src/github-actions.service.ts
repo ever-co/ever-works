@@ -142,6 +142,38 @@ export class GitHubActionsService {
 		}
 	}
 
+	/**
+	 * Delete a repository Actions variable. Idempotent: `true` when a variable was deleted, `false` when the
+	 * repository had none by that name (GitHub's 404). Any other failure throws.
+	 */
+	async deleteActionVariable(
+		data: { key: string; repo: string; owner: string },
+		token: string,
+		baseUrl?: string
+	): Promise<boolean> {
+		if (!/^[A-Z_][A-Z0-9_]{0,254}$/.test(data.key) || data.key.startsWith('GITHUB_')) {
+			throw new Error(
+				`Invalid variable name "${data.key}": must be 1-255 characters, contain only uppercase letters, digits, and underscores, start with a letter or underscore, and must not begin with "GITHUB_".`
+			);
+		}
+
+		const octokit = this.createOctokit(token, baseUrl);
+
+		try {
+			await octokit.rest.actions.deleteRepoVariable({
+				owner: data.owner,
+				repo: data.repo,
+				name: data.key
+			});
+			return true;
+		} catch (err) {
+			if (err instanceof RequestError && err.status === 404) {
+				return false;
+			}
+			throw err;
+		}
+	}
+
 	async listWorkflows(owner: string, repo: string, token: string, baseUrl?: string): Promise<GitHubWorkflow[]> {
 		const octokit = this.createOctokit(token, baseUrl);
 		const { data } = await octokit.rest.actions.listRepoWorkflows({ owner, repo });

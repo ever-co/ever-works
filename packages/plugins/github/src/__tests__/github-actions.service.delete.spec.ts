@@ -14,8 +14,8 @@ vi.mock('libsodium-wrappers', () => ({
 import { GitHubActionsService } from '../github-actions.service.js';
 
 /**
- * The deploy service deletes a website repository's secret when the setting behind it was cleared, so the delete must
- * be idempotent: a secret that is already gone is not an error.
+ * The deploy service deletes a website repository's secret or variable when what it held no longer applies, so the
+ * delete must be idempotent: one that is already gone is not an error.
  */
 
 const OWNER = 'ever-works';
@@ -66,5 +66,47 @@ describe('GitHubActionsService.deleteActionSecret', () => {
 			);
 		}
 		expect(deleteRepoSecret).not.toHaveBeenCalled();
+	});
+});
+
+describe('GitHubActionsService.deleteActionVariable', () => {
+	let svc: GitHubActionsService;
+	let deleteRepoVariable: ReturnType<typeof vi.fn>;
+
+	beforeEach(() => {
+		svc = new GitHubActionsService();
+		deleteRepoVariable = vi.fn().mockResolvedValue({ status: 204 });
+		const octokit = { rest: { actions: { deleteRepoVariable } } };
+		vi.spyOn(svc as unknown as { createOctokit: () => unknown }, 'createOctokit').mockReturnValue(octokit);
+	});
+
+	it('deletes the variable and answers true', async () => {
+		await expect(svc.deleteActionVariable({ key: 'SITE_URL', owner: OWNER, repo: REPO }, TOKEN)).resolves.toBe(
+			true
+		);
+		expect(deleteRepoVariable).toHaveBeenCalledWith({ owner: OWNER, repo: REPO, name: 'SITE_URL' });
+	});
+
+	it('answers false when the repository has no such variable (404)', async () => {
+		deleteRepoVariable.mockRejectedValueOnce(requestError(404));
+		await expect(svc.deleteActionVariable({ key: 'SITE_URL', owner: OWNER, repo: REPO }, TOKEN)).resolves.toBe(
+			false
+		);
+	});
+
+	it('throws any other failure', async () => {
+		deleteRepoVariable.mockRejectedValueOnce(requestError(500));
+		await expect(
+			svc.deleteActionVariable({ key: 'SITE_URL', owner: OWNER, repo: REPO }, TOKEN)
+		).rejects.toMatchObject({ status: 500 });
+	});
+
+	it('refuses a name GitHub would reject, before calling the API', async () => {
+		for (const key of ['site_url', 'GITHUB_SITE_URL', '']) {
+			await expect(svc.deleteActionVariable({ key, owner: OWNER, repo: REPO }, TOKEN)).rejects.toThrow(
+				/Invalid variable name/
+			);
+		}
+		expect(deleteRepoVariable).not.toHaveBeenCalled();
 	});
 });
