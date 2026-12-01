@@ -10,6 +10,19 @@ vi.mock('postmark', () => ({
 
 import { PostmarkPlugin } from './postmark-plugin.js';
 
+/** CPU time of `run` on this thread, in ms: best of up to three (as `packages/agent/test/cpu-time.ts`). */
+async function cpuMsAsync(run: () => unknown, ceilingMs: number): Promise<number> {
+	let best = Number.POSITIVE_INFINITY;
+	for (let attempt = 0; attempt < 3; attempt += 1) {
+		const before = process.threadCpuUsage();
+		await run();
+		const used = process.threadCpuUsage(before);
+		best = Math.min(best, (used.user + used.system) / 1000);
+		if (best < ceilingMs || best >= 4 * ceilingMs) break;
+	}
+	return best;
+}
+
 describe('PostmarkPlugin', () => {
 	let plugin: PostmarkPlugin;
 
@@ -212,22 +225,18 @@ describe('PostmarkPlugin', () => {
 		});
 
 		it('splits a hostile Cc header in linear time', async () => {
-			const started = Date.now();
-			await plugin.parseInboundWebhook(
-				Buffer.from(
-					JSON.stringify({
-						MessageID: 'm4',
-						From: 'x@y.test',
-						To: 'a@b.test',
-						Cc: '"'.repeat(100_000) + '<'.repeat(100_000),
-						Subject: 's',
-						Date: '2026-10-15T10:00:00Z'
-					})
-				),
-				{},
-				{}
+			const body = Buffer.from(
+				JSON.stringify({
+					MessageID: 'm4',
+					From: 'x@y.test',
+					To: 'a@b.test',
+					Cc: '"'.repeat(100_000) + '<'.repeat(100_000),
+					Subject: 's',
+					Date: '2026-10-15T10:00:00Z'
+				})
 			);
-			expect(Date.now() - started).toBeLessThan(2000);
+			const ceilingMs = 2_000;
+			expect(await cpuMsAsync(() => plugin.parseInboundWebhook(body, {}, {}), ceilingMs)).toBeLessThan(ceilingMs);
 		});
 
 		it('leaves the threading fields out when the headers are absent', async () => {
@@ -328,15 +337,14 @@ describe('PostmarkPlugin', () => {
 		it.each([
 			['a run of "<" that never closes', '<'.repeat(200_000)],
 			['"<" followed by a run of "<="', `<${'<='.repeat(100_000)}`]
-		])('reads %s in linear time', (_label, hostile) => {
+		])('reads %s in linear time', async (_label, hostile) => {
 			const body = Buffer.from(JSON.stringify({ To: hostile }));
 
-			const started = performance.now();
-			const recipients = plugin.extractInboundRecipients(body, {});
-			const elapsedMs = performance.now() - started;
-
+			let recipients: unknown;
+			const ceilingMs = 2_000;
+			const read = () => (recipients = plugin.extractInboundRecipients(body, {}));
+			expect(await cpuMsAsync(read, ceilingMs)).toBeLessThan(ceilingMs);
 			expect(recipients).toEqual([hostile]);
-			expect(elapsedMs).toBeLessThan(2_000);
 		});
 
 		// The rewrite must name exactly the mailbox the regex named.
