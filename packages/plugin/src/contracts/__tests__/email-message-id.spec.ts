@@ -37,11 +37,25 @@ describe('normalizeMessageId', () => {
 		expect(normalizeMessageId(`<${fits}>`)).toBe(fits);
 	});
 
+	/** CPU time of `run` on this thread, in ms: best of up to three (as `packages/agent/test/cpu-time.ts`). */
+	function cpuMs(run: () => unknown, ceilingMs: number): number {
+		let best = Number.POSITIVE_INFINITY;
+		for (let attempt = 0; attempt < 3; attempt += 1) {
+			const before = process.threadCpuUsage();
+			run();
+			const used = process.threadCpuUsage(before);
+			best = Math.min(best, (used.user + used.system) / 1000);
+			if (best < ceilingMs || best >= 4 * ceilingMs) break;
+		}
+		return best;
+	}
+
 	it('stays linear on a long run of unclosed brackets (sender-written header)', () => {
 		const hostile = '<'.repeat(200_000);
-		const started = Date.now();
-		expect(normalizeMessageId(hostile)).toBeUndefined();
-		expect(Date.now() - started).toBeLessThan(1000);
+		let id: unknown = '';
+		const ceilingMs = 1_000;
+		expect(cpuMs(() => (id = normalizeMessageId(hostile)), ceilingMs)).toBeLessThan(ceilingMs);
+		expect(id).toBeUndefined();
 	});
 });
 

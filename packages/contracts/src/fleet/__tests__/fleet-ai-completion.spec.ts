@@ -36,6 +36,7 @@ import {
 	isFleetJobKind,
 	isFleetLocalAiCapability
 } from '../fleet-jobs.types';
+import { cpuMs } from '../../__tests__/cpu-time.js';
 
 /** Local AI completions — the `ai-completion` job's wire shape. */
 describe('the ai-completion kind', () => {
@@ -107,9 +108,18 @@ describe('model tags', () => {
 	});
 
 	it('trims a long run of separators in linear time', () => {
-		const started = Date.now();
-		expect(fleetLocalModelTagSlug(`a${'-'.repeat(100_000)}`)).toBe('a');
-		expect(Date.now() - started).toBeLessThan(1_000);
+		const ceilingMs = 1_000;
+		// A run at the end (trimmed), and one inside, which an end-anchored `[-._]+$` retries from
+		// every separator: no `--` in it, so the collapse keeps it whole. (The first alone never
+		// made that pattern slow: it matches at the run's first separator.)
+		for (const [hostile, expected] of [
+			[`a${'-'.repeat(100_000)}`, 'a'],
+			[`a${'._'.repeat(50_000)}b`, null]
+		] as const) {
+			let slug: unknown;
+			expect(cpuMs(() => (slug = fleetLocalModelTagSlug(hostile)), ceilingMs)).toBeLessThan(ceilingMs);
+			expect(slug).toBe(expected);
+		}
 	});
 
 	it('reads the model back out of a tag, and only out of a well-formed one', () => {
