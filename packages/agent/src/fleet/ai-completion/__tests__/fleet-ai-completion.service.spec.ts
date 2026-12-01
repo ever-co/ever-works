@@ -323,10 +323,14 @@ describe('FleetAiCompletionService.awaitResult', () => {
         try {
             const { service, setJob, events } = harness();
             let outcome: Awaited<ReturnType<typeof service.awaitResult>> | undefined;
-            void service
-                .awaitResult({ userId: USER, jobId: JOB_ID, waitMs: 15_000 })
-                .then((settled) => (outcome = settled));
+            let failure: unknown;
+            void service.awaitResult({ userId: USER, jobId: JOB_ID, waitMs: 15_000 }).then(
+                (settled) => (outcome = settled),
+                (error: unknown) => (failure = error),
+            );
             await settle();
+            // Parked: listening for the event, nothing settled yet.
+            expect(events.listenerCount(FleetJobCompletedEvent.EVENT_NAME)).toBe(1);
             expect(outcome).toBeUndefined();
 
             setJob({ status: 'done', result });
@@ -336,6 +340,7 @@ describe('FleetAiCompletionService.awaitResult', () => {
             );
             await settle();
 
+            expect(failure).toBeUndefined();
             expect(outcome?.state).toBe('done');
         } finally {
             jest.useRealTimers();

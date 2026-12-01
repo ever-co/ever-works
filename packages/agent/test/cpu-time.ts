@@ -18,8 +18,12 @@ export function cpuMs(run: (attempt: number) => unknown, ceilingMs: number): num
     let best = Number.POSITIVE_INFINITY;
     for (let attempt = 0; attempt < 3; attempt += 1) {
         const before = process.threadCpuUsage();
-        run(attempt);
+        const result = run(attempt);
         best = Math.min(best, msSince(before));
+        if (typeof (result as PromiseLike<unknown> | undefined)?.then === 'function') {
+            // Only the part before the first `await` ran: a blowup after it would read as cheap.
+            throw new TypeError('cpuMs times synchronous work: use cpuMsAsync for a promise');
+        }
         if (best < ceilingMs || best >= 4 * ceilingMs) break;
     }
     return best;

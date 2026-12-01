@@ -341,9 +341,9 @@ describe('sanitizeSvg', () => {
         // so a 2 s bound can be failed neither by a CPU-throttled CI runner nor
         // passed by the old passes. The counts differ because the old cost per
         // repeat differs by construct (a `<?` is far cheaper than a `<script`).
-        // Timed in this thread's CPU time (`test/cpu-time.ts`): a stall is not counted.
         // (A "< 200 ms" at 50,000 repeats was one scheduler stall from red —
-        // develop CI, 2026-10-09.)
+        // develop CI, 2026-10-09.) Timed in this thread's CPU time
+        // (`test/cpu-time.ts`) now, so a stall is not counted at all.
         it.each<[string, number, string]>([
             ['an unterminated comment', 100_000, '<!--'],
             ['an unterminated DOCTYPE', 100_000, '<!DOCTYPE'],

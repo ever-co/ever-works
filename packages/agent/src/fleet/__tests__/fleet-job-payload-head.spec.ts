@@ -184,7 +184,7 @@ describe('readLeadingJsonStringMembers', () => {
         for (const head of worst) {
             expect(ids(head)).toEqual({ runId: null, taskId: null });
             // A megabyte takes a few milliseconds. CPU time of the fastest of up to three runs
-            // (`test/cpu-time.ts`): neither one hiccup nor a stalled pod can fail the budget.
+            // (`test/cpu-time.ts`): a stall is not counted, and a one-off collection is retried.
             expect(cpuMs(() => ids(head), ceilingMs)).toBeLessThan(ceilingMs);
         }
     });
