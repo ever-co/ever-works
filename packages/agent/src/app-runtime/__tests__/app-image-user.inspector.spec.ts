@@ -91,7 +91,9 @@ describe('the credential only ever reaches its own registry', () => {
                 'ghcr.io',
             ),
         ).toBeNull();
-        const hostile = `/${'/'.repeat(100_000)}x`;
+        // The line break is what made `/\/.*$/` quadratic: `.` stops there and `$` fails, so
+        // the match was retried from every slash. Without it the old pattern answered at once.
+        const hostile = `/${'/'.repeat(100_000)}\nx`;
         let matched: unknown;
         const ceilingMs = 1_000;
         const match = () =>

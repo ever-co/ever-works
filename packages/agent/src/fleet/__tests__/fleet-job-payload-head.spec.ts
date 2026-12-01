@@ -2,6 +2,7 @@ import {
     FLEET_JOB_PAYLOAD_HEAD_CHARS,
     readLeadingJsonStringMembers,
 } from '../fleet-job-payload-head';
+import { cpuMs } from '../../../test/cpu-time';
 
 const RUN = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001';
 const TASK = 'bbbbbbbb-bbbb-4bbb-8bbb-000000000001';
@@ -179,17 +180,12 @@ describe('readLeadingJsonStringMembers', () => {
             `{${' '.repeat(size)}`,
             `{"${'"'.repeat(size)}`,
         ];
+        const ceilingMs = 250;
         for (const head of worst) {
             expect(ids(head)).toEqual({ runId: null, taskId: null });
-            // The fastest of three: a budget should not fail on one scheduler
-            // hiccup of a busy machine. A megabyte takes a few milliseconds.
-            let fastest = Number.POSITIVE_INFINITY;
-            for (let attempt = 0; attempt < 3; attempt += 1) {
-                const started = performance.now();
-                ids(head);
-                fastest = Math.min(fastest, performance.now() - started);
-            }
-            expect(fastest).toBeLessThan(250);
+            // A megabyte takes a few milliseconds. CPU time of the fastest of up to three runs
+            // (`test/cpu-time.ts`): neither one hiccup nor a stalled pod can fail the budget.
+            expect(cpuMs(() => ids(head), ceilingMs)).toBeLessThan(ceilingMs);
         }
     });
 

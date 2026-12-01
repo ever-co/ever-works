@@ -174,9 +174,11 @@ describe('buildCheckEnv — platform secrets never reach a user-authored check',
     });
 
     it('checks a long value in linear time (CodeQL js/polynomial-redos)', () => {
+        // 100,000 of each: the scheme-led pattern this replaced is retried from every letter, about
+        // 5 s of CPU here (at 30,000 it stayed under the ceiling, so the case could not catch it).
         const parentEnv = {
             ...PLATFORM_ENV,
-            NO_PROXY: `${'a'.repeat(30_000)}${':'.repeat(30_000)}`,
+            NO_PROXY: `${'a'.repeat(100_000)}${':'.repeat(100_000)}`,
         };
         let env: ReturnType<typeof buildCheckEnv>;
         const ceilingMs = 1_000;
