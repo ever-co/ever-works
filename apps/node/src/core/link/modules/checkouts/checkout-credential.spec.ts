@@ -9,6 +9,7 @@ import {
 	withoutTrailingSlashes,
 	type CheckoutCredentialClient
 } from './checkout-credential';
+import { cpuMs } from '../../../cpu-time-test-kit';
 
 describe('the platform base URL (CodeQL #284)', () => {
 	it('drops trailing slashes only, in linear time', () => {
@@ -16,9 +17,10 @@ describe('the platform base URL (CodeQL #284)', () => {
 		expect(withoutTrailingSlashes('https://api.ever.works')).toBe('https://api.ever.works');
 		expect(withoutTrailingSlashes('///')).toBe('');
 		const hostile = `https://x${'/'.repeat(100_000)}y`;
-		const started = Date.now();
-		expect(withoutTrailingSlashes(hostile)).toBe(hostile);
-		expect(Date.now() - started).toBeLessThan(1_000);
+		let trimmed = '';
+		const ceilingMs = 1_000;
+		expect(cpuMs(() => (trimmed = withoutTrailingSlashes(hostile)), ceilingMs)).toBeLessThan(ceilingMs);
+		expect(trimmed).toBe(hostile);
 	});
 
 	it('mints against the trimmed base', async () => {
