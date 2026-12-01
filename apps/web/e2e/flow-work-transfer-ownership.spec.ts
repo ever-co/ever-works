@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { API_BASE, authedHeaders, createWorkViaAPI, registerUserViaAPI } from './helpers/api';
+import { registerVerifiedUserViaAPI } from './helpers/verified-user';
 
 /**
  * Work ownership-transfer — cross-feature INTEGRATION flows (EW-617).
@@ -138,8 +139,8 @@ test.describe('Work ownership transfer (owner-claim) — deep integration', () =
         });
 
         // Seed a manager-tier and a viewer-tier member off fresh registered users.
-        const manager = await registerUserViaAPI(request);
-        const viewer = await registerUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
+        const viewer = await registerVerifiedUserViaAPI(request);
         await addMember(request, owner.access_token, workId, manager.email, 'manager');
         await addMember(request, owner.access_token, workId, viewer.email, 'viewer');
         const stranger = await registerUserViaAPI(request);
@@ -255,7 +256,7 @@ test.describe('Work ownership transfer (owner-claim) — deep integration', () =
 
         // A DIFFERENT, freshly-registered claimant accepts — no linked GitHub
         // identity → the provider-identity gate refuses with the typed message.
-        const claimant = await registerUserViaAPI(request);
+        const claimant = await registerVerifiedUserViaAPI(request);
         const acceptRes = await request.post(`${API_BASE}/api/claim/accept`, {
             headers: authedHeaders(claimant.access_token),
             data: { token: inv.token },
@@ -330,7 +331,7 @@ test.describe('Work ownership transfer (owner-claim) — deep integration', () =
         const before = await request.get(`${API_BASE}/api/works/${workId}/members`, {
             headers: authedHeaders(owner.access_token),
         });
-        const claimant = await registerUserViaAPI(request);
+        const claimant = await registerVerifiedUserViaAPI(request);
         const beforeRows = (await before.json()).members ?? [];
         expect(
             beforeRows.find((m: { userId: string }) => m.userId === claimant.user.id),
@@ -431,7 +432,7 @@ test.describe('Work ownership transfer (owner-claim) — deep integration', () =
 
         // 3. A member CAN leave (the decline-equivalent exit). Add an editor via a
         //    claim, then have them leave; their access is afterwards revoked.
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const memberInv = await issueInvitation(request, owner.access_token, workId, {
             role: 'editor',
             email: `member-${uniqueSuffix()}@test.local`,
@@ -524,14 +525,14 @@ test.describe('Work ownership transfer (owner-claim) — deep integration', () =
 
         // STEP B — a non-matching claimant fails the identity gate (transfer stays
         // pending). Owner rights still intact: they can add a member meanwhile.
-        const claimant = await registerUserViaAPI(request);
+        const claimant = await registerVerifiedUserViaAPI(request);
         const failedAccept = await request.post(`${API_BASE}/api/claim/accept`, {
             headers: authedHeaders(claimant.access_token),
             data: { token: inv.token },
         });
         expect(failedAccept.status(), 'identity gate rejects the claimant').toBe(403);
 
-        const bystander = await registerUserViaAPI(request);
+        const bystander = await registerVerifiedUserViaAPI(request);
         await addMember(request, owner.access_token, workId, bystander.email, 'editor');
         const mid = await request.get(`${API_BASE}/api/works/${workId}/members`, {
             headers: authedHeaders(owner.access_token),

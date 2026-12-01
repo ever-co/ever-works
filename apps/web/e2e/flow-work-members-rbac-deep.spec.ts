@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { API_BASE, authedHeaders, createWorkViaAPI, registerUserViaAPI } from './helpers/api';
+import { registerVerifiedUserViaAPI } from './helpers/verified-user';
 
 /**
  * flow-work-members-rbac-deep.spec.ts
@@ -150,7 +151,7 @@ test.describe('Work members — RBAC deep (PUT / GET-one / invite-errors / IDOR)
     }) => {
         const tag = uniq('invite-shape');
         const owner = await registerUserViaAPI(request);
-        const invitee = await registerUserViaAPI(request);
+        const invitee = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
 
         const row = await addMember(request, owner.access_token, work.id, invitee.email, 'editor');
@@ -174,8 +175,8 @@ test.describe('Work members — RBAC deep (PUT / GET-one / invite-errors / IDOR)
     }) => {
         const tag = uniq('invitedby');
         const owner = await registerUserViaAPI(request);
-        const manager = await registerUserViaAPI(request);
-        const invitee = await registerUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
+        const invitee = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
 
         // Owner promotes a manager; manager's invitedBy is the owner.
@@ -230,7 +231,7 @@ test.describe('Work members — RBAC deep (PUT / GET-one / invite-errors / IDOR)
     }) => {
         const tag = uniq('invite-validation');
         const owner = await registerUserViaAPI(request);
-        const invitee = await registerUserViaAPI(request);
+        const invitee = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
 
         await addMember(request, owner.access_token, work.id, invitee.email, 'viewer');
@@ -273,7 +274,7 @@ test.describe('Work members — RBAC deep (PUT / GET-one / invite-errors / IDOR)
     test('GET :memberId returns the full member DTO for the owner', async ({ request }) => {
         const tag = uniq('get-one-shape');
         const owner = await registerUserViaAPI(request);
-        const invitee = await registerUserViaAPI(request);
+        const invitee = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
         const row = await addMember(request, owner.access_token, work.id, invitee.email, 'manager');
 
@@ -298,8 +299,8 @@ test.describe('Work members — RBAC deep (PUT / GET-one / invite-errors / IDOR)
     }) => {
         const tag = uniq('get-one-viewer');
         const owner = await registerUserViaAPI(request);
-        const viewer = await registerUserViaAPI(request);
-        const target = await registerUserViaAPI(request);
+        const viewer = await registerVerifiedUserViaAPI(request);
+        const target = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
 
         await addMember(request, owner.access_token, work.id, viewer.email, 'viewer');
@@ -328,7 +329,7 @@ test.describe('Work members — RBAC deep (PUT / GET-one / invite-errors / IDOR)
     }) => {
         const tag = uniq('get-one-deny');
         const owner = await registerUserViaAPI(request);
-        const invitee = await registerUserViaAPI(request);
+        const invitee = await registerVerifiedUserViaAPI(request);
         const stranger = await registerUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
         const row = await addMember(request, owner.access_token, work.id, invitee.email, 'viewer');
@@ -362,7 +363,7 @@ test.describe('Work members — RBAC deep (PUT / GET-one / invite-errors / IDOR)
     }) => {
         const tag = uniq('put-roundtrip');
         const owner = await registerUserViaAPI(request);
-        const invitee = await registerUserViaAPI(request);
+        const invitee = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
         const row = await addMember(request, owner.access_token, work.id, invitee.email, 'viewer');
 
@@ -403,7 +404,7 @@ test.describe('Work members — RBAC deep (PUT / GET-one / invite-errors / IDOR)
     }) => {
         const tag = uniq('put-validation');
         const owner = await registerUserViaAPI(request);
-        const invitee = await registerUserViaAPI(request);
+        const invitee = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
         const row = await addMember(request, owner.access_token, work.id, invitee.email, 'editor');
 
@@ -446,9 +447,9 @@ test.describe('Work members — RBAC deep (PUT / GET-one / invite-errors / IDOR)
     }) => {
         const tag = uniq('put-authz');
         const owner = await registerUserViaAPI(request);
-        const viewer = await registerUserViaAPI(request);
-        const editor = await registerUserViaAPI(request);
-        const manager = await registerUserViaAPI(request);
+        const viewer = await registerVerifiedUserViaAPI(request);
+        const editor = await registerVerifiedUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
 
         const viewerRow = await addMember(
@@ -504,7 +505,7 @@ test.describe('Work members — RBAC deep (PUT / GET-one / invite-errors / IDOR)
     }) => {
         const tag = uniq('put-stranger');
         const owner = await registerUserViaAPI(request);
-        const invitee = await registerUserViaAPI(request);
+        const invitee = await registerVerifiedUserViaAPI(request);
         const stranger = await registerUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
         const row = await addMember(request, owner.access_token, work.id, invitee.email, 'viewer');
@@ -531,7 +532,7 @@ test.describe('Work members — RBAC deep (PUT / GET-one / invite-errors / IDOR)
     }) => {
         const tag = uniq('cross-work');
         const owner = await registerUserViaAPI(request);
-        const invitee = await registerUserViaAPI(request);
+        const invitee = await registerVerifiedUserViaAPI(request);
         // SAME owner for both works, so the only barrier is the workId/member scope.
         const workA = await createWorkViaAPI(request, owner.access_token, { name: `${tag}-a` });
         const workB = await createWorkViaAPI(request, owner.access_token, { name: `${tag}-b` });
@@ -583,8 +584,8 @@ test.describe('Work members — RBAC deep (PUT / GET-one / invite-errors / IDOR)
     }) => {
         const tag = uniq('owner-sibling');
         const owner = await registerUserViaAPI(request);
-        const m1 = await registerUserViaAPI(request);
-        const m2 = await registerUserViaAPI(request);
+        const m1 = await registerVerifiedUserViaAPI(request);
+        const m2 = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
 
         await addMember(request, owner.access_token, work.id, m1.email, 'viewer');

@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { API_BASE, authedHeaders, createWorkViaAPI, registerUserViaAPI } from './helpers/api';
+import { registerVerifiedUserViaAPI } from './helpers/verified-user';
 
 /**
  * flow-work-usage-sub-resource — the per-Work USAGE sub-resource
@@ -189,7 +190,7 @@ test.describe('flow: per-Work usage sub-resource — index/member-access/period-
         request,
     }) => {
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `usage-member-${Date.now()}`,
         });
@@ -490,8 +491,8 @@ test.describe('flow: per-Work usage sub-resource — index/member-access/period-
         request,
     }) => {
         const s = stamper('cross-work-silo');
-        const userA = await registerUserViaAPI(request);
-        const userB = await registerUserViaAPI(request);
+        const userA = await registerVerifiedUserViaAPI(request);
+        const userB = await registerVerifiedUserViaAPI(request);
         expect(userA.user.id).not.toBe(userB.user.id);
 
         const workA = await createWorkViaAPI(request, userA.access_token, {

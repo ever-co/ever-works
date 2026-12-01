@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { API_BASE, authedHeaders, createWorkViaAPI, registerUserViaAPI } from './helpers/api';
+import { registerVerifiedUserViaAPI } from './helpers/verified-user';
 
 /**
  * flow-work-invitation-accept-multistep.spec.ts
@@ -274,7 +275,7 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
     }) => {
         const s = uniqueSuffix();
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `esc ${s}` });
 
         // Enter as a VIEWER via the claim path.
@@ -332,7 +333,7 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
     }) => {
         const s = uniqueSuffix();
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `deesc ${s}` });
 
         await inviteAndAccept(
@@ -387,7 +388,7 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
     }) => {
         const s = uniqueSuffix();
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `noop ${s}` });
 
         await inviteAndAccept(
@@ -424,7 +425,7 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
     }) => {
         const s = uniqueSuffix();
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `regrant ${s}` });
 
         await inviteAndAccept(
@@ -486,7 +487,7 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
     }) => {
         const s = uniqueSuffix();
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const stranger = await registerUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `leave ${s}` });
 
@@ -539,7 +540,7 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
     }) => {
         const s = uniqueSuffix();
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `twotok ${s}` });
 
         // Issue TWO tokens for the same person up front (distinct pending invites).
@@ -590,8 +591,8 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
     }) => {
         const s = uniqueSuffix();
         const owner = await registerUserViaAPI(request);
-        const userA = await registerUserViaAPI(request);
-        const userB = await registerUserViaAPI(request);
+        const userA = await registerVerifiedUserViaAPI(request);
+        const userB = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `race1 ${s}` });
 
         const { claimToken } = await issueInvitation(request, owner.access_token, work.id, {
@@ -626,7 +627,7 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
     }) => {
         const s = uniqueSuffix();
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `race2 ${s}` });
 
         const t1 = await issueInvitation(request, owner.access_token, work.id, {
@@ -674,8 +675,8 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
     }) => {
         const s = uniqueSuffix();
         const owner = await registerUserViaAPI(request);
-        const invitedByEmail = await registerUserViaAPI(request);
-        const actualClaimant = await registerUserViaAPI(request);
+        const invitedByEmail = await registerVerifiedUserViaAPI(request);
+        const actualClaimant = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `bearer ${s}` });
 
         // The invite names invitedByEmail, but a DIFFERENT authenticated user claims the token.
@@ -706,8 +707,8 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
     }) => {
         const s = uniqueSuffix();
         const owner = await registerUserViaAPI(request);
-        const manager = await registerUserViaAPI(request);
-        const invitee = await registerUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
+        const invitee = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `outlive ${s}` });
 
         // Owner promotes `manager`, who then issues an invitation to `invitee`.
@@ -762,8 +763,8 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
     }) => {
         const s = uniqueSuffix();
         const owner = await registerUserViaAPI(request);
-        const viaClaim = await registerUserViaAPI(request);
-        const viaDirect = await registerUserViaAPI(request);
+        const viaClaim = await registerVerifiedUserViaAPI(request);
+        const viaDirect = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `coexist ${s}` });
 
         // Surface A — tokenised claim → editor.
@@ -817,9 +818,9 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
     }) => {
         const s = uniqueSuffix();
         const owner = await registerUserViaAPI(request);
-        const viewer = await registerUserViaAPI(request);
-        const editor = await registerUserViaAPI(request);
-        const manager = await registerUserViaAPI(request);
+        const viewer = await registerVerifiedUserViaAPI(request);
+        const editor = await registerVerifiedUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `trio ${s}` });
 
         await inviteAndAccept(
@@ -882,8 +883,8 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
     }) => {
         const s = uniqueSuffix();
         const owner = await registerUserViaAPI(request);
-        const manager = await registerUserViaAPI(request);
-        const peer = await registerUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
+        const peer = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `evict ${s}` });
 
         await inviteAndAccept(
@@ -932,7 +933,7 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
             (await putRole(request, owner.access_token, work.id, managerRow.id, 'viewer')).status,
         ).toBe(200);
         // Re-add a fresh victim to attempt eviction against.
-        const victim = await registerUserViaAPI(request);
+        const victim = await registerVerifiedUserViaAPI(request);
         await inviteAndAccept(
             request,
             owner.access_token,
@@ -961,7 +962,7 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
     }) => {
         const s = uniqueSuffix();
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `putval ${s}` });
 
         await inviteAndAccept(
@@ -1013,7 +1014,7 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
     }) => {
         const s = uniqueSuffix();
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `selfesc ${s}` });
 
         await inviteAndAccept(
@@ -1045,7 +1046,7 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
     }) => {
         const s = uniqueSuffix();
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `noauth ${s}` });
         await inviteAndAccept(
             request,
@@ -1118,7 +1119,7 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
             'the invite survives the failed self-claim',
         ).toBe(true);
         // A real other user can then claim that very token.
-        const other = await registerUserViaAPI(request);
+        const other = await registerVerifiedUserViaAPI(request);
         expect((await acceptClaim(request, other.access_token, claimToken)).status).toBe(200);
     });
 
@@ -1130,7 +1131,7 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
         const work = await createWorkViaAPI(request, owner.access_token, { name: `baked ${s}` });
 
         for (const role of ['manager', 'editor', 'viewer'] as const) {
-            const claimant = await registerUserViaAPI(request);
+            const claimant = await registerVerifiedUserViaAPI(request);
             const { claimToken } = await issueInvitation(request, owner.access_token, work.id, {
                 email: claimant.email,
                 role,

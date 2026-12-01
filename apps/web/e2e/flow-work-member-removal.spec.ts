@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { API_BASE, authedHeaders, registerUserViaAPI, createWorkViaAPI } from './helpers/api';
+import { registerVerifiedUserViaAPI } from './helpers/verified-user';
 
 /**
  * Work member REMOVAL lifecycle (deep) — six multi-step, cross-feature
@@ -116,7 +117,7 @@ test.describe('Work member removal — revokes access end-to-end', () => {
     }) => {
         const ts = Date.now();
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `rm-revoke-${ts}`,
         });
@@ -173,7 +174,7 @@ test.describe('Work member removal — revokes access end-to-end', () => {
     }) => {
         const ts = Date.now();
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `rm-lockout-${ts}`,
         });
@@ -224,7 +225,7 @@ test.describe('Work member removal — revokes access end-to-end', () => {
     }) => {
         const ts = Date.now();
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `rm-double-${ts}`,
         });
@@ -312,9 +313,9 @@ test.describe('Work member removal — revokes access end-to-end', () => {
     }) => {
         const ts = Date.now();
         const owner = await registerUserViaAPI(request);
-        const editor = await registerUserViaAPI(request);
-        const viewer = await registerUserViaAPI(request);
-        const manager = await registerUserViaAPI(request);
+        const editor = await registerVerifiedUserViaAPI(request);
+        const viewer = await registerVerifiedUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
         const stranger = await registerUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `rm-rbac-${ts}`,
@@ -405,7 +406,7 @@ test.describe('Work member removal — revokes access end-to-end', () => {
     }) => {
         const ts = Date.now();
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `rm-leave-${ts}`,
         });

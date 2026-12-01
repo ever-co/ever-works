@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { API_BASE, authedHeaders, createWorkViaAPI, registerUserViaAPI } from './helpers/api';
+import { registerVerifiedUserViaAPI } from './helpers/verified-user';
 
 /**
  * flow: WORK SHARING PATHS + VISIBILITY TOGGLES + TRANSFER COEXISTENCE — deep,
@@ -219,8 +220,8 @@ test.describe('Share paths converge — direct-add vs tokenised claim', () => {
         // GET /api/works with a userRole EQUAL to the granted role, and the
         // owner's own view is unchanged ('owner', never 'shared').
         const owner = await registerUserViaAPI(request);
-        const viaDirect = await registerUserViaAPI(request);
-        const viaToken = await registerUserViaAPI(request);
+        const viaDirect = await registerVerifiedUserViaAPI(request);
+        const viaToken = await registerVerifiedUserViaAPI(request);
         const { id: workId } = await makeWork(request, owner.access_token, 'ShareConverge');
 
         // Path 1: eager direct-add of a registered user as editor.
@@ -278,8 +279,8 @@ test.describe('Share paths converge — direct-add vs tokenised claim', () => {
         // step; the token invitee stays invisible while the invitation is merely
         // PENDING, and only becomes visible after the authed accept.
         const owner = await registerUserViaAPI(request);
-        const eager = await registerUserViaAPI(request);
-        const lazy = await registerUserViaAPI(request);
+        const eager = await registerVerifiedUserViaAPI(request);
+        const lazy = await registerVerifiedUserViaAPI(request);
         const { id: workId } = await makeWork(request, owner.access_token, 'ShareTiming');
 
         await directAdd(request, owner.access_token, workId, eager.email, 'viewer');
@@ -382,8 +383,8 @@ test.describe('Share paths converge — direct-add vs tokenised claim', () => {
         // ARE the share now); (c) the public preview of that token is 400
         // invitation_already_accepted.
         const owner = await registerUserViaAPI(request);
-        const memberA = await registerUserViaAPI(request);
-        const memberB = await registerUserViaAPI(request);
+        const memberA = await registerVerifiedUserViaAPI(request);
+        const memberB = await registerVerifiedUserViaAPI(request);
         const { id: workId } = await makeWork(request, owner.access_token, 'ShareSingleUse');
 
         const inv = await issueInvitation(request, owner.access_token, workId, {
@@ -478,7 +479,7 @@ test.describe('Share-link fan-out + pending-share semantics', () => {
         // the invitee sees no work and no membership, yet a public preview of the
         // still-live token faithfully echoes the offer without consuming it.
         const owner = await registerUserViaAPI(request);
-        const invitee = await registerUserViaAPI(request);
+        const invitee = await registerVerifiedUserViaAPI(request);
         const workName = `SharePending ${uniqueSuffix()}`;
         const { id: workId } = await createWorkViaAPI(request, owner.access_token, {
             name: workName,
@@ -528,7 +529,7 @@ test.describe('Visibility toggles via owner actions', () => {
         // the invitee's WORKS-DISCOVERY list and total react to an owner-driven
         // DELETE removal.
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const { id: workId } = await makeWork(request, owner.access_token, 'ShareRevoke');
 
         await directAdd(request, owner.access_token, workId, member.email, 'editor');
@@ -578,7 +579,7 @@ test.describe('Visibility toggles via owner actions', () => {
         // live — the newly-minted manager can now list the work's invitations
         // (a Manager+ capability that was 403 as a viewer).
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const { id: workId } = await makeWork(request, owner.access_token, 'ShareEscalate');
 
         await directAdd(request, owner.access_token, workId, member.email, 'viewer');
@@ -632,9 +633,9 @@ test.describe('Visibility toggles via owner actions', () => {
         // member's visibility flips off while the untouched members keep theirs —
         // proving a revoke is scoped to a single membership, not the whole share.
         const owner = await registerUserViaAPI(request);
-        const keepViewer = await registerUserViaAPI(request);
-        const dropEditor = await registerUserViaAPI(request);
-        const keepManager = await registerUserViaAPI(request);
+        const keepViewer = await registerVerifiedUserViaAPI(request);
+        const dropEditor = await registerVerifiedUserViaAPI(request);
+        const keepManager = await registerVerifiedUserViaAPI(request);
         const { id: workId } = await makeWork(request, owner.access_token, 'ShareSelective');
 
         await directAdd(request, owner.access_token, workId, keepViewer.email, 'viewer');
@@ -687,7 +688,7 @@ test.describe('Visibility toggles via owner actions', () => {
         // same user can be re-shared via a brand-new token and lands at the new
         // role, and getMember on the stale row id is 404.
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const { id: workId } = await makeWork(request, owner.access_token, 'ShareReshare');
 
         await directAdd(request, owner.access_token, workId, member.email, 'viewer');
@@ -731,7 +732,7 @@ test.describe('Transfer + share coexistence on one work', () => {
         // the same work at once. We interleave them and pin that the pending
         // owner-claim is untouched by a member accepting an ordinary invite.
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const { id: workId } = await makeWork(request, owner.access_token, 'ShareCoexist');
 
         // Issue BOTH: an owner-claim (transfer) and a viewer share.
@@ -795,7 +796,7 @@ test.describe('Transfer + share coexistence on one work', () => {
         // work. We share first, then issue+revoke an owner-claim, and confirm the
         // member's visibility and role are untouched throughout.
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const { id: workId } = await makeWork(request, owner.access_token, 'ShareTransferAbort');
 
         await directAdd(request, owner.access_token, workId, member.email, 'editor');
@@ -835,7 +836,7 @@ test.describe('Transfer + share coexistence on one work', () => {
         // access to anyone, and does not mutate ownership. It is purely a
         // repo-handoff offer, orthogonal to the share model.
         const owner = await registerUserViaAPI(request);
-        const bystander = await registerUserViaAPI(request);
+        const bystander = await registerVerifiedUserViaAPI(request);
         const { id: workId } = await makeWork(request, owner.access_token, 'ShareTransferOnly');
 
         const rosterBefore = await listMembers(request, owner.access_token, workId);
@@ -872,8 +873,8 @@ test.describe('Administering a share is privileged', () => {
         // A collaborator granted view access must not be able to widen the share.
         // We pin the whole below-Manager management surface as 403 for a viewer.
         const owner = await registerUserViaAPI(request);
-        const viewer = await registerUserViaAPI(request);
-        const target = await registerUserViaAPI(request);
+        const viewer = await registerVerifiedUserViaAPI(request);
+        const target = await registerVerifiedUserViaAPI(request);
         const { id: workId } = await makeWork(request, owner.access_token, 'ShareViewerRBAC');
 
         await directAdd(request, owner.access_token, workId, viewer.email, 'viewer');

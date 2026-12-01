@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { API_BASE, authedHeaders, createWorkViaAPI, registerUserViaAPI } from './helpers/api';
+import { registerVerifiedUserViaAPI } from './helpers/verified-user';
 import { loadSeededTestUser } from './helpers/seeded-test-user';
 
 /**
@@ -198,7 +199,7 @@ test.describe('Org/Work audit — member lifecycle, admin-scoping, actor attribu
         // the complete audit trail: three distinct rows, correct action strings,
         // summaries, details, and ALL attributed to the owner (the actor).
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const s = stamp();
         const workName = `Audit Lifecycle ${s}`;
         const work = await createWorkViaAPI(request, owner.access_token, {
@@ -266,7 +267,7 @@ test.describe('Org/Work audit — member lifecycle, admin-scoping, actor attribu
         // the ACTOR's (admin's) activity log only. The member who was invited /
         // re-roled / removed sees NONE of those rows in their own log.
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const s = stamp();
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `Audit Scope ${s}`,
@@ -322,8 +323,8 @@ test.describe('Org/Work audit — member lifecycle, admin-scoping, actor attribu
         // to the user who actually performed it — proving attribution follows the
         // actor, not the work owner.
         const owner = await registerUserViaAPI(request);
-        const manager = await registerUserViaAPI(request);
-        const target = await registerUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
+        const target = await registerVerifiedUserViaAPI(request);
         const s = stamp();
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `Audit Attr ${s}`,
@@ -390,8 +391,8 @@ test.describe('Org/Work audit — member lifecycle, admin-scoping, actor attribu
         // and audit entries cannot be read across users by id.
         const ownerA = await registerUserViaAPI(request);
         const ownerB = await registerUserViaAPI(request);
-        const memberA = await registerUserViaAPI(request);
-        const memberB = await registerUserViaAPI(request);
+        const memberA = await registerVerifiedUserViaAPI(request);
+        const memberB = await registerVerifiedUserViaAPI(request);
         const s = stamp();
 
         const workA = await createWorkViaAPI(request, ownerA.access_token, {
@@ -467,8 +468,8 @@ test.describe('Org/Work audit — member lifecycle, admin-scoping, actor attribu
         // also pin the admin-facing query surface (actionType/status/search filters
         // + CSV export) that the activity-log UI is built on.
         const owner = await registerUserViaAPI(request);
-        const editor = await registerUserViaAPI(request);
-        const victim = await registerUserViaAPI(request);
+        const editor = await registerVerifiedUserViaAPI(request);
+        const victim = await registerVerifiedUserViaAPI(request);
         const s = stamp();
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `Audit Neg ${s}`,
@@ -587,7 +588,7 @@ test.describe('Org/Work audit — member lifecycle, admin-scoping, actor attribu
         // observable on the Activity page — the admin-facing audit surface end to
         // end. The seeded user is used ONLY to read its own audit here.
         const seedTok = await seededToken(request);
-        const invitee = await registerUserViaAPI(request);
+        const invitee = await registerVerifiedUserViaAPI(request);
         const s = stamp();
         const workName = `Audit UI ${s}`;
         const work = await createWorkViaAPI(request, seedTok, {

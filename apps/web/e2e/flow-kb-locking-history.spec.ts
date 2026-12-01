@@ -7,6 +7,7 @@ import {
     loginViaAPI,
     registerUserViaAPI,
 } from './helpers/api';
+import { registerVerifiedUserViaAPI } from './helpers/verified-user';
 import { seedKbMarkdownDoc } from './helpers/kb-fixtures';
 
 /**
@@ -515,8 +516,8 @@ test.describe('flow: KB doc locking + history + restore + autosave', () => {
         test.setTimeout(120_000);
         const id = runId();
         const owner = await registerUserViaAPI(request, { name: `Lk Own ${id}` });
-        const editor = await registerUserViaAPI(request, { name: `Lk Ed ${id}` });
-        const manager = await registerUserViaAPI(request, { name: `Lk Mg ${id}` });
+        const editor = await registerVerifiedUserViaAPI(request, { name: `Lk Ed ${id}` });
+        const manager = await registerVerifiedUserViaAPI(request, { name: `Lk Mg ${id}` });
         const { id: workId } = await createWorkViaAPI(request, owner.access_token, {
             name: `KB Role Gate ${id}`,
         });
@@ -842,7 +843,7 @@ test.describe('flow: KB doc locking + history + restore + autosave', () => {
         test.setTimeout(120_000);
         const id = runId();
         const owner = await registerUserViaAPI(request, { name: `Flt Own ${id}` });
-        const collaborator = await registerUserViaAPI(request, { name: `Flt Col ${id}` });
+        const collaborator = await registerVerifiedUserViaAPI(request, { name: `Flt Col ${id}` });
         const { id: workId } = await createWorkViaAPI(request, owner.access_token, {
             name: `KB Lock Filter ${id}`,
         });
