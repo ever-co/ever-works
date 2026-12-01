@@ -66,6 +66,7 @@ import {
 	type AppRunnerPayload,
 	type AppRunnerRequestData
 } from '../app-runner.script';
+import { cpuMs } from '../../__tests__/cpu-time';
 
 // --- fixture plumbing -------------------------------------------------------
 
@@ -556,13 +557,13 @@ describe('renderRunnerJob (plan §4.8: "http jobs, http cron and every smoke run
 		const hostile = `https://helpdesk.example.com${'/'.repeat(200_000)}x`;
 		const input = fixtureInput() as unknown as AppRenderInput;
 
-		const started = performance.now();
-		const configMap = renderRunnerConfigMap(input, 'hairpin', { publicUrl: hostile });
-		const elapsedMs = performance.now() - started;
+		let configMap = null as ReturnType<typeof renderRunnerConfigMap>;
+		const ceilingMs = 2_000;
+		const render = () => (configMap = renderRunnerConfigMap(input, 'hairpin', { publicUrl: hostile }));
+		expect(cpuMs(render, ceilingMs)).toBeLessThan(ceilingMs);
 
 		expect(configMap).not.toBeNull();
 		expect(requestsOf(asJson(configMap))[0].url).toBe(`${hostile}/healthz`);
-		expect(elapsedMs).toBeLessThan(2_000);
 
 		const plan = planFor(() => undefined, { publicUrl: hostile });
 		expect(requestsOf(configMapFor(plan, 'hairpin'))[0].url).toBe(`${hostile}/healthz`);
