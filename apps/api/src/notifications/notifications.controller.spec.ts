@@ -104,6 +104,55 @@ describe('NotificationsController', () => {
             );
         });
 
+        it('clamps a negative or zero limit up to 1 instead of passing it to the database', async () => {
+            service.getNotifications.mockResolvedValue([] as any);
+
+            await controller.getNotifications(auth, false, -5, 0, undefined);
+            expect(service.getNotifications).toHaveBeenLastCalledWith(
+                'user-1',
+                expect.objectContaining({ limit: 1 }),
+            );
+
+            await controller.getNotifications(auth, false, 0, 0, undefined);
+            expect(service.getNotifications).toHaveBeenLastCalledWith(
+                'user-1',
+                expect.objectContaining({ limit: 1 }),
+            );
+        });
+
+        it('clamps a negative offset to 0 and an out-of-range offset to the ceiling', async () => {
+            service.getNotifications.mockResolvedValue([] as any);
+
+            await controller.getNotifications(auth, false, 25, -10, undefined);
+            expect(service.getNotifications).toHaveBeenLastCalledWith(
+                'user-1',
+                expect.objectContaining({ offset: 0 }),
+            );
+
+            await controller.getNotifications(
+                auth,
+                false,
+                25,
+                Number.MAX_SAFE_INTEGER,
+                undefined,
+            );
+            expect(service.getNotifications).toHaveBeenLastCalledWith(
+                'user-1',
+                expect.objectContaining({ offset: 1_000_000 }),
+            );
+        });
+
+        it('keeps in-range limit and offset values unchanged', async () => {
+            service.getNotifications.mockResolvedValue([] as any);
+
+            await controller.getNotifications(auth, false, 1, 999_999, undefined);
+
+            expect(service.getNotifications).toHaveBeenCalledWith(
+                'user-1',
+                expect.objectContaining({ limit: 1, offset: 999_999 }),
+            );
+        });
+
         it('treats limit equal to cap (100) as 100', async () => {
             service.getNotifications.mockResolvedValue([] as any);
 
