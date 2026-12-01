@@ -527,9 +527,11 @@ describe('workspace backup redaction', () => {
 
         it('exports where a deploy went, and not the record of which registry secrets the platform wrote', () => {
             // The record holds names and times, no value, but the next deploy
-            // DELETES the names it lists: carried into another workspace by a
-            // restore, it would delete secrets the platform never wrote there.
-            // The target is a record only, compared and never acted on.
+            // deletes the unused names it lists (one with an unknown time, '',
+            // with no check at all): carried into another workspace by a
+            // restore, it would delete secrets that workspace never wrote. The
+            // target is compared with the next deploy's, and no deploy takes
+            // its destination from it.
             const row = redactRow('WorkDeployment', {
                 id: 'd1',
                 workId: 'w1',
