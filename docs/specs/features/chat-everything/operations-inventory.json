@@ -1825,7 +1825,7 @@
 					"toolName": "get_oauth_read_packages_url",
 					"method": "GET",
 					"path": "/api/oauth/:providerId/read-packages/connect/url",
-					"summary": "Get OAuth URL for read:packages + write:packages scopes",
+					"summary": "Get OAuth URL for the read:packages scope",
 					"kind": "read",
 					"singleEntity": true,
 					"includeInChat": true,

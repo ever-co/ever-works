@@ -445,7 +445,7 @@ test.describe('flow: read-packages OAuth variant is independent of the main conn
         const provider = 'github';
 
         // STEP 1 — The read-packages connect URL is a SEPARATE entry-point that
-        // requests read:packages + write:packages scopes and stores its token in
+        // requests the read:packages scope only and stores its token in
         // plugin settings (readPackagesPat) WITHOUT replacing the main OAuth
         // connection. It shares the same credential gate as the main connect URL,
         // so both must report the same configured/unconfigured truth.

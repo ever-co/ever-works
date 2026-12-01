@@ -92,6 +92,8 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
         isPlatformAdmin?: boolean;
         /** Site git-token broker double (`siteEnvFor`). Absent = not wired. */
         siteGitTokenService?: { siteEnvFor: jest.Mock };
+        /** Read-packages token scope check double. Absent = not checked. */
+        readPackagesTokenScope?: { check: jest.Mock };
     }) => {
         const websiteOwner = overrides.websiteOwner ?? 'acme';
         const work = {
@@ -239,6 +241,7 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
             undefined,
             undefined,
             overrides.siteGitTokenService as any,
+            overrides.readPackagesTokenScope as any,
         );
 
         return {
@@ -313,6 +316,73 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
         expect(config.options.kubeContextOverride).toBeNull();
         // No workflow dispatch on the managed path.
         expect(githubPlugin.dispatchWorkflow).not.toHaveBeenCalled();
+    });
+
+    describe("the member's stored read-packages token in the pull Secret", () => {
+        const deployWith = async (status: string, websiteOwner = 'acme') => {
+            const plugin = managedPlugin();
+            const readPackagesTokenScope = {
+                check: jest.fn().mockResolvedValue({
+                    status,
+                    extraScopes: status === 'broader' ? ['write:packages'] : [],
+                }),
+            };
+            const { service } = buildService({
+                plugin,
+                websiteOwner,
+                settings: { clusterSource: 'k8s-works-shared' },
+                githubPluginSettings: { readPackagesPat: 'gho_member_connect_token' },
+                readPackagesTokenScope,
+            });
+            await service.deploy('work-1', 'user-1');
+            return { config: plugin.deploy.mock.calls[0][0], readPackagesTokenScope };
+        };
+
+        it('is skipped when GitHub reports it broader than read:packages (as for a member without one)', async () => {
+            const { config, readPackagesTokenScope } = await deployWith('broader');
+
+            expect(readPackagesTokenScope.check).toHaveBeenCalledWith('gho_member_connect_token');
+            // Not the member's git token either ('gh-token', broader still):
+            // no token, so a private image stops with the plugin's
+            // "read:packages token required" error instead.
+            expect(config.options.githubReadPackagesToken).toBe('');
+        });
+
+        it("takes the platform's classic pull token in its place for a platform-org site, never a broader one", async () => {
+            const saved = { ...process.env };
+            process.env.EVER_WORKS_CUSTOMERS_GHCR_PULL_TOKEN = 'ghp-platform-read-packages-only';
+            process.env.EVER_WORKS_CUSTOMERS_GITHUB_PAT = 'github_pat_platform_broad';
+            try {
+                const { config } = await deployWith('broader', 'ever-works-cloud');
+
+                expect(config.options.githubReadPackagesToken).toBe(
+                    'ghp-platform-read-packages-only',
+                );
+            } finally {
+                process.env = saved;
+            }
+        });
+
+        it('never stands in the platform fine-grained PAT for it', async () => {
+            const saved = { ...process.env };
+            process.env.EVER_WORKS_CUSTOMERS_GITHUB_PAT = 'github_pat_platform_broad';
+            try {
+                const { config } = await deployWith('broader', 'ever-works-cloud');
+
+                expect(config.options.githubReadPackagesToken).toBe('');
+            } finally {
+                process.env = saved;
+            }
+        });
+
+        it.each(['within', 'not-reported', 'unknown'])(
+            'is used as before when the check answers %s',
+            async (status) => {
+                const { config } = await deployWith(status);
+
+                expect(config.options.githubReadPackagesToken).toBe('gho_member_connect_token');
+            },
+        );
     });
 
     it('managed tier → SITE_URL names the primary host the server-side deploy serves', async () => {
@@ -817,9 +887,22 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
 
     describe('describeDeploy (resolved as deploy() resolves it, with no side effect)', () => {
         it.each([
-            ['the managed shared tier', 'k8s', { clusterSource: 'k8s-works-shared' }, true],
-            ['custom-kubeconfig', 'k8s', { clusterSource: 'custom-kubeconfig' }, false],
-        ])('%s → %s', async (_name, deployProvider, settings, expected) => {
+            [
+                'the managed shared tier',
+                'k8s',
+                { clusterSource: 'k8s-works-shared' },
+                true,
+                'k8s:k8s-works-shared',
+            ],
+            [
+                'custom-kubeconfig',
+                'k8s',
+                { clusterSource: 'custom-kubeconfig' },
+                false,
+                'k8s:custom-kubeconfig',
+            ],
+            ['the managed ever-works provider', 'ever-works', {}, true, 'k8s:ever-works'],
+        ])('%s → %s', async (_name, deployProvider, settings, expected, target) => {
             const plugin = managedPlugin();
             const { service, githubPlugin, deploymentRepository } = buildService({
                 plugin,
@@ -830,6 +913,7 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
             await expect(service.describeDeploy('work-1', 'user-1')).resolves.toEqual({
                 pluginId: 'k8s',
                 prebuiltImage: expected,
+                target,
             });
 
             expect(plugin.deploy).not.toHaveBeenCalled();
@@ -850,7 +934,58 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
             await expect(service.describeDeploy('work-1', 'user-1')).resolves.toEqual({
                 pluginId: 'vercel',
                 prebuiltImage: false,
+                target: 'vercel',
             });
+        });
+    });
+
+    describe('the deployment row records where the deploy goes (deployTarget)', () => {
+        it.each([
+            ['the managed ever-works provider', 'ever-works', {}, 'k8s:ever-works'],
+            [
+                'the shared customer cluster',
+                'k8s',
+                { clusterSource: 'k8s-works-shared' },
+                'k8s:k8s-works-shared',
+            ],
+            [
+                "the member's own cluster",
+                'k8s',
+                { clusterSource: 'custom-kubeconfig' },
+                'k8s:custom-kubeconfig',
+            ],
+            // No source saved: the deploy defaults to the member's own cluster, and so does the row.
+            ['no cluster source saved', 'k8s', {}, 'k8s:custom-kubeconfig'],
+        ])('%s → %s', async (_name, deployProvider, settings, target) => {
+            const { service, deploymentRepository } = buildService({
+                plugin: managedPlugin(),
+                deployProvider,
+                settings,
+            });
+
+            await service.deploy('work-1', 'user-1');
+
+            expect(deploymentRepository.create).toHaveBeenCalledWith(
+                expect.objectContaining({ provider: 'k8s', deployTarget: target }),
+            );
+            // What the rebuild check compares the row with: the same string.
+            await expect(service.describeDeploy('work-1', 'user-1')).resolves.toMatchObject({
+                target,
+            });
+        });
+
+        it('a workflow-built provider (Vercel) records its plugin id', async () => {
+            const { service, deploymentRepository } = buildService({
+                plugin: { id: 'vercel', getWorkflowFilenames: () => ['deploy_vercel.yaml'] },
+                deployProvider: 'vercel',
+                token: 'vercel-token',
+            });
+
+            await service.deploy('work-1', 'user-1');
+
+            expect(deploymentRepository.create).toHaveBeenCalledWith(
+                expect.objectContaining({ provider: 'vercel', deployTarget: 'vercel' }),
+            );
         });
     });
 });

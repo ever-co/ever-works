@@ -13,7 +13,11 @@ jest.mock('crypto', () => ({
 }));
 
 import { BadRequestException } from '@nestjs/common';
-import { OAuthService } from './oauth.service';
+import {
+    OAuthService,
+    READ_PACKAGES_OAUTH_SCOPES,
+    scopesBeyondReadPackages,
+} from './oauth.service';
 import type { OAuthFacadeService } from '@ever-works/agent/facades';
 import type { AuthAccountRepository } from '@ever-works/agent/database';
 import type { PluginSettingsService } from '@ever-works/agent/plugins';
@@ -370,6 +374,64 @@ describe('OAuthService', () => {
         });
     });
 
+    describe('getReadPackagesOAuthUrl', () => {
+        it('asks GitHub for read:packages only, whatever scopes the plugin is configured with', async () => {
+            // The token lands in the site's image-pull Secret; it must not be
+            // able to publish or overwrite the member's packages.
+            pluginSettingsService.getSettings.mockResolvedValue({
+                clientId: 'cid',
+                clientSecret: 'csecret',
+                scopes: ['repo', 'workflow', 'write:packages'],
+            });
+            oauthFacade.getAuthorizationUrl.mockReturnValue('https://provider/auth?state=rp');
+
+            const result = await service.getReadPackagesOAuthUrl({
+                userId: 'user-1',
+                providerId: 'github',
+                redirectUri: 'https://app/cb',
+                state: 'rp',
+                forceConsent: true,
+            });
+
+            expect(oauthFacade.getAuthorizationUrl).toHaveBeenCalledWith('github', 'rp', {
+                clientId: 'cid',
+                clientSecret: 'csecret',
+                redirectUri: 'https://app/cb',
+                scopes: ['read:packages'],
+                forceConsent: true,
+            });
+            expect(result).toEqual({ url: 'https://provider/auth?state=rp', state: 'rp' });
+        });
+
+        it('never requests a package write or delete scope', () => {
+            expect([...READ_PACKAGES_OAUTH_SCOPES]).toEqual(['read:packages']);
+            for (const scope of ['write:packages', 'delete:packages', 'repo']) {
+                expect(READ_PACKAGES_OAUTH_SCOPES).not.toContain(scope);
+            }
+        });
+
+        it('hands the facade a copy, so a caller cannot widen the shared list', async () => {
+            pluginSettingsService.getSettings.mockResolvedValue({
+                clientId: 'cid',
+                clientSecret: 'csecret',
+            });
+            oauthFacade.getAuthorizationUrl.mockImplementation(
+                (_p: string, _s: string, config: { scopes: string[] }) => {
+                    config.scopes.push('write:packages');
+                    return 'u';
+                },
+            );
+
+            await service.getReadPackagesOAuthUrl({
+                userId: 'user-1',
+                providerId: 'github',
+                redirectUri: '',
+            });
+
+            expect([...READ_PACKAGES_OAUTH_SCOPES]).toEqual(['read:packages']);
+        });
+    });
+
     describe('handleOAuthCallback', () => {
         const provider = { id: 'github', name: 'GitHub', enabled: true };
         const validSettings = { clientId: 'cid', clientSecret: 'csecret' };
@@ -534,7 +596,7 @@ describe('OAuthService', () => {
             oauthFacade.exchangeCodeForToken.mockResolvedValue({
                 accessToken: 'packages-token',
                 tokenType: 'Bearer',
-                scope: 'read:packages write:packages',
+                scope: 'read:packages',
             });
             oauthFacade.getAuthenticatedUser.mockResolvedValue({
                 id: 'oauth-id',
@@ -585,6 +647,120 @@ describe('OAuthService', () => {
                 { secretKeys: ['readPackagesPat'] },
             );
             expect(result).toEqual({ providerId: 'github', connected: true });
+        });
+
+        it.each(['read:packages,write:packages', 'read:packages, repo', 'write:packages'])(
+            'refuses and does not store a token granted more than read:packages (%s)',
+            async (scope) => {
+                oauthFacade.exchangeCodeForToken.mockResolvedValueOnce({
+                    accessToken: 'broad-token',
+                    tokenType: 'Bearer',
+                    scope,
+                });
+
+                const error = await service
+                    .handleReadPackagesOAuthCallback('user-1', 'github', 'code-abc')
+                    .catch((e: unknown) => e);
+
+                expect(error).toBeInstanceOf(BadRequestException);
+                expect((error as Error).message).toMatch(/granted more than read:packages/);
+                expect((error as Error).message).not.toContain('broad-token');
+                expect(oauthFacade.getAuthenticatedUser).not.toHaveBeenCalled();
+                expect(pluginSettingsService.updateUserSettings).not.toHaveBeenCalled();
+            },
+        );
+
+        it.each([undefined, '', 'read:packages', ' read:packages '])(
+            'stores a token reported with read:packages only or no scopes (%p)',
+            async (scope) => {
+                oauthFacade.exchangeCodeForToken.mockResolvedValueOnce({
+                    accessToken: 'packages-token',
+                    tokenType: 'Bearer',
+                    scope,
+                });
+
+                await service.handleReadPackagesOAuthCallback('user-1', 'github', 'code-abc');
+
+                expect(pluginSettingsService.updateUserSettings).toHaveBeenCalledWith(
+                    'github',
+                    'user-1',
+                    { readPackagesPat: 'packages-token', readPackagesPatOwner: 'octocat' },
+                    { secretKeys: ['readPackagesPat'] },
+                );
+            },
+        );
+    });
+
+    describe('getReadPackagesTokenScope', () => {
+        const withScopeCheck = (check: jest.Mock) =>
+            new OAuthService(
+                oauthFacade as unknown as OAuthFacadeService,
+                authAccountRepository as unknown as AuthAccountRepository,
+                pluginSettingsService as unknown as PluginSettingsService,
+                { check } as any,
+            );
+
+        it("checks the user's own stored token and never returns it", async () => {
+            pluginSettingsService.getSettings.mockResolvedValue({ readPackagesPat: ' gho_old ' });
+            const check = jest
+                .fn()
+                .mockResolvedValue({ status: 'broader', extraScopes: ['write:packages'] });
+
+            const result = await withScopeCheck(check).getReadPackagesTokenScope(
+                'user-1',
+                'github',
+            );
+
+            expect(pluginSettingsService.getSettings).toHaveBeenCalledWith('github', {
+                userId: 'user-1',
+                includeSecrets: true,
+            });
+            expect(check).toHaveBeenCalledWith('gho_old');
+            expect(result).toEqual({ status: 'broader', extraScopes: ['write:packages'] });
+            expect(JSON.stringify(result)).not.toContain('gho_old');
+        });
+
+        it('answers none without asking GitHub when no token is stored', async () => {
+            pluginSettingsService.getSettings.mockResolvedValue({ readPackagesPat: '   ' });
+            const check = jest.fn();
+
+            await expect(
+                withScopeCheck(check).getReadPackagesTokenScope('user-1', 'github'),
+            ).resolves.toEqual({ status: 'none', extraScopes: [] });
+            expect(check).not.toHaveBeenCalled();
+        });
+
+        it('answers none for any plugin but GitHub, without reading its settings', async () => {
+            const check = jest.fn();
+
+            await expect(
+                withScopeCheck(check).getReadPackagesTokenScope('user-1', 'gitlab'),
+            ).resolves.toEqual({ status: 'none', extraScopes: [] });
+            expect(pluginSettingsService.getSettings).not.toHaveBeenCalled();
+            expect(check).not.toHaveBeenCalled();
+        });
+
+        it('answers unknown when the scope check is not wired', async () => {
+            pluginSettingsService.getSettings.mockResolvedValue({ readPackagesPat: 'gho_x' });
+
+            await expect(service.getReadPackagesTokenScope('user-1', 'github')).resolves.toEqual({
+                status: 'unknown',
+                extraScopes: [],
+            });
+        });
+    });
+
+    describe('scopesBeyondReadPackages', () => {
+        it.each([
+            [undefined, []],
+            ['', []],
+            ['read:packages', []],
+            ['read:packages,write:packages', ['write:packages']],
+            ['repo read:packages workflow', ['repo', 'workflow']],
+            ['write:packages,write:packages', ['write:packages']],
+            ['read:packages,bad\u0007name', ['unknown']],
+        ])('%p -> %p', (granted, extra) => {
+            expect(scopesBeyondReadPackages(granted)).toEqual(extra);
         });
     });
 });
