@@ -42,11 +42,21 @@ const DEFAULT_LIMIT = 25;
 const MIN_LIMIT = 1;
 const MAX_LIMIT = 100;
 
-/** Parse an optional ISO date filter; an unparseable value is a 400, not a 500. */
+/**
+ * Years a date filter may name. A JavaScript Date reaches back to 271821 BC,
+ * but Postgres timestamps stop at 4713 BC, so a value such as
+ * `-100000-01-01T00:00:00Z` parses here and then fails in the query with
+ * "timestamp out of range" (a 500). Four-digit years cover every real filter.
+ */
+const MIN_FILTER_YEAR = 1;
+const MAX_FILTER_YEAR = 9999;
+
+/** Parse an optional ISO date filter; an unparseable or out-of-range value is a 400, not a 500. */
 function parseDateFilter(name: string, raw: string | undefined): Date | undefined {
     if (!raw) return undefined;
     const date = new Date(raw);
-    if (Number.isNaN(date.getTime())) {
+    const year = date.getUTCFullYear();
+    if (Number.isNaN(date.getTime()) || year < MIN_FILTER_YEAR || year > MAX_FILTER_YEAR) {
         throw new BadRequestException(`${name} must be a valid ISO date`);
     }
     return date;
@@ -200,6 +210,7 @@ export class ActivityLogController {
     @ApiQuery({ name: 'dateTo', required: false })
     @ApiQuery({ name: 'search', required: false })
     @ApiResponse({ status: 200, description: 'CSV file download' })
+    @ApiResponse({ status: 400, description: 'dateFrom or dateTo is not a valid date' })
     async exportCsv(
         @CurrentUser() auth: AuthenticatedUser,
         @Res() res: CsvResponse,
@@ -220,6 +231,10 @@ export class ActivityLogController {
         // filter existed on every layer except the one that reads the URL.
         @Query('search') search?: string,
     ) {
+        // Same date rules as the list: a bad date is a 400 before any work.
+        const from = parseDateFilter('dateFrom', dateFrom);
+        const to = parseDateFilter('dateTo', dateTo);
+
         await this.reconcileActivities(auth.userId);
 
         const csv = await this.activityLogService.exportCsv({
@@ -227,8 +242,8 @@ export class ActivityLogController {
             actionType: actionType as ActivityActionType,
             workId,
             status: status as ActivityStatus,
-            dateFrom: dateFrom ? new Date(dateFrom) : undefined,
-            dateTo: dateTo ? new Date(dateTo) : undefined,
+            dateFrom: from,
+            dateTo: to,
             search,
         });
 

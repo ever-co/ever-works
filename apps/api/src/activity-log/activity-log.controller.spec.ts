@@ -279,12 +279,7 @@ describe('ActivityLogController', () => {
         });
 
         describe('pagination and date bounds', () => {
-            const list = (
-                limit?: string,
-                offset?: string,
-                dateFrom?: string,
-                dateTo?: string,
-            ) =>
+            const list = (limit?: string, offset?: string, dateFrom?: string, dateTo?: string) =>
                 controller.getActivities(
                     auth,
                     undefined,
@@ -340,6 +335,32 @@ describe('ActivityLogController', () => {
                     list(undefined, undefined, '2026-01-01T00:00:00Z', '2026-13-45'),
                 ).rejects.toBeInstanceOf(BadRequestException);
                 expect(activityLogService.findAll).not.toHaveBeenCalled();
+            });
+
+            it('does not run the reconcile for an invalid date', async () => {
+                await expect(list(undefined, undefined, 'not-a-date')).rejects.toBeInstanceOf(
+                    BadRequestException,
+                );
+                expect(
+                    activityLogService.reconcileStaleGenerationActivities,
+                ).not.toHaveBeenCalled();
+            });
+
+            it('rejects a date Postgres cannot store (far BC) with 400', async () => {
+                await expect(
+                    list(undefined, undefined, '-100000-01-01T00:00:00Z'),
+                ).rejects.toBeInstanceOf(BadRequestException);
+                await expect(
+                    list(undefined, undefined, undefined, '+010000-01-01T00:00:00Z'),
+                ).rejects.toBeInstanceOf(BadRequestException);
+                expect(activityLogService.findAll).not.toHaveBeenCalled();
+            });
+
+            it('accepts the first and last four-digit years', async () => {
+                await list(undefined, undefined, '0001-01-01T00:00:00Z', '9999-12-31T23:59:59Z');
+                const call = activityLogService.findAll.mock.calls[0]![0]!;
+                expect(call.dateFrom!.toISOString()).toBe('0001-01-01T00:00:00.000Z');
+                expect(call.dateTo!.toISOString()).toBe('9999-12-31T23:59:59.000Z');
             });
 
             it('passes an in-range request through unchanged', async () => {
@@ -517,6 +538,19 @@ describe('ActivityLogController', () => {
             await controller.exportCsv(auth, res as any);
 
             expect(order).toEqual(['reconcile', 'exportCsv']);
+        });
+
+        it.each([
+            ['an unparseable dateFrom', 'not-a-date', undefined],
+            ['an invalid dateTo', '2026-01-01T00:00:00Z', '2026-13-45'],
+            ['a far-BC dateFrom', '-100000-01-01T00:00:00Z', undefined],
+        ])('rejects %s with 400 before the reconcile and the export', async (_label, from, to) => {
+            await expect(
+                controller.exportCsv(auth, res as any, undefined, undefined, undefined, from, to),
+            ).rejects.toBeInstanceOf(BadRequestException);
+            expect(activityLogService.reconcileStaleGenerationActivities).not.toHaveBeenCalled();
+            expect(activityLogService.exportCsv).not.toHaveBeenCalled();
+            expect(res.send).not.toHaveBeenCalled();
         });
 
         it('propagates service errors and does NOT touch the response', async () => {
