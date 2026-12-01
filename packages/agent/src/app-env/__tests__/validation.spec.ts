@@ -39,12 +39,13 @@ import {
  *
  * ## No flake, again
  *
- * The timing assertion is the only wall-clock dependency in this file and it is
+ * The timing assertion is the only clock dependency in this file and it is
  * kept honest three ways: the input is a fixed 65,536 bytes (no growing
  * workload), the matcher is RE2 — linear by construction, so the measurement is
  * dominated by one pass over the input rather than by a backtracking explosion
- * that a loaded machine could stretch arbitrarily — and the assertion is the
- * plan's own budget constant, not a number chosen here. A warm-up call runs
+ * that a loaded machine could stretch arbitrarily — and the assertion is a
+ * ceiling no backtracking engine meets (see "Sized to the catastrophe" below;
+ * the plan's 50 ms is reported, not asserted). A warm-up call runs
  * before the timed one so the first-call compile is not what is measured.
  * Nothing in this spec sleeps or retries.
  *
@@ -85,6 +86,16 @@ import {
  * ceiling as the calibration. The ratio is still printed with the samples, so a drift
  * stays visible in the CI log; the plan's 50 ms stays reported, not asserted
  * (APW07-G29).
+ *
+ * ## CPU time, not wall clock (2026-12-01)
+ *
+ * Every sample is now this thread's CPU time (`process.threadCpuUsage()`), as in the
+ * other linear-time guards (`test/cpu-time.ts`, #3438, #3445): in `ci.yml`'s
+ * `lint-and-test` turbo runs every package's tests at once in one pod, and a
+ * descheduled test counts that wait on the wall clock but not in its own CPU time,
+ * while a backtracking or quadratic matcher is CPU on every sample. Matching runs
+ * synchronously on this thread and never waits, so nothing this case pins is lost
+ * (a matcher moved to another thread would read near zero here).
  */
 
 /** A value distinctive enough that "is it in the message?" is a real question (FR-19). */
@@ -110,16 +121,17 @@ const PATTERN_TIMING_SAMPLES = 5;
 /**
  * A non-pathological pattern of the same kind, used as the **calibration** for the
  * adversarial one: `re2js` needs a measurable baseline to match 65,536 bytes at
- * all, and expressing the adversarial cost relative to that baseline is what makes
- * the assertion independent of how loaded the machine is (see APW07-G29).
+ * all; it is held to the same ceiling, and the ratio of the two is printed, not
+ * asserted (see "Sized to the catastrophe" above and APW07-G29).
  */
 const FLAT_PATTERN = 'a+';
 
 /**
  * The ceiling the adversarial match — and the same-size flat match, its calibration —
  * must stay under. A backtracking engine does not return in 2 s for 65,536 bytes of
- * `(a+)+$`; it does not return at all. RE2 needs tens of milliseconds, so 2 s is out
- * of reach of a CPU-throttled CI runner while a 50x regression of the engine still
+ * `(a+)+$`; it does not return at all. RE2 needs tens of milliseconds (about 20 ms of
+ * CPU time on a developer machine, 2026-12-01), so 2 s is out of reach of a
+ * CPU-throttled CI runner while a regression of the engine past about 100x still
  * fails it. (It was 150 ms on the flat match alone, with an "adversarial ≤ 2 × flat"
  * ratio beside it: see "Sized to the catastrophe" above.)
  */
@@ -127,11 +139,12 @@ const PATTERN_CATASTROPHE_CEILING_MS = 2_000;
 
 /** One timed evaluation, with the outcome it produced — never a bare number. */
 interface PatternTimingSample {
+    /** This thread's CPU time for the evaluation, in ms. */
     readonly ms: number;
     readonly code: string;
 }
 
-/** Time `samples` evaluations of one pattern, best-first bookkeeping left to callers. */
+/** Time `samples` evaluations of one pattern in CPU time, best-first bookkeeping left to callers. */
 function measurePatternEvaluations(
     pattern: string,
     value: string,
@@ -141,9 +154,10 @@ function measurePatternEvaluations(
 } {
     const samples: PatternTimingSample[] = [];
     for (let run = 0; run < PATTERN_TIMING_SAMPLES; run += 1) {
-        const started = performance.now();
+        const before = process.threadCpuUsage();
         const result = validateAppEnvValue('SLOW', value, { pattern });
-        const ms = performance.now() - started;
+        const used = process.threadCpuUsage(before);
+        const ms = (used.user + used.system) / 1000;
         samples.push({ ms, code: result.ok === false ? result.code : 'ok' });
     }
     return { best: Math.min(...samples.map((sample) => sample.ms)), samples };
@@ -155,7 +169,7 @@ function formatSamples(timing: {
     readonly samples: readonly PatternTimingSample[];
 }): string {
     const values = timing.samples.map((sample) => sample.ms);
-    return `${Math.min(...values).toFixed(1)}-${Math.max(...values).toFixed(1)} ms (best ${timing.best.toFixed(2)})`;
+    return `${Math.min(...values).toFixed(1)}-${Math.max(...values).toFixed(1)} ms CPU (best ${timing.best.toFixed(2)})`;
 }
 
 describe('AppEnv validation (T11, plan §4.4:404-411)', () => {
