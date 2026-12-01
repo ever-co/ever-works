@@ -31,7 +31,8 @@ export function cpuMs(run: (attempt: number) => unknown, ceilingMs: number): num
 
 /**
  * {@link cpuMs} for work behind a promise. Counts only this thread: file and network I/O run
- * elsewhere (libuv's pool, the kernel), and nothing else of the spec runs while it is awaited.
+ * elsewhere (libuv's pool, the kernel). Other work this thread does during the await (a timer an
+ * earlier test left) is counted too, so it can only raise the reading, never hide a blowup.
  */
 export async function cpuMsAsync(
     run: (attempt: number) => Promise<unknown>,
