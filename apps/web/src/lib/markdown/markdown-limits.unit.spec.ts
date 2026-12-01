@@ -9,6 +9,7 @@ import {
     assessMarkdownText,
     normalizeLineEndings,
 } from './markdown-limits';
+import { cpuMs } from '@/lib/__tests__/cpu-time';
 
 const reason = (md: string) => {
     const verdict = assessMarkdownText(md);
@@ -31,9 +32,10 @@ describe('assessMarkdownText', () => {
             '1. '.repeat(2000) + 'x',
             '>'.repeat(4000) + ' x',
         ]) {
-            const started = performance.now();
-            expect(reason(md)).toBe('nesting');
-            expect(performance.now() - started).toBeLessThan(50);
+            let refusal: unknown;
+            const ceilingMs = 50;
+            expect(cpuMs(() => (refusal = reason(md)), ceilingMs)).toBeLessThan(ceilingMs);
+            expect(refusal).toBe('nesting');
         }
     });
 
