@@ -108,7 +108,7 @@ const ABSENT_UUID = '00000000-0000-4000-8000-000000000000';
 let seq = 0;
 function uniqUrl(tag: string): string {
     seq += 1;
-    return `https://webhook.invalid.ever.works/${tag}-${seq}-${Math.random().toString(36).slice(2, 8)}`;
+    return `https://webhook.ever-works-e2e.invalid/${tag}-${seq}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 interface SubscriptionView {
@@ -244,7 +244,7 @@ test.describe('Webhooks create — url field validation grid', () => {
         const httpRes = await request.post(WEBHOOKS, {
             headers: authedHeaders(u.access_token),
             data: {
-                url: `http://webhook.invalid.ever.works/http-${Math.random().toString(36).slice(2, 8)}`,
+                url: `http://webhook.ever-works-e2e.invalid/http-${Math.random().toString(36).slice(2, 8)}`,
             },
         });
         expect([201, 400], `http status ${httpRes.status()}`).toContain(httpRes.status());
@@ -252,7 +252,7 @@ test.describe('Webhooks create — url field validation grid', () => {
         const credRes = await request.post(WEBHOOKS, {
             headers: authedHeaders(u.access_token),
             data: {
-                url: `https://user:pass@webhook.invalid.ever.works/c-${Math.random().toString(36).slice(2, 8)}`,
+                url: `https://user:pass@webhook.ever-works-e2e.invalid/c-${Math.random().toString(36).slice(2, 8)}`,
             },
         });
         expect(credRes.status()).toBe(201);
