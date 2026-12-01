@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { cpuMs } from '@/lib/__tests__/cpu-time';
 
 // Network layer mocked — these specs pin the factory's fencing + gating only.
 vi.mock('./api-call', () => ({
@@ -515,9 +516,10 @@ describe('web untrusted fence mirror — review hardening', () => {
             '</ '.repeat(66_000),
             '<|im_'.repeat(40_000),
         ]) {
-            const started = Date.now();
-            fenceUntrusted('tool_result', input);
-            expect(Date.now() - started).toBeLessThan(500);
+            const ceilingMs = 500;
+            expect(cpuMs(() => fenceUntrusted('tool_result', input), ceilingMs)).toBeLessThan(
+                ceilingMs,
+            );
         }
     });
 });
@@ -525,20 +527,24 @@ describe('web untrusted fence mirror — review hardening', () => {
 describe('confirmation — round-2 hardening', () => {
     it('the affirmative check is linear and refuses long input (ReDoS)', () => {
         const hostile = `yes${' '.repeat(128 * 1024)}x`;
-        const started = Date.now();
-        const check = createUserConfirmationCheck({
-            latestUserText: hostile,
-            pending: [card('save_memory', {})],
-        });
-        expect(check('save_memory', {})).toBe(false);
-        expect(Date.now() - started).toBeLessThan(200);
+        const ceilingMs = 200;
+        let confirmed: boolean | undefined;
+        const confirm = () => {
+            const check = createUserConfirmationCheck({
+                latestUserText: hostile,
+                pending: [card('save_memory', {})],
+            });
+            confirmed = check('save_memory', {});
+        };
+        expect(cpuMs(confirm, ceilingMs)).toBeLessThan(ceilingMs);
+        expect(confirmed).toBe(false);
         const cardHostile = `Yes, I confirm — proceed with save_memory for ${'a'.repeat(200_000)}`;
-        const started2 = Date.now();
-        createUserConfirmationCheck({
-            latestUserText: cardHostile,
-            pending: [card('save_memory', {})],
-        });
-        expect(Date.now() - started2).toBeLessThan(200);
+        const build = () =>
+            createUserConfirmationCheck({
+                latestUserText: cardHostile,
+                pending: [card('save_memory', {})],
+            });
+        expect(cpuMs(build, ceilingMs)).toBeLessThan(ceilingMs);
     });
 
     it('a bare affirmative is honoured only when exactly one card is waiting', () => {
