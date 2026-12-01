@@ -129,13 +129,7 @@ describe('NotificationsController', () => {
                 expect.objectContaining({ offset: 0 }),
             );
 
-            await controller.getNotifications(
-                auth,
-                false,
-                25,
-                Number.MAX_SAFE_INTEGER,
-                undefined,
-            );
+            await controller.getNotifications(auth, false, 25, Number.MAX_SAFE_INTEGER, undefined);
             expect(service.getNotifications).toHaveBeenLastCalledWith(
                 'user-1',
                 expect.objectContaining({ offset: 1_000_000 }),
