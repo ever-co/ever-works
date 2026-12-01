@@ -22,7 +22,7 @@ jest.mock('@ever-works/agent/entities', () => ({
     },
 }));
 
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ActivityLogController } from './activity-log.controller';
 import type { ActivityLogService } from '@ever-works/agent/activity-log';
 import type { WorkRepository } from '@ever-works/agent/database';
@@ -212,8 +212,8 @@ describe('ActivityLogController', () => {
                 '2026-01-01T00:00:00Z',
                 '2026-01-31T23:59:59Z',
                 'search-term',
-                250, // capped to 100
-                40,
+                '250', // capped to 100
+                '40',
             );
 
             expect(activityLogService.findAll).toHaveBeenCalledTimes(1);
@@ -244,8 +244,8 @@ describe('ActivityLogController', () => {
                 undefined,
                 undefined,
                 undefined,
-                25,
-                0,
+                '25',
+                '0',
             );
 
             const call = activityLogService.findAll.mock.calls[0]![0]!;
@@ -270,12 +270,86 @@ describe('ActivityLogController', () => {
                 undefined,
                 undefined,
                 undefined,
-                100,
-                0,
+                '100',
+                '0',
             );
 
             const call = activityLogService.findAll.mock.calls[0]![0]!;
             expect(call.limit).toBe(100);
+        });
+
+        describe('pagination and date bounds', () => {
+            const list = (
+                limit?: string,
+                offset?: string,
+                dateFrom?: string,
+                dateTo?: string,
+            ) =>
+                controller.getActivities(
+                    auth,
+                    undefined,
+                    undefined,
+                    undefined,
+                    dateFrom,
+                    dateTo,
+                    undefined,
+                    limit,
+                    offset,
+                );
+
+            beforeEach(() => {
+                activityLogService.findAll.mockResolvedValue({ activities: [], total: 0 } as any);
+            });
+
+            it('clamps a negative limit up to 1', async () => {
+                await list('-5');
+                expect(activityLogService.findAll.mock.calls[0]![0]!.limit).toBe(1);
+            });
+
+            it('clamps a zero limit up to 1', async () => {
+                await list('0');
+                expect(activityLogService.findAll.mock.calls[0]![0]!.limit).toBe(1);
+            });
+
+            it('clamps a negative offset to 0', async () => {
+                await list('10', '-3');
+                expect(activityLogService.findAll.mock.calls[0]![0]!.offset).toBe(0);
+            });
+
+            it('clamps an offset past the bigint range to 1,000,000', async () => {
+                await list('10', '99999999999999999999999');
+                expect(activityLogService.findAll.mock.calls[0]![0]!.offset).toBe(1_000_000);
+            });
+
+            it('falls back to the defaults for non-numeric limit and offset', async () => {
+                await list('abc', 'xyz');
+                const call = activityLogService.findAll.mock.calls[0]![0]!;
+                expect(call.limit).toBe(25);
+                expect(call.offset).toBe(0);
+            });
+
+            it('rejects an invalid dateFrom with 400 before touching the query', async () => {
+                await expect(list(undefined, undefined, 'not-a-date')).rejects.toBeInstanceOf(
+                    BadRequestException,
+                );
+                expect(activityLogService.findAll).not.toHaveBeenCalled();
+            });
+
+            it('rejects an invalid dateTo with 400 before touching the query', async () => {
+                await expect(
+                    list(undefined, undefined, '2026-01-01T00:00:00Z', '2026-13-45'),
+                ).rejects.toBeInstanceOf(BadRequestException);
+                expect(activityLogService.findAll).not.toHaveBeenCalled();
+            });
+
+            it('passes an in-range request through unchanged', async () => {
+                await list('50', '200', '2026-01-01T00:00:00Z', '2026-01-31T23:59:59Z');
+                const call = activityLogService.findAll.mock.calls[0]![0]!;
+                expect(call.limit).toBe(50);
+                expect(call.offset).toBe(200);
+                expect(call.dateFrom!.toISOString()).toBe('2026-01-01T00:00:00.000Z');
+                expect(call.dateTo!.toISOString()).toBe('2026-01-31T23:59:59.000Z');
+            });
         });
 
         it('returns the {activities, total} envelope (other service fields are not leaked)', async () => {

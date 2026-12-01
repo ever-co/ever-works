@@ -1,4 +1,5 @@
 import {
+    BadRequestException,
     Body,
     ConflictException,
     Controller,
@@ -9,8 +10,6 @@ import {
     Post,
     Query,
     Res,
-    DefaultValuePipe,
-    ParseIntPipe,
     UseGuards,
 } from '@nestjs/common';
 import {
@@ -28,6 +27,7 @@ import type { AuthenticatedUser } from '../auth/types/auth.types';
 import { ActivityLogService } from '@ever-works/agent/activity-log';
 import { WorkRepository } from '@ever-works/agent/database';
 import type { ActivityActionType, ActivityStatus } from '@ever-works/agent/entities';
+import { clampQueryInt, MAX_QUERY_OFFSET } from '../common/clamp-query-int';
 import { IngestEventDto } from './dto/ingest-event.dto';
 import { PlatformSecretGuard } from './guards/platform-secret.guard';
 
@@ -37,6 +37,20 @@ type CsvResponse = {
 };
 
 const ACTIVITY_RECONCILE_TTL_MS = 5000;
+
+const DEFAULT_LIMIT = 25;
+const MIN_LIMIT = 1;
+const MAX_LIMIT = 100;
+
+/** Parse an optional ISO date filter; an unparseable value is a 400, not a 500. */
+function parseDateFilter(name: string, raw: string | undefined): Date | undefined {
+    if (!raw) return undefined;
+    const date = new Date(raw);
+    if (Number.isNaN(date.getTime())) {
+        throw new BadRequestException(`${name} must be a valid ISO date`);
+    }
+    return date;
+}
 
 @ApiTags('Activity Log')
 @ApiBearerAuth('JWT-auth')
@@ -94,9 +108,24 @@ export class ActivityLogController {
     @ApiQuery({ name: 'dateFrom', required: false, description: 'Start of date range (ISO)' })
     @ApiQuery({ name: 'dateTo', required: false, description: 'End of date range (ISO)' })
     @ApiQuery({ name: 'search', required: false, description: 'Search summary and work name' })
-    @ApiQuery({ name: 'limit', required: false, description: 'Page size (default 25, max 100)' })
-    @ApiQuery({ name: 'offset', required: false, description: 'Pagination offset' })
+    @ApiQuery({
+        name: 'limit',
+        required: false,
+        type: Number,
+        minimum: MIN_LIMIT,
+        maximum: MAX_LIMIT,
+        description: 'Page size (default 25, clamped to 1-100)',
+    })
+    @ApiQuery({
+        name: 'offset',
+        required: false,
+        type: Number,
+        minimum: 0,
+        maximum: MAX_QUERY_OFFSET,
+        description: 'Pagination offset (default 0, clamped to 0-1,000,000)',
+    })
     @ApiResponse({ status: 200, description: 'Activity log entries with total count' })
+    @ApiResponse({ status: 400, description: 'dateFrom or dateTo is not a valid date' })
     async getActivities(
         @CurrentUser() auth: AuthenticatedUser,
         @Query('actionType') actionType?: string,
@@ -105,9 +134,14 @@ export class ActivityLogController {
         @Query('dateFrom') dateFrom?: string,
         @Query('dateTo') dateTo?: string,
         @Query('search') search?: string,
-        @Query('limit', new DefaultValuePipe(25), ParseIntPipe) limit?: number,
-        @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset?: number,
+        @Query('limit') limit?: string,
+        @Query('offset') offset?: string,
     ) {
+        // Validate before any work (including the reconcile) so a bad request
+        // is refused cheaply and never reaches the query.
+        const from = parseDateFilter('dateFrom', dateFrom);
+        const to = parseDateFilter('dateTo', dateTo);
+
         await this.reconcileActivities(auth.userId);
 
         const result = await this.activityLogService.findAll({
@@ -115,11 +149,11 @@ export class ActivityLogController {
             actionType: actionType as ActivityActionType,
             workId,
             status: status as ActivityStatus,
-            dateFrom: dateFrom ? new Date(dateFrom) : undefined,
-            dateTo: dateTo ? new Date(dateTo) : undefined,
+            dateFrom: from,
+            dateTo: to,
             search,
-            limit: Math.min(limit!, 100),
-            offset,
+            limit: clampQueryInt(limit, DEFAULT_LIMIT, MIN_LIMIT, MAX_LIMIT),
+            offset: clampQueryInt(offset, 0, 0, MAX_QUERY_OFFSET),
         });
 
         return {
