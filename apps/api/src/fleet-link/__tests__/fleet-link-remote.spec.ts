@@ -802,7 +802,11 @@ describe('FleetLinkRemote — liveness and reconciliation', () => {
         await expect(
             b.remote.request({ nodeId: NODE_ID, verb: 'health.now', params: {}, requestedBy: 'x' }),
         ).rejects.toMatchObject({ linkError: { code: 'unreachable' } });
-        expect(Date.now() - started).toBeLessThan(5_000);
+        // Wall clock on purpose: the alternatives are waits, not work: the relay bus noticing
+        // the silence (RELAY_BUS_PRESENCE_TTL_MS, 15 s) or the call's own 30 s timeout plus its
+        // 2 s margin. 10 s is far over what a loaded runner adds to this in-memory hub, and
+        // under both.
+        expect(Date.now() - started).toBeLessThan(10_000);
         await until(() => !b.remote.isHeldElsewhere(NODE_ID));
     });
 

@@ -17,6 +17,7 @@ import {
     FleetAgentTaskPlannerService,
     PRIVATE_PLANNING_CONTEXT_RULE,
 } from '../fleet-agent-task-planner.service';
+import { cpuMs } from '../../../test/cpu-time';
 
 /**
  * Fleet run context — the two sections that tell a fleet run WHY its Task
@@ -411,16 +412,15 @@ describe('FleetAgentTaskPlannerService — run context', () => {
         });
 
         it('composes a 1 MB description in bounded time', () => {
-            const started = performance.now();
-            const rendered = composeRunContextSection(
-                {
-                    work: { name: 'W', description: '# TASK\n'.repeat(150_000) },
-                    mission: { title: 'M', description: 'x'.repeat(1_000_000) },
-                    goal: null,
-                },
-                'abc123abc123',
-            )!;
-            expect(performance.now() - started).toBeLessThan(200);
+            const context = {
+                work: { name: 'W', description: '# TASK\n'.repeat(150_000) },
+                mission: { title: 'M', description: 'x'.repeat(1_000_000) },
+                goal: null,
+            };
+            let rendered = '';
+            const ceilingMs = 200;
+            const compose = () => (rendered = composeRunContextSection(context, 'abc123abc123')!);
+            expect(cpuMs(compose, ceilingMs)).toBeLessThan(ceilingMs);
             expect(Array.from(rendered).length).toBeLessThan(
                 FLEET_RUN_CONTEXT_LIMITS.sectionChars + 1000,
             );
