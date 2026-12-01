@@ -103,6 +103,9 @@ describe('createStdioSdkClient', () => {
             createStdioSdkClient({ ...baseParams({ HANG_FOREVER: '1' }), timeoutMs: 1_000 }),
         ).rejects.toBeDefined();
 
+        // Wall clock on purpose: the wait is the behaviour (a real child that never answers, a
+        // real 1 s bound). 20 s is far over a loaded runner's spawn plus the bound, and well
+        // under the SDK's 60 s default this guards against.
         expect(Date.now() - started).toBeLessThan(20_000);
     });
 

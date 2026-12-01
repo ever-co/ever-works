@@ -8,6 +8,7 @@ import type { WorkDeploymentRepository } from '@src/database/repositories/work-d
 import type { WorkCustomDomainRepository } from '@src/database/repositories/work-custom-domain.repository';
 import { WorkDeployment, DeploymentEnvironment } from '@src/entities/work-deployment.entity';
 import { WorkCustomDomain } from '@src/entities/work-custom-domain.entity';
+import { cpuMs } from '../../../test/cpu-time';
 
 describe('WorkQueryService', () => {
     const user = { id: 'user-1' } as any;
@@ -515,12 +516,10 @@ describe('WorkQueryService', () => {
                 );
             const rawSlug = `a${'-'.repeat(200_000)}b`;
 
-            const started = performance.now();
-            const slug = normalizeSlug(rawSlug);
-            const elapsedMs = performance.now() - started;
-
+            let slug: unknown;
+            const ceilingMs = 2_000;
+            expect(cpuMs(() => (slug = normalizeSlug(rawSlug)), ceilingMs)).toBeLessThan(ceilingMs);
             expect(slug).toBe('a-b');
-            expect(elapsedMs).toBeLessThan(2_000);
         });
     });
 

@@ -10,6 +10,7 @@ import {
     neutralizeUntrustedLine,
     untrustedInlinePreamble,
 } from '../untrusted-content';
+import { cpuMs } from '../../../test/cpu-time';
 
 const ZWSP = '\u200B';
 
@@ -284,11 +285,13 @@ describe('review hardening (PR #2761)', () => {
             `${'<|im_'.repeat(20_000)}${'start|>'.repeat(20_000)}`,
             '{{ '.repeat(66_000),
         ];
+        const ceilingMs = 500;
         for (const input of inputs) {
-            const started = Date.now();
-            fenceUntrusted('tool_result', input, { extraFenceTokens: ['message'] });
-            neutralizeUntrustedLine(input, { maxChars: 200 });
-            expect(Date.now() - started).toBeLessThan(500);
+            const scrub = () => {
+                fenceUntrusted('tool_result', input, { extraFenceTokens: ['message'] });
+                neutralizeUntrustedLine(input, { maxChars: 200 });
+            };
+            expect(cpuMs(scrub, ceilingMs)).toBeLessThan(ceilingMs);
         }
     });
 
