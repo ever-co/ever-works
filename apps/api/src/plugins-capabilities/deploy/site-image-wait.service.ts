@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -27,8 +28,16 @@ export const SITE_IMAGE_BUILD_CONTEXT = 'ci-builds/k8s-build.yml';
  */
 const DATA_NOTE = /\(data ([0-9a-f]{7,64})\)\s*$/;
 
-/** One `cache_entries` row per waiting Work: `<prefix><workId>`, value = the wait (JSON). */
+/**
+ * One `cache_entries` row per waiting Work, value = the wait (JSON). The key
+ * names the Work by a hash of its id, never the id itself: the Work cache
+ * invalidation (`deleteUnscopedEntriesLike(workId)`, after many member
+ * actions and every generation) deletes every row whose key CONTAINS the id,
+ * and would silently drop the wait.
+ */
 export const SITE_IMAGE_WAIT_KEY_PREFIX = 'site-image-wait:';
+export const siteImageWaitKey = (workId: string): string =>
+    SITE_IMAGE_WAIT_KEY_PREFIX + createHash('sha256').update(workId).digest('hex').slice(0, 32);
 const SWEEP_LOCK = 'site-rebuild:image-waits:sweep';
 
 /** A build takes minutes and the builder polls every 2: the first look is after 3. */
@@ -39,12 +48,11 @@ const MIDDLE_PHASE_MS = 45 * 60 * 1000;
 const MIDDLE_EVERY_MS = 5 * 60 * 1000;
 const SLOW_EVERY_MS = 10 * 60 * 1000;
 /**
- * Nothing reported on the branch since the wait began, this long after:
- * the builder does not rebuild this site for its data (not watched: a
- * private data repository, a site it does not know); given up.
+ * No image with the data by then (a long queue, a build that never ends, a
+ * site the builder does not rebuild for its data): given up. No earlier
+ * "nothing reported" cut-off: a data rebuild posts no status until it ends,
+ * so a queued one looks exactly like an unwatched site.
  */
-export const NO_BUILD_GIVE_UP_MS = MIDDLE_PHASE_MS;
-/** No image with the data by then (a long queue, a build that never ends): given up. */
 export const GIVE_UP_AFTER_MS = 2 * 60 * 60 * 1000;
 /** A row outlives its wait by this much, so a replica that dies mid-sweep leaves nothing behind for long. */
 const ROW_TTL_MS = GIVE_UP_AFTER_MS + 60 * 60 * 1000;
@@ -70,7 +78,8 @@ type CommitStatus = { state: string; description: string | null; updatedAt?: str
 
 /** What a check decided: look again later, forget the wait, or redeploy with this data commit. */
 export type SiteImageWaitDecision =
-    | { action: 'later'; next: SiteImageWait }
+    /** `stop`: GitHub rate-limited this read; the sweep checks no other wait this minute. */
+    | { action: 'later'; next: SiteImageWait; stop?: boolean }
     | { action: 'drop' }
     | { action: 'redeploy'; dataSha: string; built: string };
 
@@ -104,10 +113,10 @@ export type SiteImageWaitDecision =
  *   waited on;
  * - anything else (pending, an older data commit, no status yet): checked
  *   again (every 2 min for 20 min, every 5 until 45, then every 10), given
- *   up after 45 min when nothing at all was reported on the branch since the
- *   wait began (the builder does not rebuild this site), and after 2 h in
- *   any case;
- * - a GitHub rate limit: checked again later; a token that cannot read
+ *   up after 2 h (about 22 reads; a site the builder does not rebuild for
+ *   its data costs that per data commit);
+ * - a GitHub rate limit: checked again later, and the sweep stops for this
+ *   minute (no read for the other waits); a token that cannot read
  *   commit statuses (401/403), a Work not on GitHub, no token: given up,
  *   logged.
  *
@@ -144,7 +153,7 @@ export class SiteImageWaitService {
         };
         await this.rows.upsert(
             {
-                key: SITE_IMAGE_WAIT_KEY_PREFIX + wait.workId,
+                key: siteImageWaitKey(wait.workId),
                 value: JSON.stringify(value),
                 expiresAt: now + ROW_TTL_MS,
             },
@@ -202,6 +211,7 @@ export class SiteImageWaitService {
                     .where('key = :key', { key: row.key })
                     .andWhere('value = :value', { value: row.value })
                     .execute();
+                if (decision.stop) break; // rate-limited: the other waits wait for the next minute
             } else if (decision.action === 'drop') {
                 await this.deleteIfUnchanged(row);
             } else if (await this.deleteIfUnchanged(row)) {
@@ -227,8 +237,12 @@ export class SiteImageWaitService {
     async check(wait: SiteImageWait, now = Date.now()): Promise<SiteImageWaitDecision> {
         const label = `Work ${wait.workId} (data ${wait.dataSha.slice(0, 12)})`;
         const age = now - wait.since;
-        const later = (extra: Partial<SiteImageWait> = {}): SiteImageWaitDecision => ({
+        const later = (
+            extra: Partial<SiteImageWait> = {},
+            stop = false,
+        ): SiteImageWaitDecision => ({
             action: 'later',
+            stop,
             next: {
                 ...wait,
                 ...extra,
@@ -285,7 +299,13 @@ export class SiteImageWaitService {
                 );
             } catch (error: unknown) {
                 const code = (error as { status?: number })?.status;
-                if ((code === 401 || code === 403) && !SiteImageWaitService.isRateLimit(error)) {
+                if (SiteImageWaitService.isRateLimit(error)) {
+                    this.logger.warn(
+                        `${label}: GitHub rate limit on the image build status read; tried again later.`,
+                    );
+                    return later({}, true);
+                }
+                if (code === 401 || code === 403) {
                     return drop(
                         `the Work's git token cannot read the website repository's commit statuses (HTTP ${code}); ` +
                             `the managed site is not redeployed after data changes.`,
@@ -303,17 +323,7 @@ export class SiteImageWaitService {
         }
 
         const built = status?.description?.match(DATA_NOTE)?.[1];
-        if (!status || !built) {
-            const updatedAt = status?.updatedAt ? Date.parse(status.updatedAt) : NaN;
-            if (age > NO_BUILD_GIVE_UP_MS && !(updatedAt >= wait.since)) {
-                return drop(
-                    `the builder reported no build with a data commit on ${wait.branch} within ` +
-                        `${NO_BUILD_GIVE_UP_MS / 60000} minutes (it does not rebuild this site for its data: a ` +
-                        `private data repository, or a site it does not build); not redeployed.`,
-                );
-            }
-            return later();
-        }
+        if (!status || !built) return later();
         let dataSha = wait.dataSha;
         let matches = dataSha.startsWith(built);
         let extra: Partial<SiteImageWait> = {};
@@ -329,16 +339,7 @@ export class SiteImageWaitService {
                 }
             }
         }
-        if (!matches) {
-            const updatedAt = status.updatedAt ? Date.parse(status.updatedAt) : NaN;
-            if (age > NO_BUILD_GIVE_UP_MS && !(updatedAt >= wait.since)) {
-                return drop(
-                    `the builder reported no build on ${wait.branch} within ${NO_BUILD_GIVE_UP_MS / 60000} ` +
-                        `minutes (its last one had data ${built}); not redeployed.`,
-                );
-            }
-            return later(extra);
-        }
+        if (!matches) return later(extra);
         if (status.state === 'failure') {
             return drop(
                 `the image build with this data failed (${status.description}); the managed site was not redeployed.`,
@@ -353,7 +354,10 @@ export class SiteImageWaitService {
         const label = `Work ${wait.workId} (data ${dataSha.slice(0, 12)})`;
         try {
             const work = await this.workRepository.findById(wait.workId);
-            if (!work) return;
+            if (!work) {
+                this.logger.log(`${label}: the Work is gone; not redeployed.`);
+                return;
+            }
             const next = await this.deployService.describeDeploy(work.id, wait.ownerId);
             if (!next.prebuiltImage || next.target !== wait.target) {
                 this.logger.log(
@@ -450,9 +454,11 @@ export class SiteImageWaitService {
                 typeof w.branch === 'string' &&
                 typeof w.target === 'string' &&
                 typeof w.since === 'number' &&
-                typeof w.nextCheckAt === 'number'
+                typeof w.nextCheckAt === 'number' &&
+                typeof w.workId === 'string' &&
+                row.key === siteImageWaitKey(w.workId)
             ) {
-                return { ...w, workId: row.key.slice(SITE_IMAGE_WAIT_KEY_PREFIX.length) };
+                return w;
             }
         } catch {
             // not ours to read: dropped

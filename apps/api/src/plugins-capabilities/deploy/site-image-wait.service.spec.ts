@@ -16,10 +16,10 @@ import { Logger } from '@nestjs/common';
 import {
     FIRST_CHECK_AFTER_MS,
     GIVE_UP_AFTER_MS,
-    NO_BUILD_GIVE_UP_MS,
     SITE_IMAGE_BUILD_CONTEXT,
     SITE_IMAGE_WAIT_KEY_PREFIX,
     SiteImageWaitService,
+    siteImageWaitKey,
 } from './site-image-wait.service';
 
 const DATA = 'a'.repeat(40);
@@ -27,7 +27,8 @@ const NEWER = 'b'.repeat(40);
 const OLDER = 'c'.repeat(40);
 const T0 = Date.UTC(2026, 11, 1, 4, 0, 0);
 const MIN = 60 * 1000;
-const KEY = `${SITE_IMAGE_WAIT_KEY_PREFIX}work-1`;
+const WORK_ID = '0b7e6c1a-5d3f-4c2b-9a8e-1f2d3c4b5a69';
+const KEY = siteImageWaitKey(WORK_ID);
 const iso = (ms: number) => new Date(ms).toISOString();
 const built = (sha: string, state = 'success', at = T0 + 10 * MIN) => ({
     state,
@@ -35,7 +36,7 @@ const built = (sha: string, state = 'success', at = T0 + 10 * MIN) => ({
     updatedAt: iso(at),
 });
 
-type Row = { key: string; value: string; expiresAt: number | null };
+type Row = { key: string; value: string; expiresAt: number | string | null };
 
 /** `cache_entries` in memory: upsert, find (by prefix), and compare-and-set update/delete. */
 const fakeRows = () => {
@@ -70,11 +71,18 @@ const fakeRows = () => {
     };
     const repo = {
         upsert: jest.fn(async (row: Row) => void rows.set(row.key, { ...row })),
-        find: jest.fn(async () =>
-            [...rows.values()]
-                .filter((r) => r.key.startsWith(SITE_IMAGE_WAIT_KEY_PREFIX))
-                .map((r) => ({ ...r })),
-        ),
+        // `where: { key: Like('<prefix>%') }`: TypeORM's FindOperator keeps the pattern in `value`.
+        find: jest.fn(async ({ where }: { where: { key: { value: string } } }) => {
+            const pattern = where.key.value;
+            expect(pattern.endsWith('%') && !pattern.slice(0, -1).includes('%')).toBe(true);
+            return [...rows.values()]
+                .filter((r) => r.key.startsWith(pattern.slice(0, -1)))
+                .map((r) => ({ ...r }));
+        }),
+        /** What the Work cache invalidation does: `DELETE ... WHERE key LIKE '%<workId>%'`. */
+        deleteUnscopedEntriesLike: (needle: string) => {
+            for (const key of [...rows.keys()]) if (key.includes(needle)) rows.delete(key);
+        },
         createQueryBuilder: jest.fn(queryBuilder),
     };
     return { rows, repo };
@@ -98,7 +106,7 @@ describe('SiteImageWaitService', () => {
 
     const build = () => {
         const work = {
-            id: 'work-1',
+            id: WORK_ID,
             gitProvider: 'github',
             getRepoOwner: () => 'ever-works',
             getWebsiteRepo: () => 'blog-website',
@@ -115,13 +123,11 @@ describe('SiteImageWaitService', () => {
             get: jest.fn((): unknown => ({ state: 'loaded', plugin: github })),
         };
         const deployService = {
-            describeDeploy: jest
-                .fn()
-                .mockResolvedValue({
-                    pluginId: 'k8s',
-                    prebuiltImage: true,
-                    target: 'k8s:ever-works',
-                }),
+            describeDeploy: jest.fn().mockResolvedValue({
+                pluginId: 'k8s',
+                prebuiltImage: true,
+                target: 'k8s:ever-works',
+            }),
             deploy: jest.fn().mockResolvedValue({ dispatched: true, deploymentId: 'deployment-9' }),
         };
         const deploymentVerifier = { startVerification: jest.fn().mockResolvedValue(undefined) };
@@ -153,10 +159,10 @@ describe('SiteImageWaitService', () => {
             repo as any,
         );
         const wait = () => (rows.has(KEY) ? JSON.parse(rows.get(KEY)!.value) : undefined);
-        const add = (dataSha = DATA, at = T0) =>
+        const add = (dataSha = DATA, at = T0, workId = WORK_ID) =>
             service.add(
                 {
-                    workId: 'work-1',
+                    workId,
                     ownerId: 'owner-1',
                     dataSha,
                     branch: 'main',
@@ -235,8 +241,8 @@ describe('SiteImageWaitService', () => {
             },
             'token',
         );
-        expect(deployService.describeDeploy).toHaveBeenCalledWith('work-1', 'owner-1');
-        expect(deployService.deploy).toHaveBeenCalledWith('work-1', 'owner-1', {
+        expect(deployService.describeDeploy).toHaveBeenCalledWith(WORK_ID, 'owner-1');
+        expect(deployService.deploy).toHaveBeenCalledWith(WORK_ID, 'owner-1', {
             triggerSource: 'data-change',
         });
         expect(deploymentVerifier.startVerification).toHaveBeenCalledWith(
@@ -325,31 +331,20 @@ describe('SiteImageWaitService', () => {
         expect(due()).toBe(T0 + 56 * MIN);
     });
 
-    it('gives up after NO_BUILD_GIVE_UP_MS when nothing was reported on the branch since the wait began', async () => {
-        for (const status of [null, built(OLDER, 'success', T0 - 60 * MIN)]) {
-            const { add, service, github, rows, due } = build();
-            await add();
-            github.getCommitStatus.mockResolvedValue(status);
-
-            await service.sweepOnce(T0 + NO_BUILD_GIVE_UP_MS - MIN);
-            expect(rows.size).toBe(1);
-            expect(due()).toBeGreaterThan(T0 + NO_BUILD_GIVE_UP_MS);
-            await service.sweepOnce(due());
-            expect(rows.size).toBe(0);
-        }
-        expect(warn).toHaveBeenCalledWith(expect.stringContaining('does not rebuild this site'));
-    });
-
-    it('keeps waiting past NO_BUILD_GIVE_UP_MS while the builder reports builds, until GIVE_UP_AFTER_MS', async () => {
-        const { add, service, github, rows, gitFacade } = build();
+    it('keeps waiting while nothing is reported (a queued data rebuild posts no status), until GIVE_UP_AFTER_MS', async () => {
+        const { add, service, github, rows, due, gitFacade } = build();
         await add();
-        github.getCommitStatus.mockResolvedValue(built(OLDER, 'pending', T0 + 30 * MIN));
+        github.getCommitStatus.mockResolvedValue(built(OLDER, 'success', T0 - 60 * MIN));
+        let reads = 0;
+        while (rows.size && reads < 100) {
+            await service.sweepOnce(due());
+            reads++;
+        }
 
-        await service.sweepOnce(T0 + NO_BUILD_GIVE_UP_MS + MIN);
-        expect(rows.size).toBe(1);
-        await service.sweepOnce(T0 + GIVE_UP_AFTER_MS + 1);
-        expect(rows.size).toBe(0);
-        expect(gitFacade.getLatestCommit).not.toHaveBeenCalled();
+        expect(reads).toBeGreaterThan(15);
+        expect(reads).toBeLessThan(25);
+        expect(github.getCommitStatus.mock.calls.length).toBe(reads - 1);
+        expect(gitFacade.getLatestCommit).toHaveBeenCalledTimes(1);
         expect(warn).toHaveBeenCalledWith(expect.stringContaining('no image built with this data'));
     });
 
@@ -364,11 +359,11 @@ describe('SiteImageWaitService', () => {
         expect(gitFacade.getLatestCommit).toHaveBeenCalledWith('ever-works', 'blog-data', 'main', {
             userId: 'owner-1',
             providerId: 'github',
-            workId: 'work-1',
+            workId: WORK_ID,
         });
         expect(deployService.deploy).toHaveBeenCalledTimes(1);
         // the data sync's announcement of NEWER is then "already requested"
-        expect(store.get('site-rebuild:data-sha:work-1')).toBe(NEWER);
+        expect(store.get(`site-rebuild:data-sha:${WORK_ID}`)).toBe(NEWER);
         expect(rows.size).toBe(0);
     });
 
@@ -438,6 +433,44 @@ describe('SiteImageWaitService', () => {
         }
     });
 
+    it('stops the sweep at the first rate-limited read: the other waits are read the next minute', async () => {
+        const { add, service, github } = build();
+        await add(DATA, T0, 'work-a');
+        await add(DATA, T0, 'work-b');
+        github.getCommitStatus.mockRejectedValue(
+            Object.assign(new Error('API rate limit exceeded for user ID 1.'), { status: 403 }),
+        );
+
+        await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS);
+
+        expect(github.getCommitStatus).toHaveBeenCalledTimes(1);
+    });
+
+    it('two sweeps at once claim a matching wait once (compare and delete)', async () => {
+        const { add, service, github, deployService } = build();
+        await add();
+        github.getCommitStatus.mockResolvedValue(built(DATA));
+
+        await Promise.all([
+            service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS),
+            service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS),
+        ]);
+
+        expect(github.getCommitStatus).toHaveBeenCalledTimes(2); // both read the row and the status
+        expect(deployService.deploy).toHaveBeenCalledTimes(1); // one claimed it
+    });
+
+    it("survives the Work cache invalidation, which deletes every row whose key contains the Work's id", async () => {
+        const { add, repo, rows, wait } = build();
+        await add();
+
+        repo.deleteUnscopedEntriesLike(WORK_ID);
+
+        expect(KEY.includes(WORK_ID)).toBe(false);
+        expect(rows.size).toBe(1);
+        expect(wait().workId).toBe(WORK_ID);
+    });
+
     it('gives up without a git token, on another git provider, without a GitHub plugin that reads statuses, or when the Work is gone', async () => {
         const noToken = build();
         await noToken.add();
@@ -497,12 +530,26 @@ describe('SiteImageWaitService', () => {
         expect(error).toHaveBeenCalledWith(expect.stringContaining('kube apply failed'));
     });
 
-    it('drops a row it cannot read and an expired row', async () => {
+    it('drops a row it cannot read, a row under another key than its Work, and an expired row', async () => {
         const { service, rows, github } = build();
         rows.set(KEY, { key: KEY, value: '{not json', expiresAt: null });
-        rows.set(`${SITE_IMAGE_WAIT_KEY_PREFIX}work-2`, {
-            key: `${SITE_IMAGE_WAIT_KEY_PREFIX}work-2`,
+        rows.set(`${SITE_IMAGE_WAIT_KEY_PREFIX}x`, {
+            key: `${SITE_IMAGE_WAIT_KEY_PREFIX}x`,
             value: JSON.stringify({
+                workId: 'work-3',
+                ownerId: 'o',
+                dataSha: DATA,
+                branch: 'main',
+                target: 't',
+                since: T0,
+                nextCheckAt: T0,
+            }),
+            expiresAt: null,
+        });
+        rows.set(siteImageWaitKey('work-2'), {
+            key: siteImageWaitKey('work-2'),
+            value: JSON.stringify({
+                workId: 'work-2',
                 ownerId: 'o',
                 dataSha: DATA,
                 branch: 'main',
@@ -517,6 +564,19 @@ describe('SiteImageWaitService', () => {
 
         expect(rows.size).toBe(0);
         expect(github.getCommitStatus).not.toHaveBeenCalled();
+    });
+
+    it('reads expiresAt as Postgres returns a bigint (a string)', async () => {
+        const { add, service, rows, github } = build();
+        await add();
+        rows.get(KEY)!.expiresAt = String(T0 + GIVE_UP_AFTER_MS + 60 * MIN);
+        await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS);
+        expect(github.getCommitStatus).toHaveBeenCalledTimes(1);
+        expect(rows.size).toBe(1);
+
+        rows.get(KEY)!.expiresAt = String(T0 - 1);
+        await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS);
+        expect(rows.size).toBe(0);
     });
 
     it('sweeps under the task lock (bounded), logs a failed sweep, and does nothing with SITE_REBUILD_ON_DATA_CHANGE=false', async () => {
