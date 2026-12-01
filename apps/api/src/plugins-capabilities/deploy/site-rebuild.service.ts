@@ -19,6 +19,11 @@ import {
 import { DataRepositoryChangedEvent } from '../../data-sync/data-repository-changed.event';
 import { DeployService } from './deploy.service';
 import { CUSTOM_KUBECONFIG_TARGET, isCustomClusterTarget } from './deploy-target';
+import { SiteImageWaitService } from './site-image-wait.service';
+import {
+    SITE_REBUILD_LAST_REQUESTED_TTL_MS,
+    siteRebuildLastRequestedKey,
+} from './site-rebuild.keys';
 import { DeploymentVerifierService } from './tasks/deployment-verifier.service';
 
 /** What started a rebuild request. */
@@ -34,7 +39,6 @@ export type SiteRebuildSkipReason =
     | 'provider-changed'
     | 'target-changed'
     | 'target-unknown'
-    | 'prebuilt-image'
     | 'no-data-commit'
     | 'already-requested'
     | 'in-progress'
@@ -42,19 +46,17 @@ export type SiteRebuildSkipReason =
 
 export type SiteRebuildOutcome =
     | { status: 'requested'; dataSha: string; deploymentId: string; dispatched: boolean }
+    /** A managed site: redeployed by {@link SiteImageWaitService} once its image is rebuilt with this data. */
+    | { status: 'awaiting-image'; dataSha: string }
     | { status: 'skipped'; reason: SiteRebuildSkipReason };
 
 /** Kill switch: `SITE_REBUILD_ON_DATA_CHANGE=false` turns automatic rebuilds off. */
 export const SITE_REBUILD_ENV = 'SITE_REBUILD_ON_DATA_CHANGE';
 /** One rebuild request per data commit: the last commit a rebuild was requested for. */
-const LAST_REQUESTED_KEY = (workId: string) => `site-rebuild:data-sha:${workId}`;
+const LAST_REQUESTED_KEY = siteRebuildLastRequestedKey;
 /** The live deployment whose unknown target was last logged (logged once per row). */
 const TARGET_UNKNOWN_LOGGED_KEY = (workId: string) => `site-rebuild:target-unknown:${workId}`;
-/**
- * Long on purpose: an entry that expires makes the next sync of an unchanged
- * data repository (a landing page's sync never records its HEAD) redeploy it.
- */
-const LAST_REQUESTED_TTL_MS = 365 * 24 * 60 * 60 * 1000;
+const LAST_REQUESTED_TTL_MS = SITE_REBUILD_LAST_REQUESTED_TTL_MS;
 const LOCK_TTL_MS = 5 * 60 * 1000;
 
 /**
@@ -76,7 +78,8 @@ const LOCK_TTL_MS = 5 * 60 * 1000;
  *
  * It redeploys through {@link DeployService.deploy}, which pushes the site's
  * build credentials again and runs the provider's workflow in the website
- * repository; that workflow builds the site from the data repository.
+ * repository; that workflow builds the site from the data repository. A
+ * managed site is redeployed later, once its image is rebuilt (below).
  *
  * It does nothing (and says why) unless all of these hold:
  *
@@ -92,10 +95,11 @@ const LOCK_TTL_MS = 5 * 60 * 1000;
  *   clusters, Cloudflare accounts) such a site waits for its member's next
  *   deploy, which records one. So does one on the member's own cluster
  *   without a cluster fingerprint (`deploy-target.ts`);
- * - its deploys build in the website repository's workflow. A managed
- *   (server-side) deploy applies an image that is already built, so a
- *   redeploy cannot bring new data; those sites need their image rebuilt
- *   first;
+ * - a managed (server-side) site applies an image that is already built
+ *   (digest-pinned), so a redeploy alone cannot bring new data: for such a
+ *   site this registers a wait instead ({@link SiteImageWaitService}): the
+ *   in-cluster builder rebuilds its image when the data repository moves,
+ *   and the site is redeployed once that build reports the data commit;
  * - this data commit was not handled already: the generation and the data
  *   sync that follows it ask for one build, not two. While the renderer
  *   still runs, a provider that also builds on a website push may build once
@@ -119,6 +123,7 @@ export class SiteRebuildService {
         private readonly deploymentVerifier: DeploymentVerifierService,
         private readonly taskLockService: DistributedTaskLockService,
         @Inject(CACHE_MANAGER) private readonly cache: Cache,
+        private readonly imageWait: SiteImageWaitService,
     ) {}
 
     @OnEvent(WorkGenerationCompletedEvent.EVENT_NAME, { async: true })
@@ -149,6 +154,11 @@ export class SiteRebuildService {
                 this.logger.log(
                     `Site rebuild requested for work ${workId} after a ${reason} (data ${outcome.dataSha.slice(0, 12)}, ` +
                         `deployment ${outcome.deploymentId}, ${outcome.dispatched ? 'dispatched' : 'not dispatched'})`,
+                );
+            } else if (outcome.status === 'awaiting-image') {
+                this.logger.log(
+                    `Site rebuild for work ${workId} after a ${reason}: managed site, redeployed once its image is ` +
+                        `built with data ${outcome.dataSha.slice(0, 12)}`,
                 );
             } else if (
                 outcome.reason !== 'not-a-content-kind' &&
@@ -216,19 +226,11 @@ export class SiteRebuildService {
             // building right now from older data.
             return { status: 'skipped', reason: 'provider-changed' };
         }
-        if (next.prebuiltImage) {
-            this.logger.warn(
-                `Work ${work.id}: its site deploys a prebuilt image (managed tier), so a redeploy cannot ` +
-                    `show its new data; the image must be rebuilt first. No rebuild requested.`,
-            );
-            return this.skipCommit(work.id, headSha, 'prebuilt-image');
-        }
         // The provider alone (`k8s` for every cluster) does not say where the
-        // site went: compare the target too. After the prebuilt-image check on
-        // purpose, so a managed site still settles each commit once. Neither
-        // skip is recorded, for the provider-changed reason: the member's
-        // first deploy to the new (or first recorded) target may be building
-        // right now from older data.
+        // site went: compare the target too. Neither skip is recorded, for the
+        // provider-changed reason: the member's first deploy to the new (or
+        // first recorded) target may be building right now from older data.
+        // A managed site goes through the same checks.
         const liveTarget = lastLive.deployTarget || null;
         if (!liveTarget && next.target !== next.pluginId) {
             // A row from before targets were recorded, for a provider with
@@ -253,9 +255,14 @@ export class SiteRebuildService {
             return { status: 'skipped', reason: 'target-changed' };
         }
 
+        // A managed site's next deploy applies a prebuilt image: it waits for
+        // the in-cluster rebuild with this data, then redeploys.
+        const managed = next.prebuiltImage
+            ? { branch: template.branch, target: next.target }
+            : null;
         const lock = await this.taskLockService.runExclusive(
             `site-rebuild:${work.id}`,
-            () => this.rebuildIfDataMoved(work, ownerId),
+            () => this.rebuildIfDataMoved(work, ownerId, managed),
             { ttlMs: LOCK_TTL_MS },
         );
         return lock.acquired
@@ -285,25 +292,11 @@ export class SiteRebuildService {
         );
     }
 
-    /**
-     * Skip this data commit for good when its HEAD is known (a managed site,
-     * which this service never redeploys): the data sync's repeat
-     * announcements (a landing page's, on every poll) then stop at the first
-     * cache read instead of reading the deploy settings, and warning, each
-     * time. The member's next deploy builds the data as it is then.
-     */
-    private async skipCommit(
-        workId: string,
-        headSha: string | undefined,
-        reason: SiteRebuildSkipReason,
+    private async rebuildIfDataMoved(
+        work: Work,
+        ownerId: string,
+        managed: { branch: string; target: string } | null,
     ): Promise<SiteRebuildOutcome> {
-        if (headSha) {
-            await this.cache.set(LAST_REQUESTED_KEY(workId), headSha, LAST_REQUESTED_TTL_MS);
-        }
-        return { status: 'skipped', reason };
-    }
-
-    private async rebuildIfDataMoved(work: Work, ownerId: string): Promise<SiteRebuildOutcome> {
         const gitOptions = { userId: ownerId, providerId: work.gitProvider, workId: work.id };
         const dataOwner = work.getRepoOwner('data');
         const dataRepo = work.getDataRepo();
@@ -320,6 +313,20 @@ export class SiteRebuildService {
         const lastKey = LAST_REQUESTED_KEY(work.id);
         if ((await this.cache.get<string>(lastKey)) === data.sha) {
             return { status: 'skipped', reason: 'already-requested' };
+        }
+
+        if (managed) {
+            // Stored first, then claimed: a wait that could not be stored
+            // leaves the commit unclaimed (a repeat announcement tries again).
+            await this.imageWait.add({
+                workId: work.id,
+                ownerId,
+                dataSha: data.sha,
+                branch: managed.branch,
+                target: managed.target,
+            });
+            await this.cache.set(lastKey, data.sha, LAST_REQUESTED_TTL_MS);
+            return { status: 'awaiting-image', dataSha: data.sha };
         }
 
         // Claimed before the deploy: one request per data commit, even when

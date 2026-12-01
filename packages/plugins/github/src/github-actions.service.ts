@@ -1,6 +1,6 @@
 import { Octokit, RequestError } from 'octokit';
 import _sodium from 'libsodium-wrappers';
-import type { GitHubWorkflow, GitHubPublicKey, GitHubActionSecret } from './types.js';
+import type { GitHubWorkflow, GitHubPublicKey, GitHubActionSecret, GitHubCommitStatus } from './types.js';
 import { ACTIVE_WORKFLOW_NAMES, ACTIVE_WORKFLOW_FILES } from './types.js';
 
 export class GitHubActionsService {
@@ -38,6 +38,39 @@ export class GitHubActionsService {
 				secret_name: secretName
 			});
 			return data;
+		} catch (err) {
+			if (err instanceof RequestError && err.status === 404) {
+				return null;
+			}
+			throw err;
+		}
+	}
+
+	/**
+	 * The newest status of `context` on the commit `ref` names (a branch, a tag or a sha), from GitHub's combined
+	 * status: one REST read. `null` when the commit has no status of that context, or the ref does not exist (404).
+	 */
+	async getCommitStatus(
+		owner: string,
+		repo: string,
+		ref: string,
+		context: string,
+		token: string,
+		baseUrl?: string
+	): Promise<GitHubCommitStatus | null> {
+		const octokit = this.createOctokit(token, baseUrl);
+
+		try {
+			const { data } = await octokit.rest.repos.getCombinedStatusForRef({ owner, repo, ref, per_page: 100 });
+			const status = (data.statuses ?? []).find((s) => s.context === context);
+			if (!status) {
+				return null;
+			}
+			return {
+				state: status.state as GitHubCommitStatus['state'],
+				description: status.description ?? null,
+				updatedAt: status.updated_at ?? null
+			};
 		} catch (err) {
 			if (err instanceof RequestError && err.status === 404) {
 				return null;
