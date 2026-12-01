@@ -240,13 +240,12 @@ async function openPanel(element: LauncherStub): Promise<void> {
 }
 
 /**
- * The hover delays on a fake clock. Until 2026-12-01 these specs waited out the
- * real 120 ms open and 200 ms close timers with `waitFor`, which polls on real
- * timers too: on a loaded CI runner one long event-loop stall lets `waitFor`'s
- * last poll run before the close timer and its deadline fire right after it, so
- * `hide` was reported "called 0 times" although the close had happened
- * (`ci.yml` `lint-and-test`, stage `f0e67c1`). Now each spec moves the clock
- * itself and asserts at once, so how busy the runner is cannot matter.
+ * The hover delays on a fake clock. Waiting out the real open and close timers
+ * with `waitFor` (which polls on real timers too) failed on a loaded CI runner:
+ * after one long event-loop stall `waitFor`'s poll runs before the close timer
+ * and its deadline right after, so `hide` was reported "called 0 times" although
+ * the close had happened. Each hover spec now moves the clock itself and
+ * asserts at once, so the hover delays no longer depend on the runner's load.
  *
  * Installed AFTER `mount`, whose `waitFor` needs real timers; only
  * `setTimeout`/`clearTimeout` are faked (`Date.now` is this file's own stub).
@@ -742,6 +741,7 @@ describe('AppLauncherButton positions and theme (shared Ever shell, A3/A4)', () 
         startHoverClock();
 
         fireEvent.pointerOver(control, { pointerType: 'touch' });
+        expect(vi.getTimerCount()).toBe(0);
         advanceHoverClock(HOVER_OPEN_DELAY_MS + 60);
         expect(element.show).not.toHaveBeenCalled();
         fireEvent.pointerOut(control, { pointerType: 'touch' });
@@ -770,6 +770,23 @@ describe('AppLauncherButton positions and theme (shared Ever shell, A3/A4)', () 
         expect(element.hide).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps a hover-opened panel open when the pointer comes back before the close delay ends', async () => {
+        const { element, getByTestId } = await mount(undefined, { variant: 'sidebar' });
+        const control = getByTestId('app-launcher-control');
+        startHoverClock();
+
+        fireEvent.pointerOver(control, { pointerType: 'mouse' });
+        advanceHoverClock(HOVER_OPEN_DELAY_MS);
+        await openPanel(element);
+
+        fireEvent.pointerOut(control, { pointerType: 'mouse' });
+        advanceHoverClock(HOVER_CLOSE_DELAY_MS - 1);
+        fireEvent.pointerOver(control, { pointerType: 'mouse' });
+        advanceHoverClock(HOVER_CLOSE_DELAY_MS + 100);
+        expect(element.hide).not.toHaveBeenCalled();
+        expect(element.show).toHaveBeenCalledTimes(1);
+    });
+
     it('keeps a hover-opened panel open when the mark is then clicked, and leaving no longer closes it', async () => {
         const { element, getByTestId } = await mount(undefined, { variant: 'sidebar' });
         const control = getByTestId('app-launcher-control');
@@ -791,6 +808,7 @@ describe('AppLauncherButton positions and theme (shared Ever shell, A3/A4)', () 
         expect(triggerToggle).not.toHaveBeenCalled();
 
         fireEvent.pointerOut(control, { pointerType: 'mouse' });
+        expect(vi.getTimerCount()).toBe(0);
         advanceHoverClock(HOVER_CLOSE_DELAY_MS + 100);
         expect(element.hide).not.toHaveBeenCalled();
     });
@@ -822,6 +840,7 @@ describe('AppLauncherButton positions and theme (shared Ever shell, A3/A4)', () 
         const { element, getByTestId } = await mount();
         startHoverClock();
         fireEvent.pointerOver(getByTestId('app-launcher-control'), { pointerType: 'mouse' });
+        expect(vi.getTimerCount()).toBe(0);
         advanceHoverClock(HOVER_OPEN_DELAY_MS + 60);
         expect(element.show).not.toHaveBeenCalled();
     });
