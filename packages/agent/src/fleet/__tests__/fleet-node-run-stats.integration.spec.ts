@@ -578,7 +578,7 @@ describe('fleet node run stats — repository integration (better-sqlite3)', () 
  */
 const POSTGRES_URL = process.env.EVER_WORKS_FLEET_RUN_STATS_POSTGRES_URL;
 /** The slowest a busy node's read may be, wall clock: see the N2 case below. */
-const FLEET_RUN_STATS_READ_CEILING_MS = 3_000;
+const FLEET_RUN_STATS_READ_CEILING_MS = 2_000;
 const describePostgres = POSTGRES_URL ? describe : describe.skip;
 
 describePostgres('fleet node run stats — the read on a real Postgres (opt-in)', () => {
@@ -833,7 +833,7 @@ describePostgres('fleet node run stats — the read on a real Postgres (opt-in)'
         [32, 'incompressible'],
         [128, 'incompressible'],
     ] as const)(
-        'a busy node: 2001 finished jobs of %i KB (%s) each are read in under 3 s (N2)',
+        'a busy node: 2001 finished jobs of %i KB (%s) each are read in under 2 s (N2)',
         async (kilobytes, kind) => {
             const filler = fillers[kind](kilobytes * 1024);
             // The order production writes: ids first, the instructions after.
@@ -872,9 +872,11 @@ describePostgres('fleet node run stats — the read on a real Postgres (opt-in)'
             // version's statement took 0.57 / 7.0 / 10.9 s (in the row) and
             // 0.73 / 3.5 / 9.7 s (out of line) at 4 / 32 / 128 KB, against
             // 46-255 ms for this read (PR #3131, postgres:17-alpine, fastest of
-            // three). 3 s leaves a busy machine over ten times the slowest healthy
-            // read and stays under every regressed reading from 32 KB up (the 4 KB
-            // one was under the old 1 s too).
+            // three). 2 s leaves a busy machine nearly eight times the slowest
+            // healthy read and stays under every regressed reading from 32 KB up by
+            // at least 1.75x (the 4 KB one was under the old 1 s too). Both margins
+            // are that machine's: a ratio of the 128 KB read to the 4 KB read in the
+            // same run would pin "does not grow with the payloads" on any machine.
             expect(Math.min(...times)).toBeLessThan(FLEET_RUN_STATS_READ_CEILING_MS);
         },
         120_000,

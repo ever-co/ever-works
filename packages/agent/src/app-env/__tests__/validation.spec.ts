@@ -43,8 +43,9 @@ import {
  * kept honest three ways: the input is a fixed 65,536 bytes (no growing
  * workload), the matcher is RE2 — linear by construction, so the measurement is
  * dominated by one pass over the input rather than by a backtracking explosion
- * that a loaded machine could stretch arbitrarily — and the assertion is the
- * plan's own budget constant, not a number chosen here. A warm-up call runs
+ * that a loaded machine could stretch arbitrarily — and the assertion is a
+ * ceiling no backtracking engine meets (see "Sized to the catastrophe" below;
+ * the plan's 50 ms is reported, not asserted). A warm-up call runs
  * before the timed one so the first-call compile is not what is measured.
  * Nothing in this spec sleeps or retries.
  *
@@ -92,8 +93,9 @@ import {
  * other linear-time guards (`test/cpu-time.ts`, #3438, #3445): in `ci.yml`'s
  * `lint-and-test` turbo runs every package's tests at once in one pod, and a
  * descheduled test counts that wait on the wall clock but not in its own CPU time,
- * while a backtracking or quadratic matcher is CPU on every sample. Matching never
- * waits on anything, so nothing this case pins is lost.
+ * while a backtracking or quadratic matcher is CPU on every sample. Matching runs
+ * synchronously on this thread and never waits, so nothing this case pins is lost
+ * (a matcher moved to another thread would read near zero here).
  */
 
 /** A value distinctive enough that "is it in the message?" is a real question (FR-19). */
@@ -119,8 +121,8 @@ const PATTERN_TIMING_SAMPLES = 5;
 /**
  * A non-pathological pattern of the same kind, used as the **calibration** for the
  * adversarial one: `re2js` needs a measurable baseline to match 65,536 bytes at
- * all, and expressing the adversarial cost relative to that baseline is what makes
- * the assertion independent of how loaded the machine is (see APW07-G29).
+ * all; it is held to the same ceiling, and the ratio of the two is printed, not
+ * asserted (see "Sized to the catastrophe" above and APW07-G29).
  */
 const FLAT_PATTERN = 'a+';
 
