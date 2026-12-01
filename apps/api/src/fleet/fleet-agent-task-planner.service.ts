@@ -110,6 +110,21 @@ import type {
 export const FLEET_NODE_RUNTIME_PLUGIN_ID = 'job-runtime-node';
 
 /**
+ * Injection token for the "follow a moved repository" step the planner runs when
+ * the push-credential check fails. Bound to `WorkSourceRepositoryRefreshService`
+ * in `TasksModule`; a token + structural type (not the class) so the planner and
+ * its unit tests do not load the whole agent `services` barrel.
+ */
+export const FLEET_WORK_SOURCE_REFRESH = Symbol('FLEET_WORK_SOURCE_REFRESH');
+
+export interface FleetWorkSourceRefresh {
+    followMovedRepository(
+        workId: string,
+        options: { trigger: 'manual' | 'dispatch' },
+    ): Promise<{ changed: boolean; previous: string | null; current: string | null }>;
+}
+
+/**
  * Chat-template control markers some models treat as out-of-band turn
  * delimiters. Same set the prompt assembler and the cloud task executor
  * strip; Task title/description are user-authored (and, for
@@ -567,6 +582,13 @@ export class FleetAgentTaskPlannerService implements FleetAgentTaskPlanner {
         // which TasksModule imports. Appended LAST + @Optional() per the positional-spec arity
         // rule: absent, no fleet run is given review feedback (today's instructions, unchanged).
         @Optional() private readonly reviewFeedback?: TaskReviewRejectionService,
+        // A Work whose GitHub repository was transferred or renamed keeps the old name, and the
+        // push-credential check below refuses every run on it. Bound by TasksModule. Appended
+        // LAST + @Optional() per the positional-spec arity rule: absent, the refusal stands
+        // exactly as before.
+        @Optional()
+        @Inject(FLEET_WORK_SOURCE_REFRESH)
+        private readonly sourceRefresh?: FleetWorkSourceRefresh,
     ) {}
 
     /** APW-08 T43 — the evolve-loop events over the App Works sanitizer (built on first use). */
@@ -745,6 +767,38 @@ export class FleetAgentTaskPlannerService implements FleetAgentTaskPlanner {
         }
     }
 
+    /**
+     * Ask the platform whether the Task's Work follows a GitHub repository that moved, and
+     * whether it did. `false` for every other answer — no Work, nothing moved, a refusal, an
+     * error: the caller then refuses exactly as it would have without this step, so a failure
+     * here can never turn a refusal into something else.
+     */
+    private async followMovedRepository(
+        workId: string | null | undefined,
+        task: { slug?: string | null; id: string },
+    ): Promise<boolean> {
+        if (!this.sourceRefresh || !workId) return false;
+        try {
+            const result = await this.sourceRefresh.followMovedRepository(workId, {
+                trigger: 'dispatch',
+            });
+            if (result.changed) {
+                this.logger.log(
+                    `Task ${task.slug ?? task.id}: its Work's repository moved ${result.previous} -> ${result.current}; ` +
+                        `re-checking the push scope under the new name.`,
+                );
+            }
+            return result.changed;
+        } catch (error) {
+            this.logger.warn(
+                `Task ${task.slug ?? task.id}: could not check whether its repository moved (${
+                    error instanceof Error ? error.message : String(error)
+                }); the push-scope refusal stands.`,
+            );
+            return false;
+        }
+    }
+
     async plan(payload: AgentTaskExecuteDispatchPayload): Promise<FleetAgentTaskPlan | null> {
         const settings = await this.resolveSettings(payload.userId);
         if (settings.mode !== 'model-cli') {
@@ -778,13 +832,15 @@ export class FleetAgentTaskPlannerService implements FleetAgentTaskPlanner {
             );
         }
 
-        const workspace = await this.taskWorkspace.describeFleetWorkspace({
-            task,
-            userId: payload.userId,
-            // Multi-repo (slice C): the run agent's attached repositories
-            // become the workspace mounts.
-            agentId: payload.agentId,
-        });
+        const describeWorkspace = () =>
+            this.taskWorkspace.describeFleetWorkspace({
+                task,
+                userId: payload.userId,
+                // Multi-repo (slice C): the run agent's attached repositories
+                // become the workspace mounts.
+                agentId: payload.agentId,
+            });
+        let workspace = await describeWorkspace();
         if (!workspace) {
             throw new FleetAgentTaskPlanError(
                 `Task ${task.slug ?? task.id} has no repository to work in — attach it to a Work with a Git repository before routing it to the fleet`,
@@ -797,7 +853,7 @@ export class FleetAgentTaskPlannerService implements FleetAgentTaskPlanner {
         // fail every cross-repository edit — a green run that changed one
         // repository and opened one pull request. Refuse the plan instead:
         // the failure is recorded on the run row where an owner can see it.
-        const writableMounts = (workspace.mounts ?? []).filter((mount) => mount.writable);
+        let writableMounts = (workspace.mounts ?? []).filter((mount) => mount.writable);
         if (
             writableMounts.length > 0 &&
             !fleetAgentExecutionProviderSupportsMountGrants(settings.provider)
@@ -823,9 +879,11 @@ export class FleetAgentTaskPlannerService implements FleetAgentTaskPlanner {
         // writable-mount refusal above, and the no-repository refusal
         // before it.
         //
-        // No GitHub call happens here: this reads the installation
-        // snapshot the platform already keeps, so the check costs a query
-        // and cannot fail a plan because GitHub was slow.
+        // The check itself makes no GitHub call: it reads the installation
+        // snapshot the platform already keeps, so it costs a query and cannot
+        // fail a plan because GitHub was slow. Only a REFUSAL is followed by
+        // one GitHub read (the moved-repository step below), and a failure of
+        // that read leaves the refusal exactly as it was.
         const canCommit = agent.permissions?.canCommitToRepo !== false;
         if (canCommit && this.pushCredentials) {
             // The CLONE URL travels with the name. `owner/repo` alone is not
@@ -836,14 +894,34 @@ export class FleetAgentTaskPlannerService implements FleetAgentTaskPlanner {
             // against a GitHub installation row called `acme/widgets` and
             // buy a `contents: write` token for a repository this run never
             // touches (slice AM review, F4).
-            const pushTargets = [
-                { repositoryId: workspace.repositoryId, repoUrl: workspace.repoUrl },
-                ...writableMounts.map((mount) => ({
+            const pushTargetsOf = (
+                described: FleetTaskWorkspaceSpec,
+                mounts: readonly NonNullable<FleetTaskWorkspaceSpec['mounts']>[number][],
+            ) => [
+                { repositoryId: described.repositoryId, repoUrl: described.repoUrl },
+                ...mounts.map((mount) => ({
                     repositoryId: mount.repositoryId,
                     repoUrl: mount.repoUrl,
                 })),
             ];
-            const scope = await this.pushCredentials.describeScope(payload.userId, pushTargets);
+            let pushTargets = pushTargetsOf(workspace, writableMounts);
+            let scope = await this.pushCredentials.describeScope(payload.userId, pushTargets);
+            // A transferred or renamed GitHub repository: GitHub still answers the name the Work
+            // stored (a redirect), so the workspace above carries the OLD name beside the NEW
+            // clone URL, which no installation row can match — the refusal below is then
+            // permanent, and nothing the owner can do in the app fixes it. Ask GitHub, once,
+            // whether the Work's repository moved; when the Work follows it, describe the
+            // workspace again under the new name and re-check coverage once. The new name comes
+            // from GitHub only (see `WorkSourceRepositoryRefreshService`).
+            if (!scope.ok && (await this.followMovedRepository(task.workId, task))) {
+                const refreshed = await describeWorkspace();
+                if (refreshed) {
+                    workspace = refreshed;
+                    writableMounts = (workspace.mounts ?? []).filter((mount) => mount.writable);
+                    pushTargets = pushTargetsOf(workspace, writableMounts);
+                    scope = await this.pushCredentials.describeScope(payload.userId, pushTargets);
+                }
+            }
             if (!scope.ok) {
                 throw new FleetAgentTaskPlanError(
                     `Task ${task.slug ?? task.id} would push to ${pushTargets

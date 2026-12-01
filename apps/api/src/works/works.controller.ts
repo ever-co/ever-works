@@ -18,6 +18,7 @@ import {
     Res,
     Logger,
     Optional,
+    ServiceUnavailableException,
     UseGuards,
     UseInterceptors,
     UploadedFile,
@@ -94,6 +95,8 @@ import {
     ItemSourceValidationSchedulerService,
     type SourceValidationSettingsDto,
     PlatformSyncSecretService,
+    WorkSourceRepositoryRefreshService,
+    assertNoCallerSuppliedTarget,
 } from '@ever-works/agent/services';
 import { ComparisonGenerationService } from '@ever-works/agent/comparison-generator';
 import { TemplateCatalogService } from '@ever-works/agent/template-catalog';
@@ -121,6 +124,7 @@ import { CaptchaVerifierService } from '../auth/services/captcha-verifier.servic
 import { MACHINE_PRINCIPAL_WORK_WRITABLE_FIELDS } from '@ever-works/contracts';
 import {
     MACHINE_REFUSED_WORK_DELETE_FIELDS,
+    refuseMachinePrincipalAction,
     refuseMachinePrincipalFields,
     refuseMachinePrincipalFieldsOutside,
     truthyFields,
@@ -279,6 +283,8 @@ export class WorksController {
         // Appended LAST and optional, so every positional construction keeps its
         // slots: without it a create is exactly what it was.
         @Optional() private readonly installClaims?: MarketplaceInstallClaimService,
+        // Appended LAST and optional for the same reason: absent, the refresh route answers 503.
+        @Optional() private readonly sourceRefresh?: WorkSourceRepositoryRefreshService,
     ) {}
 
     private async invalidateWorkCaches(workId: string): Promise<void> {
@@ -799,6 +805,67 @@ export class WorksController {
         @Req() req?: MachinePrincipalRequest,
     ) {
         return this.updateWork(auth, id, updateWorkDto, req);
+    }
+
+    @Post('works/:id/source/refresh')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+        summary: 'Follow a moved repository',
+        description:
+            "Asks GitHub whether the Work's linked repository was transferred or renamed and, when it answers a different name for the same repository id, points the Work (its source URL, owner, repo and every related repository that named the old one) at the new name. The new name is read from GitHub only: a request body that names a target is refused. Owner / editor only.",
+    })
+    @ApiParam({ name: 'id', description: 'Work ID' })
+    @ApiResponse({
+        status: 200,
+        description: '`{ outcome: "updated" | "unchanged", changed, previous, current }`',
+    })
+    @ApiResponse({ status: 400, description: 'The body names a repository' })
+    @ApiResponse({
+        status: 409,
+        description:
+            'Not a GitHub Work with a linked repository, or GitHub could not confirm a move of the same repository (nothing changed)',
+    })
+    async refreshWorkSource(
+        @CurrentUser() auth: AuthenticatedUser,
+        @Param('id') id: string,
+        @Body() body?: unknown,
+        @Req() req?: MachinePrincipalRequest,
+    ) {
+        assertNoCallerSuppliedTarget(body);
+        // What a Task pushes to is the owner's call; an automated credential does not repoint it.
+        refuseMachinePrincipalAction(
+            auth,
+            req,
+            "refresh a Work's repository",
+            'a person refreshes it in the app.',
+        );
+        await this.workOwnershipService.ensureCanEdit(id, auth.userId);
+        if (!this.sourceRefresh) {
+            throw new ServiceUnavailableException('Repository refresh is not available.');
+        }
+        const result = await this.sourceRefresh.followMovedRepository(id, {
+            trigger: 'manual',
+            actorUserId: auth.userId,
+        });
+        if (result.outcome === 'unsupported' || result.outcome === 'refused') {
+            throw new ConflictException({
+                status: 'error',
+                outcome: result.outcome,
+                reason: result.reason,
+                previous: result.previous,
+                message:
+                    result.outcome === 'unsupported'
+                        ? 'This Work has no linked GitHub repository to follow.'
+                        : 'GitHub could not confirm that this repository moved; the Work was not changed.',
+            });
+        }
+        return {
+            status: 'success',
+            outcome: result.outcome,
+            changed: result.changed,
+            previous: result.previous,
+            current: result.current,
+        };
     }
 
     @Post('works/:id/activity-sync/rotate-secret')

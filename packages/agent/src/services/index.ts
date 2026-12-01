@@ -2,6 +2,7 @@ export * from './work-detail.service';
 export * from './work-ownership.service';
 export * from './work-query.service';
 export * from './work-lifecycle.service';
+export * from './work-source-repository-refresh.service';
 export * from './work.module';
 export * from './work-generation.service';
 export * from './work-schedule.service';
