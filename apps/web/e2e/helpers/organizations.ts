@@ -112,8 +112,13 @@ export async function openWorkspaceSwitcher(page: Page): Promise<void> {
 
 /**
  * Create an Organization through the UI switcher → modal flow. Handles the
- * first-org "Start empty" branch and the 2nd+-org direct-navigation branch.
+ * "Start empty" template branch and the 2nd+-org direct-navigation branch.
  * Returns once the canonical Organization navigation has resolved.
+ *
+ * The user must already have an Organization: with none, the switcher is a
+ * single "Create organization" button (`workspace-switcher-create`) with no
+ * menu, and this helper waits for the menu trigger instead. Every caller
+ * seeds one first (via the API or the seeded user's setup).
  */
 export async function createOrganizationViaUI(page: Page, name: string): Promise<void> {
     await openWorkspaceSwitcher(page);
