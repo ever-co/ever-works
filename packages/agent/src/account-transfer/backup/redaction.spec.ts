@@ -524,6 +524,34 @@ describe('workspace backup redaction', () => {
             expect(JSON.stringify(row)).not.toContain(secretLiteral);
             expect(JSON.stringify(row)).not.toContain('c'.repeat(64));
         });
+
+        it('exports where a deploy went, and not the record of which registry secrets the platform wrote', () => {
+            // The record holds names and times, no value, but the next deploy
+            // DELETES the names it lists: carried into another workspace by a
+            // restore, it would delete secrets the platform never wrote there.
+            // The target is a record only, compared and never acted on.
+            const row = redactRow('WorkDeployment', {
+                id: 'd1',
+                workId: 'w1',
+                provider: 'k8s',
+                deployTarget: 'k8s:custom-kubeconfig:0123456789ab',
+                state: 'READY',
+                platformRegistrySecrets: {
+                    REGISTRY_PASSWORD: '2026-11-30T16:00:00.000Z',
+                    REGISTRY_GHCR_READ_TOKEN: '',
+                },
+            });
+
+            expect(row).toEqual({
+                id: 'd1',
+                workId: 'w1',
+                provider: 'k8s',
+                deployTarget: 'k8s:custom-kubeconfig:0123456789ab',
+                state: 'READY',
+            });
+            expect(isDroppedColumn('WorkDeployment', 'platformRegistrySecrets')).toBe(true);
+            expect(isBenignEntityColumn('WorkDeployment', 'deployTarget')).toBe(true);
+        });
     });
 
     describe('redactSecretBag', () => {

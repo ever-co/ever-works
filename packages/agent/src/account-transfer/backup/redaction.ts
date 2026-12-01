@@ -541,6 +541,24 @@ const ENTITY_DROPPED_COLUMNS: Readonly<Record<string, readonly string[]>> = Obje
     // copy would be stale bytes. The archive does not export `FleetSession`
     // today; this records the decision for the day it does.
     FleetSession: Object.freeze(['tokens']),
+    // #3437. `platformRegistrySecrets` is the k8s deploy's record of the
+    // `REGISTRY_*` Actions secrets the PLATFORM wrote in the Work's website
+    // repository: name -> when it last wrote each. Names and ISO times only,
+    // never a value, so it is not a secret. It is dropped because of what the
+    // next deploy does with it: it DELETES every listed name whose GitHub
+    // `updated_at` is not later than the recorded time
+    // (`DeployService.deletePlatformRegistrySecrets`, reading the Work's newest
+    // row that has a record). `works` is a restorable domain, so a record
+    // carried into another workspace would let that workspace's first deploy
+    // delete secrets the platform never wrote there, including one a member
+    // set by hand before the recorded time. With no record the deploy starts
+    // from `REGISTRY_GHCR_READ_TOKEN` alone, stamped at that deploy, which is
+    // the safe start #3437 already gives every Work deployed before the column
+    // existed. The owner loses nothing: the product never shows the column
+    // (`select: false`), and `BackupRowSource.page`'s `.select('entity')`
+    // leaves it out today for the same reason. This rule keeps it out if the
+    // archive ever reads every column.
+    WorkDeployment: Object.freeze(['platformRegistrySecrets']),
 });
 
 /**
@@ -666,6 +684,11 @@ export const BACKUP_BENIGN_ENTITY_COLUMNS: Readonly<
             'The \u00a75.5 check results: `{ inCluster: CheckResult[], public: CheckResult[], hairpin?, classification?, observedAt }`. `CheckResult` has seven fields and six of them are ours, the App spec\u2019s or the transport\u2019s \u2014 a check name and a `failedExpectation` that both come from the spec the member wrote, a pass/fail/skip enum, an HTTP status, a latency, and a closed classification enum. **The residual is `found`**: it is a substring of the member\u2019s OWN application\u2019s HTTP response, capped at 200 characters and secret-scrubbed by the plugin that produced it (`app-deployment.types.ts:427`). The cap and the scrub are the guarantee, and the scrub is best-effort code we do not run ourselves \u2014 an application that prints an env value into an error page could put 200 characters of it here. Reviewed and accepted 2026-09-22 on the basis that the member owns both the application and the archive; re-challenge this entry if `found` ever grows past 200 characters or a plugin outside this repo starts producing it.',
         appRender:
             'The render facts: `{ phase, namespace, specCommitSha, envChecksum, jobResults[], warnings[], preconditions[], rollback?, cancelledBy?, supersededBy? }`. Plan \u00a77.1 states the rule at the column \u2014 *\u201cNever values or log text\u201d* \u2014 and every member is a platform-authored fact rather than an app-authored one: a phase enum, a namespace we compute, a commit sha, a checksum OF the env rather than the env, our own refusal codes, and row ids. `jobResults[]` carries a job\u2019s name, status and timestamps; the job\u2019s OUTPUT is deliberately not in it, which is the same line \u00a74.9\u2019s failure excerpts draw.',
+        // #3431 / #3436. No guard family flags this column (plain name, a
+        // `varchar(64)`); it is listed so that keeping it is a recorded
+        // decision rather than a default, and so a rename fails the guard.
+        deployTarget:
+            'Where a website deploy went, as `deployTargetOf` (`apps/api/src/plugins-capabilities/deploy/deploy-target.ts`) writes it: the deploy plugin id plus a place inside that provider (`k8s:ever-works`, `k8s:k8s-works-shared`, `cloudflare:own`, `vercel`, ...). Never a credential, host or URL. The one derived part is the member\u2019s own cluster, `k8s:custom-kubeconfig:<12 hex>`: a SHA-256 prefix of that kubeconfig\u2019s server URL and context name, which tells two clusters apart and carries no token. The owner reading the archive is the person who pasted that kubeconfig. It is the record of where each deploy ran, the finer half of `provider`, which already exports. Unlike `platformRegistrySecrets` nothing deletes or deploys by it: `SiteRebuildService` only compares it with the target the next deploy computes, so a value carried elsewhere can at most match that target (as `provider` alone already does for Vercel) or read as a target change, which skips the automatic rebuild. Whether a restore should recreate deploy rows at all is the restore\u2019s decision, for every column of the row alike.',
     }),
     // APW-05 T45 (R-25) \u2014 the two `simple-json` bags on `work_builds`. Both are
     // written by exactly one path: `AppBuildsService` copies them off the build
