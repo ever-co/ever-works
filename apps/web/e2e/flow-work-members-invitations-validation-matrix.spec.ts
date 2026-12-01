@@ -384,7 +384,7 @@ test.describe('Work invitations — create (POST) field validation matrix', () =
     }) => {
         const tag = uniq('i-role');
         const owner = await registerUserViaAPI(request);
-        const invitee = await registerVerifiedUserViaAPI(request);
+        const invitee = await registerUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
 
         // 'owner' is NOT in ALL_INVITATION_ROLES; IsIn is case-sensitive.
@@ -448,7 +448,7 @@ test.describe('Work invitations — create (POST) field validation matrix', () =
     }) => {
         const tag = uniq('i-expiry');
         const owner = await registerUserViaAPI(request);
-        const invitee = await registerVerifiedUserViaAPI(request);
+        const invitee = await registerUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
 
         for (const days of [1, 90]) {
@@ -546,7 +546,7 @@ test.describe('Work invitations — create (POST) field validation matrix', () =
     }) => {
         const tag = uniq('i-meta');
         const owner = await registerUserViaAPI(request);
-        const invitee = await registerVerifiedUserViaAPI(request);
+        const invitee = await registerUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
 
         for (const metadata of ['notobject', [1, 2, 3], 42] as const) {
@@ -574,7 +574,7 @@ test.describe('Work invitations — create (POST) field validation matrix', () =
     }) => {
         const tag = uniq('i-whitelist');
         const owner = await registerUserViaAPI(request);
-        const invitee = await registerVerifiedUserViaAPI(request);
+        const invitee = await registerUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
 
         const { status, body } = await issue(request, owner.access_token, work.id, {
@@ -598,7 +598,7 @@ test.describe('Work invitations — RBAC tiers + uuid posture', () => {
         const tag = uniq('i-tier');
         const owner = await registerUserViaAPI(request);
         const manager = await registerVerifiedUserViaAPI(request);
-        const invitee = await registerVerifiedUserViaAPI(request);
+        const invitee = await registerUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
         await addMember(request, owner.access_token, work.id, manager.email, 'manager');
 
@@ -637,7 +637,7 @@ test.describe('Work invitations — RBAC tiers + uuid posture', () => {
         const viewer = await registerVerifiedUserViaAPI(request);
         const editor = await registerVerifiedUserViaAPI(request);
         const manager = await registerVerifiedUserViaAPI(request);
-        const invitee = await registerVerifiedUserViaAPI(request);
+        const invitee = await registerUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
         await addMember(request, owner.access_token, work.id, viewer.email, 'viewer');
         await addMember(request, owner.access_token, work.id, editor.email, 'editor');
@@ -681,7 +681,7 @@ test.describe('Work invitations — RBAC tiers + uuid posture', () => {
     }) => {
         const tag = uniq('i-pipe');
         const owner = await registerUserViaAPI(request);
-        const invitee = await registerVerifiedUserViaAPI(request);
+        const invitee = await registerUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
 
         // Malformed workId is short-circuited by ParseUUIDPipe → 400 (NOT the 404 the
@@ -727,7 +727,7 @@ test.describe('Claim accept — token DTO validation + single-use', () => {
     test('ClaimAcceptDto MinLength(32) boundary: missing/empty/31-char 400; 32-char-unknown 404; no-auth 401', async ({
         request,
     }) => {
-        const claimant = await registerVerifiedUserViaAPI(request);
+        const claimant = await registerUserViaAPI(request);
         const h = authedHeaders(claimant.access_token);
 
         // Missing / empty / below the 32-char floor are DTO-rejected (400) before any lookup.
@@ -776,7 +776,7 @@ test.describe('Claim accept — token DTO validation + single-use', () => {
     }) => {
         const tag = uniq('accept-roundtrip');
         const owner = await registerUserViaAPI(request);
-        const claimant = await registerVerifiedUserViaAPI(request);
+        const claimant = await registerUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
 
         const created = await issue(request, owner.access_token, work.id, {

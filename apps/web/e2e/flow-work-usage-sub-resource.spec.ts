@@ -491,7 +491,7 @@ test.describe('flow: per-Work usage sub-resource — index/member-access/period-
         request,
     }) => {
         const s = stamper('cross-work-silo');
-        const userA = await registerVerifiedUserViaAPI(request);
+        const userA = await registerUserViaAPI(request);
         const userB = await registerVerifiedUserViaAPI(request);
         expect(userA.user.id).not.toBe(userB.user.id);
 

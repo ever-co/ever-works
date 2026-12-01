@@ -256,7 +256,7 @@ test.describe('Work ownership transfer (owner-claim) — deep integration', () =
 
         // A DIFFERENT, freshly-registered claimant accepts — no linked GitHub
         // identity → the provider-identity gate refuses with the typed message.
-        const claimant = await registerVerifiedUserViaAPI(request);
+        const claimant = await registerUserViaAPI(request);
         const acceptRes = await request.post(`${API_BASE}/api/claim/accept`, {
             headers: authedHeaders(claimant.access_token),
             data: { token: inv.token },
@@ -331,7 +331,7 @@ test.describe('Work ownership transfer (owner-claim) — deep integration', () =
         const before = await request.get(`${API_BASE}/api/works/${workId}/members`, {
             headers: authedHeaders(owner.access_token),
         });
-        const claimant = await registerVerifiedUserViaAPI(request);
+        const claimant = await registerUserViaAPI(request);
         const beforeRows = (await before.json()).members ?? [];
         expect(
             beforeRows.find((m: { userId: string }) => m.userId === claimant.user.id),
@@ -432,7 +432,7 @@ test.describe('Work ownership transfer (owner-claim) — deep integration', () =
 
         // 3. A member CAN leave (the decline-equivalent exit). Add an editor via a
         //    claim, then have them leave; their access is afterwards revoked.
-        const member = await registerVerifiedUserViaAPI(request);
+        const member = await registerUserViaAPI(request);
         const memberInv = await issueInvitation(request, owner.access_token, workId, {
             role: 'editor',
             email: `member-${uniqueSuffix()}@test.local`,
@@ -525,7 +525,7 @@ test.describe('Work ownership transfer (owner-claim) — deep integration', () =
 
         // STEP B — a non-matching claimant fails the identity gate (transfer stays
         // pending). Owner rights still intact: they can add a member meanwhile.
-        const claimant = await registerVerifiedUserViaAPI(request);
+        const claimant = await registerUserViaAPI(request);
         const failedAccept = await request.post(`${API_BASE}/api/claim/accept`, {
             headers: authedHeaders(claimant.access_token),
             data: { token: inv.token },
