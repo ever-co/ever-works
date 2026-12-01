@@ -9,13 +9,15 @@ import { API_BASE, authedHeaders } from './api';
  *   - GET  /api/organizations                      → bare array of the above
  *
  * UI (apps/web/src/components/layout/WorkspaceSwitcher.tsx):
- *   - The switcher is a headlessui Menu. Its trigger now carries
- *     aria-label "Switch Organization" (dropdown-menu.tsx forwards aria-label
- *     — previously dropped, so the trigger had no accessible name).
- *   - Dropdown items: one per org (labelled by displayName) + a
- *     "Create Organization" item. The active org's row carries a Check icon
- *     with aria-label "Active organization".
- *   - "Create Organization" opens CreateOrganizationModal (name input label
+ *   - The switcher is a headlessui Menu. Its trigger's accessible name is the
+ *     active org's name and address followed by "Switch organization"
+ *     (screen-reader only), or just "Switch organization" when collapsed
+ *     (#3365/#3368); `getByRole` matches that by substring, case-insensitive.
+ *   - Dropdown items: one per org (labelled by displayName; the current row
+ *     has aria-current) + an "Add organization" item (it read "Create
+ *     Organization" before #3365). A user with NO org gets no menu: the trigger
+ *     itself is a "Create organization" button that opens the modal.
+ *   - "Add organization" opens CreateOrganizationModal (name input label
  *     "Name", submit "Create"). The FIRST org also shows the
  *     "Move your existing items?" dialog — we pick "Start empty" → "Continue"
  *     (the default "Move existing items" hits a Postgres-only endpoint that
@@ -85,13 +87,21 @@ function switcherTrigger(page: Page) {
     return page.getByRole('button', { name: 'Switch Organization' });
 }
 
+/** The switcher menu's last item, which opens CreateOrganizationModal (en label). */
+export const ADD_ORGANIZATION_ITEM = 'Add organization';
+
+/** The open switcher menu's "Add organization" item. */
+export function addOrganizationItem(page: Page) {
+    return page.getByRole('menuitem', { name: ADD_ORGANIZATION_ITEM });
+}
+
 /** Open the organization switcher dropdown (retry-on-open to ride out the
  * dev-mode hydration race where the first click lands before the headlessui
  * menu is interactive). */
 export async function openWorkspaceSwitcher(page: Page): Promise<void> {
     const trigger = switcherTrigger(page);
     await expect(trigger).toBeVisible({ timeout: 30_000 });
-    const createItem = page.getByRole('menuitem', { name: 'Create Organization' });
+    const createItem = addOrganizationItem(page);
     for (let attempt = 0; attempt < 4; attempt++) {
         await trigger.click();
         if (await createItem.isVisible({ timeout: 2_500 }).catch(() => false)) return;
@@ -107,7 +117,7 @@ export async function openWorkspaceSwitcher(page: Page): Promise<void> {
  */
 export async function createOrganizationViaUI(page: Page, name: string): Promise<void> {
     await openWorkspaceSwitcher(page);
-    await page.getByRole('menuitem', { name: 'Create Organization' }).click();
+    await addOrganizationItem(page).click();
 
     const nameInput = page.getByLabel('Name', { exact: true });
     await expect(nameInput).toBeVisible({ timeout: 10_000 });
