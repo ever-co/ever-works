@@ -132,7 +132,8 @@ function timed(work: () => void): number {
 
 /**
  * One run of `work` under the ceiling, in this thread's CPU time (`cpuMs`): the
- * best of up to three runs, stopping at the first one under it. Not wall clock:
+ * best of up to three runs, stopping at the first one under it, or at once on
+ * a reading of four times the ceiling (a blowup, not noise). Not wall clock:
  * a single stalled run on a starved CPU took 7.6 s for 10 ms of work, and in
  * `lint-and-test` this is the only check left. A real blowup is CPU on every run.
  */

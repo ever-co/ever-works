@@ -21,7 +21,7 @@ import { cpuMs } from './cpu-time';
  *    from the spec, so a regression that slows ordinary work too cannot raise
  *    its own budget unseen.
  *
- * The two absolute ceilings (one run of {@link expectLinearTime} on the full
+ * The two absolute ceilings (a run of {@link expectLinearTime} on its large
  * input, the fastest reference timing {@link RelativeBudget.calibrate}
  * answers) are this thread's CPU time, not wall clock: a descheduled run
  * counts the wait on the wall clock but not in its own CPU time (see
@@ -141,7 +141,8 @@ export interface LinearTimeOptions {
 
 /**
  * One run of `work` under the ceiling, in this thread's CPU time (`cpuMs`): the
- * best of up to three runs, stopping at the first one under it. Not wall clock:
+ * best of up to three runs, stopping at the first one under it, or at once on
+ * a reading of four times the ceiling (a blowup, not noise). Not wall clock:
  * a single stalled run on a starved CPU took 7.6 s for 10 ms of work, and in
  * `lint-and-test` this is the only check left. A real blowup is CPU on every run.
  */
