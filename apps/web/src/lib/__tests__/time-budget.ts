@@ -1,6 +1,7 @@
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { expect } from 'vitest';
+import { cpuMs } from './cpu-time';
 
 /**
  * Time guards a busy machine cannot fail, for specs that pin that hostile
@@ -20,6 +21,12 @@ import { expect } from 'vitest';
  *    from the spec, so a regression that slows ordinary work too cannot raise
  *    its own budget unseen.
  *
+ * The two absolute ceilings (one run of {@link expectLinearTime} on the full
+ * input, the fastest reference timing {@link RelativeBudget.calibrate}
+ * answers) are this thread's CPU time, not wall clock: a descheduled run
+ * counts the wait on the wall clock but not in its own CPU time (see
+ * `cpu-time.ts`), while a blowup is CPU on every run.
+ *
  * Every comparison times both sides over the same span of wall clock,
  * alternately, and keeps only the best of each side over a few rounds (or,
  * for a budget, times both again side by side), so a descheduled slice or a
@@ -36,11 +43,11 @@ import { expect } from 'vitest';
  * packages` step sets {@link SKIP_GROWTH_ENV} to `1`, so there:
  *
  *  - {@link expectLinearTime} skips its growth steps and checks only the
- *    ceiling, on one run over the full input;
+ *    ceiling, on one run over the full input, in CPU time;
  *  - {@link RelativeBudget.measure} runs the work once and does not judge it
  *    against the reference (`budgetMs` is `Infinity`). The absolute ceilings
  *    stay: {@link RelativeBudget.calibrate} is untouched, so a spec that holds
- *    it under its own ceiling (the reference render) still does.
+ *    it under its own ceiling (the reference render) still does, in CPU time.
  *
  * The comparisons are judged in `node-contract-gate` (`ci.yml`), whose
  * `Web — time-budget specs, growth and ratio steps judged` step runs this
@@ -110,8 +117,6 @@ const EARLY_EXIT_SLICES = 3;
 /** Rounds of (heavy batch, light batches); only the best of each side counts. */
 const MIN_ROUNDS = 2;
 const MAX_ROUNDS = 7;
-/** Runs a ceiling check may take: one stalled run on a busy machine is not a blowup. */
-const CEILING_ATTEMPTS = 3;
 
 export const DEFAULT_SIZE = 1024 * 1024;
 export const DEFAULT_MIN_SIZE = 256;
@@ -130,27 +135,21 @@ export interface LinearTimeOptions {
     minSize?: number;
     /** How much the cost per character may grow over one step of the ladder. */
     maxGrowth?: number;
-    /** The most one run on the largest input may take, in ms. */
+    /** The most one run on the largest input may take, in ms of this thread's CPU time. */
     ceilingMs?: number;
 }
 
 /**
- * One run of `work` under the ceiling: the best of up to {@link CEILING_ATTEMPTS}
- * runs, stopping at the first one under it (a single stalled run on a starved
- * CPU took 7.6 s for 10 ms of work). A real blowup is over on every attempt.
+ * One run of `work` under the ceiling, in this thread's CPU time (`cpuMs`): the
+ * best of up to three runs, stopping at the first one under it. Not wall clock:
+ * a single stalled run on a starved CPU took 7.6 s for 10 ms of work, and in
+ * `lint-and-test` this is the only check left. A real blowup is CPU on every run.
  */
-function expectUnderCeiling(work: () => unknown, ceilingMs: number, what: string): number {
-    let best = Number.POSITIVE_INFINITY;
-    for (let attempt = 0; attempt < CEILING_ATTEMPTS && best >= ceilingMs; attempt += 1) {
-        best = Math.min(
-            best,
-            timed(() => {
-                sink = work();
-            }),
-        );
-    }
-    expect(best, `one run on ${what} took ${best.toFixed(0)} ms`).toBeLessThan(ceilingMs);
-    return best;
+function expectUnderCeiling(work: () => unknown, ceilingMs: number, what: string): void {
+    const ms = cpuMs(() => {
+        sink = work();
+    }, ceilingMs);
+    expect(ms, `one run on ${what} took ${ms.toFixed(0)} ms of CPU time`).toBeLessThan(ceilingMs);
 }
 
 /**
@@ -161,8 +160,9 @@ function expectUnderCeiling(work: () => unknown, ceilingMs: number, what: string
  * ratio look lower, and the fastest slice is the one number a stall cannot
  * move. Over the bound, the rounds run once more from a clean heap: a
  * collection cycle that earlier work left running is not the function's cost,
- * a super-linear cost is over again. Fails first when warm runs of `heavy`
- * stay over the ceiling.
+ * a super-linear cost is over again. Fails first when `heavy` stays over the
+ * ceiling (in CPU time, see `expectUnderCeiling`); the ratio itself is wall
+ * clock, both sides over the same span.
  */
 function costRatio(
     heavy: () => unknown,
@@ -174,8 +174,10 @@ function costRatio(
 ): number {
     // Warm-up: compiles the patterns, flattens the built strings, settles the JIT.
     sink = light();
-    let single = expectUnderCeiling(heavy, ceilingMs, what);
-    for (let run = 1; run < SIZING_RUNS; run += 1) {
+    expectUnderCeiling(heavy, ceilingMs, what);
+    // Sized on the wall clock, like the batches it sizes.
+    let single = Number.POSITIVE_INFINITY;
+    for (let run = 0; run < SIZING_RUNS; run += 1) {
         single = Math.min(
             single,
             timed(() => {
@@ -229,8 +231,9 @@ function costRatio(
 /**
  * Assert that `run` costs linear time (or less) in the size of the inputs
  * `build` makes, and that one run on the full input stays under
- * {@link DEFAULT_CEILING_MS}. `build(size)` must answer the SAME shape at every
- * size. With {@link SKIP_GROWTH_ENV} set to `1`, only the ceiling is checked.
+ * {@link DEFAULT_CEILING_MS} of CPU time. `build(size)` must answer the SAME
+ * shape at every size. With {@link SKIP_GROWTH_ENV} set to `1`, only the
+ * ceiling is checked.
  *
  * ONE input of size 16n is timed against SIXTEEN inputs of size n of the same
  * shape: the same number of characters, so a linear function answers about 1
@@ -308,8 +311,12 @@ export interface BudgetedRun<T> {
 export interface RelativeBudget {
     /**
      * Times the reference {@link UNIT_SAMPLES} times. Answers the FASTEST of
-     * them, in ms: what to hold against an absolute ceiling, so a regression
-     * that slows the reference itself cannot raise every budget unseen.
+     * them, in ms of this thread's CPU time: what to hold against an absolute
+     * ceiling, so a regression that slows the reference itself cannot raise
+     * every budget unseen. CPU time, because that ceiling is also held in
+     * `lint-and-test`, where a wall-clock timing counts the waits of a
+     * descheduled test; the unit itself stays wall clock, like the work it
+     * is compared with.
      */
     calibrate(): number;
     /**
@@ -340,14 +347,17 @@ export interface RelativeBudget {
 export function relativeBudget(reference: () => unknown): RelativeBudget {
     const samples: number[] = [];
     let sinceSample = 0;
-    const sampleReference = (): number => {
+    /** One reference timing: its wall time joins the unit's samples. */
+    const sampleReference = (): { ms: number; cpuMs: number } => {
+        const cpuBefore = process.threadCpuUsage();
         const ms = timed(() => {
             sink = reference();
         });
+        const cpu = process.threadCpuUsage(cpuBefore);
         samples.push(ms);
         if (samples.length > UNIT_SAMPLES) samples.shift();
         sinceSample = 0;
-        return ms;
+        return { ms, cpuMs: (cpu.user + cpu.system) / 1000 };
     };
     const unit = (): number => {
         const sorted = [...samples].sort((a, b) => a - b);
@@ -356,7 +366,7 @@ export function relativeBudget(reference: () => unknown): RelativeBudget {
     const calibrate = (): number => {
         let fastest = Number.POSITIVE_INFINITY;
         for (let run = 0; run < UNIT_SAMPLES; run += 1) {
-            fastest = Math.min(fastest, sampleReference());
+            fastest = Math.min(fastest, sampleReference().cpuMs);
         }
         return fastest;
     };
@@ -382,11 +392,11 @@ export function relativeBudget(reference: () => unknown): RelativeBudget {
                 // work again between two reference timings and judge it against
                 // the faster one.
                 collect();
-                const before = sampleReference();
+                const before = sampleReference().ms;
                 const again = timed(() => {
                     value = work();
                 });
-                const after = sampleReference();
+                const after = sampleReference().ms;
                 const attempt = { value, ms: again, budgetMs: units * Math.min(before, after) };
                 if (attempt.ms / attempt.budgetMs < best.ms / best.budgetMs) best = attempt;
             }
