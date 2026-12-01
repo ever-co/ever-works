@@ -8,6 +8,7 @@ import {
 	neutralizeCiSkipDirectives,
 	retypeFleetCommitMessage
 } from '../fleet-commit-message.types.js';
+import { cpuMs } from '../../__tests__/cpu-time.js';
 
 describe('composeFleetTaskCommitMessage', () => {
 	it('derives a conventional subject from the Task title and keeps the slug in the body', () => {
@@ -161,8 +162,7 @@ describe('CI-skip directives never reach a fleet commit', () => {
 
 	it('scans hostile input in linear time', () => {
 		const hostile = `${'['.repeat(20_000)}${' skip'.repeat(5_000)}${']'.repeat(20_000)}`;
-		const started = Date.now();
-		neutralizeCiSkipDirectives(hostile);
-		expect(Date.now() - started).toBeLessThan(1_000);
+		const ceilingMs = 1_000;
+		expect(cpuMs(() => neutralizeCiSkipDirectives(hostile), ceilingMs)).toBeLessThan(ceilingMs);
 	});
 });
