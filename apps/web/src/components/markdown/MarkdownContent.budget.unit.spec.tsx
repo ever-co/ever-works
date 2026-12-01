@@ -77,7 +77,10 @@ function renderOnce(md: string): boolean {
  * regression that slows ORDINARY rendering (a pass quadratic in the length of
  * a description, the 10,000-character reference its worst case) would raise
  * every budget with it. ~33 units idle; the fastest of three reference renders
- * stayed under ~1.2 s with the machine twenty times slower.
+ * stayed under ~1.2 s of wall clock with the machine twenty times slower. It is
+ * held in this thread's CPU time (`calibrate`), which a wait does not raise: a
+ * render made quadratic in the length of the description (every line prefix
+ * parsed again) read 2.7 s of CPU time on a developer machine (2026-12-01).
  */
 const BUDGET_UNITS = 12;
 const GOAL_PAGE_BUDGET_UNITS = 20;
@@ -421,7 +424,7 @@ describe('each construct at, just under and just over its limit', () => {
         expect(MISSION_DESCRIPTION).toHaveLength(10000);
         const { fallback } = renderBlock(MISSION_DESCRIPTION);
         expect(fallback).toBe(false);
-        // Not in units of itself: the fastest of three renders, in milliseconds.
+        // Not in units of itself: the fastest of three renders, in ms of CPU time.
         expect(budget.calibrate()).toBeLessThan(REFERENCE_CEILING_MS);
     });
 });
