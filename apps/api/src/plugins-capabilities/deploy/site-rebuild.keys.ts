@@ -12,3 +12,6 @@ export const siteRebuildLastRequestedKey = (workId: string): string =>
  * data repository (a landing page's sync never records its HEAD) redeploy it.
  */
 export const SITE_REBUILD_LAST_REQUESTED_TTL_MS = 365 * 24 * 60 * 60 * 1000;
+
+/** Kill switch: `SITE_REBUILD_ON_DATA_CHANGE=false` turns automatic rebuilds (and the managed sites' image waits) off. */
+export const SITE_REBUILD_ENV = 'SITE_REBUILD_ON_DATA_CHANGE';

@@ -21,6 +21,7 @@ import { DeployService } from './deploy.service';
 import { CUSTOM_KUBECONFIG_TARGET, isCustomClusterTarget } from './deploy-target';
 import { SiteImageWaitService } from './site-image-wait.service';
 import {
+    SITE_REBUILD_ENV,
     SITE_REBUILD_LAST_REQUESTED_TTL_MS,
     siteRebuildLastRequestedKey,
 } from './site-rebuild.keys';
@@ -51,7 +52,7 @@ export type SiteRebuildOutcome =
     | { status: 'skipped'; reason: SiteRebuildSkipReason };
 
 /** Kill switch: `SITE_REBUILD_ON_DATA_CHANGE=false` turns automatic rebuilds off. */
-export const SITE_REBUILD_ENV = 'SITE_REBUILD_ON_DATA_CHANGE';
+export { SITE_REBUILD_ENV };
 /** One rebuild request per data commit: the last commit a rebuild was requested for. */
 const LAST_REQUESTED_KEY = siteRebuildLastRequestedKey;
 /** The live deployment whose unknown target was last logged (logged once per row). */

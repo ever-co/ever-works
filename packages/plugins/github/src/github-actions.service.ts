@@ -3,11 +3,27 @@ import _sodium from 'libsodium-wrappers';
 import type { GitHubWorkflow, GitHubPublicKey, GitHubActionSecret, GitHubCommitStatus } from './types.js';
 import { ACTIVE_WORKFLOW_NAMES, ACTIVE_WORKFLOW_FILES } from './types.js';
 
+/** A commit status read that does not answer by then fails (the caller tries again later). */
+const COMMIT_STATUS_TIMEOUT_MS = 20_000;
+
 export class GitHubActionsService {
 	private createOctokit(token: string, baseUrl?: string): Octokit {
 		return new Octokit({
 			auth: token,
 			baseUrl: baseUrl || 'https://api.github.com'
+		});
+	}
+
+	/**
+	 * A client with no built-in waiting: on a rate limit the default client sleeps until the quota resets (up to
+	 * an hour) and retries; a caller polling a status would rather hear the 403/429 now and look again later.
+	 */
+	private createStatusOctokit(token: string, baseUrl?: string): Octokit {
+		return new Octokit({
+			auth: token,
+			baseUrl: baseUrl || 'https://api.github.com',
+			throttle: { enabled: false },
+			retry: { enabled: false }
 		});
 	}
 
@@ -58,10 +74,16 @@ export class GitHubActionsService {
 		token: string,
 		baseUrl?: string
 	): Promise<GitHubCommitStatus | null> {
-		const octokit = this.createOctokit(token, baseUrl);
+		const octokit = this.createStatusOctokit(token, baseUrl);
 
 		try {
-			const { data } = await octokit.rest.repos.getCombinedStatusForRef({ owner, repo, ref, per_page: 100 });
+			const { data } = await octokit.rest.repos.getCombinedStatusForRef({
+				owner,
+				repo,
+				ref,
+				per_page: 100,
+				request: { signal: AbortSignal.timeout(COMMIT_STATUS_TIMEOUT_MS) }
+			});
 			const status = (data.statuses ?? []).find((s) => s.context === context);
 			if (!status) {
 				return null;
