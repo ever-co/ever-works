@@ -393,6 +393,116 @@ describe('PrReviewService', () => {
     });
 
     /**
+     * A small formatting slip in an otherwise good structured reply used to
+     * post the whole raw text (a JSON blob) as the review.
+     */
+    describe('a structured reply with a formatting slip', () => {
+        const reply = (content: string) => {
+            aiFacade.createChatCompletion.mockResolvedValue({
+                id: 'c1',
+                model: 'm',
+                created: 0,
+                choices: [
+                    { index: 0, message: { role: 'assistant', content }, finishReason: 'stop' },
+                ],
+            });
+            return build().reviewPullRequest({
+                userId: 'user-1',
+                owner: 'octo',
+                repo: 'site',
+                prNumber: 7,
+            });
+        };
+        const obj = {
+            summary: 'Verdict: fine.',
+            comments: [{ path: 'src/a.ts', comment: 'Rename this.' }],
+        };
+        const good = JSON.stringify(obj);
+
+        it.each([
+            ['one stray trailing brace', `${good}}`],
+            ['a stray trailing bracket', `${good}]`],
+            ['trailing prose', `${good}\n\nHope this helps!`],
+            ['trailing prose with braces', `${good}\nSee {docs} for more.`],
+            ['a leading sentence', `Here is my review of the pull request:\n${good}`],
+            ['a leading sentence with braces', `Using {braces} below:\n${good}`],
+            ['a json code fence', `\`\`\`json\n${good}\n\`\`\``],
+            ['a bare code fence', `\`\`\`\n${good}\n\`\`\``],
+            ['a fence and a second fence after', `\`\`\`json\n${good}\n\`\`\`\n\`\`\`\n`],
+        ])('⭐ parses a reply with %s', async (_label, content) => {
+            const result = await reply(content);
+            expect(result.status).toBe('posted');
+            expect(result.summary).toBe('Verdict: fine.');
+            expect(result.comments).toEqual([{ path: 'src/a.ts', comment: 'Rename this.' }]);
+        });
+
+        it('⭐ ignores braces inside string values', async () => {
+            const tricky = {
+                summary: 'Closes } early? Opens { too: {"a": 1}',
+                comments: [{ path: 'src/a.ts', comment: 'Use `{}` here }}}' }],
+            };
+            const result = await reply(`Review: ${JSON.stringify(tricky)}}`);
+            expect(result.summary).toBe(tricky.summary);
+            expect(result.comments).toEqual(tricky.comments);
+        });
+
+        it('⭐ handles escaped quotes and backslashes in strings', async () => {
+            const tricky = {
+                summary: 'He said "stop }" and C:\\dir\\ ended',
+                comments: [{ path: 'src/a.ts', comment: 'Quote \\" then } brace' }],
+            };
+            const result = await reply(`${JSON.stringify(tricky)}\n}`);
+            expect(result.summary).toBe(tricky.summary);
+            expect(result.comments).toEqual(tricky.comments);
+        });
+
+        it('keeps the comment cap on a recovered reply', async () => {
+            const many = {
+                summary: 'ok',
+                comments: Array.from({ length: PR_REVIEW_MAX_COMMENTS + 5 }, (_, i) => ({
+                    path: `f${i}.ts`,
+                    comment: 'c',
+                })),
+            };
+            const result = await reply(`${JSON.stringify(many)}}`);
+            expect(result.comments).toHaveLength(PR_REVIEW_MAX_COMMENTS);
+        });
+
+        it('⭐ never posts a truncated object raw; posts a short note with a fenced quote', async () => {
+            const cut = `${good.slice(0, good.indexOf('"comments"') + 20)}`;
+            const result = await reply(cut);
+            expect(result.status).toBe('posted');
+            const body = gitFacade.createPullRequestComment.mock.calls[0][3] as string;
+            expect(result.summary).toContain('could not be read');
+            expect(result.summary).toContain('```text');
+            expect(result.comments).toEqual([]);
+            expect(body).toContain('could not be read');
+        });
+
+        it('⭐ nothing parseable: a note, with the quote capped and fenced', async () => {
+            const junk = `{ \`\`\` not json at all ${'x'.repeat(5000)}`;
+            const result = await reply(junk);
+            expect(result.summary).toContain('could not be read');
+            expect(result.summary.startsWith('{')).toBe(false);
+            expect(result.summary.length).toBeLessThan(2500);
+            expect(result.summary).toContain('[…cut]');
+            // The quote's fence is longer than the backtick run inside it.
+            expect(result.summary).toContain('````text');
+        });
+
+        it('an object without a summary is not a review', async () => {
+            const result = await reply('{"verdict":"fine"}');
+            expect(result.summary).toContain('could not be read');
+        });
+
+        it('a valid reply is unchanged', async () => {
+            const result = await reply(good);
+            expect(result.summary).toBe('Verdict: fine.');
+            expect(result.comments).toEqual(obj.comments);
+        });
+    });
+
+    /**
      * "The reviewer produced no readable output." (ever-co/ever-works #3152,
      * #3153, #3155, #3174, #3196, #3198 …): on 2026-11-11/12, 47 of 67
      * production reviews ran on OpenRouter's `nvidia/nemotron-3.5-super-vl:free`,
