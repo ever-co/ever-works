@@ -875,6 +875,39 @@ export class GitFacadeService implements IGitFacade {
         return plugin.getRepositoryIdentity(owner, repo, token);
     }
 
+    /**
+     * {@link getRepositoryIdentity}, read with ONE named GitHub App installation
+     * instead of the credential the Work stores. For the refresh that follows a
+     * repository to another owner's installation.
+     *
+     * `installationId` must come from a platform row the caller already checked
+     * for ownership, never from a request. The ownership rule is checked again
+     * here, so this never mints for an installation `userId` does not control:
+     * `null` when that installation is missing, deleted, suspended or created by
+     * another user, the App has no credentials, the provider cannot answer, or
+     * GitHub says no such repository / no access; a rate limit or transport
+     * failure throws.
+     */
+    async getRepositoryIdentityViaInstallation(
+        owner: string,
+        repo: string,
+        input: { userId: string; installationId: string },
+    ): Promise<GitRepositoryIdentity | null> {
+        if (!input.userId || !input.installationId || !owner || !repo) return null;
+        const installation = await this.gitHubAppInstallationRepository.findByInstallationId(
+            input.installationId,
+        );
+        if (!installation || installation.deletedAt || installation.suspendedAt) return null;
+        if (!installation.createdByUserId || installation.createdByUserId !== input.userId) {
+            return null;
+        }
+        const token = await this.createGitHubAppInstallationToken(installation.installationId);
+        if (!token) return null;
+        const plugin = await this.resolvePlugin('github', input.userId);
+        if (typeof plugin.getRepositoryIdentity !== 'function') return null;
+        return plugin.getRepositoryIdentity(owner, repo, token);
+    }
+
     async listRepositories(
         options: GitFacadeOptions,
         page?: number,

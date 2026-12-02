@@ -77,8 +77,10 @@ export interface SourceRepository<TImportedAt = string> {
 	/**
 	 * The provider's stable id of the linked repository (GitHub's numeric `id`, as a string).
 	 *
-	 * Written only when the platform follows a moved repository
-	 * (`WorkSourceRepositoryRefreshService`); absent on every other record, which is why every
+	 * Written by the platform only, never from a request: when a GitHub repository is linked or
+	 * created for the Work and its id is already in hand (the App installation snapshot row, an
+	 * identity read, a create response), when it follows a moved repository, or by the refresh's
+	 * backfill (`WorkSourceRepositoryRefreshService`). Older records have none, which is why every
 	 * reader treats it as optional. Once present it is the identity a later move is checked
 	 * against: a name that now answers with a DIFFERENT id is a different repository and is
 	 * never followed.

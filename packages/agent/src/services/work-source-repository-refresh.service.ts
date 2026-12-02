@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
 import { getWorkCapabilities } from '@ever-works/contracts';
 import { WorkRepository } from '../database/repositories/work.repository';
+import { GitHubAppInstallationRepoRepository } from '../database/repositories/github-app-installation-repository.repository';
+import { GitHubAppInstallationRepository } from '../database/repositories/github-app-installation.repository';
 import { GitFacadeService } from '../facades/git.facade';
 import { ActivityLogService } from '../activity-log/activity-log.service';
 import {
@@ -49,7 +51,7 @@ import { kindHasTaskRepository } from '../tasks-domain/task-repository';
  * - **Additive and reversible.** Only the owner/name fields that named the old
  *   repository change; everything else on the record is spread through untouched.
  *   An answer that is not a move (same name, 404, a transport failure) writes
- *   nothing.
+ *   nothing, except the missing id of the same name described above.
  * - **GitHub Works with a linked repository only.** Another provider, a Work with
  *   no stored repository, and a repo-less kind are `unsupported` and untouched.
  */
@@ -62,7 +64,17 @@ export type WorkSourceRefreshReason =
     | 'repository-not-found'
     | 'repository-id-mismatch'
     | 'invalid-repository-name'
+    | 'installation-no-longer-covers-repository'
     | 'lookup-failed';
+
+/** A Work moved from its stored GitHub App installation to another one its owner controls. */
+interface InstallationSwitch {
+    readonly from: string;
+    readonly to: string;
+    /** The new installation's snapshot row for the repository (`auth.installationRepositoryId`). */
+    readonly toRow: string;
+    readonly reason: 'installation-no-longer-covers-repository';
+}
 
 export interface WorkSourceRefreshResult {
     /**
@@ -85,6 +97,12 @@ export type WorkSourceRefreshTrigger = 'manual' | 'dispatch';
 
 /** A GitHub `owner/name`: two safe segments, neither `.` nor `..`. */
 const FULL_NAME_PATTERN = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+
+/** A platform row id (`@PrimaryGeneratedColumn('uuid')`). */
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** GitHub's numeric repository id as the platform stores it: a positive integer string. */
+const GITHUB_REPOSITORY_ID_PATTERN = /^[1-9][0-9]*$/;
 
 /** Request-body keys that would name a target. None of them may reach the refresh. */
 const CALLER_TARGET_KEYS = [
@@ -128,6 +146,10 @@ export class WorkSourceRepositoryRefreshService {
         @Optional() private readonly activityLog?: ActivityLogService,
         // `work.updated` — the integration DTO's `repoUrls` changed. Appended LAST + @Optional().
         @Optional() private readonly domainEvents?: DomainEventPublisher,
+        // Both appended LAST + @Optional(): the cross-owner installation fallback.
+        // Without them a Work whose stored installation lost the repository is refused as before.
+        @Optional() private readonly installationRepos?: GitHubAppInstallationRepoRepository,
+        @Optional() private readonly installations?: GitHubAppInstallationRepository,
     ) {}
 
     async followMovedRepository(
@@ -161,19 +183,38 @@ export class WorkSourceRepositoryRefreshService {
             );
             return this.none('refused', previous, 'lookup-failed');
         }
-        // 404 / no access / a provider that cannot answer: nothing to follow.
-        const remoteId = String(identity?.id ?? '').trim();
-        if (!identity || !remoteId) return this.none('refused', previous, 'repository-not-found');
+        // 404 / no access / a provider that cannot answer: nothing to follow — unless the
+        // Work is linked through the platform GitHub App, whose stored installation may
+        // simply no longer cover a repository that moved to another owner.
+        let switchedInstallation: InstallationSwitch | null = null;
+        if (!identity || !String(identity.id ?? '').trim()) {
+            const stored = source.auth;
+            if (stored?.mode !== 'github_app_installation' || !this.installationRepos) {
+                return this.none('refused', previous, 'repository-not-found');
+            }
+            const fallback = await this.readViaOwnedInstallation(work, source, previous, stored);
+            if ('reason' in fallback) return this.none('refused', previous, fallback.reason);
+            identity = fallback.identity;
+            switchedInstallation = fallback.switched;
+        }
+        const remoteId = String(identity.id ?? '').trim();
 
         const storedId = typeof source.repositoryId === 'string' ? source.repositoryId.trim() : '';
         if (storedId && storedId !== remoteId) {
             return this.none('refused', previous, 'repository-id-mismatch');
         }
         const fullName = String(identity.fullName ?? '').trim();
-        if (sameName(fullName, previous)) {
-            // Backfill for a Work linked before the id was recorded: the provider answers
-            // the stored name with the repository's id, so keep it (once; never replaced).
-            if (!storedId) await this.recordRepositoryId(work, source, remoteId);
+        // Same name and the same installation: nothing to do but record a missing id. A
+        // switched installation is written even when the name did not change.
+        if (sameName(fullName, previous) && !switchedInstallation) {
+            // Backfill for a Work linked before the id was recorded (once; never replaced),
+            // unless a platform record says the Work was linked to ANOTHER repository.
+            if (
+                !storedId &&
+                (await this.recordRepositoryId(work, source, remoteId)) === 'mismatch'
+            ) {
+                return this.none('refused', previous, 'repository-id-mismatch');
+            }
             return this.none('unchanged', previous, undefined);
         }
         if (!FULL_NAME_PATTERN.test(fullName) || /(^|\/)\.\.?(\/|$)/.test(fullName)) {
@@ -185,6 +226,7 @@ export class WorkSourceRepositoryRefreshService {
             owner: newOwner,
             repo: newRepo,
             repositoryId: remoteId,
+            installation: switchedInstallation ?? undefined,
         });
 
         await this.works.update(work.id, {
@@ -208,7 +250,7 @@ export class WorkSourceRepositoryRefreshService {
         this.logger.log(
             `Work ${work.id}: repository moved ${previous} -> ${current} (${options.trigger}); the Work now follows it.`,
         );
-        await this.audit(work, options, previous, current, remoteId);
+        await this.audit(work, options, previous, current, remoteId, switchedInstallation);
         return { outcome: 'updated', changed: true, previous, current };
     }
 
@@ -216,23 +258,154 @@ export class WorkSourceRepositoryRefreshService {
      * Store the provider's id on a record that has none. Touches `repositoryId` only
      * (the rest of the record is spread through), and never fails the refresh: the
      * Work is simply left without it until the next read.
+     *
+     * The id must agree with what the platform already knows. For a Work linked
+     * through the GitHub App that is the snapshot row it was linked through
+     * ({@link linkedGithubRepoId}, the id the installation fallback trusts). A row
+     * that names a DIFFERENT id means the stored name now answers for another
+     * repository: nothing is written and the caller refuses (`'mismatch'`). A row
+     * that is gone (a snapshot re-sync) leaves GitHub's answer as the only record.
      */
     private async recordRepositoryId(
         work: Work,
         source: SourceRepository,
         repositoryId: string,
-    ): Promise<void> {
+    ): Promise<'recorded' | 'mismatch' | 'skipped'> {
+        if (!GITHUB_REPOSITORY_ID_PATTERN.test(repositoryId)) return 'skipped';
         try {
+            const stored = source.auth;
+            if (stored?.mode === 'github_app_installation' && this.installationRepos) {
+                const linked = await this.linkedGithubRepoId(source, stored);
+                if (linked && linked !== repositoryId) return 'mismatch';
+            }
             const sourceRepository: SourceRepository = { ...source, repositoryId };
             await this.works.update(work.id, { sourceRepository });
             work.sourceRepository = sourceRepository;
+            return 'recorded';
         } catch (error) {
             this.logger.warn(
                 `Work ${work.id}: could not record the repository id (${
                     error instanceof Error ? error.name : 'unknown error'
                 }); the Work is unchanged.`,
             );
+            return 'skipped';
         }
+    }
+
+    /**
+     * The stored installation no longer reads the repository. Find the ONE
+     * installation this Work's owner controls that covers the same GitHub
+     * repository id, and read the repository's identity with it.
+     *
+     * - Ownership is the push-credential rule: the installation's
+     *   `createdByUserId` is the Work's owner and it is neither suspended nor
+     *   deleted. The snapshot is matched by repository ID, never by name.
+     * - The stored installation is not a candidate: it is the one that just failed.
+     * - Zero or several candidates refuse: never pick one by order.
+     * - Nothing the caller sent takes part: the id comes from platform records
+     *   ({@link linkedGithubRepoId}), never from a name.
+     * - A rate limit or transport failure on the re-read is `lookup-failed`.
+     */
+    private async readViaOwnedInstallation(
+        work: Work,
+        source: SourceRepository,
+        previous: string,
+        stored: Extract<NonNullable<SourceRepository['auth']>, { mode: 'github_app_installation' }>,
+    ): Promise<
+        | {
+              identity: NonNullable<Awaited<ReturnType<GitFacadeService['getRepositoryIdentity']>>>;
+              switched: InstallationSwitch;
+          }
+        | { reason: WorkSourceRefreshReason }
+    > {
+        const notCovering = { reason: 'installation-no-longer-covers-repository' } as const;
+        if (!this.installations || !work.userId) return notCovering;
+
+        // GitHub installation id -> its snapshot row for the repository.
+        const candidates = new Map<string, string>();
+        let wantedId: string;
+        try {
+            wantedId = await this.linkedGithubRepoId(source, stored);
+            if (!/^[1-9][0-9]*$/.test(wantedId)) return notCovering;
+            for (const row of await this.installationRepos!.findByGithubRepoId(wantedId)) {
+                if (String(row.githubRepoId) !== wantedId) continue;
+                const installation = await this.installations.findById(row.installationEntityId);
+                if (!installation || installation.deletedAt || installation.suspendedAt) continue;
+                if (installation.createdByUserId !== work.userId) continue;
+                if (installation.installationId === stored.installationId) continue;
+                candidates.set(installation.installationId, row.id);
+            }
+        } catch (error) {
+            this.logger.warn(
+                `Work ${work.id}: could not read the installation snapshot (${
+                    error instanceof Error ? error.name : 'unknown error'
+                }); the Work is unchanged.`,
+            );
+            return { reason: 'lookup-failed' };
+        }
+        if (candidates.size !== 1) return notCovering;
+        const [[to, toRow]] = [...candidates];
+
+        const [owner, repo] = previous.split('/');
+        try {
+            const identity = await this.git.getRepositoryIdentityViaInstallation(owner, repo, {
+                userId: work.userId,
+                installationId: to,
+            });
+            if (!identity || String(identity.id ?? '').trim() !== wantedId) return notCovering;
+            return {
+                identity,
+                switched: {
+                    from: stored.installationId,
+                    to,
+                    toRow,
+                    reason: 'installation-no-longer-covers-repository',
+                },
+            };
+        } catch (error) {
+            this.logger.warn(
+                `Work ${work.id}: could not read ${previous} through the owner's other installation (${
+                    error instanceof Error ? error.name : 'unknown error'
+                }); the Work is unchanged.`,
+            );
+            return { reason: 'lookup-failed' };
+        }
+    }
+
+    /**
+     * GitHub's numeric id of the repository this Work is linked to, from platform
+     * records only; `''` when none is known.
+     *
+     * - `sourceRepository.repositoryId`: written when the Work was linked (from the
+     *   same snapshot row, or GitHub's own answer), by an earlier follow, or by the
+     *   backfill in {@link recordRepositoryId}, which checks it against this row.
+     * - Otherwise the snapshot row the Work was linked through.
+     *   `auth.installationRepositoryId` is that ROW's id (a uuid,
+     *   `github_app_installation_repositories.id`), NOT GitHub's repository id, so
+     *   it is never matched against `githubRepoId` itself. The row counts only
+     *   while it still belongs to the stored installation. A snapshot re-sync
+     *   replaces every row of an installation, after which the id is unknown and
+     *   the refresh refuses.
+     */
+    private async linkedGithubRepoId(
+        source: SourceRepository,
+        stored: Extract<NonNullable<SourceRepository['auth']>, { mode: 'github_app_installation' }>,
+    ): Promise<string> {
+        const recorded = typeof source.repositoryId === 'string' ? source.repositoryId.trim() : '';
+        if (recorded) return recorded;
+        const linkRowId = String(stored.installationRepositoryId ?? '').trim();
+        const storedInstallationId = String(stored.installationId ?? '').trim();
+        // TypeORM drops an empty where-value and would answer for SOME row; a
+        // non-uuid is not a row id (Postgres would reject it outright).
+        if (!UUID_PATTERN.test(linkRowId) || !storedInstallationId || !this.installations) {
+            return '';
+        }
+        const row = await this.installationRepos!.findById(linkRowId);
+        if (!row) return '';
+        const storedInstallation =
+            await this.installations.findByInstallationId(storedInstallationId);
+        if (!storedInstallation || row.installationEntityId !== storedInstallation.id) return '';
+        return String(row.githubRepoId ?? '').trim();
     }
 
     private none(
@@ -255,6 +428,7 @@ export class WorkSourceRepositoryRefreshService {
         previous: string,
         current: string,
         repositoryId: string,
+        switched: InstallationSwitch | null,
     ): Promise<void> {
         if (!this.activityLog) return;
         try {
@@ -264,12 +438,21 @@ export class WorkSourceRepositoryRefreshService {
                 actionType: ActivityActionType.WORK_UPDATED,
                 action: 'work.source_repository.followed',
                 status: ActivityStatus.COMPLETED,
-                summary: `Followed the moved repository ${previous} → ${current}`,
+                summary: `Followed the moved repository ${previous} → ${current}${
+                    switched ? ' and switched to the GitHub App installation that covers it' : ''
+                }`,
                 details: {
                     previousRepository: previous,
                     currentRepository: current,
                     repositoryId,
                     trigger: options.trigger,
+                    ...(switched
+                        ? {
+                              previousInstallationId: switched.from,
+                              currentInstallationId: switched.to,
+                              installationSwitchReason: switched.reason,
+                          }
+                        : {}),
                 },
             });
         } catch (error) {
@@ -310,7 +493,12 @@ function retarget(
     work: Work,
     source: SourceRepository,
     previous: string,
-    next: { owner: string; repo: string; repositoryId: string },
+    next: {
+        owner: string;
+        repo: string;
+        repositoryId: string;
+        installation?: Pick<InstallationSwitch, 'to' | 'toRow'>;
+    },
 ): { sourceRepository: SourceRepository; owner: string | undefined } {
     const [oldOwner] = previous.split('/');
     const workOwner = work.owner ?? '';
@@ -340,13 +528,22 @@ function retarget(
     }
 
     let auth = source.auth;
-    if (
-        auth &&
-        auth.mode === 'github_app_installation' &&
-        auth.repoFullName &&
-        sameName(auth.repoFullName, previous)
-    ) {
-        auth = { ...auth, repoFullName: `${next.owner}/${next.repo}` };
+    if (auth && auth.mode === 'github_app_installation') {
+        const follows = !!auth.repoFullName && sameName(auth.repoFullName, previous);
+        // A switched installation always carries the repository's current name.
+        if (follows || next.installation) {
+            auth = {
+                ...auth,
+                repoFullName: `${next.owner}/${next.repo}`,
+            };
+            if (next.installation) {
+                auth = {
+                    ...auth,
+                    installationId: next.installation.to,
+                    installationRepositoryId: next.installation.toRow,
+                };
+            }
+        }
     }
 
     return {

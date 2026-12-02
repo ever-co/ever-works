@@ -181,7 +181,17 @@ interface ResolvedRelation {
     /** `null` for a link — a link has no upstream (APW-02 §3.1). */
     upstream: AppUpstreamRef | null;
     createdByThisWork: boolean;
+    /**
+     * GitHub's numeric id of the Work Repository, only when the provider's own
+     * create response for a repository THIS request created carried it (a new
+     * private copy). Absent everywhere else: a fork, a link and an adopted
+     * repository are read without it, and the refresh records it later.
+     */
+    repositoryId?: string;
 }
+
+/** GitHub's numeric repository id as the platform stores it: a positive integer string. */
+const GITHUB_REPOSITORY_ID_PATTERN = /^[1-9][0-9]*$/;
 
 @Injectable()
 export class AppWorkCreateService {
@@ -1173,12 +1183,16 @@ export class AppWorkCreateService {
             if (!created) {
                 continue;
             }
+            const createdId = String(created.id ?? '').trim();
             return {
                 owner: firstNonEmpty(created.owner) ?? requestedOwner!,
                 repo: firstNonEmpty(created.name) ?? candidate,
                 dataDefaultBranch: upstreamRef.defaultBranch,
                 upstream: upstreamRef,
                 createdByThisWork: true,
+                ...(GITHUB_REPOSITORY_ID_PATTERN.test(createdId)
+                    ? { repositoryId: createdId }
+                    : {}),
             };
         }
 
@@ -1418,6 +1432,7 @@ export class AppWorkCreateService {
                 : {}),
             createdByThisWork: relation.createdByThisWork,
             ...(autoProvision ? {} : { autoProvision: false }),
+            ...(relation.repositoryId ? { repositoryId: relation.repositoryId } : {}),
         };
 
         return {

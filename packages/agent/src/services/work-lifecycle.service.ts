@@ -1787,17 +1787,25 @@ export class WorkLifecycleService {
                 repo: demoWebsiteRepositoryName(repo.repo),
             };
         }
+        const sourceRepository: NonNullable<Work['sourceRepository']> = {
+            url: repo.htmlUrl,
+            owner: repo.owner,
+            repo: repo.repo,
+            type: 'data_repo',
+            importedAt: new Date(),
+            relatedRepositories,
+        };
+        // GitHub's id from the create response that made this repository (managed
+        // storage is GitHub, `gitProvider: 'github'`), so a later move is checked
+        // against the repository, not its name.
+        const repositoryId = normalizeGitHubRepositoryId(repo.id);
+        if (repositoryId) {
+            sourceRepository.repositoryId = repositoryId;
+        }
         return {
             owner: repo.owner,
             organization: true,
-            sourceRepository: {
-                url: repo.htmlUrl,
-                owner: repo.owner,
-                repo: repo.repo,
-                type: 'data_repo',
-                importedAt: new Date(),
-                relatedRepositories,
-            },
+            sourceRepository,
         };
     }
 
