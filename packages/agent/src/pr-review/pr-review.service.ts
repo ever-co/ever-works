@@ -264,7 +264,9 @@ function looksStructured(text: string): boolean {
 
 /** Short plain-text review for a reply that could not be read, with a capped, fenced quote. */
 function unreadableReviewNote(text: string): string {
-    const excerpt = text.slice(0, UNREADABLE_QUOTE_MAX_CHARS);
+    let excerpt = text.slice(0, UNREADABLE_QUOTE_MAX_CHARS);
+    // Never end on the first half of a surrogate pair (an emoji cut in two).
+    if (/[\uD800-\uDBFF]$/.test(excerpt)) excerpt = excerpt.slice(0, -1);
     const cut = text.length > excerpt.length ? '\n[…cut]' : '';
     const quote = `${excerpt}${cut}`;
     const fence = codeFenceFor(quote);

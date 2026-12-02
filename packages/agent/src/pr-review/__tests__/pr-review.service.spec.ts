@@ -425,21 +425,41 @@ describe('PrReviewService', () => {
         };
         const good = JSON.stringify(obj);
 
+        // Each of these posted the raw text on develop.
         it.each([
             ['one stray trailing brace', `${good}}`],
-            ['a stray trailing bracket', `${good}]`],
-            ['trailing prose', `${good}\n\nHope this helps!`],
             ['trailing prose with braces', `${good}\nSee {docs} for more.`],
-            ['a leading sentence', `Here is my review of the pull request:\n${good}`],
             ['a leading sentence with braces', `Using {braces} below:\n${good}`],
-            ['a json code fence', `\`\`\`json\n${good}\n\`\`\``],
-            ['a bare code fence', `\`\`\`\n${good}\n\`\`\``],
-            ['a fence and a second fence after', `\`\`\`json\n${good}\n\`\`\`\n\`\`\`\n`],
+            ['a json code fence with a stray brace inside', `\`\`\`json\n${good}\n}\n\`\`\``],
+            ['a json code fence and braces after it', `\`\`\`json\n${good}\n\`\`\`\nSee {docs}.`],
         ])('⭐ parses a reply with %s', async (_label, content) => {
             const result = await reply(content);
             expect(result.status).toBe('posted');
             expect(result.summary).toBe('Verdict: fine.');
             expect(result.comments).toEqual([{ path: 'src/a.ts', comment: 'Rename this.' }]);
+        });
+
+        // Guards: develop already parsed these; they must keep parsing.
+        it.each([
+            ['a stray trailing bracket', `${good}]`],
+            ['trailing prose', `${good}\n\nHope this helps!`],
+            ['a leading sentence', `Here is my review of the pull request:\n${good}`],
+            ['a json code fence', `\`\`\`json\n${good}\n\`\`\``],
+            ['a bare code fence', `\`\`\`\n${good}\n\`\`\``],
+            ['a fence and a second fence after', `\`\`\`json\n${good}\n\`\`\`\n\`\`\`\n`],
+        ])('still parses a reply with %s', async (_label, content) => {
+            const result = await reply(content);
+            expect(result.status).toBe('posted');
+            expect(result.summary).toBe('Verdict: fine.');
+            expect(result.comments).toEqual([{ path: 'src/a.ts', comment: 'Rename this.' }]);
+        });
+
+        it('⭐ reads unicode escapes of a quote, a brace and a backslash inside strings', async () => {
+            const content =
+                '{"summary":"a \\u0022}\\u007d\\u005c b","comments":[{"path":"src/a.ts","comment":"\\u007b x"}]}}';
+            const result = await reply(content);
+            expect(result.summary).toBe('a "}}\\ b');
+            expect(result.comments).toEqual([{ path: 'src/a.ts', comment: '{ x' }]);
         });
 
         it('⭐ ignores braces inside string values', async () => {
@@ -494,6 +514,14 @@ describe('PrReviewService', () => {
             expect(result.summary).toContain('[…cut]');
             // The quote's fence is longer than the backtick run inside it.
             expect(result.summary).toContain('````text');
+        });
+
+        it('⭐ the capped quote never ends in half of a character', async () => {
+            // An emoji is two UTF-16 units; the cut must not split one.
+            const junk = `{ ${'a'.repeat(1_497)}🔴${'b'.repeat(100)}`;
+            const result = await reply(junk);
+            expect(result.summary).toContain('[…cut]');
+            expect(result.summary).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
         });
 
         it('an object without a summary is not a review', async () => {
