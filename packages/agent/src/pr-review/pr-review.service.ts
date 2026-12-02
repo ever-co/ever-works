@@ -205,6 +205,81 @@ export function codeFenceFor(content: string): string {
     return '`'.repeat(Math.max(3, longest + 1));
 }
 
+/** Most `{` start points tried per reply, so a brace-heavy reply stays cheap. */
+const MAX_OBJECT_STARTS = 20;
+/** Characters of the model's reply quoted in the unreadable-review note. */
+const UNREADABLE_QUOTE_MAX_CHARS = 1_500;
+
+/**
+ * Balanced top-level `{…}` slices of `text`, in order of appearance, at most
+ * {@link MAX_OBJECT_STARTS} start points. A linear scan that tracks JSON string
+ * state (a brace inside a string does not count; `\"` and `\\` are handled), so
+ * there is no regex and no backtracking. A start whose braces never balance
+ * (a truncated object) yields nothing; the scan moves on to the next `{`.
+ * Slices are only candidates: the caller still `JSON.parse`s and validates.
+ */
+export function balancedObjects(text: string): string[] {
+    const found: string[] = [];
+    let starts = 0;
+    let from = text.indexOf('{');
+    while (from >= 0 && starts < MAX_OBJECT_STARTS) {
+        starts++;
+        let depth = 0;
+        let inString = false;
+        let escaped = false;
+        let end = -1;
+        for (let i = from; i < text.length; i++) {
+            const ch = text[i];
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (ch === '\\') escaped = true;
+                else if (ch === '"') inString = false;
+            } else if (ch === '"') {
+                inString = true;
+            } else if (ch === '{') {
+                depth++;
+            } else if (ch === '}') {
+                depth--;
+                if (depth === 0) {
+                    end = i;
+                    break;
+                }
+            }
+        }
+        if (end >= 0) {
+            found.push(text.slice(from, end + 1));
+            // Skip past the object; objects nested inside it are not top level.
+            from = text.indexOf('{', end + 1);
+        } else {
+            from = text.indexOf('{', from + 1);
+        }
+    }
+    return found;
+}
+
+/** Whether a reply that did not parse is meant as JSON (so it must not be posted raw). */
+function looksStructured(text: string): boolean {
+    return text.includes('{') || text.includes('```') || /"summary"\s*:/.test(text);
+}
+
+/** Short plain-text review for a reply that could not be read, with a capped, fenced quote. */
+function unreadableReviewNote(text: string): string {
+    let excerpt = text.slice(0, UNREADABLE_QUOTE_MAX_CHARS);
+    // Never end on the first half of a surrogate pair (an emoji cut in two).
+    if (/[\uD800-\uDBFF]$/.test(excerpt)) excerpt = excerpt.slice(0, -1);
+    const cut = text.length > excerpt.length ? '\n[…cut]' : '';
+    const quote = `${excerpt}${cut}`;
+    const fence = codeFenceFor(quote);
+    return [
+        'The AI reviewer replied, but its structured review could not be read, so no verdict or file notes are available. Re-run the review to try again.',
+        '',
+        'Start of the reply, as text:',
+        `${fence}text`,
+        quote,
+        fence,
+    ].join('\n');
+}
+
 /** Changed files fetched at the same time (one provider call each). */
 const FILE_FETCH_CONCURRENCY = 5;
 
@@ -1110,10 +1185,13 @@ export class PrReviewService {
     }
 
     /**
-     * Lenient structured-review parsing: strict JSON first, then the
-     * outermost `{…}` slice, then a raw-text fallback (the whole
-     * completion becomes the summary). Comments are shape-filtered and
-     * capped at {@link PR_REVIEW_MAX_COMMENTS}.
+     * Lenient structured-review parsing: strict JSON first, then each
+     * balanced top-level `{…}` object ({@link balancedObjects}: tolerates a
+     * code fence, text before or after and a stray brace). With no object
+     * that parses, prose is posted as the summary, and anything that looks
+     * like JSON becomes a short "could not be read" note with a capped,
+     * fenced quote, never the raw text (a truncated object is not recovered).
+     * Comments are shape-filtered and capped at {@link PR_REVIEW_MAX_COMMENTS}.
      *
      * `content` is already free of `<think>` blocks
      * ({@link stripReasoningBlocks}). `null` when there is no review to post:
@@ -1126,12 +1204,10 @@ export class PrReviewService {
         if (!trimmed) {
             return null;
         }
-        const candidates: string[] = [trimmed];
-        const first = trimmed.indexOf('{');
-        const last = trimmed.lastIndexOf('}');
-        if (first >= 0 && last > first) {
-            candidates.push(trimmed.slice(first, last + 1));
-        }
+        // Strict JSON first (the normal case), then each balanced top-level
+        // `{…}` object in the text: that tolerates a code fence, a sentence
+        // before or after the object and a stray closing brace or bracket.
+        const candidates: string[] = [trimmed, ...balancedObjects(trimmed)];
         for (const candidate of candidates) {
             try {
                 const parsed = JSON.parse(candidate) as {
@@ -1167,7 +1243,13 @@ export class PrReviewService {
         if (cutOff) {
             return null;
         }
-        return { summary: trimmed.slice(0, 4000), comments: [] };
+        // Prose with no JSON in it is still a review, posted as the summary.
+        // Anything that looks like a structured reply we could not read (a
+        // truncated object, a fence around broken JSON) is never posted raw.
+        if (!looksStructured(trimmed)) {
+            return { summary: trimmed.slice(0, 4000), comments: [] };
+        }
+        return { summary: unreadableReviewNote(trimmed), comments: [] };
     }
 
     /** Land the review as an ingest-spine envelope (best-effort). */
