@@ -56,6 +56,11 @@ import {
     FLEET_SESSION_ANSWER_ROUTER,
     type FleetSessionAnswerRouter,
 } from './fleet-session-answer-router.port';
+import { isAgentReviewRunScope } from '../tasks-domain/task-agent-review';
+import type {
+    TaskQuestionAnswerOutcome,
+    TaskQuestionAnswerPort,
+} from '../tasks-domain/task-question-answer-port';
 import { decodeInboxDecisionCursor, encodeInboxDecisionCursor } from './inbox-decision-cursor';
 import {
     toInboxDecisionDto,
@@ -187,7 +192,7 @@ export function parseFleetAnswerMessage(
  * failing the reply.
  */
 @Injectable()
-export class InboxService implements InboxProducer {
+export class InboxService implements InboxProducer, TaskQuestionAnswerPort {
     private readonly logger = new Logger(InboxService.name);
 
     constructor(
@@ -816,6 +821,76 @@ export class InboxService implements InboxProducer {
 
         this.logAnswered(fresh, routed, { restart });
         return { item: toInboxItemDto(fresh), routed, runId, restart };
+    }
+
+    // ── other doors (Task chat) ───────────────────────────────────
+
+    /**
+     * {@link TaskQuestionAnswerPort} — a Task chat message answers the question the
+     * Task's latest run is parked on.
+     *
+     * Not a second resume path: once the question is found and the message is
+     * known to be for it, this IS {@link reply} — the same compare-and-set claim
+     * (two quick messages resume once; the loser sees `already-decided`), the same
+     * resume with the question folded in (`composeFleetAnswerMessage`), the same
+     * answered-question trail. Everything else answers nothing and costs nothing:
+     *
+     *  - the poster is not the question's owner (`reply` and this lookup are both
+     *    owner-scoped — a reader of someone else's Task answers nothing);
+     *  - the latest run is live (the chat steers it), a review run, or not parked;
+     *  - the question is not an agent / fleet run's, or is no longer open;
+     *  - the message @mentions agents but not the one that asked.
+     *
+     * `delivered` is false when the answer was recorded but no run took it (no
+     * steering runtime, a run that cannot be resumed): the caller then does not
+     * claim it was sent.
+     */
+    async answerParkedTaskQuestion(input: {
+        taskId: string;
+        userId: string;
+        text: string;
+        mentionedAgentIds?: readonly string[];
+    }): Promise<TaskQuestionAnswerOutcome> {
+        const none: TaskQuestionAnswerOutcome = { answered: false, delivered: false };
+        const text = (input.text ?? '').trim();
+        if (!text || text.length > INBOX_MAX_REPLY_CHARS) return none;
+
+        const latest = await this.runs.findLatestForTask(input.taskId);
+        if (!latest || latest.userId !== input.userId) return none;
+        if (RunSteeringService.isLive(latest) || latest.awaitingInput !== true) return none;
+        if (isAgentReviewRunScope(latest.delegationScope)) return none;
+
+        const item = await this.items.findOpenQuestionByRunId(latest.id);
+        if (!item || item.userId !== input.userId || item.status !== 'open') return none;
+        if (item.kind !== 'question') return none;
+        if (item.sourceType !== 'fleet-run' && item.sourceType !== 'agent-run') return none;
+        if (isIntegrationItem(item)) return none;
+
+        const askedBy = item.agentId ?? latest.agentId ?? null;
+        const mentioned = input.mentionedAgentIds ?? [];
+        if (mentioned.length > 0 && (!askedBy || !mentioned.includes(askedBy))) return none;
+
+        let outcome: InboxReplyOutcome;
+        try {
+            outcome = await this.reply(input.userId, item.id, { text });
+        } catch (err) {
+            // `reply` already released its claim: the question stays answerable in the Inbox.
+            this.logger.warn(
+                `Task ${input.taskId}: the chat answer to item ${item.id} could not be routed: ${err}`,
+            );
+            return none;
+        }
+        if (outcome.routed === 'already-decided') return none;
+        const delivered =
+            outcome.restart === 'resumed' ||
+            outcome.restart === 'queued' ||
+            outcome.restart === 'injected';
+        return {
+            answered: true,
+            delivered,
+            agentId: askedBy,
+            ...(delivered && outcome.runId ? { runId: outcome.runId } : {}),
+        };
     }
 
     // ── other doors (My Decisions) ────────────────────────────────

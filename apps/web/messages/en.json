@@ -2660,7 +2660,7 @@
                     "parkedHint": "This run is parked. Resume it to continue the same session, optionally with a new instruction.",
                     "waitingForAnswer": "The agent paused this run with a question for you.",
                     "answerInInbox": "Answer it in the Inbox",
-                    "parkedHintQuestion": "Answer the question in the Inbox to continue on the same branch. Archive the question there if you want to drop this run.",
+                    "parkedHintQuestion": "Reply here in the Task chat or in the Inbox to answer the question and continue on the same branch. Archive the question in the Inbox if you want to drop this run.",
                     "steerPlaceholder": "Message the running agent…",
                     "resumePlaceholder": "Optional instruction to resume with…",
                     "steer": "Steer",
