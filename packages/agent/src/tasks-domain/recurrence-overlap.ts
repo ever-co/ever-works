@@ -141,7 +141,8 @@ export type RecurrenceTemplateRef = Pick<Task, 'id'> & { workId?: string | null 
  * (`freeFailedInstanceSlots`, `recurrence-failed-slots.ts`): an instance in `todo` with no pull
  * request whose latest run failed for a NODE-SIDE reason (the run's error starts with
  * `dispatch-failed:`, or `classifyFleetAgentFailure` says not signed in, access denied or out of
- * credit; a usage limit is not in this set) stops holding its slot once that run ended
+ * credit for the Claude Code error text the node wrote into it; a usage limit is not in this set)
+ * stops holding its slot once that run ended
  * {@link TASK_CLOSED_PR_SLOT_HOLD_MS} (24 hours) ago, the hold a closed pull request gets. It is
  * moved to Cancelled with an activity row saying why, and the count is made again, so the skip
  * record and the 409 body never name it. An instance whose run failed on its own work keeps the

@@ -128,7 +128,8 @@ describe('a template at its open-instance limit — node-side failed instances',
         expect(h.activityLog.log).toHaveBeenCalledWith(
             expect.objectContaining({
                 actionType: ActivityActionType.TASK_TRANSITIONED,
-                summary: expect.stringContaining('freed its loop slot'),
+                summary:
+                    'Cancelled T-10: its run failed before doing any work (dispatch_failed); freed its loop slot.',
                 details: expect.objectContaining({
                     to: 'cancelled',
                     reasonCode: 'dispatch_failed',
@@ -209,17 +210,56 @@ describe('a template at its open-instance limit — node-side failed instances',
 
     it('a second tick that finds it already cancelled just counts again and fires', async () => {
         const h = harness({ errorMessage: NO_INSTALLATION, endedHoursAgo: 30 });
-        // The other tick won the move: the row is no longer in todo when this one re-reads it.
-        h.tasks.findById.mockResolvedValue({
-            ...h.instance,
-            status: TaskStatus.CANCELLED,
-        } as Task);
+        // This tick counted it in todo; the other tick then won the move before the re-read.
+        h.tasks.countOpenRecurrenceInstances.mockResolvedValueOnce({
+            count: 1,
+            instances: [{ ...h.instance }],
+        });
+        h.instance.status = TaskStatus.CANCELLED;
         const summary = await h.service.dispatchDue(50, NOW);
 
         expect(h.transitions.transition).not.toHaveBeenCalled();
-        expect(h.activityLog.log).not.toHaveBeenCalled();
-        // Still counted as open by the (mock) count, so this tick skips; it never double-cancels.
-        expect(summary.spawned + summary.skipped).toBe(1);
+        expect(h.activityLog.log).not.toHaveBeenCalledWith(
+            expect.objectContaining({ actionType: ActivityActionType.TASK_TRANSITIONED }),
+        );
+        // Counted again, so it neither double-cancels nor skips naming the freed instance.
+        expect(summary.spawned).toBe(1);
+        expect(h.tasks.casSkipRecurrence).not.toHaveBeenCalled();
+    });
+
+    it('a tick that loses the cancel compare-and-set counts again and records nothing', async () => {
+        const h = harness({ errorMessage: NO_INSTALLATION, endedHoursAgo: 30 });
+        h.transitions.transition.mockImplementationOnce(async () => {
+            // The other tick cancelled it between the re-read and this move.
+            h.instance.status = TaskStatus.CANCELLED;
+            throw new Error('Cannot transition Task from todo to cancelled.');
+        });
+        const summary = await h.service.dispatchDue(50, NOW);
+
+        expect(summary.spawned).toBe(1);
+        expect(h.tasks.casSkipRecurrence).not.toHaveBeenCalled();
+        expect(h.activityLog.log).not.toHaveBeenCalledWith(
+            expect.objectContaining({ actionType: ActivityActionType.TASK_TRANSITIONED }),
+        );
+    });
+
+    it('without a transition service nothing is freed (no status write around the state machine)', async () => {
+        const h = harness({ errorMessage: NO_INSTALLATION, endedHoursAgo: 30 });
+        const service = new TaskRecurrenceDispatcherService(
+            h.tasks as never,
+            { nextSlug: jest.fn() } as never,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            h.activityLog as never,
+            h.agentRuns as never,
+        );
+        const summary = await service.dispatchDue(50, NOW);
+        expect(summary.spawned).toBe(0);
+        expect(h.tasks.casUpdateStatus).not.toHaveBeenCalled();
+        expect(h.instance.status).toBe(TaskStatus.TODO);
     });
 
     it('without a run store the rule is exactly what it was', async () => {
@@ -260,6 +300,35 @@ describe('failedRunSlotReason / freeableSlotReason', () => {
 
     it.each([[OWN_WORK], [USAGE_LIMIT], [''], [null]])('does not free %j', (text) => {
         expect(failedRunSlotReason(run(text))).toBeNull();
+    });
+
+    // Only the Claude Code error text the node wrote is CLI-authored; an own-work failure that
+    // merely QUOTES sign-in words must keep its slot.
+    it.each([
+        // Codex: the node writes the model's last agent_message, the model's own words.
+        ['codex reported an error: the e2e stub answers API Error: 401 on /me'],
+        // A later node failure segment quoting git or tool output.
+        ['a required command step did not pass; git finalize failed: hook said Invalid API key'],
+        // Past the 200 characters the node keeps of the CLI summary.
+        [`claude-code reported an error: ${'x'.repeat(200)}; publish withheld: Not logged in`],
+        // Past the CLI's first line.
+        ['claude-code reported an error: tests failed\nfixture: Failed to authenticate'],
+    ])('does not free an own-work failure that quotes sign-in words: %j', (text) => {
+        expect(failedRunSlotReason(run(text))).toBeNull();
+    });
+
+    it('a run that reached its model (tokens or cost) was signed in and allowed', () => {
+        const quoted = 'claude-code reported an error: the login test says Failed to authenticate';
+        expect(failedRunSlotReason(run(quoted))).toBe('unauthorized');
+        expect(failedRunSlotReason({ ...run(quoted), totalTokens: 48_000 })).toBeNull();
+        expect(failedRunSlotReason({ ...run(quoted), costCents: 37 })).toBeNull();
+        // Out of credit can still be proved mid-run.
+        expect(
+            failedRunSlotReason({
+                ...run('claude-code reported an error: Credit balance is too low'),
+                totalTokens: 48_000,
+            }),
+        ).toBe('out_of_credit');
     });
 
     it('a run that is not failed is never a reason', () => {

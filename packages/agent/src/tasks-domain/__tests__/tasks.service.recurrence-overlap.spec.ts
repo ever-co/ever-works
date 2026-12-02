@@ -430,9 +430,7 @@ describe('TasksService — recurring overlap limit', () => {
             const { service, repos } = build(template({ recurrenceMaxOpenInstances: 1 }));
             let cancelled = false;
             repos.tasks.countOpenRecurrenceInstances.mockImplementation(async () =>
-                cancelled
-                    ? { count: 0, instances: [] }
-                    : { count: 1, instances: [holder] },
+                cancelled ? { count: 0, instances: [] } : { count: 1, instances: [holder] },
             );
             (repos.tasks as Record<string, unknown>).findById = jest.fn(async () => ({
                 id: 'inst-failed',
