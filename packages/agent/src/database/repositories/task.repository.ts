@@ -181,6 +181,17 @@ export class TaskRepository {
     }
 
     /**
+     * The Task one user knows by `slug` (`T-123`). Slugs are unique per USER
+     * (`uq_tasks_slug`), never globally, so the user is part of the key: a
+     * caller that holds only a slug read out of free text (a pull request
+     * title) must never reach another account's `T-123`.
+     */
+    async findByUserAndSlug(userId: string, slug: string): Promise<Task | null> {
+        if (!userId || !slug) return null;
+        return this.repository.findOne({ where: { userId, slug } });
+    }
+
+    /**
      * Orchestration M9 — the Task an agent opened a given pull request
      * for. `prNumber` is only unique WITHIN a repository, and a Work maps
      * to one repository, so the (workId, prNumber) pair is the correct

@@ -1,0 +1,86 @@
+import { extractTaskPrReferences } from '../task-pr-reference';
+
+const slugs = (input: { title?: string | null; body?: string | null }) =>
+    extractTaskPrReferences(input).map((r) => `${r.source}:${r.slug}`);
+
+describe('extractTaskPrReferences', () => {
+    describe('the title', () => {
+        it('reads a bracketed slug', () => {
+            expect(slugs({ title: 'fix: guard the empty list [T-2569]' })).toEqual([
+                'title:T-2569',
+            ]);
+        });
+
+        it('reads the slug anywhere in the title and in any case', () => {
+            expect(slugs({ title: '[t-7] fix: x' })).toEqual(['title:T-7']);
+        });
+
+        it('lists each distinct slug once, in reading order', () => {
+            expect(slugs({ title: '[T-3] and [T-1] and [T-3]' })).toEqual([
+                'title:T-3',
+                'title:T-1',
+            ]);
+        });
+
+        it.each([
+            ['an unbracketed slug', 'fix: T-2569'],
+            ['a bare number', 'fix: [2569]'],
+            ['a zero slug', 'fix [T-0]'],
+            ['a leading-zero slug', 'fix [T-007]'],
+            ['a slug too long for the column', 'fix [T-1234567890]'],
+            ['another prefix', 'fix [EW-12]'],
+            ['an empty title', ''],
+        ])('does not read %s', (_label, title) => {
+            expect(slugs({ title })).toEqual([]);
+        });
+    });
+
+    describe('the body', () => {
+        it.each(['Closes T-12', 'fixes T-12', 'RESOLVES T-12', 'Closes: T-12', '- Closes T-12'])(
+            'reads the line %j',
+            (line) => {
+                expect(slugs({ body: `Some prose.\n\n${line}\n` })).toEqual(['body:T-12']);
+            },
+        );
+
+        it('reads a keyword on the first line', () => {
+            expect(slugs({ body: 'Fixes T-5' })).toEqual(['body:T-5']);
+        });
+
+        it('puts the title first and does not repeat a slug the title named', () => {
+            expect(slugs({ title: 'x [T-9]', body: 'Closes T-4\nCloses T-9' })).toEqual([
+                'title:T-9',
+                'body:T-4',
+            ]);
+        });
+
+        it.each([
+            ['a slug mentioned in passing', 'This is like T-12 but better.'],
+            ['a keyword in the middle of a sentence', 'We think this closes T-12 for good.'],
+            ['a keyword that is not a closing one', 'Relates to T-12'],
+            ['a slug with a longer tail', 'Closes T-12345678901'],
+            ['a hyphenated continuation', 'Closes T-12-beta'],
+            ['a template placeholder in an HTML comment', '<!-- Closes T-12 -->'],
+            ['a multi-line HTML comment', '<!--\nCloses T-12\n-->'],
+            ['a fenced code block', '```\nCloses T-12\n```'],
+            ['a null body', null],
+        ])('does not read %s', (_label, body) => {
+            expect(slugs({ body })).toEqual([]);
+        });
+
+        it('still reads a reference after a closed fence and a closed comment', () => {
+            expect(slugs({ body: '```\nCloses T-1\n```\n<!-- x -->\nCloses T-2' })).toEqual([
+                'body:T-2',
+            ]);
+        });
+
+        it('bounds the text it scans', () => {
+            expect(slugs({ body: `${'x'.repeat(30_000)}\nCloses T-12` })).toEqual([]);
+        });
+    });
+
+    it('caps how many references it returns', () => {
+        const title = Array.from({ length: 30 }, (_, i) => `[T-${i + 1}]`).join(' ');
+        expect(extractTaskPrReferences({ title })).toHaveLength(10);
+    });
+});

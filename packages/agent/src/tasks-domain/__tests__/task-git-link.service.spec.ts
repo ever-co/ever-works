@@ -456,6 +456,48 @@ describe('TaskGitLinkService (git activity ingestion)', () => {
         });
     });
 
+    describe('findTaskRepositoryWorkIds', () => {
+        const base = { userId: 'u1', owner: 'acme', repo: 'widgets' };
+
+        const work = (id: string, dataRepo: string | null) => ({
+            id,
+            getRepoOwner: () => 'acme',
+            getMainRepo: () => 'widgets-main',
+            getWebsiteRepo: () => 'widgets-www',
+            getDataRepo: () => dataRepo,
+        });
+
+        it('answers the Works whose TASK repository the repository is', async () => {
+            works.findByUser.mockResolvedValue([work('work-1', 'widgets')]);
+            await expect(makeSvc().findTaskRepositoryWorkIds(base)).resolves.toEqual(['work-1']);
+        });
+
+        it('leaves out a Work that has the repository only in another role', async () => {
+            // `widgets-www` is the website repo of a directory Work: its Tasks live in the data repo.
+            works.findByUser.mockResolvedValue([work('work-1', 'widgets-data')]);
+            await expect(
+                makeSvc().findTaskRepositoryWorkIds({ ...base, repo: 'widgets-www' }),
+            ).resolves.toEqual([]);
+        });
+
+        it('answers every Work of the account that shares the repository', async () => {
+            works.findByUser.mockResolvedValue([
+                work('work-1', 'widgets'),
+                work('work-2', 'widgets'),
+            ]);
+            await expect(makeSvc().findTaskRepositoryWorkIds(base)).resolves.toEqual([
+                'work-1',
+                'work-2',
+            ]);
+        });
+
+        it('is owner-scoped and never throws', async () => {
+            works.findByUser.mockRejectedValue(new Error('db down'));
+            await expect(makeSvc().findTaskRepositoryWorkIds(base)).resolves.toEqual([]);
+            expect(works.findByUser).toHaveBeenCalledWith('u1');
+        });
+    });
+
     it('NEVER throws — a repository failure resolves to "not linked"', async () => {
         works.findByUser.mockRejectedValue(new Error('db down'));
         await expect(
