@@ -1584,11 +1584,24 @@ export class WorkRepository {
      * run: `sourceValidationLastRunAt` is left alone because nothing ran. Used
      * when a due work errored or could not be processed, so it stops occupying
      * a slot in every `findDueSourceValidation` batch.
+     *
+     * A sweep write, like `TaskRepository.deferPrReads`: it keeps `updatedAt`,
+     * or a work that keeps failing would jump to the top of the
+     * updatedAt-ordered Works list and launcher on every retry. It only
+     * touches a row that is still enabled and still due, so an owner who
+     * turned validation off or picked a new cadence while the tick ran keeps
+     * that choice.
      */
     async deferSourceValidationRun(id: string, nextRunAt: Date): Promise<void> {
-        await this.repository.update(id, {
-            sourceValidationNextRunAt: nextRunAt,
-        });
+        const keepUpdatedAt = this.repository.manager.connection.driver.escape('updatedAt');
+        await this.repository.update(
+            {
+                id,
+                sourceValidationEnabled: true,
+                sourceValidationNextRunAt: LessThanOrEqual(new Date()),
+            },
+            { sourceValidationNextRunAt: nextRunAt, updatedAt: () => keepUpdatedAt },
+        );
     }
 
     /**

@@ -30,10 +30,12 @@ export type ItemSourceValidationSchedulerResult = {
  * - **Failures retry after a delay.** When `runScheduledCheck` throws,
  *   the error is logged and `sourceValidationNextRunAt` is pushed
  *   `RETRY_DELAY_MINUTES` (60) ahead, without touching the last-run
- *   marker. A transient failure (network blip, upstream 500) is retried
- *   within the hour, and a work that errors persistently can no longer
- *   monopolise the first `LIMIT` slots of every tick and starve the
- *   rest.
+ *   marker. The cron (`ItemSourceValidationCronService`) ticks hourly
+ *   and the retry time is stamped after the check ran, so it lands just
+ *   past the next tick: the work is retried two ticks later (about two
+ *   hours). A work that errors persistently goes to the back of the
+ *   queue each time, so it can no longer monopolise the first `LIMIT`
+ *   slots of every tick and starve the rest.
  *
  * - **Skip for missing prerequisites.** A due work without a loaded
  *   `user` relation or without `sourceValidationCadence` set is counted

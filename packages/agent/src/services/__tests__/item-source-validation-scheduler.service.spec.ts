@@ -304,7 +304,10 @@ describe('ItemSourceValidationSchedulerService', () => {
             });
 
             it('defers a skipped work (missing cadence) by one hour', async () => {
-                const work = buildWork({ id: 'work-nocadence', sourceValidationCadence: null as any });
+                const work = buildWork({
+                    id: 'work-nocadence',
+                    sourceValidationCadence: null as any,
+                });
                 workRepository.findDueSourceValidation.mockResolvedValue([work]);
 
                 const result = await service.processDueSchedules();
