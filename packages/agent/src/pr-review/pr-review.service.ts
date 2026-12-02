@@ -164,6 +164,18 @@ function isForeignHead(pr: GitPullRequest, owner: string, repo: string): boolean
 }
 
 /**
+ * True only when the provider REPORTED that the head branch lives in
+ * `owner/repo`. Unlike `!isForeignHead`, a provider that did not say
+ * (`undefined`) is not taken as "same repository".
+ */
+function isSameRepoHead(pr: GitPullRequest, owner: string, repo: string): boolean {
+    const head = pr.headRepoFullName;
+    return (
+        typeof head === 'string' && head.trim().toLowerCase() === `${owner}/${repo}`.toLowerCase()
+    );
+}
+
+/**
  * GitHub PR review loop (Wave 7, feature g) — the Work-aware reviewer.
  *
  * `reviewPullRequest()` runs the whole loop for one PR:
@@ -484,10 +496,12 @@ export class PrReviewService {
      * provider) put them. A file that does not fit is skipped and LATER, smaller
      * files may still fit.
      *
-     * Removed, lock, minified and binary files are left out silently (they have
-     * no reviewable content). A file over {@link PR_REVIEW_FILE_MAX_BYTES}, one
-     * that no longer fits {@link PR_REVIEW_FILES_MAX_BYTES}, and one that could
-     * not be fetched are listed by name in `notIncluded`. One provider call per
+     * Removed, lock, minified and binary-named files are left out silently
+     * (they have no reviewable content). A file over
+     * {@link PR_REVIEW_FILE_MAX_BYTES} (or too large for the provider to
+     * return), one that no longer fits {@link PR_REVIEW_FILES_MAX_BYTES}, one
+     * that turned out not to be text, and one that could not be fetched are
+     * listed by name in `notIncluded`, in diff order. One provider call per
      * fetched file, none for the rest, and never more than
      * {@link PR_REVIEW_FILES_MAX_FETCHES}. Never throws: the review runs
      * without the section when nothing could be read.
@@ -508,25 +522,31 @@ export class PrReviewService {
             return result;
         }
         // Pin to the head COMMIT. Without one, the branch name is only safe
-        // when the head lives in this repository: a fork's branch name read
-        // here would be another branch, or none.
-        const ref = pr.headSha || (isForeignHead(pr, owner, repo) ? '' : pr.head);
+        // when the provider REPORTED that the head lives in this repository:
+        // a fork's branch name read here is another branch, or none, and a
+        // fork branch named like a base branch (`main`) would show the BASE
+        // content as the head. A provider that did not say proves nothing.
+        const ref = pr.headSha || (isSameRepoHead(pr, owner, repo) ? pr.head : '');
         if (!ref) {
             result.unavailable = true;
             return result;
         }
 
         const fetchable = candidates.slice(0, PR_REVIEW_FILES_MAX_FETCHES);
-        for (const file of candidates.slice(PR_REVIEW_FILES_MAX_FETCHES)) {
-            result.notIncluded.push({ filename: file.filename, reason: 'too many changed files' });
-        }
+        const overflow = candidates.slice(PR_REVIEW_FILES_MAX_FETCHES);
 
-        const fetched: Array<{ filename: string; content: string | null; failed: boolean }> = [];
+        const fetched: Array<{
+            filename: string;
+            additions: number;
+            content: string | null;
+            failed: boolean;
+        }> = [];
         for (let i = 0; i < fetchable.length; i += FILE_FETCH_CONCURRENCY) {
             const batch = fetchable.slice(i, i + FILE_FETCH_CONCURRENCY);
             fetched.push(
                 ...(await Promise.all(
                     batch.map(async (file) => {
+                        const row = { filename: file.filename, additions: file.additions };
                         try {
                             const got = await this.gitFacade.getFileContent(
                                 owner,
@@ -536,19 +556,19 @@ export class PrReviewService {
                                 ref,
                             );
                             if (!got) {
-                                return { filename: file.filename, content: null, failed: true };
+                                return { ...row, content: null, failed: true };
                             }
                             // A provider answering base64 sent a binary blob.
                             const text =
                                 got.encoding === 'utf-8' || got.encoding === 'utf8'
                                     ? got.content
                                     : null;
-                            return { filename: file.filename, content: text, failed: false };
+                            return { ...row, content: text, failed: false };
                         } catch (error) {
                             this.logger.warn(
                                 `PR file content fetch failed for ${owner}/${repo}#${pr.number} ${file.filename}: ${this.messageOf(error)}`,
                             );
-                            return { filename: file.filename, content: null, failed: true };
+                            return { ...row, content: null, failed: true };
                         }
                     }),
                 )),
@@ -562,8 +582,16 @@ export class PrReviewService {
                 continue;
             }
             // Not text (a provider that answers base64) or binary: nothing a
-            // reviewer can read.
+            // reviewer can read, but listed, so it knows it was not shown.
             if (row.content === null || row.content.includes('\u0000')) {
+                result.notIncluded.push({ filename: row.filename, reason: 'not text' });
+                continue;
+            }
+            // GitHub's contents API answers a file over 1 MB with EMPTY content
+            // (`encoding: "none"`), which the plugin passes on as ''. A file
+            // with added lines is not empty at head: never show it as empty.
+            if (row.content === '' && row.additions > 0) {
+                result.notIncluded.push({ filename: row.filename, reason: 'size cap' });
                 continue;
             }
             const size = Buffer.byteLength(row.content, 'utf8');
@@ -573,6 +601,10 @@ export class PrReviewService {
             }
             bytes += size;
             result.included.push({ filename: row.filename, content: row.content });
+        }
+        // After the fetched ones, so the list stays in diff order.
+        for (const file of overflow) {
+            result.notIncluded.push({ filename: file.filename, reason: 'too many changed files' });
         }
         return result;
     }
@@ -755,7 +787,10 @@ export class PrReviewService {
             }
             for (const file of changed.included) {
                 const fileFence = codeFenceFor(file.content);
-                lines.push(`## ${oneLine(file.filename)}`, `${fileFence}\n${file.content}\n${fileFence}`);
+                lines.push(
+                    `## ${oneLine(file.filename)}`,
+                    `${fileFence}\n${file.content}\n${fileFence}`,
+                );
             }
             for (const file of changed.notIncluded) {
                 lines.push(`- ${oneLine(file.filename)} (not included: ${file.reason})`);

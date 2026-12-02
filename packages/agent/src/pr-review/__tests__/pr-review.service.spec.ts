@@ -97,9 +97,10 @@ describe('PrReviewService', () => {
                     patch: '@@ -0,0 +1,10 @@\n+export const Page = () => null;',
                 },
             ]),
-            getFileContent: jest
-                .fn()
-                .mockResolvedValue({ content: 'export const Page = () => null;\n', encoding: 'utf-8' }),
+            getFileContent: jest.fn().mockResolvedValue({
+                content: 'export const Page = () => null;\n',
+                encoding: 'utf-8',
+            }),
             createPullRequestComment: jest.fn().mockResolvedValue({ id: 101, body: 'posted' }),
         };
         aiFacade = {
@@ -901,7 +902,12 @@ describe('PrReviewService', () => {
     describe('changed files, full content at head', () => {
         const SHA = 'abc123def456';
         const review = () =>
-            build().reviewPullRequest({ userId: 'user-1', owner: 'octo', repo: 'site', prNumber: 7 });
+            build().reviewPullRequest({
+                userId: 'user-1',
+                owner: 'octo',
+                repo: 'site',
+                prNumber: 7,
+            });
         const file = (filename: string, status = 'modified') => ({
             filename,
             status,
@@ -941,7 +947,11 @@ describe('PrReviewService', () => {
                 'octo',
                 'site',
                 'src/a.tsx',
-                expect.objectContaining({ providerId: 'github', userId: 'user-1', workId: 'work-1' }),
+                expect.objectContaining({
+                    providerId: 'github',
+                    userId: 'user-1',
+                    workId: 'work-1',
+                }),
                 SHA,
             );
             // One fetch per file, and still one model call.
@@ -988,11 +998,58 @@ describe('PrReviewService', () => {
             expect(prompt).not.toContain('## data/blob.dat');
             expect(prompt).not.toContain('pnpm-lock.yaml (not included');
             expect(prompt).not.toContain('MZ');
+            // Fetched and found binary: listed, so the reviewer knows it was not shown.
+            expect(prompt).toContain('- data/blob.dat (not included: not text)');
+        });
+
+        it('a file the provider returns EMPTY although lines were added is listed, never shown as empty', async () => {
+            // GitHub's contents API answers a file over 1 MB with content "" and
+            // encoding "none"; the plugin passes that on as ''.
+            gitFacade.getPullRequestFiles.mockResolvedValue([
+                file('data/huge.json'),
+                { ...file('src/emptied.ts'), additions: 0, deletions: 3 },
+            ]);
+            filesAt({ 'data/huge.json': '', 'src/emptied.ts': '' });
+            await review();
+            const prompt = promptOf();
+            expect(prompt).toContain('- data/huge.json (not included: size cap)');
+            expect(prompt).not.toContain('## data/huge.json');
+            // A file whose lines were all removed really is empty at head.
+            expect(prompt).toContain('## src/emptied.ts\n```\n\n```');
+        });
+
+        it('lists files past the fetch limit after the fetched ones, in diff order', async () => {
+            const names = Array.from(
+                { length: PR_REVIEW_FILES_MAX_FETCHES + 1 },
+                (_, i) => `src/o${i}.ts`,
+            );
+            gitFacade.getPullRequestFiles.mockResolvedValue(names.map((n) => file(n)));
+            filesAt({
+                ...Object.fromEntries(names.map((n) => [n, 'z'])),
+                [names[0]]: new Error('boom'),
+            });
+            const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+            await review();
+            warn.mockRestore();
+            const prompt = promptOf();
+            expect(
+                prompt.indexOf(`- ${names[0]} (not included: could not be fetched)`),
+            ).toBeLessThan(
+                prompt.indexOf(
+                    `- ${names[names.length - 1]} (not included: too many changed files)`,
+                ),
+            );
         });
 
         it('lists a file over the per-file cap by name, and still includes the others', async () => {
-            gitFacade.getPullRequestFiles.mockResolvedValue([file('src/big.ts'), file('src/small.ts')]);
-            filesAt({ 'src/big.ts': 'x'.repeat(PR_REVIEW_FILE_MAX_BYTES + 1), 'src/small.ts': 'tiny' });
+            gitFacade.getPullRequestFiles.mockResolvedValue([
+                file('src/big.ts'),
+                file('src/small.ts'),
+            ]);
+            filesAt({
+                'src/big.ts': 'x'.repeat(PR_REVIEW_FILE_MAX_BYTES + 1),
+                'src/small.ts': 'tiny',
+            });
             await review();
             const prompt = promptOf();
             expect(prompt).toContain('- src/big.ts (not included: size cap)');
@@ -1055,8 +1112,24 @@ describe('PrReviewService', () => {
             expect(promptOf()).toContain('the head commit of the pull request is not known');
         });
 
+        it('never reads a branch name when the provider did not say where the head lives', async () => {
+            // No head commit and no head repository: a fork branch named `main`
+            // read from the base repository would show the BASE as the head.
+            gitFacade.getPullRequest.mockResolvedValue({ ...PR, head: 'main' });
+            gitFacade.getPullRequestFiles.mockResolvedValue([file('src/a.ts')]);
+            filesAt({ 'src/a.ts': 'base content' });
+            const result = await review();
+            expect(result.status).toBe('posted');
+            expect(gitFacade.getFileContent).not.toHaveBeenCalled();
+            expect(promptOf()).not.toContain('base content');
+            expect(promptOf()).toContain('the head commit of the pull request is not known');
+        });
+
         it('fetches at most PR_REVIEW_FILES_MAX_FETCHES files and lists the rest', async () => {
-            const names = Array.from({ length: PR_REVIEW_FILES_MAX_FETCHES + 3 }, (_, i) => `src/n${i}.ts`);
+            const names = Array.from(
+                { length: PR_REVIEW_FILES_MAX_FETCHES + 3 },
+                (_, i) => `src/n${i}.ts`,
+            );
             gitFacade.getPullRequestFiles.mockResolvedValue(names.map((n) => file(n)));
             filesAt(Object.fromEntries(names.map((n) => [n, 'z'])));
             await review();
@@ -1067,7 +1140,10 @@ describe('PrReviewService', () => {
         });
 
         it('leaves the section out when no file has reviewable content', async () => {
-            gitFacade.getPullRequestFiles.mockResolvedValue([file('yarn.lock'), file('a.ts', 'removed')]);
+            gitFacade.getPullRequestFiles.mockResolvedValue([
+                file('yarn.lock'),
+                file('a.ts', 'removed'),
+            ]);
             await review();
             expect(promptOf()).not.toContain('# Changed files');
             expect(gitFacade.getFileContent).not.toHaveBeenCalled();
