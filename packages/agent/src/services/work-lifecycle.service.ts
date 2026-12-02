@@ -195,11 +195,35 @@ interface AppLauncherExposureChange {
 type RepositoryWorkInstallationAuth = Extract<
     SourceRepositoryAuth,
     { mode: 'github_app_installation' }
->;
+> & {
+    /**
+     * GitHub's numeric repository id, from the installation snapshot row
+     * (`githubRepoId`) that the live check just confirmed. NOT part of the
+     * persisted `auth` (`applyRepositoryWorkSource` copies named fields only);
+     * it becomes `sourceRepository.repositoryId`. Never the row's own uuid.
+     */
+    readonly githubRepoId?: string;
+};
+
+/** GitHub's numeric repository id as the platform stores it: a positive integer string. */
+const GITHUB_REPOSITORY_ID_PATTERN = /^[1-9][0-9]*$/;
+
+function normalizeGitHubRepositoryId(value: unknown): string | null {
+    if (typeof value !== 'string' && typeof value !== 'number') return null;
+    const id = String(value).trim();
+    return GITHUB_REPOSITORY_ID_PATTERN.test(id) ? id : null;
+}
 
 /** What `resolveRepositoryWorkSource` verified for a Repository Work. */
 interface RepositoryWorkRegistration {
     readonly source: RepositoryWorkSource;
+    /**
+     * GitHub's numeric id of the repository, or `null` when it could not be
+     * read (the Work is then linked without it and gets it on its first
+     * refresh). Always read from GitHub or the installation snapshot, never
+     * from the request.
+     */
+    readonly repositoryId: string | null;
     /**
      * `null` when the owner's own connected account reads the repository
      * (the path that existed before the installation fallback, unchanged).
@@ -742,6 +766,7 @@ export class WorkLifecycleService {
                 workData,
                 repositorySource,
                 repositoryRegistration?.installationAuth ?? null,
+                repositoryRegistration?.repositoryId ?? null,
             );
         }
 
@@ -939,7 +964,43 @@ export class WorkLifecycleService {
 
         const installationAuth = await this.assertRepositoryAccessible(source, user);
         await this.assertRepositoryNotWrappedByAnotherAccount(source, user);
-        return { source, installationAuth };
+        // The App path already holds GitHub's id (the snapshot row the live
+        // check confirmed). The owner's-account path made a yes/no probe only,
+        // so ONE identity read is made — after the refusals above, so a refused
+        // create costs no extra call.
+        const repositoryId =
+            normalizeGitHubRepositoryId(installationAuth?.githubRepoId) ??
+            (await this.readGitHubRepositoryId(source, user));
+        return { source, repositoryId, installationAuth };
+    }
+
+    /**
+     * GitHub's numeric id of the repository, read with the caller's own
+     * credential, or `null`. Best effort by design: the access check has
+     * already passed, so a failed read must not refuse the create. The Work is
+     * then linked without the id and records it on its first refresh
+     * (`WorkSourceRepositoryRefreshService`).
+     */
+    private async readGitHubRepositoryId(
+        source: RepositoryWorkSource,
+        user: User,
+    ): Promise<string | null> {
+        if (source.gitProvider !== 'github') {
+            return null;
+        }
+        try {
+            const identity = await this.gitFacade.getRepositoryIdentity(source.owner, source.repo, {
+                userId: user.id,
+                providerId: source.gitProvider,
+            });
+            return normalizeGitHubRepositoryId(identity?.id);
+        } catch (error) {
+            this.logger.warn(
+                `Repository Work: could not read the GitHub repository id for user ${user.id} ` +
+                    `(${error instanceof Error ? error.name : 'unknown error'}); linking without it.`,
+            );
+            return null;
+        }
     }
 
     /**
@@ -1165,6 +1226,7 @@ export class WorkLifecycleService {
                     installationId: installation.installationId,
                     installationRepositoryId: covered.id,
                     repoFullName: covered.fullName,
+                    githubRepoId: covered.githubRepoId,
                 };
             }
 
@@ -1238,6 +1300,7 @@ export class WorkLifecycleService {
         workData: Partial<Work>,
         source: RepositoryWorkSource,
         installationAuth: RepositoryWorkInstallationAuth | null = null,
+        repositoryId: string | null = null,
     ): void {
         workData.owner = source.owner;
         workData.gitProvider = source.gitProvider;
@@ -1257,6 +1320,14 @@ export class WorkLifecycleService {
                 data: { owner: source.owner, repo: source.repo },
             },
         };
+        // GitHub's own id for the repository (a string), so a later move or a
+        // change of installation is checked against the repository, not its
+        // name. Never the snapshot row's uuid (that stays in `auth`), never a
+        // request field. Absent when GitHub could not be read: the refresh
+        // service records it on its first successful read.
+        if (repositoryId) {
+            workData.sourceRepository.repositoryId = repositoryId;
+        }
         if (installationAuth) {
             workData.sourceRepository.auth = {
                 mode: 'github_app_installation',

@@ -39,11 +39,13 @@ import { kindHasTaskRepository } from '../tasks-domain/task-repository';
  *   name the Work already stores, read with the credential the Work already uses
  *   to read it. A caller cannot name, and so cannot aim a Work at, a repository.
  * - **Same repository, or nothing.** When the Work holds the repository's id
- *   (`sourceRepository.repositoryId`, written by the first follow) the provider
- *   must answer that same id; a different id is a different repository and is
- *   never followed. A Work linked before the id was recorded is followed on the
- *   provider's redirect alone — a redirect exists only for a repository that
- *   moved away from that name, which is the provider saying "same repository".
+ *   (`sourceRepository.repositoryId`, written when the Work is linked, or by the
+ *   first read that finds it missing) the provider must answer that same id; a
+ *   different id is a different repository and is never followed. A Work linked
+ *   before the id was recorded is followed on the provider's redirect alone — a
+ *   redirect exists only for a repository that moved away from that name, which
+ *   is the provider saying "same repository" — and, when the provider answers
+ *   the stored name itself, records the id it reported so later checks have it.
  * - **Additive and reversible.** Only the owner/name fields that named the old
  *   repository change; everything else on the record is spread through untouched.
  *   An answer that is not a move (same name, 404, a transport failure) writes
@@ -169,6 +171,9 @@ export class WorkSourceRepositoryRefreshService {
         }
         const fullName = String(identity.fullName ?? '').trim();
         if (sameName(fullName, previous)) {
+            // Backfill for a Work linked before the id was recorded: the provider answers
+            // the stored name with the repository's id, so keep it (once; never replaced).
+            if (!storedId) await this.recordRepositoryId(work, source, remoteId);
             return this.none('unchanged', previous, undefined);
         }
         if (!FULL_NAME_PATTERN.test(fullName) || /(^|\/)\.\.?(\/|$)/.test(fullName)) {
@@ -205,6 +210,29 @@ export class WorkSourceRepositoryRefreshService {
         );
         await this.audit(work, options, previous, current, remoteId);
         return { outcome: 'updated', changed: true, previous, current };
+    }
+
+    /**
+     * Store the provider's id on a record that has none. Touches `repositoryId` only
+     * (the rest of the record is spread through), and never fails the refresh: the
+     * Work is simply left without it until the next read.
+     */
+    private async recordRepositoryId(
+        work: Work,
+        source: SourceRepository,
+        repositoryId: string,
+    ): Promise<void> {
+        try {
+            const sourceRepository: SourceRepository = { ...source, repositoryId };
+            await this.works.update(work.id, { sourceRepository });
+            work.sourceRepository = sourceRepository;
+        } catch (error) {
+            this.logger.warn(
+                `Work ${work.id}: could not record the repository id (${
+                    error instanceof Error ? error.name : 'unknown error'
+                }); the Work is unchanged.`,
+            );
+        }
     }
 
     private none(

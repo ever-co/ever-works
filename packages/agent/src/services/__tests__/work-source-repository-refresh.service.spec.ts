@@ -273,7 +273,8 @@ describe('WorkSourceRepositoryRefreshService.followMovedRepository', () => {
             expect(publisher.changed).not.toHaveBeenCalled();
         };
 
-        it('is a no-op when GitHub answers the same name', async () => {
+        it('is a no-op when GitHub answers the same name (and the id is already recorded)', async () => {
+            works.findById.mockResolvedValue(linkedWork({}, { repositoryId: '4242' }));
             git.getRepositoryIdentity.mockResolvedValue({
                 id: '4242',
                 fullName: 'ever-jobs/ever-jobs',
@@ -289,6 +290,7 @@ describe('WorkSourceRepositoryRefreshService.followMovedRepository', () => {
         });
 
         it('treats a difference in letter case alone as the same name', async () => {
+            works.findById.mockResolvedValue(linkedWork({}, { repositoryId: '4242' }));
             git.getRepositoryIdentity.mockResolvedValue({
                 id: '4242',
                 fullName: 'Ever-Jobs/Ever-Jobs',
@@ -365,6 +367,75 @@ describe('WorkSourceRepositoryRefreshService.followMovedRepository', () => {
 
             await expect(run()).resolves.toMatchObject({ outcome: 'refused' });
             expectUntouched();
+        });
+    });
+
+    describe('backfilling the repository id of a Work linked before it was recorded', () => {
+        it('stores the id GitHub reports when it answers the stored name', async () => {
+            git.getRepositoryIdentity.mockResolvedValue({
+                id: '4242',
+                fullName: 'ever-jobs/ever-jobs',
+            });
+
+            await expect(run()).resolves.toMatchObject({ outcome: 'unchanged', changed: false });
+
+            expect(works.update).toHaveBeenCalledTimes(1);
+            const [workId, patch] = works.update.mock.calls[0];
+            expect(workId).toBe('work-1');
+            expect(Object.keys(patch)).toEqual(['sourceRepository']);
+            // Only `repositoryId` is added; every other field is carried through.
+            expect(patch.sourceRepository).toEqual({
+                ...linkedWork().sourceRepository,
+                repositoryId: '4242',
+            });
+            expect(activityLog.log).not.toHaveBeenCalled();
+            expect(publisher.changed).not.toHaveBeenCalled();
+        });
+
+        it('stores it once: the next refresh finds it and writes nothing', async () => {
+            const work = linkedWork();
+            works.findById.mockResolvedValue(work);
+            git.getRepositoryIdentity.mockResolvedValue({
+                id: '4242',
+                fullName: 'Ever-Jobs/Ever-Jobs',
+            });
+
+            await run();
+            // The service keeps the in-memory record in step with what it wrote.
+            expect((work.sourceRepository as { repositoryId?: string }).repositoryId).toBe('4242');
+            await run();
+
+            expect(works.update).toHaveBeenCalledTimes(1);
+        });
+
+        it('never replaces an id that is already recorded', async () => {
+            works.findById.mockResolvedValue(linkedWork({}, { repositoryId: '4242' }));
+            git.getRepositoryIdentity.mockResolvedValue({
+                id: '4242',
+                fullName: 'ever-jobs/ever-jobs',
+            });
+
+            await run();
+
+            expect(works.update).not.toHaveBeenCalled();
+        });
+
+        it('stores nothing when GitHub cannot answer', async () => {
+            git.getRepositoryIdentity.mockResolvedValue(null);
+
+            await run();
+
+            expect(works.update).not.toHaveBeenCalled();
+        });
+
+        it('reports the same outcome when the write fails', async () => {
+            git.getRepositoryIdentity.mockResolvedValue({
+                id: '4242',
+                fullName: 'ever-jobs/ever-jobs',
+            });
+            works.update.mockRejectedValue(new Error('db down'));
+
+            await expect(run()).resolves.toMatchObject({ outcome: 'unchanged', changed: false });
         });
     });
 

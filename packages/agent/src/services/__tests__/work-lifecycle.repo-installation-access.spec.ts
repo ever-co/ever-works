@@ -96,7 +96,11 @@ interface MockDeps {
         updateGenerateStatus: jest.Mock;
         findRepositoryWorksWrapping: jest.Mock;
     };
-    gitFacade: { hasRepositoryAccess: jest.Mock; canInstallationStandInForUser: jest.Mock };
+    gitFacade: {
+        hasRepositoryAccess: jest.Mock;
+        canInstallationStandInForUser: jest.Mock;
+        getRepositoryIdentity: jest.Mock;
+    };
     installations: { listByCreatedByUserId: jest.Mock };
     installationRepos: { listForInstallation: jest.Mock };
     eventEmitter: { emit: jest.Mock; emitAsync: jest.Mock };
@@ -127,6 +131,8 @@ function makeService(options: { withInstallationRepositories?: boolean } = {}): 
     const gitFacade = {
         hasRepositoryAccess: jest.fn().mockResolvedValue(false),
         canInstallationStandInForUser: jest.fn().mockResolvedValue(true),
+        // The owner's-account path reads GitHub's repository id once. Default: unreadable.
+        getRepositoryIdentity: jest.fn().mockResolvedValue(null),
     };
     const installations = {
         listByCreatedByUserId: jest.fn().mockResolvedValue([{ ...OWN_INSTALLATION }]),
@@ -263,6 +269,60 @@ describe('WorkLifecycleService.createWork — repository kind, GitHub App instal
             expect(persisted.syncIntervalMinutes).toBe(0);
         });
 
+        it('records GitHub’s repository id from ONE identity read, and ignores one in the request body', async () => {
+            const { service, deps } = makeService();
+            deps.gitFacade.hasRepositoryAccess.mockResolvedValue(true);
+            deps.gitFacade.getRepositoryIdentity.mockResolvedValue({
+                id: '556677',
+                fullName: 'ever-co/ever-works',
+            });
+
+            const result = await service.createWork(
+                { ...repoDto, repositoryId: '999', sourceRepository: { repositoryId: '999' } } as never,
+                baseUser,
+            );
+
+            expect(result.status).toBe('success');
+            expect(deps.gitFacade.getRepositoryIdentity).toHaveBeenCalledTimes(1);
+            expect(deps.gitFacade.getRepositoryIdentity).toHaveBeenCalledWith(
+                'ever-co',
+                'ever-works',
+                { userId: baseUser.id, providerId: 'github' },
+            );
+            const persisted = deps.workRepo.create.mock.calls[0][0];
+            expect(persisted.sourceRepository.repositoryId).toBe('556677');
+            expect('auth' in persisted.sourceRepository).toBe(false);
+        });
+
+        it.each([
+            ['the provider cannot answer', () => Promise.resolve(null)],
+            ['the read fails', () => Promise.reject(new Error('rate limited'))],
+            ['the answer is not a numeric id', () => Promise.resolve({ id: 'abc', fullName: 'x/y' })],
+        ])('still links the Work, without an id, when %s', async (_label, answer) => {
+            const { service, deps } = makeService();
+            deps.gitFacade.hasRepositoryAccess.mockResolvedValue(true);
+            deps.gitFacade.getRepositoryIdentity.mockImplementation(answer);
+
+            const result = await service.createWork(repoDto, baseUser);
+
+            expect(result.status).toBe('success');
+            const persisted = deps.workRepo.create.mock.calls[0][0];
+            expect(persisted.sourceRepository).not.toHaveProperty('repositoryId');
+        });
+
+        it('makes no identity read for a repository that is refused as already wrapped', async () => {
+            const { service, deps } = makeService();
+            deps.gitFacade.hasRepositoryAccess.mockResolvedValue(true);
+            deps.workRepo.findRepositoryWorksWrapping.mockResolvedValue([
+                { id: 'w-other', userId: 'someone-else', slug: 'their-platform' },
+            ]);
+
+            await expect(service.createWork(repoDto, baseUser)).rejects.toMatchObject({
+                status: 409,
+            });
+            expect(deps.gitFacade.getRepositoryIdentity).not.toHaveBeenCalled();
+        });
+
         it('still refuses (409) a repository another account already wraps', async () => {
             const { service, deps } = makeService();
             deps.gitFacade.hasRepositoryAccess.mockResolvedValue(true);
@@ -318,6 +378,8 @@ describe('WorkLifecycleService.createWork — repository kind, GitHub App instal
                 type: 'link_existing',
                 importedAt: expect.any(Date),
                 relatedRepositories: { data: { owner: 'ever-co', repo: 'ever-works' } },
+                // GitHub's id, from the snapshot row's `githubRepoId`.
+                repositoryId: '556677',
                 // The shape `GitFacadeService.getInstallationTokenForWork`
                 // reads, so every later git operation uses the installation.
                 auth: {
@@ -335,6 +397,39 @@ describe('WorkLifecycleService.createWork — repository kind, GitHub App instal
             expect(persisted.generateStatus).toEqual({ status: 'generated', step: 'linked' });
             expect(persisted.syncIntervalMinutes).toBe(0);
             expect(deps.dataGenerator.getItems).not.toHaveBeenCalled();
+        });
+
+        it('records GitHub’s repository id from the snapshot row, never the row’s own uuid, and ignores one in the request body', async () => {
+            const { service, deps } = makeService();
+
+            const result = await service.createWork(
+                { ...repoDto, repositoryId: '999', sourceRepository: { repositoryId: '999' } } as never,
+                baseUser,
+            );
+
+            expect(result.status).toBe('success');
+            // No extra GitHub read: the snapshot row already holds the id.
+            expect(deps.gitFacade.getRepositoryIdentity).not.toHaveBeenCalled();
+            const persisted = deps.workRepo.create.mock.calls[0][0];
+            expect(persisted.sourceRepository.repositoryId).toBe('556677');
+            expect(persisted.sourceRepository.repositoryId).not.toBe(SNAPSHOT_ROW.id);
+            // `auth.installationRepositoryId` keeps the row uuid, as before.
+            expect(persisted.sourceRepository.auth.installationRepositoryId).toBe(SNAPSHOT_ROW.id);
+            expect(persisted.sourceRepository.auth).not.toHaveProperty('githubRepoId');
+        });
+
+        it('records no repository id when the snapshot row’s id is not a GitHub numeric id', async () => {
+            const { service, deps } = makeService();
+            deps.installationRepos.listForInstallation.mockResolvedValue([
+                { ...SNAPSHOT_ROW, githubRepoId: 'not-a-number' },
+            ]);
+            // The identity read answers nothing, so there is nothing to record.
+            deps.gitFacade.getRepositoryIdentity.mockResolvedValue(null);
+
+            await service.createWork(repoDto, baseUser);
+
+            const persisted = deps.workRepo.create.mock.calls[0][0];
+            expect(persisted.sourceRepository).not.toHaveProperty('repositoryId');
         });
 
         it('falls back the same way when NO git credential is connected (the facade’s NoGitCredentialsError)', async () => {

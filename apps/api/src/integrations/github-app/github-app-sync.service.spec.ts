@@ -78,6 +78,8 @@ describe('GitHubAppSyncService', () => {
             gitHubAppService,
             gitHubAppInstallationRepository,
             gitHubAppInstallationRepoRepository,
+            sourceRepoAnalyzerService,
+            workImportService,
             workRepository,
             onboardingService,
         };
@@ -220,6 +222,44 @@ describe('GitHubAppSyncService', () => {
         } as any);
 
         expect(result).toBeNull();
+    });
+
+    it('onboards with GitHub’s repository id, keeping the snapshot row uuid in auth only', async () => {
+        const {
+            service,
+            gitHubAppInstallationRepository,
+            gitHubAppInstallationRepoRepository,
+            gitHubAppService,
+            sourceRepoAnalyzerService,
+            workImportService,
+        } = createService();
+        gitHubAppInstallationRepository.findByInstallationId.mockResolvedValue({
+            id: 'installation-row-1',
+            installationId: '12345',
+            createdByUserId: 'user-1',
+            targetType: 'Organization',
+        });
+        gitHubAppInstallationRepoRepository.findById.mockResolvedValue({
+            id: 'repo-row-uuid-1',
+            installationEntityId: 'installation-row-1',
+            githubRepoId: '556677',
+            owner: 'acme',
+            repo: 'directory-data',
+            fullName: 'acme/directory-data',
+        });
+        gitHubAppService.createInstallationAccessToken.mockResolvedValue('token');
+        sourceRepoAnalyzerService.analyzeRepository.mockResolvedValue({ detectedType: 'data_repo' });
+        workImportService.onboardLinkedRepository.mockResolvedValue({ status: 'success' });
+
+        // The second argument is the snapshot row's uuid, as the controller passes it.
+        await service.onboardInstallationRepository('12345', 'repo-row-uuid-1', {
+            id: 'user-1',
+        } as any);
+
+        const [input] = workImportService.onboardLinkedRepository.mock.calls[0];
+        expect(input.repositoryId).toBe('556677');
+        expect(input.repositoryId).not.toBe('repo-row-uuid-1');
+        expect(input.auth.installationRepositoryId).toBe('repo-row-uuid-1');
     });
 
     it('does not sync suspended installations', async () => {
