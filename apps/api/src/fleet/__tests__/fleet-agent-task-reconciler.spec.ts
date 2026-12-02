@@ -342,6 +342,43 @@ describe('FleetAgentTaskReconcilerService', () => {
         });
     });
 
+    describe('push refused for a workflow file', () => {
+        const refused =
+            "git finalize failed: Commit or push failed for branch 'task/t-1': git push failed: To https://github.com/acme/app.git\n ! [remote rejected] HEAD -> task/t-1 (refusing to allow a GitHub App to create or update workflow `.github/workflows/ci.yml` without `workflows` permission)";
+
+        const completed = (failureReason: string) =>
+            build().onCompleted(
+                new FleetJobCompletedEvent(
+                    job({ status: 'failed' }),
+                    USER,
+                    'node-report',
+                    NODE,
+                    {
+                        ...successResult,
+                        status: 'failed',
+                        failureReason,
+                    } as unknown as Record<string, unknown>,
+                ),
+            );
+
+        it('records the reason code and the owner sentence on the run, keeping the raw git text', async () => {
+            await completed(refused);
+
+            const recorded = runs.markFailed.mock.calls[0][1] as string;
+            expect(recorded.startsWith('push-refused-workflows-permission: ')).toBe(true);
+            expect(recorded).toContain('Grant the App the Workflows permission in GitHub');
+            expect(recorded).toContain('Details: git finalize failed:');
+            expect(recorded).toContain('refusing to allow a GitHub App to create or update workflow');
+        });
+
+        it('leaves an unrelated push failure exactly as the node reported it', async () => {
+            const other = "git finalize failed: Commit or push failed: git push failed: ! [remote rejected] (protected branch)";
+            await completed(other);
+
+            expect(runs.markFailed.mock.calls[0][1]).toBe(other);
+        });
+    });
+
     describe('fleet cost accounting (EW-777)', () => {
         const billed: FleetAgentTaskResult = {
             ...successResult,
