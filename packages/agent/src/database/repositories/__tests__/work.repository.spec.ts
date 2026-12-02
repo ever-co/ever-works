@@ -1578,6 +1578,21 @@ describe('WorkRepository', () => {
         });
     });
 
+    describe('deferSourceValidationRun', () => {
+        it('writes ONLY nextRunAt (nothing ran, so lastRunAt must not move)', async () => {
+            repository.update.mockResolvedValueOnce({} as never);
+            const nextRunAt = new Date('2026-05-09T01:00:00Z');
+
+            await service.deferSourceValidationRun('w1', nextRunAt);
+
+            expect(repository.update).toHaveBeenCalledWith('w1', {
+                sourceValidationNextRunAt: nextRunAt,
+            });
+            const partial = repository.update.mock.calls[0][1] as Record<string, unknown>;
+            expect(partial).not.toHaveProperty('sourceValidationLastRunAt');
+        });
+    });
+
     // EW-641 Phase 2/e row 37d — `findIdsByOrganization` resolves
     // target Works for the KB org-overlay fanout enqueue.
     describe('findIdsByOrganization', () => {

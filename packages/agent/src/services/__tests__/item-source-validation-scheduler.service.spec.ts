@@ -22,6 +22,7 @@ describe('ItemSourceValidationSchedulerService', () => {
         findById: jest.Mock;
         update: jest.Mock;
         updateSourceValidationRun: jest.Mock;
+        deferSourceValidationRun: jest.Mock;
     };
     let scheduleService: {
         calculateNextRun: jest.Mock;
@@ -38,6 +39,7 @@ describe('ItemSourceValidationSchedulerService', () => {
             findById: jest.fn(),
             update: jest.fn().mockResolvedValue(undefined),
             updateSourceValidationRun: jest.fn().mockResolvedValue(undefined),
+            deferSourceValidationRun: jest.fn().mockResolvedValue(undefined),
         };
         scheduleService = {
             calculateNextRun: jest.fn(),
@@ -279,6 +281,77 @@ describe('ItemSourceValidationSchedulerService', () => {
 
             expect(scheduleService.calculateNextRun).not.toHaveBeenCalled();
             expect(workRepository.updateSourceValidationRun).not.toHaveBeenCalled();
+        });
+
+        describe('retry deferral (starvation guard)', () => {
+            const HOUR_MS = 60 * 60 * 1000;
+
+            it('defers a failed work by one hour without recording a run', async () => {
+                const work = buildWork({ id: 'work-fail' });
+                workRepository.findDueSourceValidation.mockResolvedValue([work]);
+                itemHealthService.runScheduledCheck.mockRejectedValue(new Error('boom'));
+                const before = Date.now();
+
+                await service.processDueSchedules();
+
+                const after = Date.now();
+                expect(workRepository.deferSourceValidationRun).toHaveBeenCalledTimes(1);
+                const [id, retryAt] = workRepository.deferSourceValidationRun.mock.calls[0];
+                expect(id).toBe('work-fail');
+                expect((retryAt as Date).getTime()).toBeGreaterThanOrEqual(before + HOUR_MS);
+                expect((retryAt as Date).getTime()).toBeLessThanOrEqual(after + HOUR_MS);
+                expect(workRepository.updateSourceValidationRun).not.toHaveBeenCalled();
+            });
+
+            it('defers a skipped work (missing cadence) by one hour', async () => {
+                const work = buildWork({ id: 'work-nocadence', sourceValidationCadence: null as any });
+                workRepository.findDueSourceValidation.mockResolvedValue([work]);
+
+                const result = await service.processDueSchedules();
+
+                expect(result.skipped).toBe(1);
+                expect(workRepository.deferSourceValidationRun).toHaveBeenCalledWith(
+                    'work-nocadence',
+                    expect.any(Date),
+                );
+                expect(itemHealthService.runScheduledCheck).not.toHaveBeenCalled();
+            });
+
+            it('does NOT defer a work that succeeded (its next run comes from the cadence)', async () => {
+                const work = buildWork();
+                workRepository.findDueSourceValidation.mockResolvedValue([work]);
+                itemHealthService.runScheduledCheck.mockResolvedValue({
+                    checkedCount: 1,
+                    changedCount: 0,
+                });
+                scheduleService.calculateNextRun.mockReturnValue(new Date());
+
+                await service.processDueSchedules();
+
+                expect(workRepository.deferSourceValidationRun).not.toHaveBeenCalled();
+            });
+
+            it('keeps processing the batch when writing the deferral itself fails', async () => {
+                const w1 = buildWork({ id: 'w-1' });
+                const w2 = buildWork({ id: 'w-2' });
+                workRepository.findDueSourceValidation.mockResolvedValue([w1, w2]);
+                itemHealthService.runScheduledCheck
+                    .mockRejectedValueOnce(new Error('first failed'))
+                    .mockResolvedValueOnce({ checkedCount: 2, changedCount: 1 });
+                workRepository.deferSourceValidationRun.mockRejectedValue(new Error('db down'));
+                scheduleService.calculateNextRun.mockReturnValue(new Date());
+                const warnSpy = jest
+                    .spyOn((service as any).logger, 'warn')
+                    .mockImplementation(() => undefined);
+
+                const result = await service.processDueSchedules();
+
+                expect(result.errors).toEqual([{ workId: 'w-1', message: 'first failed' }]);
+                expect(result.processed).toBe(1);
+                expect(result.itemsChecked).toBe(2);
+                expect(warnSpy).toHaveBeenCalledTimes(1);
+                warnSpy.mockRestore();
+            });
         });
     });
 

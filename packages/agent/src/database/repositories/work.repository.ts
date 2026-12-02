@@ -1580,6 +1580,18 @@ export class WorkRepository {
     }
 
     /**
+     * Push a due source-validation row's next run forward WITHOUT recording a
+     * run: `sourceValidationLastRunAt` is left alone because nothing ran. Used
+     * when a due work errored or could not be processed, so it stops occupying
+     * a slot in every `findDueSourceValidation` batch.
+     */
+    async deferSourceValidationRun(id: string, nextRunAt: Date): Promise<void> {
+        await this.repository.update(id, {
+            sourceValidationNextRunAt: nextRunAt,
+        });
+    }
+
+    /**
      * APW-11 (App Launcher, plan §4.1 step 2) — the bounded candidate set a
      * launcher listing is built from.
      *

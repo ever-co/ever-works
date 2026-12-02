@@ -27,25 +27,25 @@ export type ItemSourceValidationSchedulerResult = {
  *   inside the scheduler's per-invocation budget; bump it only after
  *   profiling `runScheduledCheck` for the average work.
  *
- * - **Failures retry on the next tick.** When `runScheduledCheck`
- *   throws, the error is logged but `sourceValidationNextRunAt` is
- *   NOT advanced — the row stays "due" and the scheduler will try it
- *   again next tick. This is correct for transient failures
- *   (network blip, upstream 500) but creates a **starvation hazard**:
- *   if more than `LIMIT` works persistently error, the same first 50
- *   monopolise every tick and the rest never run. If this happens,
- *   either fix the underlying error or add a "bumped on error" path
- *   that pushes the run forward by the cadence on failure too.
+ * - **Failures retry after a delay.** When `runScheduledCheck` throws,
+ *   the error is logged and `sourceValidationNextRunAt` is pushed
+ *   `RETRY_DELAY_MINUTES` (60) ahead, without touching the last-run
+ *   marker. A transient failure (network blip, upstream 500) is retried
+ *   within the hour, and a work that errors persistently can no longer
+ *   monopolise the first `LIMIT` slots of every tick and starve the
+ *   rest.
  *
- * - **Silent skip for missing prerequisites.** A due work without a
- *   loaded `user` relation or without `sourceValidationCadence` set
- *   is counted as `skipped`, not an error — the row simply waits
- *   until the missing field is filled in. No notification or log.
+ * - **Skip for missing prerequisites.** A due work without a loaded
+ *   `user` relation or without `sourceValidationCadence` set is counted
+ *   as `skipped`, not an error. Its next run is deferred by the same
+ *   delay so it does not occupy a batch slot on every tick while the
+ *   missing field is being filled in.
  */
 @Injectable()
 export class ItemSourceValidationSchedulerService {
     private readonly logger = new Logger(ItemSourceValidationSchedulerService.name);
     private readonly LIMIT = 50;
+    private readonly RETRY_DELAY_MINUTES = 60;
 
     constructor(
         private readonly workRepository: WorkRepository,
@@ -69,6 +69,7 @@ export class ItemSourceValidationSchedulerService {
 
             if (!user || !work.sourceValidationCadence) {
                 result.skipped += 1;
+                await this.deferRetry(work.id);
                 continue;
             }
 
@@ -91,10 +92,28 @@ export class ItemSourceValidationSchedulerService {
                     `Source validation failed for work ${work.id}`,
                     error instanceof Error ? error.stack : undefined,
                 );
+                await this.deferRetry(work.id);
             }
         }
 
         return result;
+    }
+
+    /**
+     * Move a failed or skipped work's next run `RETRY_DELAY_MINUTES` ahead so
+     * it is retried later instead of occupying the head of every batch. The
+     * last-run marker is untouched. A failure to write the deferral is logged
+     * and swallowed: the row simply stays due, which is the previous behaviour.
+     */
+    private async deferRetry(workId: string): Promise<void> {
+        try {
+            const retryAt = new Date(Date.now() + this.RETRY_DELAY_MINUTES * 60 * 1000);
+            await this.workRepository.deferSourceValidationRun(workId, retryAt);
+        } catch (error) {
+            this.logger.warn(
+                `Could not defer source validation retry for work ${workId}: ${error instanceof Error ? error.message : String(error)}`,
+            );
+        }
     }
 
     async getSettings(
