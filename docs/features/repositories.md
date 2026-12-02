@@ -242,6 +242,19 @@ curl -X PUT \
 
 Every endpoint is scoped to the calling account. A row owned by someone else reads as `404`, never `403`.
 
+## When a linked repository is transferred or renamed
+
+A Work stores the `owner/repo` it was linked with. When that GitHub repository is later transferred to another owner or renamed, GitHub keeps answering the old name, but a fleet run would push to the new home while the Work still names the old one, so no GitHub App installation matches and the run is refused at dispatch.
+
+The Work now follows the move on its own:
+
+- **Automatically.** When the push-credential check refuses a run, the platform asks GitHub once whether the Work's stored repository moved. If GitHub answers a different name for the same repository, the Work is updated (its source URL, owner, repo, every related repository that named the old one, and the Work's owner when it was the old owner), and the run's coverage is checked again once.
+- **On demand.** `POST /api/works/:id/source/refresh` (Work owner or editor; no request body) does the same and answers `{ outcome, changed, previous, current }`. It answers `409` for a Work that is not a GitHub Work with a linked repository, and when GitHub could not confirm a move of the _same_ repository; nothing changes in either case.
+
+The new name is always read from GitHub with the credential the Work already uses, never from the request: a body that names a repository is refused with `400`. The first follow records GitHub's repository id on the Work, and a later follow is refused if the name then answers a different id. Both names are recorded in [Activity](./activity.md) (`work.source_repository.followed`). Other Git providers, and Works without a repository, are left unchanged. The App still needs to be installed on the repository's new owner.
+
+Only the moved repository changes. The Work's other repositories (its data, main or website repository, including one whose name comes from the Work's slug) keep the exact name they had. When the Work's owner changes with the move, each of them is pinned to its old owner, because GitHub did not report that it moved.
+
 ## What lands in Activity
 
 Registry changes are recorded in the [Activity](./activity.md) log, so a repository appearing in a run is always traceable:

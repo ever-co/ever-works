@@ -32,6 +32,7 @@ import { CurrentUser, AuthSessionGuard, Public } from '../auth';
 import { requireHumanSession } from '../auth/machine-principal';
 import { toPublicEmailAddress, toPublicEmailAddresses } from './email-address.projection';
 import { AuthenticatedUser } from '@src/auth/types/auth.types';
+import { clampQueryInt, MAX_QUERY_OFFSET } from '../common/clamp-query-int';
 import {
     EmailService,
     CreateEmailAddressInput,
@@ -39,24 +40,10 @@ import {
     SendMessageInput,
 } from './email.service';
 
-/** Upper bound for the `offset` query so it always fits a Postgres integer. */
-const MAX_MESSAGE_OFFSET = 1_000_000;
+const MAX_MESSAGE_OFFSET = MAX_QUERY_OFFSET;
 
-/**
- * Parse an integer query value, falling back to `fallback` when it is not a
- * number (`abc`, empty) and clamping to `[min, max]`. A raw `parseInt` yields
- * `NaN` or a negative number, which the query builder rejects with a 500.
- */
-export function clampQueryInt(
-    raw: string | undefined,
-    fallback: number,
-    min: number,
-    max: number,
-): number {
-    const parsed = Number.parseInt(String(raw ?? ''), 10);
-    if (!Number.isFinite(parsed)) return fallback;
-    return Math.min(max, Math.max(min, parsed));
-}
+// Re-exported so existing importers keep working; the helper lives in `common`.
+export { clampQueryInt };
 
 /**
  * Minimal Response/Request surfaces for the SSE inbox stream + inbound

@@ -455,6 +455,15 @@ The **Recurring schedule** panel in the detail page's right rail turns a Task in
 
 The platform then spawns instances on that schedule, each pointing back at the template. **Demote to one-off** turns the template back into a plain Task, behind a browser confirmation; existing instances stay, and no new ones spawn.
 
+### What an instance inherits
+
+Each instance is a copy of the template's identity and its **run settings**, so a scheduled fire and **Run now** start from the same setup:
+
+- **Extra repositories** (`extraRepos`), including each entry's `mountDir` and `writable` flag. A repository set to `writable: false` is mounted read-only on every instance: the run can read it (for example a product repository that a docs loop must check its pages against), but nothing in it is committed or pushed, and it never gets a pull request. An instance gets its own copy of the list, so editing an instance's repositories never changes the template, and editing the template changes only instances spawned afterwards.
+- The **Task isolation** override, the **acceptance checks** and the **attempt budget**.
+
+Not copied, because they describe one piece of work rather than every spawn: the due date, start date and estimate, and the fields the platform writes itself (origin, delegation depth, hidden-from-board).
+
 ### At most N open at a time
 
 Every fire of a recurring template spawns a **new** instance with its own run, branch and pull request. Without a limit, a daily loop opens a pull request every day however many of yesterday's are still waiting for review. **At most open at a time** in the same panel caps that: with a limit of `3`, a scheduled fire while three earlier instances are still open is **skipped**.
