@@ -783,6 +783,35 @@ describe('FleetAgentTaskPlannerService', () => {
                 expect(pushCredentials.describeScope).toHaveBeenCalledTimes(2);
             });
 
+            it('re-runs the mount-grant refusal on the workspace described under the new name', async () => {
+                // An agent attachment on the repository's OLD name was skipped while it WAS the
+                // primary; under the new primary name it becomes a writable mount, which a
+                // provider that cannot grant a writable root must still refuse.
+                taskWorkspace.describeFleetWorkspace.mockReset();
+                taskWorkspace.describeFleetWorkspace
+                    .mockResolvedValueOnce(movedWorkspace)
+                    .mockResolvedValue({
+                        ...followedWorkspace,
+                        mounts: [
+                            {
+                                repositoryId: 'ever-jobs/ever-jobs',
+                                repoUrl: 'https://github.com/ever-jobs/ever-jobs.git',
+                                baseRef: 'develop',
+                                branch: 'task/task-1-tsk-7',
+                                mountDir: 'old-name',
+                                writable: true,
+                            },
+                        ],
+                    });
+                supportsMountGrants.mockImplementationOnce(() => false);
+
+                await expect(build({ sourceRefresh }).plan(payload)).rejects.toThrow(
+                    /spans 2 repositories/,
+                );
+                expect(sourceRefresh.followMovedRepository).toHaveBeenCalledTimes(1);
+                expect(pushCredentials.describeScope).toHaveBeenCalledTimes(1);
+            });
+
             it('does not ask when the run is already covered', async () => {
                 pushCredentials.describeScope.mockReset();
                 pushCredentials.describeScope.mockResolvedValue(covered);

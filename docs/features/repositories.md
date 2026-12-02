@@ -253,6 +253,8 @@ The Work now follows the move on its own:
 
 The new name is always read from GitHub with the credential the Work already uses, never from the request: a body that names a repository is refused with `400`. The first follow records GitHub's repository id on the Work, and a later follow is refused if the name then answers a different id. Both names are recorded in [Activity](./activity.md) (`work.source_repository.followed`). Other Git providers, and Works without a repository, are left unchanged. The App still needs to be installed on the repository's new owner.
 
+Only the moved repository changes. The Work's other repositories (its data, main or website repository, including one whose name comes from the Work's slug) keep the exact name they had. When the Work's owner changes with the move, each of them is pinned to its old owner, because GitHub did not report that it moved.
+
 ## What lands in Activity
 
 Registry changes are recorded in the [Activity](./activity.md) log, so a repository appearing in a run is always traceable:

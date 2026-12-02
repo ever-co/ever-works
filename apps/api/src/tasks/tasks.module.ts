@@ -34,7 +34,10 @@ import { SubAgentDelegationDepthResolverService } from '../agents/sub-agent-dele
 // deps against its own module's imports, so this import is load-bearing:
 // without it the API fails to boot with an
 // `UnknownDependenciesException: TasksController (..., ?)`.
-import { KnowledgeBaseModule, WorkSourceRepositoryRefreshService } from '@ever-works/agent/services';
+import {
+    KnowledgeBaseModule,
+    WorkSourceRepositoryRefreshService,
+} from '@ever-works/agent/services';
 // Agent execution v2 — the ONLY module that provides + exports
 // `SkillsService` (and `SkillBindingRepository` behind it).
 // `FleetAgentTaskPlannerService` (provided below) injects the SERVICE

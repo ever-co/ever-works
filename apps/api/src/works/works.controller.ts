@@ -809,6 +809,9 @@ export class WorksController {
 
     @Post('works/:id/source/refresh')
     @HttpCode(HttpStatus.OK)
+    // Each call is one GitHub read made with the Work OWNER's credential, and an editor can
+    // trigger it: capped so a loop cannot spend the owner's GitHub rate limit.
+    @Throttle({ long: { limit: 10, ttl: 60_000 } })
     @ApiOperation({
         summary: 'Follow a moved repository',
         description:

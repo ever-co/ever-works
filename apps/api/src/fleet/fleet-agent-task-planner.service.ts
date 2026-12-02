@@ -853,17 +853,21 @@ export class FleetAgentTaskPlannerService implements FleetAgentTaskPlanner {
         // fail every cross-repository edit — a green run that changed one
         // repository and opened one pull request. Refuse the plan instead:
         // the failure is recorded on the run row where an owner can see it.
-        let writableMounts = (workspace.mounts ?? []).filter((mount) => mount.writable);
-        if (
-            writableMounts.length > 0 &&
-            !fleetAgentExecutionProviderSupportsMountGrants(settings.provider)
-        ) {
-            throw new FleetAgentTaskPlanError(
-                `Task ${task.slug ?? task.id} spans ${writableMounts.length + 1} repositories, but the fleet provider ` +
-                    `'${settings.provider}' cannot be granted write access outside the primary worktree — the extra ` +
-                    `repositories would be read-only for the model. Switch the provider, or detach the extra repositories.`,
-            );
-        }
+        const writableMountsOf = (described: FleetTaskWorkspaceSpec) => {
+            const writable = (described.mounts ?? []).filter((mount) => mount.writable);
+            if (
+                writable.length > 0 &&
+                !fleetAgentExecutionProviderSupportsMountGrants(settings.provider)
+            ) {
+                throw new FleetAgentTaskPlanError(
+                    `Task ${task.slug ?? task.id} spans ${writable.length + 1} repositories, but the fleet provider ` +
+                        `'${settings.provider}' cannot be granted write access outside the primary worktree — the extra ` +
+                        `repositories would be read-only for the model. Switch the provider, or detach the extra repositories.`,
+                );
+            }
+            return writable;
+        };
+        let writableMounts = writableMountsOf(workspace);
 
         // Scoped push credentials (self-build slice AM, EW-810) — refuse a
         // run the platform could never publish, BEFORE it costs a node
@@ -917,7 +921,9 @@ export class FleetAgentTaskPlannerService implements FleetAgentTaskPlanner {
                 const refreshed = await describeWorkspace();
                 if (refreshed) {
                     workspace = refreshed;
-                    writableMounts = (workspace.mounts ?? []).filter((mount) => mount.writable);
+                    // The new primary name can change which attachments are mounted (an attachment
+                    // is skipped only while it IS the primary), so the grant refusal runs again.
+                    writableMounts = writableMountsOf(workspace);
                     pushTargets = pushTargetsOf(workspace, writableMounts);
                     scope = await this.pushCredentials.describeScope(payload.userId, pushTargets);
                 }

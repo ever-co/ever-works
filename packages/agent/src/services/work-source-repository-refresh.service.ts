@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
+import { getWorkCapabilities } from '@ever-works/contracts';
 import { WorkRepository } from '../database/repositories/work.repository';
 import { GitFacadeService } from '../facades/git.facade';
 import { ActivityLogService } from '../activity-log/activity-log.service';
@@ -7,7 +8,12 @@ import {
     recordAfterWrite,
 } from '../domain-events/domain-event-publisher.service';
 import { ActivityActionType, ActivityStatus } from '../entities/activity-log.types';
-import type { RepositoryTarget, SourceRepository, Work } from '../entities/work.entity';
+import type {
+    RelatedRepositories,
+    RepositoryTarget,
+    SourceRepository,
+    Work,
+} from '../entities/work.entity';
 import { kindHasTaskRepository } from '../tasks-domain/task-repository';
 
 /**
@@ -254,11 +260,22 @@ export class WorkSourceRepositoryRefreshService {
  * repository, and nothing else changes.
  *
  * - `url`: same host and scheme, new path (a hosted GitHub Enterprise URL stays on its host).
- * - `relatedRepositories`: an entry changes only when its effective `owner/repo`
- *   was the old name. An entry that names no owner follows the Work's own `owner`,
- *   so when that owner changes it is pinned to the old one first — a repository
- *   that did NOT move must not be dragged along by the Work-level owner.
- * - `auth.repoFullName` (an App-installation link) follows the same rule.
+ * - Repository roles (`data`, `work`, `website`): every role resolves afterwards
+ *   to exactly what it resolved to before, except a role that resolved to the old
+ *   name, which now names the new one. A role resolves the way
+ *   `Work.getRepoOwner(role)` / `getDataRepo()` / `getMainRepo()` /
+ *   `getWebsiteRepo()` resolve it: the entry's own owner, else the Work's
+ *   `owner`, else the owner's username; the entry's own repo, else the name
+ *   derived from the slug. So a role with NO entry (a derived `<slug>-website`,
+ *   say) counts too:
+ *     - it gets an explicit entry when it is the moved repository (a rename of a
+ *       derived data repository would otherwise leave the Task on the old name);
+ *     - it is pinned to the owner it resolved to when the Work-level owner moves,
+ *       exactly like an entry that names no owner — a repository that did NOT
+ *       move must not be dragged along to the new owner, where GitHub never
+ *       reported it (and where another repository may have that name).
+ *   Only roles the kind has, or that the record already names, are considered.
+ * - `auth.repoFullName` (an App-installation link) follows the moved name.
  * - The Work's own `owner` changes only when it equals the old owner.
  */
 function retarget(
@@ -270,24 +287,28 @@ function retarget(
     const [oldOwner] = previous.split('/');
     const workOwner = work.owner ?? '';
     const ownerMoves = !!workOwner && sameName(workOwner, oldOwner) && workOwner !== next.owner;
-    const effectiveOwner = (target: RepositoryTarget): string => target.owner || workOwner;
+    const kindRoles = getWorkCapabilities(work.kind).repos;
 
-    let related = source.relatedRepositories;
-    if (related) {
-        const nextRelated: NonNullable<SourceRepository['relatedRepositories']> = {};
-        for (const role of ['data', 'work', 'website'] as const) {
-            const target = related[role];
-            if (!target) continue;
-            const pointedAtOld = sameName(`${effectiveOwner(target)}/${target.repo}`, previous);
-            if (pointedAtOld) {
-                nextRelated[role] = { ...target, owner: next.owner, repo: next.repo };
-            } else if (ownerMoves && !target.owner) {
-                nextRelated[role] = { ...target, owner: workOwner };
-            } else {
-                nextRelated[role] = target;
-            }
+    const related = source.relatedRepositories;
+    let nextRelated: RelatedRepositories | undefined = related ? { ...related } : undefined;
+    for (const role of REPOSITORY_ROLES) {
+        const target = related?.[role];
+        // A role the kind does not have and the record does not name is never resolved.
+        if (!target && !kindRoles[role]) continue;
+        const resolved = resolveRole(work, target, role);
+        if (!resolved) continue;
+        if (sameName(`${resolved.owner}/${resolved.repo}`, previous)) {
+            nextRelated = {
+                ...nextRelated,
+                [role]: { ...target, owner: next.owner, repo: next.repo },
+            };
+        } else if (ownerMoves && !target?.owner) {
+            // This role resolved through the Work-level owner, which is about to change.
+            nextRelated = {
+                ...nextRelated,
+                [role]: { ...target, owner: resolved.owner, repo: resolved.repo },
+            };
         }
-        related = { ...related, ...nextRelated };
     }
 
     let auth = source.auth;
@@ -307,11 +328,36 @@ function retarget(
             owner: next.owner,
             repo: next.repo,
             repositoryId: next.repositoryId,
-            ...(related ? { relatedRepositories: related } : {}),
+            ...(nextRelated ? { relatedRepositories: nextRelated } : {}),
             ...(auth ? { auth } : {}),
         },
         owner: ownerMoves ? next.owner : undefined,
     };
+}
+
+const REPOSITORY_ROLES = ['data', 'work', 'website'] as const;
+
+/**
+ * The `owner/repo` one role of the Work resolves to — the same answer as the
+ * Work entity's `getRelatedRepository` (owner: entry, Work `owner`, owner's
+ * username; repo: entry, else derived from the slug). `null` when it cannot be
+ * resolved at all (no owner, or no repo and no slug).
+ */
+function resolveRole(
+    work: Work,
+    target: RepositoryTarget | undefined,
+    role: (typeof REPOSITORY_ROLES)[number],
+): { owner: string; repo: string } | null {
+    const owner = target?.owner || work.owner || work.user?.username || '';
+    const derived = !work.slug
+        ? ''
+        : role === 'website'
+          ? `${work.slug}-website`
+          : role === 'work'
+            ? work.slug
+            : `${work.slug}-data`;
+    const repo = target?.repo || derived;
+    return owner && repo ? { owner, repo } : null;
 }
 
 function retargetUrl(url: string, owner: string, repo: string): string {

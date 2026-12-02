@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { BadRequestException } from '@nestjs/common';
+import { Work } from '../../entities/work.entity';
 import {
     WorkSourceRepositoryRefreshService,
     assertNoCallerSuppliedTarget,
@@ -422,6 +423,127 @@ describe('WorkSourceRepositoryRefreshService.followMovedRepository', () => {
         await expect(
             bare.followMovedRepository('work-1', { trigger: 'dispatch' }),
         ).resolves.toMatchObject({ outcome: 'updated' });
+    });
+});
+
+/**
+ * What each repository role of the Work resolves to, through the Work entity's OWN getters
+ * (`getRepoOwner(role)` + `getDataRepo` / `getMainRepo` / `getWebsiteRepo`) — the names every
+ * Task, generation and deploy path acts on. A followed move may change the role that named the
+ * moved repository and nothing else: a role that resolved through the Work-level `owner`, or to
+ * a name derived from the slug, must not be dragged to the new owner, where GitHub never reported
+ * it (and where a different repository may carry that name).
+ */
+describe('WorkSourceRepositoryRefreshService — every role of the Work, before and after', () => {
+    const rolesOf = (work: Work) => ({
+        data: `${work.getRepoOwner('data')}/${work.getDataRepo()}`,
+        work: `${work.getRepoOwner('work')}/${work.getMainRepo()}`,
+        website: `${work.getRepoOwner('website')}/${work.getWebsiteRepo()}`,
+    });
+
+    async function follow(
+        fields: Record<string, unknown>,
+        answer: { id: string; fullName: string },
+    ) {
+        const entity = () => Object.assign(new Work(), structuredClone(fields));
+        const works = { findById: jest.fn().mockResolvedValue(entity()), update: jest.fn() };
+        const git = { getRepositoryIdentity: jest.fn().mockResolvedValue(answer) };
+        const service = new WorkSourceRepositoryRefreshService(works as never, git as never);
+        const result = await service.followMovedRepository('work-1', { trigger: 'dispatch' });
+        const patch = works.update.mock.calls[0]?.[1] ?? {};
+        return {
+            result,
+            patch,
+            before: rolesOf(entity()),
+            after: rolesOf(Object.assign(entity(), patch)),
+        };
+    }
+
+    const directoryWork = (source: Record<string, unknown>) => ({
+        id: 'work-1',
+        userId: OWNER_USER,
+        kind: 'directory',
+        slug: 'foo',
+        gitProvider: 'github',
+        owner: 'acme',
+        sourceRepository: {
+            url: 'https://github.com/acme/foo-data',
+            owner: 'acme',
+            repo: 'foo-data',
+            type: 'data_repo',
+            importedAt: new Date('2026-01-01T00:00:00Z'),
+            ...source,
+        },
+    });
+
+    it('a transferred data repository moves the data role only, not the website or main repository', async () => {
+        const { result, patch, before, after } = await follow(
+            directoryWork({ relatedRepositories: { data: { owner: 'acme', repo: 'foo-data' } } }),
+            { id: '4242', fullName: 'newco/foo-data' },
+        );
+
+        expect(result).toMatchObject({ outcome: 'updated', current: 'newco/foo-data' });
+        expect(patch.owner).toBe('newco');
+        expect(after).toEqual({
+            data: 'newco/foo-data',
+            work: before.work,
+            website: before.website,
+        });
+        expect(before).toEqual({
+            data: 'acme/foo-data',
+            work: 'acme/foo',
+            website: 'acme/foo-website',
+        });
+    });
+
+    it('a renamed data repository with no related entry (derived from the slug): the Task follows it', async () => {
+        const { result, before, after } = await follow(
+            directoryWork({ type: 'link_existing', relatedRepositories: undefined }),
+            { id: '4242', fullName: 'acme/foo-data-v2' },
+        );
+
+        expect(result).toMatchObject({ outcome: 'updated', current: 'acme/foo-data-v2' });
+        expect(after).toEqual({
+            data: 'acme/foo-data-v2',
+            work: before.work,
+            website: before.website,
+        });
+    });
+
+    it('a transferred data repository with no related entry: data follows, the other roles stay', async () => {
+        const { patch, before, after } = await follow(
+            directoryWork({ type: 'link_existing', relatedRepositories: undefined }),
+            { id: '4242', fullName: 'newco/foo-data' },
+        );
+
+        expect(patch.owner).toBe('newco');
+        expect(after).toEqual({
+            data: 'newco/foo-data',
+            work: before.work,
+            website: before.website,
+        });
+    });
+
+    it('an App Work follows its Work Repository (the website role) and nothing else', async () => {
+        const { result, patch, after } = await follow(
+            {
+                ...directoryWork({
+                    url: 'https://github.com/acme/foo',
+                    repo: 'foo',
+                    type: 'app_link',
+                    relatedRepositories: { website: { owner: 'acme', repo: 'foo' } },
+                }),
+                kind: 'app',
+            },
+            { id: '77', fullName: 'newco/foo' },
+        );
+
+        expect(result).toMatchObject({ outcome: 'updated', current: 'newco/foo' });
+        expect(after.website).toBe('newco/foo');
+        // An App Work has no `data` or `work` role (`work-capabilities.ts`): no entry is invented for one.
+        expect(patch.sourceRepository.relatedRepositories).toEqual({
+            website: { owner: 'newco', repo: 'foo' },
+        });
     });
 });
 
