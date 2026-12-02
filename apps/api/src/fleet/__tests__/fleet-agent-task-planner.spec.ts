@@ -803,13 +803,20 @@ describe('FleetAgentTaskPlannerService', () => {
                             },
                         ],
                     });
-                supportsMountGrants.mockImplementationOnce(() => false);
-
-                await expect(build({ sourceRefresh }).plan(payload)).rejects.toThrow(
-                    /spans 2 repositories/,
-                );
-                expect(sourceRefresh.followMovedRepository).toHaveBeenCalledTimes(1);
-                expect(pushCredentials.describeScope).toHaveBeenCalledTimes(1);
+                supportsMountGrants.mockImplementation(() => false);
+                try {
+                    await expect(build({ sourceRefresh }).plan(payload)).rejects.toThrow(
+                        /spans 2 repositories/,
+                    );
+                    expect(sourceRefresh.followMovedRepository).toHaveBeenCalledTimes(1);
+                    expect(pushCredentials.describeScope).toHaveBeenCalledTimes(1);
+                } finally {
+                    supportsMountGrants.mockReset();
+                    supportsMountGrants.mockImplementation(
+                        jest.requireActual('@ever-works/contracts')
+                            .fleetAgentExecutionProviderSupportsMountGrants,
+                    );
+                }
             });
 
             it('does not ask when the run is already covered', async () => {
