@@ -25,6 +25,7 @@ import {
     PR_REVIEW_FILE_MAX_BYTES,
     PR_REVIEW_FILES_MAX_BYTES,
     PR_REVIEW_FILES_MAX_FETCHES,
+    PR_REVIEW_MAX_ATTEMPTS,
     PR_REVIEW_MAX_COMMENTS,
     PR_REVIEW_MAX_OUTPUT_TOKENS,
     PR_REVIEW_RETRY_WINDOW_MS,
@@ -1333,6 +1334,48 @@ describe('PrReviewService', () => {
                 PR_REVIEW_MAX_OUTPUT_TOKENS,
             );
         });
+
+        it('makes at most one call more than before, and keeps a budget the provider refused dropped', async () => {
+            // A small model: the budget is refused first, then (without it)
+            // the prompt. The retry without the content must not ask for the
+            // refused budget again.
+            aiFacade.createChatCompletion
+                .mockRejectedValueOnce(new Error('400 max_tokens is too large: 16384'))
+                .mockRejectedValueOnce(
+                    new Error(
+                        "400 This model's maximum context length is 16385 tokens. However, your messages resulted in 90000 tokens.",
+                    ),
+                )
+                .mockImplementation(async (options: { maxTokens?: number }) => {
+                    if (options.maxTokens) throw new Error('400 max_tokens is too large: 16384');
+                    return completion;
+                });
+            const result = await review();
+
+            expect(aiFacade.createChatCompletion).toHaveBeenCalledTimes(PR_REVIEW_MAX_ATTEMPTS + 1);
+            expect(promptOfCall(1)).toContain(SECTION);
+            expect(promptOfCall(2)).not.toContain(SECTION);
+            expect(aiFacade.createChatCompletion.mock.calls[2][0].maxTokens).toBeUndefined();
+            expect(result.status).toBe('posted');
+            const body = gitFacade.createPullRequestComment.mock.calls[0][3] as string;
+            expect(body).toContain("the model's context was too small");
+        });
+
+        it('never exceeds one call more than before when everything is refused', async () => {
+            aiFacade.createChatCompletion
+                .mockRejectedValueOnce(new Error('400 max_tokens is too large: 16384'))
+                .mockRejectedValue(
+                    new Error(
+                        "400 This model's maximum context length is 8192 tokens. However, you requested 90000 tokens (73616 in the messages, 16384 in the completion).",
+                    ),
+                );
+            const result = await review();
+            expect(aiFacade.createChatCompletion.mock.calls.length).toBeLessThanOrEqual(
+                PR_REVIEW_MAX_ATTEMPTS + 1,
+            );
+            expect(result.status).toBe('failed');
+            expect(gitFacade.createPullRequestComment).not.toHaveBeenCalled();
+        });
     });
 });
 
@@ -1344,6 +1387,20 @@ describe('isContextLengthError', () => {
         ['a string', 'context_length_exceeded', false],
         ['a code', Object.assign(new Error('x'), { code: 'CONTEXT_LENGTH_EXCEEDED' }), true],
         ['a nested error code', { error: { code: 'context_length_exceeded' }, message: 'x' }, true],
+        [
+            'a code under data.error',
+            Object.assign(new Error('x'), { data: { error: { code: 'context_length_exceeded' } } }),
+            true,
+        ],
+        // What the facade really throws for an OpenAI-style refusal: LangChain's
+        // error, whatever the provider's wording, with the provider error as cause.
+        [
+            "LangChain's ContextOverflowError",
+            Object.assign(new Error('400 Your input exceeds the context window of this model.'), {
+                name: 'ContextOverflowError',
+            }),
+            true,
+        ],
         ['an unparsable body', Object.assign(new Error('x'), { responseBody: 'not json' }), false],
     ])('%s', (_label, error, expected) => {
         expect(isContextLengthError(error)).toBe(expected);

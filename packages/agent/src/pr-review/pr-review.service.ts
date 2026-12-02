@@ -93,12 +93,17 @@ function parseJsonObject(value: unknown): unknown {
  * the SDK put it (`code`, `error.code`, `data.error.code`, or the same in the
  * raw `responseBody`); the message is only a narrow fallback. Any other error
  * (a 429, a 5xx, an auth error, a budget refusal) is NOT one.
+ *
+ * The AI facade's providers run on LangChain, which turns an OpenAI-style
+ * context refusal into its own `ContextOverflowError` (provider error as the
+ * `cause`, so the top-level `code` is gone): that name counts as well.
  */
 export function isContextLengthError(error: unknown): boolean {
     let current: unknown = error;
     for (let depth = 0; depth < ERROR_WALK_DEPTH; depth++) {
         if (!current || typeof current !== 'object') break;
         const carrier = current as {
+            name?: unknown;
             code?: unknown;
             error?: unknown;
             data?: unknown;
@@ -107,6 +112,7 @@ export function isContextLengthError(error: unknown): boolean {
             message?: unknown;
             cause?: unknown;
         };
+        if (carrier.name === 'ContextOverflowError') return true;
         for (const source of [
             carrier,
             carrier.error,
@@ -225,7 +231,12 @@ interface ChangedFilesContent {
  * `review: null` member would not narrow.
  */
 type ReviewAttemptOutcome =
-    | { ok: true; review: PrStructuredReview }
+    | {
+          ok: true;
+          review: PrStructuredReview;
+          /** The review ran without the changed files' full content (context too small). */
+          filesOmittedForContext?: boolean;
+      }
     | { ok: false; reason: string };
 
 /**
@@ -390,9 +401,7 @@ export class PrReviewService {
         };
 
         // ── 3. Structured review via the AI facade ─────────────────────
-        const messagesWith = (
-            content: ChangedFilesContent,
-        ): ChatCompletionOptions['messages'] => [
+        const messagesWith = (content: ChangedFilesContent): ChatCompletionOptions['messages'] => [
             { role: 'system', content: this.buildSystemPrompt() },
             {
                 role: 'user',
@@ -411,39 +420,19 @@ export class PrReviewService {
                 }),
             },
         ];
-        const facadeOptions = { userId, ...(work ? { workId: work.id } : {}) };
-        const label = `${owner}/${repo}#${prNumber}`;
-        // The full-content section is the only part of the prompt that can be
-        // left out without changing the review's job; with none, there is
-        // nothing to retry without.
-        const hasFilesSection = this.hasChangedFilesSection(changedFiles);
-        let filesOmittedForContext = false;
         let outcome: ReviewAttemptOutcome;
         try {
-            try {
-                outcome = await this.requestReview(
-                    messagesWith(changedFiles),
-                    facadeOptions,
-                    label,
-                    hasFilesSection,
-                );
-            } catch (error) {
-                if (!hasFilesSection || !isContextLengthError(error)) {
-                    throw error;
-                }
-                // Exactly one retry: the model's context is smaller than the
-                // prompt. Everything but the changed files' full content stays.
-                this.logger.warn(
-                    `AI review for ${label}: the model's context is too small for the prompt (${this.messageOf(error)}); retrying once without the changed files' full content`,
-                );
-                filesOmittedForContext = true;
-                outcome = await this.requestReview(
-                    messagesWith({ included: [], notIncluded: [], unavailable: false }),
-                    facadeOptions,
-                    label,
-                    false,
-                );
-            }
+            outcome = await this.requestReview(
+                messagesWith(changedFiles),
+                { userId, ...(work ? { workId: work.id } : {}) },
+                `${owner}/${repo}#${prNumber}`,
+                // The full-content section is the only part of the prompt that
+                // can be left out without changing the review's job; with none,
+                // there is nothing to retry without.
+                this.hasChangedFilesSection(changedFiles)
+                    ? messagesWith({ included: [], notIncluded: [], unavailable: false })
+                    : undefined,
+            );
         } catch (error) {
             const message = this.messageOf(error);
             this.logger.warn(`AI review failed for ${owner}/${repo}#${prNumber}: ${message}`);
@@ -493,7 +482,7 @@ export class PrReviewService {
                     prNumber,
                     work,
                     instruction: request.instruction,
-                    ...(filesOmittedForContext ? { filesOmittedForContext: true } : {}),
+                    ...(outcome.filesOmittedForContext ? { filesOmittedForContext: true } : {}),
                 }),
                 gitOptions,
             );
@@ -966,25 +955,28 @@ export class PrReviewService {
      * used in its place: it is the model thinking about the prompt, knowledge
      * base and memory included, and the review is posted publicly.
      *
+     * With `withoutFiles`, a context-length refusal ({@link isContextLengthError})
+     * is retried exactly once with that prompt instead: a smaller output budget
+     * would not make the prompt fit. That retry is the only call it adds, so a
+     * review makes at most {@link PR_REVIEW_MAX_ATTEMPTS} + 1 calls, and a
+     * budget the provider already refused stays dropped.
+     *
      * Provider errors other than a budget refusal propagate to the caller.
      */
     private async requestReview(
         messages: ChatCompletionOptions['messages'],
         facadeOptions: { userId: string; workId?: string },
         label: string,
-        /**
-         * The caller can retry this review without the changed files' full
-         * content: a context-length refusal is then thrown at once (shrinking
-         * the output budget would not make the prompt fit) instead of being
-         * spent on a budget retry.
-         */
-        contextRetryAvailable = false,
+        /** The same prompt without the changed files' full content, when it has that section. */
+        withoutFiles?: ChatCompletionOptions['messages'],
     ): Promise<ReviewAttemptOutcome> {
         let maxTokens: number | undefined = PR_REVIEW_MAX_OUTPUT_TOKENS;
         let refusedBudget: number | undefined;
         let unusable: string | undefined;
-        for (let attempt = 1; attempt <= PR_REVIEW_MAX_ATTEMPTS; attempt++) {
-            const retry = attempt < PR_REVIEW_MAX_ATTEMPTS;
+        let filesOmittedForContext = false;
+        let maxAttempts = PR_REVIEW_MAX_ATTEMPTS;
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            const retry = attempt < maxAttempts;
             const startedAt = Date.now();
             let completion: ChatCompletionResponse | null;
             try {
@@ -999,8 +991,14 @@ export class PrReviewService {
                 );
             } catch (error) {
                 const message = this.messageOf(error);
-                if (contextRetryAvailable && isContextLengthError(error)) {
-                    throw error;
+                if (withoutFiles && !filesOmittedForContext && isContextLengthError(error)) {
+                    this.logger.warn(
+                        `AI review for ${label}: the model's context is too small for the prompt (${message}); retrying once without the changed files' full content`,
+                    );
+                    messages = withoutFiles;
+                    filesOmittedForContext = true;
+                    maxAttempts += 1;
+                    continue;
                 }
                 if (!maxTokens || !retry || !OUTPUT_BUDGET_REFUSAL.test(message)) {
                     throw error;
@@ -1028,7 +1026,11 @@ export class PrReviewService {
             const finished = finishReason === 'stop' || finishReason === undefined;
             const review = this.parseStructuredReview(content, !finished);
             if (review) {
-                return { ok: true, review };
+                return {
+                    ok: true,
+                    review,
+                    ...(filesOmittedForContext ? { filesOmittedForContext } : {}),
+                };
             }
             unusable = this.unusableReplyReason(
                 raw,
