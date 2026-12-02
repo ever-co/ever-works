@@ -37,6 +37,7 @@ function agentNotReadyTitle(nodeName: string, agents: readonly FleetAgentReadine
     const signedOut: string[] = [];
     const denied: string[] = [];
     const limited: string[] = [];
+    const tooOld: string[] = [];
     const unsupported: string[] = [];
     for (const agent of agents) {
         const name = cliDisplayName(agent.provider);
@@ -54,21 +55,69 @@ function agentNotReadyTitle(nodeName: string, agents: readonly FleetAgentReadine
                 limited.push(name);
                 break;
             case 'unsupported':
-                unsupported.push(name);
+                (agent.reasonCode === 'cli_too_old' ? tooOld : unsupported).push(name);
                 break;
             default:
                 break;
         }
     }
     const clauses: string[] = [];
-    if (notInstalled.length) clauses.push(clause(notInstalled, 'is not installed', 'are not installed'));
-    if (expired.length) clauses.push(clause(expired, 'is signed out (session expired)', 'are signed out (session expired)'));
+    if (notInstalled.length) {
+        clauses.push(clause(notInstalled, 'is not installed', 'are not installed'));
+    }
+    if (expired.length) {
+        clauses.push(
+            clause(expired, 'is signed out (session expired)', 'are signed out (session expired)'),
+        );
+    }
     if (signedOut.length) clauses.push(clause(signedOut, 'is signed out', 'are signed out'));
-    if (denied.length) clauses.push(clause(denied, 'has no access (access denied)', 'have no access (access denied)'));
-    if (limited.length) clauses.push(clause(limited, 'has reached its usage limit', 'have reached their usage limit'));
-    if (unsupported.length) clauses.push(clause(unsupported, 'is not supported by this node version', 'are not supported by this node version'));
+    if (denied.length) {
+        clauses.push(
+            clause(denied, 'has no access (access denied)', 'have no access (access denied)'),
+        );
+    }
+    if (limited.length) {
+        clauses.push(
+            clause(limited, 'has reached its usage limit', 'have reached their usage limit'),
+        );
+    }
+    if (tooOld.length) {
+        clauses.push(clause(tooOld, 'is too old for this node', 'are too old for this node'));
+    }
+    if (unsupported.length) {
+        clauses.push(
+            clause(
+                unsupported,
+                'is not supported by this node version',
+                'are not supported by this node version',
+            ),
+        );
+    }
     if (clauses.length === 0) clauses.push('no Agent CLI is installed');
     return `${nodeName} can't run Agents: ${clauses.join('; ')}`;
+}
+
+/** A CLI the node found but has no way to run (`gemini`, `opencode` today): not an Agent CLI here. */
+function isUndrivable(agent: FleetAgentReadinessEntry): boolean {
+    return agent.status === 'unsupported' && agent.reasonCode === 'no_executor';
+}
+
+/** A usage limit the platform holds: `node-throttled` already says when it resets. */
+function isUsageLimit(agent: FleetAgentReadinessEntry): boolean {
+    return agent.status === 'limit_reached' && agent.reasonCode === 'usage_limit';
+}
+
+/** What to do, by the causes found. One fixed sentence each; never the node's own text. */
+function agentNotReadyDetail(agents: readonly FleetAgentReadinessEntry[]): string {
+    if (agents.every((agent) => agent.status === 'not_installed' || isUndrivable(agent))) {
+        return 'Install an Agent CLI on this computer; until then it takes no Agent tasks.';
+    }
+    if (
+        agents.some((agent) => agent.status === 'not_signed_in' || agent.status === 'access_denied')
+    ) {
+        return 'Sign an Agent CLI in again, or install one, on this computer; until then it takes no Agent tasks.';
+    }
+    return 'Open this computer to see what each Agent CLI needs; until then it takes no Agent tasks.';
 }
 
 /**
@@ -85,8 +134,13 @@ function agentNotReadyTitle(nodeName: string, agents: readonly FleetAgentReadine
  *     `local-ai-completions`) and has no Agent CLI installed. That is a
  *     by-design GPU provider node: it answers completion jobs and was never
  *     meant to run an Agent, so flagging it would be a false alarm on every
- *     such machine. A local-AI node that DOES have a CLI installed (and
- *     signed out, say) is still flagged: its CLI is broken, not absent;
+ *     such machine. A CLI the node cannot run at all (`no_executor`, e.g. an
+ *     `opencode` next to the local models) does not count as installed here.
+ *     A local-AI node that DOES have an Agent CLI installed (and signed out,
+ *     say) is still flagged: its CLI is broken, not absent;
+ *   - every CLI that is not ready is only waiting out a usage limit: that is
+ *     `node-throttled`'s item ("Waiting for Claude Code's limit to reset at
+ *     …", with Clear limit now), and one cause gets one item;
  *   - the computer reads offline (by status or by silence): its last report
  *     may be hours old (FR-30).
  *
@@ -113,24 +167,25 @@ export function agentNotReadyItems(
         const servesLocalAi = (node.capabilities ?? []).includes(
             FLEET_LOCAL_AI_COMPLETIONS_CAPABILITY,
         );
-        if (servesLocalAi && !agents.some((agent) => agent.installed === true)) continue;
+        const hasAgentCli = agents.some(
+            (agent) => agent.installed === true && !isUndrivable(agent),
+        );
+        if (servesLocalAi && !hasAgentCli) continue;
 
         const unready = agents.filter((agent) => agent.status !== 'ready');
+        if (unready.length > 0 && unready.every(isUsageLimit)) continue;
         const proven = unready
             .filter((agent) => agent.lastFailureCode && agent.lastFailureCode === agent.reasonCode)
             .map((agent) => agent.lastFailureAt)
             .filter((at): at is string => typeof at === 'string' && Number.isFinite(Date.parse(at)))
             .sort((a, b) => Date.parse(a) - Date.parse(b));
-        const onlyInstall = unready.every((agent) => agent.status === 'not_installed');
         items.push({
             id: `agent-not-ready:${node.id}`,
             nodeId: node.id,
             severity: 'warn',
             kind: 'agent-not-ready',
             title: agentNotReadyTitle(node.name || node.id, unready),
-            detail: onlyInstall
-                ? 'Install an Agent CLI on this computer; until then it takes no Agent tasks.'
-                : 'Sign an Agent CLI in again, or install one, on this computer; until then it takes no Agent tasks.',
+            detail: agentNotReadyDetail(unready),
             action: { label: 'Open', route: computerRoute(node.id) },
             since: firstInstant(context.now, proven[0], node.createdAt, readiness.at),
         });

@@ -48,10 +48,7 @@ function node(overrides: Partial<FleetNodeView> & Record<string, unknown> = {}):
         lastHeartbeatAt: RECENT_BEAT,
         createdAt: '2026-11-20T08:00:00.000Z',
         persisted: true,
-        agentReadiness: readiness([
-            agent(),
-            agent({ provider: 'codex' }),
-        ]),
+        agentReadiness: readiness([agent(), agent({ provider: 'codex' })]),
         ...overrides,
     } as FleetNodeView;
 }
@@ -144,21 +141,78 @@ describe('agent-not-ready producer', () => {
 
         // A later heartbeat re-stamps the report; the item does not move (FR-17).
         const later = node({
+            lastHeartbeatAt: '2026-12-01T23:45:00.000Z',
             agentReadiness: {
                 ...expired.agentReadiness!,
                 at: '2026-12-01T23:45:00.000Z',
                 checkedAt: '2026-12-01T23:44:50.000Z',
             },
         });
-        expect(agentNotReadyItems([later], { now: new Date('2026-12-01T23:46:00.000Z') })[0]?.since).toBe(
-            item?.since,
+        expect(
+            agentNotReadyItems([later], { now: new Date('2026-12-01T23:46:00.000Z') })[0]?.since,
+        ).toBe(item?.since);
+    });
+
+    it('stays quiet for a local-AI node whose only installed CLI is one the node cannot run', () => {
+        const gpu = node({
+            capabilities: ['local-ai', 'local-ai-completions'],
+            agentReadiness: readiness([
+                agent(),
+                agent({ provider: 'codex' }),
+                agent({
+                    provider: 'opencode',
+                    installed: true,
+                    status: 'unsupported',
+                    reasonCode: 'no_executor',
+                }),
+            ]),
+        });
+        expect(agentNotReadyItems([gpu], CONTEXT)).toEqual([]);
+    });
+
+    it('leaves a usage limit to node-throttled, but still names it beside another cause', () => {
+        const limit = agent({
+            installed: true,
+            signedIn: true,
+            status: 'limit_reached',
+            reasonCode: 'usage_limit',
+            limitWindow: 'weekly',
+            limitResetsAt: '2026-12-03T00:00:00.000Z',
+        });
+        expect(agentNotReadyItems([node({ agentReadiness: readiness([limit]) })], CONTEXT)).toEqual(
+            [],
         );
+        const [item] = agentNotReadyItems(
+            [node({ agentReadiness: readiness([limit, agent({ provider: 'codex' })]) })],
+            CONTEXT,
+        );
+        expect(item?.title).toBe(
+            "everserv1-vm can't run Agents: Codex is not installed; Claude Code has reached its usage limit",
+        );
+        expect(item?.detail).not.toContain('Sign');
+    });
+
+    it('says an old CLI is too old, and gives no sign-in advice for it', () => {
+        const old = node({
+            agentReadiness: readiness([
+                agent({ installed: true, status: 'unsupported', reasonCode: 'cli_too_old' }),
+            ]),
+        });
+        const [item] = agentNotReadyItems([old], CONTEXT);
+        expect(item?.title).toBe(
+            "everserv1-vm can't run Agents: Claude Code is too old for this node",
+        );
+        expect(item?.detail).not.toContain('Sign');
     });
 
     it('names each cause once, mixing not installed and signed out', () => {
         const mixed = node({
             agentReadiness: readiness([
-                agent({ installed: true, status: 'not_signed_in', reasonCode: 'status_signed_out' }),
+                agent({
+                    installed: true,
+                    status: 'not_signed_in',
+                    reasonCode: 'status_signed_out',
+                }),
                 agent({ provider: 'codex' }),
             ]),
         });
