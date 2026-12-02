@@ -39,7 +39,7 @@ function linkedWork(over: Record<string, unknown> = {}, source: Record<string, u
 
 describe('WorkSourceRepositoryRefreshService.followMovedRepository', () => {
     let works: { findById: jest.Mock; update: jest.Mock };
-    let git: { getRepositoryIdentity: jest.Mock };
+    let git: { getRepositoryIdentity: jest.Mock; getRepositoryIdentityViaInstallation: jest.Mock };
     let activityLog: { log: jest.Mock };
     let publisher: { transaction: jest.Mock; changed: jest.Mock };
     let service: WorkSourceRepositoryRefreshService;
@@ -52,7 +52,7 @@ describe('WorkSourceRepositoryRefreshService.followMovedRepository', () => {
             findById: jest.fn().mockResolvedValue(linkedWork()),
             update: jest.fn().mockResolvedValue(undefined),
         };
-        git = { getRepositoryIdentity: jest.fn() };
+        git = { getRepositoryIdentity: jest.fn(), getRepositoryIdentityViaInstallation: jest.fn() };
         activityLog = { log: jest.fn().mockResolvedValue(undefined) };
         publisher = {
             // `recordAfterWrite` runs the recording inside the publisher's transaction.
@@ -413,6 +413,358 @@ describe('WorkSourceRepositoryRefreshService.followMovedRepository', () => {
                 reason: 'work-not-found',
             });
             expectNotAsked();
+        });
+    });
+
+    describe('a Work linked through the GitHub App whose installation no longer covers the repository', () => {
+        const REPO_ID = '4242';
+        // A snapshot row id (`github_app_installation_repositories.id`) is a uuid.
+        const ROW = (entityId: string) =>
+            `00000000-0000-4000-8000-${Buffer.from(entityId).toString('hex').padStart(12, '0')}`;
+        // The row the Work was linked through: the STORED installation's snapshot row.
+        const LINK_ROW = ROW('ent-A');
+        // As both link paths write it: `installationRepositoryId` is that ROW's id, and a
+        // Work that was never followed has no `repositoryId`.
+        const appWork = (
+            auth: Record<string, unknown> = {},
+            source: Record<string, unknown> = {},
+        ) =>
+            linkedWork(
+                {},
+                {
+                    auth: {
+                        mode: 'github_app_installation',
+                        providerId: 'github',
+                        installationId: 'inst-A',
+                        installationRepositoryId: LINK_ROW,
+                        repoFullName: 'ever-jobs/ever-jobs',
+                        ...auth,
+                    },
+                    ...source,
+                },
+            );
+        // entity id -> installation row
+        const rows: Record<string, Record<string, unknown>> = {};
+        // snapshot row id -> snapshot row
+        const linkRows: Record<string, Record<string, unknown>> = {};
+        let installationRepos: { findByGithubRepoId: jest.Mock; findById: jest.Mock };
+        let installations: { findById: jest.Mock; findByInstallationId: jest.Mock };
+
+        const snapshot = (entityId: string, githubRepoId = REPO_ID) => ({
+            id: ROW(entityId),
+            installationEntityId: entityId,
+            githubRepoId,
+        });
+        const installation = (
+            entityId: string,
+            installationId: string,
+            over: Record<string, unknown> = {},
+        ) => {
+            rows[entityId] = {
+                id: entityId,
+                installationId,
+                createdByUserId: OWNER_USER,
+                deletedAt: null,
+                suspendedAt: null,
+                ...over,
+            };
+        };
+
+        beforeEach(() => {
+            for (const key of Object.keys(rows)) delete rows[key];
+            for (const key of Object.keys(linkRows)) delete linkRows[key];
+            // The stored installation, and the snapshot row the Work was linked through.
+            installation('ent-A', 'inst-A');
+            linkRows[LINK_ROW] = snapshot('ent-A');
+            works.findById.mockResolvedValue(appWork());
+            // The stored installation no longer sees the repository.
+            git.getRepositoryIdentity.mockResolvedValue(null);
+            git.getRepositoryIdentityViaInstallation.mockResolvedValue({
+                id: REPO_ID,
+                fullName: 'ever-co/ever-jobs',
+            });
+            installationRepos = {
+                findByGithubRepoId: jest.fn().mockResolvedValue([]),
+                findById: jest.fn(async (id: string) => linkRows[id] ?? null),
+            };
+            installations = {
+                findById: jest.fn(async (id: string) => rows[id] ?? null),
+                findByInstallationId: jest.fn(
+                    async (installationId: string) =>
+                        Object.values(rows).find((row) => row.installationId === installationId) ??
+                        null,
+                ),
+            };
+            service = new WorkSourceRepositoryRefreshService(
+                works as never,
+                git as never,
+                activityLog as never,
+                publisher as never,
+                installationRepos as never,
+                installations as never,
+            );
+        });
+
+        const expectRefused = async () => {
+            await expect(run()).resolves.toMatchObject({
+                outcome: 'refused',
+                changed: false,
+                reason: 'installation-no-longer-covers-repository',
+            });
+            expect(works.update).not.toHaveBeenCalled();
+            expect(activityLog.log).not.toHaveBeenCalled();
+        };
+
+        it('switches to the one installation its owner controls and follows the new name', async () => {
+            installation('ent-B', 'inst-B');
+            installationRepos.findByGithubRepoId.mockResolvedValue([snapshot('ent-B')]);
+
+            await expect(run()).resolves.toEqual({
+                outcome: 'updated',
+                changed: true,
+                previous: 'ever-jobs/ever-jobs',
+                current: 'ever-co/ever-jobs',
+            });
+
+            // GitHub's id comes from the link row, never from `installationRepositoryId` itself.
+            expect(installationRepos.findById).toHaveBeenCalledWith(LINK_ROW);
+            expect(installations.findByInstallationId).toHaveBeenCalledWith('inst-A');
+            // Matched by repository ID, and read under the STORED name with that installation.
+            expect(installationRepos.findByGithubRepoId).toHaveBeenCalledWith(REPO_ID);
+            expect(git.getRepositoryIdentityViaInstallation).toHaveBeenCalledWith(
+                'ever-jobs',
+                'ever-jobs',
+                { userId: OWNER_USER, installationId: 'inst-B' },
+            );
+            expect(works.update).toHaveBeenCalledTimes(1);
+            const patch = works.update.mock.calls[0][1];
+            expect(patch.sourceRepository).toMatchObject({
+                owner: 'ever-co',
+                repo: 'ever-jobs',
+                repositoryId: REPO_ID,
+                auth: {
+                    mode: 'github_app_installation',
+                    installationId: 'inst-B',
+                    // The new installation's own snapshot row, so the link stays consistent.
+                    installationRepositoryId: ROW('ent-B'),
+                    repoFullName: 'ever-co/ever-jobs',
+                },
+            });
+            expect(activityLog.log.mock.calls[0][0].details).toMatchObject({
+                previousRepository: 'ever-jobs/ever-jobs',
+                currentRepository: 'ever-co/ever-jobs',
+                previousInstallationId: 'inst-A',
+                currentInstallationId: 'inst-B',
+                installationSwitchReason: 'installation-no-longer-covers-repository',
+            });
+        });
+
+        it('uses the id an earlier follow recorded, without reading the link row', async () => {
+            works.findById.mockResolvedValue(
+                appWork({ installationRepositoryId: undefined }, { repositoryId: REPO_ID }),
+            );
+            installation('ent-B', 'inst-B');
+            installationRepos.findByGithubRepoId.mockResolvedValue([snapshot('ent-B')]);
+
+            await expect(run()).resolves.toMatchObject({ outcome: 'updated' });
+            expect(installationRepos.findById).not.toHaveBeenCalled();
+            expect(installationRepos.findByGithubRepoId).toHaveBeenCalledWith(REPO_ID);
+        });
+
+        it('never reads auth.installationRepositoryId as the GitHub repository id', async () => {
+            // A numeric value there is not a row id, and is not trusted as GitHub's id either.
+            works.findById.mockResolvedValue(appWork({ installationRepositoryId: REPO_ID }));
+            installation('ent-B', 'inst-B');
+            installationRepos.findByGithubRepoId.mockResolvedValue([snapshot('ent-B')]);
+
+            await expectRefused();
+            expect(installationRepos.findById).not.toHaveBeenCalled();
+            expect(installationRepos.findByGithubRepoId).not.toHaveBeenCalled();
+        });
+
+        it('refuses when the link row belongs to another installation', async () => {
+            linkRows[LINK_ROW] = { ...snapshot('ent-A'), installationEntityId: 'ent-X' };
+            installation('ent-B', 'inst-B');
+            installationRepos.findByGithubRepoId.mockResolvedValue([snapshot('ent-B')]);
+
+            await expectRefused();
+            expect(installationRepos.findByGithubRepoId).not.toHaveBeenCalled();
+        });
+
+        it('refuses when a snapshot re-sync removed the link row and no id was recorded', async () => {
+            delete linkRows[LINK_ROW];
+            installation('ent-B', 'inst-B');
+            installationRepos.findByGithubRepoId.mockResolvedValue([snapshot('ent-B')]);
+
+            await expectRefused();
+            expect(installationRepos.findByGithubRepoId).not.toHaveBeenCalled();
+        });
+
+        it('answers lookup-failed, unchanged, when the link row cannot be read', async () => {
+            installationRepos.findById.mockRejectedValue(new Error('db down'));
+
+            await expect(run()).resolves.toMatchObject({
+                outcome: 'refused',
+                reason: 'lookup-failed',
+            });
+            expect(installationRepos.findByGithubRepoId).not.toHaveBeenCalled();
+            expect(works.update).not.toHaveBeenCalled();
+        });
+
+        it('refuses when no installation of the owner covers the repository', async () => {
+            installationRepos.findByGithubRepoId.mockResolvedValue([]);
+
+            await expectRefused();
+            expect(git.getRepositoryIdentityViaInstallation).not.toHaveBeenCalled();
+        });
+
+        it('refuses, and never picks by order, when two installations cover it', async () => {
+            installation('ent-B', 'inst-B');
+            installation('ent-C', 'inst-C');
+            installationRepos.findByGithubRepoId.mockResolvedValue([
+                snapshot('ent-B'),
+                snapshot('ent-C'),
+            ]);
+
+            await expectRefused();
+            expect(git.getRepositoryIdentityViaInstallation).not.toHaveBeenCalled();
+        });
+
+        it('never uses an installation another user controls', async () => {
+            installation('ent-B', 'inst-B', { createdByUserId: 'someone-else' });
+            installation('ent-C', 'inst-C', { createdByUserId: null });
+            installationRepos.findByGithubRepoId.mockResolvedValue([
+                snapshot('ent-B'),
+                snapshot('ent-C'),
+            ]);
+
+            await expectRefused();
+            expect(git.getRepositoryIdentityViaInstallation).not.toHaveBeenCalled();
+        });
+
+        it('skips a suspended or deleted installation', async () => {
+            installation('ent-B', 'inst-B', { suspendedAt: new Date() });
+            installation('ent-C', 'inst-C', { deletedAt: new Date() });
+            installationRepos.findByGithubRepoId.mockResolvedValue([
+                snapshot('ent-B'),
+                snapshot('ent-C'),
+            ]);
+
+            await expectRefused();
+            expect(git.getRepositoryIdentityViaInstallation).not.toHaveBeenCalled();
+        });
+
+        it('lets one live installation win over a suspended one', async () => {
+            installation('ent-B', 'inst-B', { suspendedAt: new Date() });
+            installation('ent-C', 'inst-C');
+            installationRepos.findByGithubRepoId.mockResolvedValue([
+                snapshot('ent-B'),
+                snapshot('ent-C'),
+            ]);
+
+            await expect(run()).resolves.toMatchObject({ outcome: 'updated' });
+            expect(works.update.mock.calls[0][1].sourceRepository.auth.installationId).toBe(
+                'inst-C',
+            );
+        });
+
+        it('does not count the stored installation as a second match', async () => {
+            installation('ent-A', 'inst-A');
+            installation('ent-B', 'inst-B');
+            installationRepos.findByGithubRepoId.mockResolvedValue([
+                snapshot('ent-A'),
+                snapshot('ent-B'),
+            ]);
+
+            await expect(run()).resolves.toMatchObject({ outcome: 'updated' });
+            expect(works.update.mock.calls[0][1].sourceRepository.auth.installationId).toBe(
+                'inst-B',
+            );
+        });
+
+        it('refuses when the other installation answers a different repository id', async () => {
+            installation('ent-B', 'inst-B');
+            installationRepos.findByGithubRepoId.mockResolvedValue([snapshot('ent-B')]);
+            git.getRepositoryIdentityViaInstallation.mockResolvedValue({
+                id: '9999',
+                fullName: 'ever-co/other',
+            });
+
+            await expectRefused();
+        });
+
+        it('refuses when the other installation cannot read it either', async () => {
+            installation('ent-B', 'inst-B');
+            installationRepos.findByGithubRepoId.mockResolvedValue([snapshot('ent-B')]);
+            git.getRepositoryIdentityViaInstallation.mockResolvedValue(null);
+
+            await expectRefused();
+        });
+
+        it('refuses without a usable repository id on the record', async () => {
+            works.findById.mockResolvedValue(
+                linkedWork(
+                    {},
+                    {
+                        auth: {
+                            mode: 'github_app_installation',
+                            providerId: 'github',
+                            installationId: 'inst-A',
+                        },
+                    },
+                ),
+            );
+
+            await expectRefused();
+            expect(installationRepos.findByGithubRepoId).not.toHaveBeenCalled();
+        });
+
+        it('leaves a Work whose stored installation still reads the repository alone, with no snapshot query', async () => {
+            git.getRepositoryIdentity.mockResolvedValue({
+                id: REPO_ID,
+                fullName: 'ever-jobs/ever-jobs',
+            });
+
+            await expect(run()).resolves.toMatchObject({ outcome: 'unchanged', changed: false });
+            expect(installationRepos.findByGithubRepoId).not.toHaveBeenCalled();
+            expect(installations.findById).not.toHaveBeenCalled();
+            expect(works.update).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ['a rate limit', new Error('GitHub API rate limit exceeded')],
+            ['a network error', new Error('getaddrinfo ENOTFOUND api.github.com')],
+        ])('does not fall back on %s', async (_label, error) => {
+            git.getRepositoryIdentity.mockRejectedValue(error);
+
+            await expect(run()).resolves.toMatchObject({
+                outcome: 'refused',
+                reason: 'lookup-failed',
+            });
+            expect(installationRepos.findByGithubRepoId).not.toHaveBeenCalled();
+            expect(works.update).not.toHaveBeenCalled();
+        });
+
+        it('answers lookup-failed, not a switch, when the other installation read hits a rate limit', async () => {
+            installation('ent-B', 'inst-B');
+            installationRepos.findByGithubRepoId.mockResolvedValue([snapshot('ent-B')]);
+            git.getRepositoryIdentityViaInstallation.mockRejectedValue(new Error('rate limit'));
+
+            await expect(run()).resolves.toMatchObject({
+                outcome: 'refused',
+                reason: 'lookup-failed',
+            });
+            expect(works.update).not.toHaveBeenCalled();
+        });
+
+        it('keeps the old answer for a Work not linked through the App', async () => {
+            works.findById.mockResolvedValue(linkedWork());
+
+            await expect(run()).resolves.toMatchObject({
+                outcome: 'refused',
+                reason: 'repository-not-found',
+            });
+            expect(installationRepos.findByGithubRepoId).not.toHaveBeenCalled();
         });
     });
 
