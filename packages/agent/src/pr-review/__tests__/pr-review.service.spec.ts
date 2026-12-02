@@ -13,7 +13,12 @@ jest.mock('../../ingest/event-ingest.service', () => ({ EventIngestService: clas
 jest.mock('../../services/knowledge-base.service', () => ({ KnowledgeBaseService: class {} }));
 
 import { Logger } from '@nestjs/common';
-import { PrReviewService, codeFenceFor, stripReasoningBlocks } from '../pr-review.service';
+import {
+    PrReviewService,
+    codeFenceFor,
+    isContextLengthError,
+    stripReasoningBlocks,
+} from '../pr-review.service';
 import { PR_REVIEW_COMMENT_MARKER, isPrReviewComment } from '../pr-review-comment';
 import {
     PR_REVIEW_DIFF_MAX_BYTES,
@@ -1175,6 +1180,173 @@ describe('PrReviewService', () => {
                     '```diff\n--- src/page.tsx (added, +10/-0)\n@@ -0,0 +1,10 @@\n+export const Page = () => null;\n```',
             );
         });
+    });
+
+    // A model with a small context window refuses the whole prompt once the
+    // changed files' full content is in it. The review must still run: the
+    // content goes, the diff and the rest stay.
+    describe('a model whose context is too small for the changed files', () => {
+        const SECTION = '# Changed files (full content at head)';
+        const completion = {
+            id: 'c1',
+            model: 'small-model',
+            created: 0,
+            choices: [
+                {
+                    index: 0,
+                    message: { role: 'assistant', content: reviewJson() },
+                    finishReason: 'stop',
+                },
+            ],
+            usage: { promptTokens: 100, completionTokens: 50, totalTokens: 150 },
+        };
+        const review = () =>
+            build().reviewPullRequest({
+                userId: 'user-1',
+                owner: 'octo',
+                repo: 'site',
+                prNumber: 7,
+            });
+        const promptOfCall = (n: number): string =>
+            aiFacade.createChatCompletion.mock.calls[n][0].messages[1].content;
+        const withCode = (message: string, extra: Record<string, unknown>) =>
+            Object.assign(new Error(message), extra);
+
+        beforeEach(() => {
+            gitFacade.getPullRequest.mockResolvedValue({ ...PR, headSha: 'abc123' });
+        });
+
+        it('retries exactly once without the section, keeps the diff, and the posted review says so', async () => {
+            aiFacade.createChatCompletion
+                .mockRejectedValueOnce(
+                    withCode('Bad Request', {
+                        statusCode: 400,
+                        data: { error: { code: 'context_length_exceeded' } },
+                    }),
+                )
+                .mockResolvedValueOnce(completion);
+            const result = await review();
+
+            expect(aiFacade.createChatCompletion).toHaveBeenCalledTimes(2);
+            expect(promptOfCall(0)).toContain(SECTION);
+            expect(promptOfCall(1)).not.toContain(SECTION);
+            expect(promptOfCall(0)).toContain('## src/page.tsx');
+            expect(promptOfCall(1)).not.toContain('## src/page.tsx');
+            // Same diff, same everything else.
+            expect(promptOfCall(1)).toContain('+export const Page = () => null;');
+            expect(aiFacade.createChatCompletion.mock.calls[1][0].messages[0]).toEqual(
+                aiFacade.createChatCompletion.mock.calls[0][0].messages[0],
+            );
+            expect(result.status).toBe('posted');
+            const body = gitFacade.createPullRequestComment.mock.calls[0][3] as string;
+            expect(body).toContain('Verdict: looks solid.');
+            expect(body).toContain("the model's context was too small");
+        });
+
+        it('a review that was not retried carries no such note', async () => {
+            await review();
+            const body = gitFacade.createPullRequestComment.mock.calls[0][3] as string;
+            expect(body).not.toContain('context was too small');
+        });
+
+        it.each([
+            {
+                label: 'the error code in the response body',
+                message: 'Bad Request',
+                extra: { responseBody: '{"error":{"code":"context_length_exceeded"}}' },
+            },
+            {
+                label: 'a code on a wrapped cause',
+                message: 'Bad Request',
+                extra: { cause: { code: 'context_length_exceeded' } },
+            },
+            {
+                label: 'the OpenAI message',
+                message:
+                    "This model's maximum context length is 8192 tokens. However, your messages resulted in 90000 tokens.",
+                extra: {},
+            },
+            {
+                label: 'the Anthropic message',
+                message: 'prompt is too long: 250000 tokens > 200000 maximum',
+                extra: {},
+            },
+        ])('detects $label', async ({ message, extra }) => {
+            aiFacade.createChatCompletion
+                .mockRejectedValueOnce(withCode(message, extra))
+                .mockResolvedValueOnce(completion);
+            const result = await review();
+            expect(aiFacade.createChatCompletion).toHaveBeenCalledTimes(2);
+            expect(promptOfCall(1)).not.toContain(SECTION);
+            expect(result.status).toBe('posted');
+        });
+
+        it('does not retry a second time when the retry is refused too', async () => {
+            aiFacade.createChatCompletion.mockRejectedValue(
+                new Error('prompt is too long: 250000 tokens > 8000 maximum'),
+            );
+            const result = await review();
+            expect(aiFacade.createChatCompletion).toHaveBeenCalledTimes(2);
+            expect(result.status).toBe('failed');
+            expect(result.error).toContain('AI review failed');
+            expect(gitFacade.createPullRequestComment).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ['a rate limit', new Error('429 rate limited')],
+            ['a server error', withCode('Internal error', { statusCode: 500 })],
+            [
+                'an auth error',
+                withCode('Invalid API key', { statusCode: 401, code: 'invalid_api_key' }),
+            ],
+        ])('does not retry %s', async (_label, error) => {
+            aiFacade.createChatCompletion.mockRejectedValue(error);
+            const result = await review();
+            expect(aiFacade.createChatCompletion).toHaveBeenCalledTimes(1);
+            expect(result.status).toBe('failed');
+        });
+
+        it('does not retry when there was no section to leave out', async () => {
+            gitFacade.getPullRequestFiles.mockResolvedValue([]);
+            aiFacade.createChatCompletion.mockRejectedValue(
+                withCode('Bad Request', { code: 'context_length_exceeded' }),
+            );
+            const result = await review();
+            expect(aiFacade.createChatCompletion).toHaveBeenCalledTimes(1);
+            expect(result.status).toBe('failed');
+        });
+
+        it('spends the retry on the context, not on an output-budget retry first', async () => {
+            // OpenAI's message names both: "(N in the messages, M in the completion)".
+            aiFacade.createChatCompletion
+                .mockRejectedValueOnce(
+                    new Error(
+                        "This model's maximum context length is 8192 tokens. However, you requested 90000 tokens (73616 in the messages, 16384 in the completion).",
+                    ),
+                )
+                .mockResolvedValueOnce(completion);
+            await review();
+            expect(aiFacade.createChatCompletion).toHaveBeenCalledTimes(2);
+            expect(promptOfCall(1)).not.toContain(SECTION);
+            // The budget is untouched: only the content went.
+            expect(aiFacade.createChatCompletion.mock.calls[1][0].maxTokens).toBe(
+                PR_REVIEW_MAX_OUTPUT_TOKENS,
+            );
+        });
+    });
+});
+
+describe('isContextLengthError', () => {
+    it.each([
+        ['a bare unrelated error', new Error('boom'), false],
+        ['a budget refusal', new Error('400 max_tokens is too large: 16384'), false],
+        ['undefined', undefined, false],
+        ['a string', 'context_length_exceeded', false],
+        ['a code', Object.assign(new Error('x'), { code: 'CONTEXT_LENGTH_EXCEEDED' }), true],
+        ['a nested error code', { error: { code: 'context_length_exceeded' }, message: 'x' }, true],
+        ['an unparsable body', Object.assign(new Error('x'), { responseBody: 'not json' }), false],
+    ])('%s', (_label, error, expected) => {
+        expect(isContextLengthError(error)).toBe(expected);
     });
 });
 
