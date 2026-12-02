@@ -18,6 +18,9 @@ function delivery(overrides: Record<string, unknown> = {}, pr: Record<string, un
             html_url: 'https://github.com/acme/widgets/pull/7',
             merged: false,
             merge_commit_sha: null,
+            user: { login: 'octocat', type: 'User' },
+            author_association: 'MEMBER',
+            head: { ref: 'fix/empty-list', repo: { full_name: 'acme/widgets' } },
             ...pr,
         },
         ...overrides,
@@ -65,6 +68,7 @@ describe('GitHubPrTaskLinkService', () => {
             owner: 'acme',
             repo: 'widgets',
             action: 'opened',
+            authorTrusted: true,
             pullRequest: {
                 number: 7,
                 title: 'fix: guard the empty list [T-42]',
@@ -74,6 +78,33 @@ describe('GitHubPrTaskLinkService', () => {
                 mergeCommitSha: null,
             },
         });
+    });
+
+    it.each(['OWNER', 'MEMBER', 'COLLABORATOR'])(
+        'trusts a %s whose branch lives in this repository',
+        async (association) => {
+            await makeSvc().handle(
+                binding,
+                'pull_request',
+                delivery({}, { author_association: association }),
+            );
+            expect(links.linkFromPullRequest.mock.calls[0][0].authorTrusted).toBe(true);
+        },
+    );
+
+    it.each([
+        ['an outside contributor', { author_association: 'CONTRIBUTOR' }],
+        ['a first-time contributor', { author_association: 'FIRST_TIME_CONTRIBUTOR' }],
+        ['an author with no association', { author_association: 'NONE' }],
+        ['a delivery with no association', { author_association: undefined }],
+        [
+            'a member whose branch lives in a fork',
+            { head: { ref: 'fix/empty-list', repo: { full_name: 'mallory/widgets' } } },
+        ],
+        ['a pull request whose fork was deleted', { head: { ref: 'fix/empty-list', repo: null } }],
+    ])('does not trust %s', async (_label, pr) => {
+        await makeSvc().handle(binding, 'pull_request', delivery({}, pr));
+        expect(links.linkFromPullRequest.mock.calls[0][0].authorTrusted).toBe(false);
     });
 
     it('passes a merge through with its commit', async () => {

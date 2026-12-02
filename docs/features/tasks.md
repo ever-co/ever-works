@@ -386,8 +386,8 @@ A slug mentioned in passing (`see T-123`), or one inside a code block or an HTML
 
 What happens, for a pull request in the repository the Work keeps its Tasks in:
 
-- When the pull request is **opened, edited or reopened**, it becomes the Task's pull request, so the PR status, the CI chips and the review flow pick it up. The Task's branch is not set.
-- When it is **merged**, the Task moves to **Done** and one system line in the Task chat names the pull request and the merge commit. The move starts no Agent run; the gates in [What can refuse a transition](#what-can-refuse-a-transition) still apply, and a Task they refuse stays where it is with its pull request linked.
+- When the pull request is **opened, edited or reopened**, it becomes the Task's pull request, so the PR status, the CI chips and the review flow pick it up. The Task's branch is not set. This needs a pull request opened by an owner, member or collaborator of the repository, from a branch of that repository: on a public repository anyone can put a slug in a title, so a pull request from a fork or an outside author is not linked while it is open.
+- When it is **merged**, whoever opened it, the Task moves to **Done** and one system line in the Task chat names the pull request and the merge commit (merging already takes write access). The move starts no Agent run; the gates in [What can refuse a transition](#what-can-refuse-a-transition) still apply, and a Task they refuse stays where it is with its pull request linked.
 - A pull request **closed without merging** changes nothing.
 
 The slug must be a Task of **your own** in a Work whose Task repository this is: a slug from another Work or another account is ignored. A Task that already has a different pull request keeps it, a pull request another Task already carries is not taken from it, and a Task that is already Done or Cancelled is left alone. A redelivered event changes nothing a second time.

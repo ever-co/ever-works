@@ -30,6 +30,7 @@ describe('TaskPullRequestReferenceService', () => {
             owner: 'acme',
             repo: 'widgets',
             action: 'opened',
+            authorTrusted: true,
             pullRequest: {
                 number: 7,
                 title: 'fix: guard the empty list [T-42]',
@@ -173,6 +174,42 @@ describe('TaskPullRequestReferenceService', () => {
                 prNumber: 7,
                 prUrl: null,
             });
+        });
+    });
+
+    describe('who opened the pull request', () => {
+        // On a public repository anyone can open a pull request titled with an
+        // open Task's slug. A linked pull request is the one the PR-status sweep,
+        // the CI fix loop, the reviewer stage and the merge gate act on, so an
+        // OPEN one links only when its author can write to the repository.
+        it.each(['opened', 'edited', 'reopened'])(
+            'does not link an untrusted author on %s, and reads nothing',
+            async (action) => {
+                await expect(
+                    makeSvc().linkFromPullRequest(input({ action, authorTrusted: false })),
+                ).resolves.toEqual({ status: 'ignored', reason: 'untrusted-author' });
+                expect(taskLinks.findTaskRepositoryWorkIds).not.toHaveBeenCalled();
+                expect(tasks.findByUserAndSlug).not.toHaveBeenCalled();
+                expect(tasks.updateById).not.toHaveBeenCalled();
+            },
+        );
+
+        it('treats a missing trust answer as untrusted (fails closed)', async () => {
+            const unanswered = input();
+            delete unanswered.authorTrusted;
+            await expect(makeSvc().linkFromPullRequest(unanswered)).resolves.toEqual({
+                status: 'ignored',
+                reason: 'untrusted-author',
+            });
+            expect(tasks.updateById).not.toHaveBeenCalled();
+        });
+
+        it("still completes the Task when an outside author's pull request is MERGED", async () => {
+            // Merging takes write access: the person who merged is the authority.
+            await expect(
+                makeSvc().linkFromPullRequest({ ...merged(), authorTrusted: false }),
+            ).resolves.toMatchObject({ status: 'merged', taskSlug: 'T-42', changed: true });
+            expect(tasksService.syncTransition).toHaveBeenCalledTimes(1);
         });
     });
 
@@ -418,7 +455,9 @@ describe('TaskPullRequestReferenceService', () => {
 
         it('ignores a pull request number that is not a positive integer', async () => {
             await expect(
-                makeSvc().linkFromPullRequest(input({ pullRequest: { number: 0, title: '[T-42]' } })),
+                makeSvc().linkFromPullRequest(
+                    input({ pullRequest: { number: 0, title: '[T-42]' } }),
+                ),
             ).resolves.toMatchObject({ status: 'ignored' });
             expect(tasks.updateById).not.toHaveBeenCalled();
         });

@@ -1,7 +1,13 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { TaskPullRequestReferenceService } from '@ever-works/agent/tasks-domain';
 import type { LinkPullRequestOutcome } from '@ever-works/agent/tasks-domain';
-import type { GitHubEventsBinding, GitHubWebhookBody } from './github-pr-review-bridge.service';
+import { config } from '../../config/constants';
+import {
+    pullRequestReviewTrust,
+    type GitHubEventsBinding,
+    type GitHubWebhookBody,
+} from './github-pr-review-bridge.service';
+import type { ReviewBotPolicy } from './github-review-bots';
 import {
     GitHubWebhookDispatcherService,
     type GitHubWebhookConsumer,
@@ -50,6 +56,14 @@ export class GitHubPrTaskLinkService implements OnModuleInit, GitHubWebhookConsu
         this.dispatcher.registerConsumer(this);
     }
 
+    /** Same operator allow-lists the review bridge classifies with. */
+    private reviewBotPolicy(): ReviewBotPolicy {
+        return {
+            trusted: new Set(config.githubReviewBots.trustedLogins()),
+            self: new Set(config.githubReviewBots.selfLogins()),
+        };
+    }
+
     async handle(
         binding: GitHubEventsBinding,
         eventName: string,
@@ -67,6 +81,11 @@ export class GitHubPrTaskLinkService implements OnModuleInit, GitHubWebhookConsu
             owner,
             repo,
             action: delivery.action,
+            // Linking an OPEN pull request needs an author who can write to
+            // the repository, from a branch of it — the rule that gates the
+            // automatic AI review. On a public repository anyone can open a
+            // pull request titled `[T-123]`.
+            authorTrusted: pullRequestReviewTrust(body, this.reviewBotPolicy()) === 'trusted',
             pullRequest: {
                 number: pr.number,
                 title: pr.title,

@@ -19,6 +19,17 @@ export interface LinkPullRequestInput {
     repo: string;
     /** The delivery's `action` (`opened`, `edited`, `reopened`, `closed`, …). */
     action: string;
+    /**
+     * The pull request's AUTHOR can write to the repository (an owner, member
+     * or collaborator, or the platform's own App) and its head branch lives in
+     * this repository, as the verified delivery says. Only such a pull request
+     * is linked while it is open: on a public repository anyone can put
+     * `[T-123]` in a title, and a linked pull request is the one the PR-status
+     * sweep, the CI fix loop, the reviewer stage and the merge gate act on. A
+     * MERGE needs no such proof, because merging takes write access. Absent
+     * means untrusted.
+     */
+    authorTrusted?: boolean;
     pullRequest: {
         number: number;
         title?: string | null;
@@ -35,6 +46,7 @@ export type LinkPullRequestOutcome =
           status: 'ignored';
           reason:
               | 'action'
+              | 'untrusted-author'
               | 'error'
               | 'no-reference'
               | 'not-task-repository'
@@ -71,7 +83,9 @@ export type LinkPullRequestOutcome =
  *     request another Task already carries is not taken from it.
  *   * Opened / edited / reopened writes `prNumber` / `prUrl` only (never
  *     `branchRef`, which belongs to the worktree path), so the PR-status
- *     sweep, CI chips and the review flow pick the pull request up.
+ *     sweep, CI chips and the review flow pick the pull request up — and
+ *     only for a pull request whose author can write to the repository
+ *     from a branch of it (`authorTrusted`). A merge needs no such proof.
  *   * Merged moves the Task to `done` through `syncTransition` — gated, and
  *     starting no agent work — and posts ONE system line in the Task chat.
  *   * Closed without merging changes nothing. A `done` or `cancelled` Task is
@@ -113,6 +127,13 @@ export class TaskPullRequestReferenceService {
         }
         if (!Number.isSafeInteger(pr.number) || pr.number < 1) {
             return { status: 'ignored', reason: 'action' };
+        }
+        // An open pull request becomes the Task's only when its author can
+        // write to the repository: otherwise a stranger's pull request titled
+        // with an open Task's slug would be the one the platform polls, feeds
+        // to the CI fix loop and the reviewer stage, and offers to merge.
+        if (!merging && input.authorTrusted !== true) {
+            return { status: 'ignored', reason: 'untrusted-author' };
         }
 
         const references = extractTaskPrReferences({ title: pr.title, body: pr.body });
