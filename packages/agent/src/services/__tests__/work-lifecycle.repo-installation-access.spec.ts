@@ -278,7 +278,11 @@ describe('WorkLifecycleService.createWork — repository kind, GitHub App instal
             });
 
             const result = await service.createWork(
-                { ...repoDto, repositoryId: '999', sourceRepository: { repositoryId: '999' } } as never,
+                {
+                    ...repoDto,
+                    repositoryId: '999',
+                    sourceRepository: { repositoryId: '999' },
+                } as never,
                 baseUser,
             );
 
@@ -297,7 +301,10 @@ describe('WorkLifecycleService.createWork — repository kind, GitHub App instal
         it.each([
             ['the provider cannot answer', () => Promise.resolve(null)],
             ['the read fails', () => Promise.reject(new Error('rate limited'))],
-            ['the answer is not a numeric id', () => Promise.resolve({ id: 'abc', fullName: 'x/y' })],
+            [
+                'the answer is not a numeric id',
+                () => Promise.resolve({ id: 'abc', fullName: 'x/y' }),
+            ],
         ])('still links the Work, without an id, when %s', async (_label, answer) => {
             const { service, deps } = makeService();
             deps.gitFacade.hasRepositoryAccess.mockResolvedValue(true);
@@ -403,7 +410,11 @@ describe('WorkLifecycleService.createWork — repository kind, GitHub App instal
             const { service, deps } = makeService();
 
             const result = await service.createWork(
-                { ...repoDto, repositoryId: '999', sourceRepository: { repositoryId: '999' } } as never,
+                {
+                    ...repoDto,
+                    repositoryId: '999',
+                    sourceRepository: { repositoryId: '999' },
+                } as never,
                 baseUser,
             );
 

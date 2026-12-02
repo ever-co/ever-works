@@ -248,7 +248,9 @@ describe('GitHubAppSyncService', () => {
             fullName: 'acme/directory-data',
         });
         gitHubAppService.createInstallationAccessToken.mockResolvedValue('token');
-        sourceRepoAnalyzerService.analyzeRepository.mockResolvedValue({ detectedType: 'data_repo' });
+        sourceRepoAnalyzerService.analyzeRepository.mockResolvedValue({
+            detectedType: 'data_repo',
+        });
         workImportService.onboardLinkedRepository.mockResolvedValue({ status: 'success' });
 
         // The second argument is the snapshot row's uuid, as the controller passes it.
