@@ -418,27 +418,40 @@ describe('WorkSourceRepositoryRefreshService.followMovedRepository', () => {
 
     describe('a Work linked through the GitHub App whose installation no longer covers the repository', () => {
         const REPO_ID = '4242';
-        const appWork = (auth: Record<string, unknown> = {}) =>
+        // A snapshot row id (`github_app_installation_repositories.id`) is a uuid.
+        const ROW = (entityId: string) =>
+            `00000000-0000-4000-8000-${Buffer.from(entityId).toString('hex').padStart(12, '0')}`;
+        // The row the Work was linked through: the STORED installation's snapshot row.
+        const LINK_ROW = ROW('ent-A');
+        // As both link paths write it: `installationRepositoryId` is that ROW's id, and a
+        // Work that was never followed has no `repositoryId`.
+        const appWork = (
+            auth: Record<string, unknown> = {},
+            source: Record<string, unknown> = {},
+        ) =>
             linkedWork(
                 {},
                 {
-                    repositoryId: REPO_ID,
                     auth: {
                         mode: 'github_app_installation',
                         providerId: 'github',
                         installationId: 'inst-A',
-                        installationRepositoryId: REPO_ID,
+                        installationRepositoryId: LINK_ROW,
                         repoFullName: 'ever-jobs/ever-jobs',
                         ...auth,
                     },
+                    ...source,
                 },
             );
         // entity id -> installation row
         const rows: Record<string, Record<string, unknown>> = {};
-        let installationRepos: { findByGithubRepoId: jest.Mock };
-        let installations: { findById: jest.Mock };
+        // snapshot row id -> snapshot row
+        const linkRows: Record<string, Record<string, unknown>> = {};
+        let installationRepos: { findByGithubRepoId: jest.Mock; findById: jest.Mock };
+        let installations: { findById: jest.Mock; findByInstallationId: jest.Mock };
 
         const snapshot = (entityId: string, githubRepoId = REPO_ID) => ({
+            id: ROW(entityId),
             installationEntityId: entityId,
             githubRepoId,
         });
@@ -459,6 +472,10 @@ describe('WorkSourceRepositoryRefreshService.followMovedRepository', () => {
 
         beforeEach(() => {
             for (const key of Object.keys(rows)) delete rows[key];
+            for (const key of Object.keys(linkRows)) delete linkRows[key];
+            // The stored installation, and the snapshot row the Work was linked through.
+            installation('ent-A', 'inst-A');
+            linkRows[LINK_ROW] = snapshot('ent-A');
             works.findById.mockResolvedValue(appWork());
             // The stored installation no longer sees the repository.
             git.getRepositoryIdentity.mockResolvedValue(null);
@@ -466,9 +483,17 @@ describe('WorkSourceRepositoryRefreshService.followMovedRepository', () => {
                 id: REPO_ID,
                 fullName: 'ever-co/ever-jobs',
             });
-            installationRepos = { findByGithubRepoId: jest.fn().mockResolvedValue([]) };
+            installationRepos = {
+                findByGithubRepoId: jest.fn().mockResolvedValue([]),
+                findById: jest.fn(async (id: string) => linkRows[id] ?? null),
+            };
             installations = {
                 findById: jest.fn(async (id: string) => rows[id] ?? null),
+                findByInstallationId: jest.fn(
+                    async (installationId: string) =>
+                        Object.values(rows).find((row) => row.installationId === installationId) ??
+                        null,
+                ),
             };
             service = new WorkSourceRepositoryRefreshService(
                 works as never,
@@ -501,6 +526,9 @@ describe('WorkSourceRepositoryRefreshService.followMovedRepository', () => {
                 current: 'ever-co/ever-jobs',
             });
 
+            // GitHub's id comes from the link row, never from `installationRepositoryId` itself.
+            expect(installationRepos.findById).toHaveBeenCalledWith(LINK_ROW);
+            expect(installations.findByInstallationId).toHaveBeenCalledWith('inst-A');
             // Matched by repository ID, and read under the STORED name with that installation.
             expect(installationRepos.findByGithubRepoId).toHaveBeenCalledWith(REPO_ID);
             expect(git.getRepositoryIdentityViaInstallation).toHaveBeenCalledWith(
@@ -517,7 +545,8 @@ describe('WorkSourceRepositoryRefreshService.followMovedRepository', () => {
                 auth: {
                     mode: 'github_app_installation',
                     installationId: 'inst-B',
-                    installationRepositoryId: REPO_ID,
+                    // The new installation's own snapshot row, so the link stays consistent.
+                    installationRepositoryId: ROW('ent-B'),
                     repoFullName: 'ever-co/ever-jobs',
                 },
             });
@@ -530,13 +559,56 @@ describe('WorkSourceRepositoryRefreshService.followMovedRepository', () => {
             });
         });
 
-        it('also falls back through sourceRepository.repositoryId when the auth has no repository id', async () => {
-            works.findById.mockResolvedValue(appWork({ installationRepositoryId: undefined }));
+        it('uses the id an earlier follow recorded, without reading the link row', async () => {
+            works.findById.mockResolvedValue(
+                appWork({ installationRepositoryId: undefined }, { repositoryId: REPO_ID }),
+            );
             installation('ent-B', 'inst-B');
             installationRepos.findByGithubRepoId.mockResolvedValue([snapshot('ent-B')]);
 
             await expect(run()).resolves.toMatchObject({ outcome: 'updated' });
+            expect(installationRepos.findById).not.toHaveBeenCalled();
             expect(installationRepos.findByGithubRepoId).toHaveBeenCalledWith(REPO_ID);
+        });
+
+        it('never reads auth.installationRepositoryId as the GitHub repository id', async () => {
+            // A numeric value there is not a row id, and is not trusted as GitHub's id either.
+            works.findById.mockResolvedValue(appWork({ installationRepositoryId: REPO_ID }));
+            installation('ent-B', 'inst-B');
+            installationRepos.findByGithubRepoId.mockResolvedValue([snapshot('ent-B')]);
+
+            await expectRefused();
+            expect(installationRepos.findById).not.toHaveBeenCalled();
+            expect(installationRepos.findByGithubRepoId).not.toHaveBeenCalled();
+        });
+
+        it('refuses when the link row belongs to another installation', async () => {
+            linkRows[LINK_ROW] = { ...snapshot('ent-A'), installationEntityId: 'ent-X' };
+            installation('ent-B', 'inst-B');
+            installationRepos.findByGithubRepoId.mockResolvedValue([snapshot('ent-B')]);
+
+            await expectRefused();
+            expect(installationRepos.findByGithubRepoId).not.toHaveBeenCalled();
+        });
+
+        it('refuses when a snapshot re-sync removed the link row and no id was recorded', async () => {
+            delete linkRows[LINK_ROW];
+            installation('ent-B', 'inst-B');
+            installationRepos.findByGithubRepoId.mockResolvedValue([snapshot('ent-B')]);
+
+            await expectRefused();
+            expect(installationRepos.findByGithubRepoId).not.toHaveBeenCalled();
+        });
+
+        it('answers lookup-failed, unchanged, when the link row cannot be read', async () => {
+            installationRepos.findById.mockRejectedValue(new Error('db down'));
+
+            await expect(run()).resolves.toMatchObject({
+                outcome: 'refused',
+                reason: 'lookup-failed',
+            });
+            expect(installationRepos.findByGithubRepoId).not.toHaveBeenCalled();
+            expect(works.update).not.toHaveBeenCalled();
         });
 
         it('refuses when no installation of the owner covers the repository', async () => {
@@ -676,9 +748,7 @@ describe('WorkSourceRepositoryRefreshService.followMovedRepository', () => {
         it('answers lookup-failed, not a switch, when the other installation read hits a rate limit', async () => {
             installation('ent-B', 'inst-B');
             installationRepos.findByGithubRepoId.mockResolvedValue([snapshot('ent-B')]);
-            git.getRepositoryIdentityViaInstallation.mockRejectedValue(
-                new Error('rate limit'),
-            );
+            git.getRepositoryIdentityViaInstallation.mockRejectedValue(new Error('rate limit'));
 
             await expect(run()).resolves.toMatchObject({
                 outcome: 'refused',
