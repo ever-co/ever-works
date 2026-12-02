@@ -60,7 +60,7 @@ describe('TaskBranchChip - the cached prState decides how the pull request reads
     });
 
     it.each([null, undefined, 'open', 'draft'])(
-        'keeps today\'s open reading for prState %s',
+        "keeps today's open reading for prState %s",
         (prState) => {
             render(<TaskBranchChip task={withPr({ prState })} />);
 
