@@ -55,13 +55,17 @@ export class NotificationsController {
         name: 'limit',
         required: false,
         type: Number,
-        description: 'Maximum number of notifications to return',
+        minimum: 1,
+        maximum: 100,
+        description: 'Maximum number of notifications to return (default 50, clamped to 1-100)',
     })
     @ApiQuery({
         name: 'offset',
         required: false,
         type: Number,
-        description: 'Number of notifications to skip',
+        minimum: 0,
+        maximum: 1_000_000,
+        description: 'Number of notifications to skip (default 0, clamped to 0-1,000,000)',
     })
     @ApiQuery({
         name: 'category',
