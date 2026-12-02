@@ -100,6 +100,7 @@ import {
     refuseMachinePrincipalFields,
     refuseMachinePrincipalReservedLabels,
     refuseRunTokenRefileOfBranchedTask,
+    isHumanSession,
     requireHumanSession,
     reservedLabelRestrictionOf,
     rethrowReservedLabelRefusal,
@@ -1894,6 +1895,16 @@ export class TasksController {
                 ? {}
                 : await this.buildMentionLookups(auth.userId, scope);
         const author = this.createdByFor(auth, req);
+        // T-3082 — a message may answer the run's parked owner question (the Inbox reply
+        // path) only when a person typed it in their own interactive session. Not a fleet-run
+        // token or an integration key (act-as included), which cannot reach the Inbox reply
+        // route, and not a personal API key: this route is exposed to MCP clients
+        // (`post_task_chat_message`), which are kept away from every verb that answers a
+        // gate (apps/mcp whitelist) so an agent cannot answer its own question.
+        const answersParkedQuestion =
+            author.type === 'user' &&
+            isHumanSession(auth) &&
+            machinePrincipalKind(auth, req) === null;
         return this.chat.post(
             auth.userId,
             {
@@ -1902,6 +1913,7 @@ export class TasksController {
                 authorId: author.id,
                 body: body.body,
                 attachments: body.attachments,
+                ...(answersParkedQuestion ? { answersParkedQuestion: true } : {}),
             },
             lookups,
             scope,

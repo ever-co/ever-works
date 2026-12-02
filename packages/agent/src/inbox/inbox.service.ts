@@ -57,10 +57,7 @@ import {
     type FleetSessionAnswerRouter,
 } from './fleet-session-answer-router.port';
 import { isAgentReviewRunScope } from '../tasks-domain/task-agent-review';
-import type {
-    TaskQuestionAnswerOutcome,
-    TaskQuestionAnswerPort,
-} from '../tasks-domain/task-question-answer-port';
+import type { TaskQuestionAnswerOutcome } from '../tasks-domain/task-question-answer-port';
 import { decodeInboxDecisionCursor, encodeInboxDecisionCursor } from './inbox-decision-cursor';
 import {
     toInboxDecisionDto,
@@ -192,7 +189,7 @@ export function parseFleetAnswerMessage(
  * failing the reply.
  */
 @Injectable()
-export class InboxService implements InboxProducer, TaskQuestionAnswerPort {
+export class InboxService implements InboxProducer {
     private readonly logger = new Logger(InboxService.name);
 
     constructor(
@@ -826,8 +823,9 @@ export class InboxService implements InboxProducer, TaskQuestionAnswerPort {
     // ── other doors (Task chat) ───────────────────────────────────
 
     /**
-     * {@link TaskQuestionAnswerPort} — a Task chat message answers the question the
-     * Task's latest run is parked on.
+     * `TaskQuestionAnswerPort.answerParkedQuestion` (bound to this method by the api-side
+     * InboxApiModule) — a Task chat message answers the question the Task's latest run is
+     * parked on.
      *
      * Not a second resume path: once the question is found and the message is
      * known to be for it, this IS {@link reply} — the same compare-and-set claim

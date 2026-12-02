@@ -85,6 +85,15 @@ export interface PostChatInput {
     messageKey?: string | null;
     /** APW-08 T54 — the values `messageKey`'s copy takes. */
     messageParams?: TaskChatMessageParams | null;
+    /**
+     * T-3082 — a PERSON typed this message in the Task chat in their own interactive session,
+     * so it may answer the question the Task's latest run is parked on. Only the Task chat route
+     * sets it (never for a personal API key an MCP client may hold, an integration key, act-as
+     * included, or a fleet-run token). Every other `'user'` post — an inbound email filed on
+     * the Task, a triage or GitHub event line, a provisioning / upstream note — leaves it unset
+     * and is only stored: that text is not the owner's answer and must never resume a run.
+     */
+    answersParkedQuestion?: boolean;
 }
 
 /** `messageKey` column width (migration 1792330000000). */
@@ -274,15 +283,12 @@ export class TaskChatService {
         // A person's message on a Task whose run is parked on an owner question is the
         // answer to it, and that comes BEFORE the mention routing: the answer resumes the
         // asking run, so a second chat-reply run for the same agent must not start.
+        // Only a message the Task chat route marked as a person's own (`answersParkedQuestion`):
+        // `authorType: 'user'` alone also covers platform and external posts made in the
+        // owner's name (inbound email, triage, event lines), which must never answer.
         const answeredBy =
-            owned && input.authorType === 'user'
-                ? await this.tryAnswerParkedQuestion(
-                      userId,
-                      task.id,
-                      input.body,
-                      mentions,
-                      lookups,
-                  )
+            owned && input.authorType === 'user' && input.answersParkedQuestion === true
+                ? await this.tryAnswerParkedQuestion(userId, task.id, input.body, mentions, lookups)
                 : null;
         if (this.chatDispatcher && owned) {
             const agentMentions = mentions.records.filter(
