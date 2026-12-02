@@ -23,6 +23,7 @@ import type {
     TransferRepoOptions,
     TransferRepoResult,
     GitRepositoryWithPermissions,
+    GitRepositoryIdentity,
     ListRepositoriesOptions,
     ListPullRequestsOptions,
     GitCommitFilesInput,
@@ -851,6 +852,27 @@ export class GitFacadeService implements IGitFacade {
         return requestOptions
             ? plugin.getRepository(owner, repo, token, requestOptions)
             : plugin.getRepository(owner, repo, token);
+    }
+
+    /**
+     * The provider's own identity of `owner/repo` — its stable id and its CURRENT
+     * `owner/name` — read with the credential the Work already uses (the same
+     * resolution {@link getRepository} runs).
+     *
+     * A provider that follows rename and transfer redirects reports the RESOLVED
+     * name, so a name that differs from `owner/repo` means the request was
+     * redirected to the repository's new home. `null` when the provider cannot
+     * answer (no such repository, no access, or a plugin without the optional
+     * `getRepositoryIdentity`); a rate limit or transport failure throws.
+     */
+    async getRepositoryIdentity(
+        owner: string,
+        repo: string,
+        options: GitFacadeOptions,
+    ): Promise<GitRepositoryIdentity | null> {
+        const { plugin, token } = await this.resolvePluginAndToken(options);
+        if (typeof plugin.getRepositoryIdentity !== 'function') return null;
+        return plugin.getRepositoryIdentity(owner, repo, token);
     }
 
     async listRepositories(
