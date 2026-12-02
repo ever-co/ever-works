@@ -135,6 +135,18 @@ export type RecurrenceTemplateRef = Pick<Task, 'id'> & { workId?: string | null 
  * A merged pull request frees the slot at once (the review happened), and so does Done or
  * Cancelled.
  *
+ * Branch 4 is deliberately blunt in SQL (a failed instance counts for the week whatever its run
+ * said), and text is never classified inside the count. The one exception is applied AFTER the
+ * count, only when a scheduled fire or a run-now is about to be refused for the limit
+ * (`freeFailedInstanceSlots`, `recurrence-failed-slots.ts`): an instance in `todo` with no pull
+ * request whose latest run failed for a NODE-SIDE reason (the run's error starts with
+ * `dispatch-failed:`, or `classifyFleetAgentFailure` says not signed in, access denied or out of
+ * credit; a usage limit is not in this set) stops holding its slot once that run ended
+ * {@link TASK_CLOSED_PR_SLOT_HOLD_MS} (24 hours) ago, the hold a closed pull request gets. It is
+ * moved to Cancelled with an activity row saying why, and the count is made again, so the skip
+ * record and the 409 body never name it. An instance whose run failed on its own work keeps the
+ * 7-day rule of branch 4.
+ *
  * What ends by itself: 1 a week after the run started, 4 a week after the spawn, 5 a day after the
  * read that saw the pull request close (or, for `not_found`, a day after the instance last
  * changed), 3 a week after the instance last changed, and 2 once the sweep sees the pull request
