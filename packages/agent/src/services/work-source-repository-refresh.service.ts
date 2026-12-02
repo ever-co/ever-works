@@ -41,15 +41,17 @@ import { kindHasTaskRepository } from '../tasks-domain/task-repository';
  *   name the Work already stores, read with the credential the Work already uses
  *   to read it. A caller cannot name, and so cannot aim a Work at, a repository.
  * - **Same repository, or nothing.** When the Work holds the repository's id
- *   (`sourceRepository.repositoryId`, written by the first follow) the provider
- *   must answer that same id; a different id is a different repository and is
- *   never followed. A Work linked before the id was recorded is followed on the
- *   provider's redirect alone — a redirect exists only for a repository that
- *   moved away from that name, which is the provider saying "same repository".
+ *   (`sourceRepository.repositoryId`, written when the Work is linked, or by the
+ *   first read that finds it missing) the provider must answer that same id; a
+ *   different id is a different repository and is never followed. A Work linked
+ *   before the id was recorded is followed on the provider's redirect alone — a
+ *   redirect exists only for a repository that moved away from that name, which
+ *   is the provider saying "same repository" — and, when the provider answers
+ *   the stored name itself, records the id it reported so later checks have it.
  * - **Additive and reversible.** Only the owner/name fields that named the old
  *   repository change; everything else on the record is spread through untouched.
  *   An answer that is not a move (same name, 404, a transport failure) writes
- *   nothing.
+ *   nothing, except the missing id of the same name described above.
  * - **GitHub Works with a linked repository only.** Another provider, a Work with
  *   no stored repository, and a repo-less kind are `unsupported` and untouched.
  */
@@ -98,6 +100,9 @@ const FULL_NAME_PATTERN = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 
 /** A platform row id (`@PrimaryGeneratedColumn('uuid')`). */
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** GitHub's numeric repository id as the platform stores it: a positive integer string. */
+const GITHUB_REPOSITORY_ID_PATTERN = /^[1-9][0-9]*$/;
 
 /** Request-body keys that would name a target. None of them may reach the refresh. */
 const CALLER_TARGET_KEYS = [
@@ -199,9 +204,17 @@ export class WorkSourceRepositoryRefreshService {
             return this.none('refused', previous, 'repository-id-mismatch');
         }
         const fullName = String(identity.fullName ?? '').trim();
-        // Same name and the same installation: nothing to do. A switched installation is
-        // written even when the name did not change.
+        // Same name and the same installation: nothing to do but record a missing id. A
+        // switched installation is written even when the name did not change.
         if (sameName(fullName, previous) && !switchedInstallation) {
+            // Backfill for a Work linked before the id was recorded (once; never replaced),
+            // unless a platform record says the Work was linked to ANOTHER repository.
+            if (
+                !storedId &&
+                (await this.recordRepositoryId(work, source, remoteId)) === 'mismatch'
+            ) {
+                return this.none('refused', previous, 'repository-id-mismatch');
+            }
             return this.none('unchanged', previous, undefined);
         }
         if (!FULL_NAME_PATTERN.test(fullName) || /(^|\/)\.\.?(\/|$)/.test(fullName)) {
@@ -239,6 +252,44 @@ export class WorkSourceRepositoryRefreshService {
         );
         await this.audit(work, options, previous, current, remoteId, switchedInstallation);
         return { outcome: 'updated', changed: true, previous, current };
+    }
+
+    /**
+     * Store the provider's id on a record that has none. Touches `repositoryId` only
+     * (the rest of the record is spread through), and never fails the refresh: the
+     * Work is simply left without it until the next read.
+     *
+     * The id must agree with what the platform already knows. For a Work linked
+     * through the GitHub App that is the snapshot row it was linked through
+     * ({@link linkedGithubRepoId}, the id the installation fallback trusts). A row
+     * that names a DIFFERENT id means the stored name now answers for another
+     * repository: nothing is written and the caller refuses (`'mismatch'`). A row
+     * that is gone (a snapshot re-sync) leaves GitHub's answer as the only record.
+     */
+    private async recordRepositoryId(
+        work: Work,
+        source: SourceRepository,
+        repositoryId: string,
+    ): Promise<'recorded' | 'mismatch' | 'skipped'> {
+        if (!GITHUB_REPOSITORY_ID_PATTERN.test(repositoryId)) return 'skipped';
+        try {
+            const stored = source.auth;
+            if (stored?.mode === 'github_app_installation' && this.installationRepos) {
+                const linked = await this.linkedGithubRepoId(source, stored);
+                if (linked && linked !== repositoryId) return 'mismatch';
+            }
+            const sourceRepository: SourceRepository = { ...source, repositoryId };
+            await this.works.update(work.id, { sourceRepository });
+            work.sourceRepository = sourceRepository;
+            return 'recorded';
+        } catch (error) {
+            this.logger.warn(
+                `Work ${work.id}: could not record the repository id (${
+                    error instanceof Error ? error.name : 'unknown error'
+                }); the Work is unchanged.`,
+            );
+            return 'skipped';
+        }
     }
 
     /**
@@ -325,8 +376,9 @@ export class WorkSourceRepositoryRefreshService {
      * GitHub's numeric id of the repository this Work is linked to, from platform
      * records only; `''` when none is known.
      *
-     * - `sourceRepository.repositoryId`: written by an earlier follow, from GitHub's
-     *   own answer.
+     * - `sourceRepository.repositoryId`: written when the Work was linked (from the
+     *   same snapshot row, or GitHub's own answer), by an earlier follow, or by the
+     *   backfill in {@link recordRepositoryId}, which checks it against this row.
      * - Otherwise the snapshot row the Work was linked through.
      *   `auth.installationRepositoryId` is that ROW's id (a uuid,
      *   `github_app_installation_repositories.id`), NOT GitHub's repository id, so

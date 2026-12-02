@@ -1144,6 +1144,33 @@ describe('AppWorkCreateService', () => {
             expect(result.appSource.relation).toBe('private-copy');
         });
 
+        it('records GitHub’s repository id from the create response of a new private copy', async () => {
+            const h = harness({});
+            h.gitFacade.getRepository.mockResolvedValue(null);
+            h.gitFacade.createRepository.mockResolvedValue({
+                id: '556677',
+                owner: 'member',
+                name: 'widgets',
+                fullName: 'member/widgets',
+                defaultBranch: 'master',
+                url: 'https://github.com/member/widgets',
+            });
+
+            await h.service.create(dto({ repositoryMode: 'private-copy' }), USER);
+
+            const [workData] = h.workRepository.create.mock.calls[0];
+            expect(workData.sourceRepository.repositoryId).toBe('556677');
+        });
+
+        it('records no repository id for a fork (its response carries none)', async () => {
+            const h = harness({});
+
+            await h.service.create(dto(), USER);
+
+            const [workData] = h.workRepository.create.mock.calls[0];
+            expect(workData.sourceRepository).not.toHaveProperty('repositoryId');
+        });
+
         it('refuses copy_name_unavailable when every candidate name is taken, writing nothing', async () => {
             const h = harness({});
             h.gitFacade.getRepository.mockResolvedValue({

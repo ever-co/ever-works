@@ -199,9 +199,12 @@ export class GitHubAppSyncService {
                     mode: 'github_app_installation',
                     providerId: 'github',
                     installationId,
+                    // The snapshot row's own uuid, kept as it always was.
                     installationRepositoryId: repository.id,
                     repoFullName: repository.fullName,
                 },
+                // GitHub's numeric id, from the same snapshot row (never the uuid above).
+                repositoryId: repository.githubRepoId,
             },
             user,
         );
