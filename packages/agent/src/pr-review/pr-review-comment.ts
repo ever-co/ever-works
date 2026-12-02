@@ -15,6 +15,10 @@ import type { PrStructuredReview } from './pr-review.types';
  */
 export const PR_REVIEW_COMMENT_MARKER = '<!-- ever-works-ai-review -->';
 
+/** Added to a review that ran without the changed files' full content. */
+export const PR_REVIEW_CONTEXT_NOTE =
+    "_Note: the full content of the changed files was left out of this review because the model's context was too small; it judged from the diff alone._";
+
 /** True when `text` is a review comment the platform itself posted. */
 export function isPrReviewComment(text: string): boolean {
     return text.includes(PR_REVIEW_COMMENT_MARKER);
@@ -52,6 +56,12 @@ export function renderPrReviewComment(input: {
     prNumber: number;
     work: { name: string } | null;
     instruction?: string;
+    /**
+     * The review ran without the changed files' full content because the
+     * model's context was too small for it: say so, since the review judged
+     * from the diff alone.
+     */
+    filesOmittedForContext?: boolean;
 }): string {
     const { review, owner, repo, prNumber, work } = input;
     const lines: string[] = [
@@ -65,6 +75,9 @@ export function renderPrReviewComment(input: {
         for (const comment of review.comments) {
             lines.push(`- \`${comment.path}\` — ${comment.comment}`);
         }
+    }
+    if (input.filesOmittedForContext) {
+        lines.push('', PR_REVIEW_CONTEXT_NOTE);
     }
     const footer: string[] = [];
     if (input.instruction) {
