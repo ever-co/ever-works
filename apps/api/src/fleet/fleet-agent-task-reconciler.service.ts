@@ -534,6 +534,7 @@ export class FleetAgentTaskReconcilerService {
             const queueExpired = event.source === 'queue-expired';
             // A push GitHub refused for a workflow file the App may not write
             // gets a stable code and a sentence ahead of the raw git text.
+            // Read from the node's git verdicts, never from the model's words.
             const reason = truncate(
                 explainFleetFailureReason(
                     result?.failureReason ||
@@ -543,6 +544,7 @@ export class FleetAgentTaskReconcilerService {
                             : queueExpired
                               ? `${FLEET_JOB_QUEUE_EXPIRED_REASON}: no eligible fleet runner took the job within its max queued age`
                               : 'Fleet job failed without a reason'),
+                    result,
                 ),
                 MAX_SUMMARY_CHARS,
             );

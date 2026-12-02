@@ -18,8 +18,13 @@
  * shape as `queued-max-age-exceeded`), so no new column is needed; the raw
  * git text stays after it.
  *
- * Deliberately narrow: only GitHub's own sentence matches. A push that fails
- * for any other reason is left exactly as the node reported it.
+ * Deliberately narrow: only GitHub's own sentence matches, and only in the
+ * git verdicts the node reported (`result.git.error`, `result.mountGit[].error`).
+ * The run's `failureReason` is NOT read for the match: the node joins the
+ * model's own words into it (`<provider> reported an error: <summary>`), and a
+ * model that quotes GitHub's sentence must not get the owner told to grant
+ * the App the Workflows permission. A push that fails for any other reason is
+ * left exactly as the node reported it.
  */
 
 /** Stable machine token for a push refused because the App may not write workflow files. */
@@ -36,7 +41,8 @@ export interface FleetPushRefusal {
  * `workflows` permission` and the OAuth variant `refusing to allow an OAuth App
  * to create or update workflow `<path>` without `workflow` scope`.
  */
-const WORKFLOW_REFUSAL = /refusing to allow (?:a|an) (GitHub|OAuth) App to create or update workflow\b/i;
+const WORKFLOW_REFUSAL =
+    /refusing to allow (?:a|an) (GitHub|OAuth) App to create or update workflow\b/i;
 
 /** A repository-relative path as GitHub prints it, in backticks; bounded, no spaces. */
 const WORKFLOW_PATH = /create or update workflow\s+`([A-Za-z0-9_./@+-]{1,200})`/i;
@@ -62,12 +68,42 @@ export function classifyFleetPushRefusal(text: unknown): FleetPushRefusal | null
     };
 }
 
+/** The git verdicts of a run's result: the primary's and every mount's. */
+export interface FleetGitVerdicts {
+    git?: { error?: unknown } | null;
+    mountGit?: ReadonlyArray<{ error?: unknown } | null | undefined> | null;
+}
+
+/**
+ * The workflow-permission refusal in the git errors the node reported for a
+ * run (the primary first, then each mount), or null. Only these texts carry
+ * Git's remote output; nothing the model wrote is read.
+ */
+export function classifyFleetGitRefusal(
+    result: FleetGitVerdicts | null | undefined,
+): FleetPushRefusal | null {
+    if (!result) return null;
+    const errors: unknown[] = [result.git?.error];
+    if (Array.isArray(result.mountGit)) {
+        for (const entry of result.mountGit) errors.push(entry?.error);
+    }
+    for (const error of errors) {
+        const refusal = classifyFleetPushRefusal(error);
+        if (refusal) return refusal;
+    }
+    return null;
+}
+
 /**
  * The run failure text the owner reads: `<code>: <sentence>` followed by the
- * raw git text under "Details". An unrelated failure comes back unchanged.
+ * raw failure text under "Details". Classified from the run's git verdicts
+ * only (see {@link classifyFleetGitRefusal}); anything else comes back unchanged.
  */
-export function explainFleetFailureReason(reason: string): string {
-    const refusal = classifyFleetPushRefusal(reason);
+export function explainFleetFailureReason(
+    reason: string,
+    result: FleetGitVerdicts | null | undefined,
+): string {
+    const refusal = classifyFleetGitRefusal(result);
     if (!refusal) return reason;
     return `${refusal.code}: ${refusal.message}\n\nDetails: ${reason}`;
 }

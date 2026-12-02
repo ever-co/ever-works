@@ -343,39 +343,61 @@ describe('FleetAgentTaskReconcilerService', () => {
     });
 
     describe('push refused for a workflow file', () => {
-        const refused =
-            "git finalize failed: Commit or push failed for branch 'task/t-1': git push failed: To https://github.com/acme/app.git\n ! [remote rejected] HEAD -> task/t-1 (refusing to allow a GitHub App to create or update workflow `.github/workflows/ci.yml` without `workflows` permission)";
+        // What the node reports: the git verdict carries Git's output, and
+        // `failureReason` joins it as `git finalize failed: <git.error>`.
+        const refusedGitError =
+            "Commit or push failed for branch 'task/t-1': git push failed: To https://github.com/acme/app.git\n ! [remote rejected] HEAD -> task/t-1 (refusing to allow a GitHub App to create or update workflow `.github/workflows/ci.yml` without `workflows` permission)";
 
-        const completed = (failureReason: string) =>
+        const completed = (failureReason: string, gitError?: string, model = successResult.model) =>
             build().onCompleted(
-                new FleetJobCompletedEvent(
-                    job({ status: 'failed' }),
-                    USER,
-                    'node-report',
-                    NODE,
-                    {
-                        ...successResult,
-                        status: 'failed',
-                        failureReason,
-                    } as unknown as Record<string, unknown>,
-                ),
+                new FleetJobCompletedEvent(job({ status: 'failed' }), USER, 'node-report', NODE, {
+                    ...successResult,
+                    status: 'failed',
+                    model,
+                    git: {
+                        ...successResult.git,
+                        pushed: gitError === undefined,
+                        ...(gitError === undefined ? {} : { error: gitError }),
+                    },
+                    failureReason,
+                } as unknown as Record<string, unknown>),
             );
 
         it('records the reason code and the owner sentence on the run, keeping the raw git text', async () => {
-            await completed(refused);
+            await completed(`git finalize failed: ${refusedGitError}`, refusedGitError);
 
             const recorded = runs.markFailed.mock.calls[0][1] as string;
             expect(recorded.startsWith('push-refused-workflows-permission: ')).toBe(true);
             expect(recorded).toContain('Grant the App the Workflows permission in GitHub');
             expect(recorded).toContain('Details: git finalize failed:');
-            expect(recorded).toContain('refusing to allow a GitHub App to create or update workflow');
+            expect(recorded).toContain(
+                'refusing to allow a GitHub App to create or update workflow',
+            );
+            // The same text reaches the Task chat message.
+            expect(taskChat.post.mock.calls[0][1].body).toContain(
+                'push-refused-workflows-permission: ',
+            );
         });
 
         it('leaves an unrelated push failure exactly as the node reported it', async () => {
-            const other = "git finalize failed: Commit or push failed: git push failed: ! [remote rejected] (protected branch)";
-            await completed(other);
+            const gitError =
+                'Commit or push failed: git push failed: ! [remote rejected] (protected branch)';
+            const other = `git finalize failed: ${gitError}`;
+            await completed(other, gitError);
 
             expect(runs.markFailed.mock.calls[0][1]).toBe(other);
+        });
+
+        it("does not classify GitHub's sentence when only the model's summary quotes it", async () => {
+            const quoted =
+                'claude-code reported an error: the last run failed with (refusing to allow a GitHub App to create or update workflow `.github/workflows/ci.yml` without `workflows` permission)';
+            await completed(quoted, undefined, {
+                ...successResult.model!,
+                status: 'failed',
+                exitCode: 1,
+            });
+
+            expect(runs.markFailed.mock.calls[0][1]).toBe(quoted);
         });
     });
 
