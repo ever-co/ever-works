@@ -1,6 +1,7 @@
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { expect } from 'vitest';
+import { cpuMs } from './cpu-time.js';
 
 /**
  * A time guard a busy machine cannot fail: "this stays LINEAR on hostile
@@ -22,8 +23,11 @@ import { expect } from 'vitest';
  *    measured just below the cap, and a failing step fails before the large
  *    inputs run. Every step runs: a path that only starts past a size (a
  *    branch for summaries over 32,000 characters) is timed too.
- *  - A ceiling. One run on the full input stays under {@link DEFAULT_CEILING_MS}:
- *    far above what a linear pass over 1 MB costs on any machine.
+ *  - A ceiling. One run on the full input stays under {@link DEFAULT_CEILING_MS}
+ *    of this thread's CPU time: far above what a linear pass over 1 MB costs on
+ *    any machine. CPU time, not wall clock: a descheduled run counts the wait
+ *    on the wall clock but not in its own CPU time (see `cpu-time.ts`), while
+ *    a blowup is CPU on every run.
  *
  * Both sides of a step span the same wall-clock time (batched to at least
  * {@link MIN_SAMPLE_MS}), are timed alternately, and only the best of each
@@ -47,7 +51,8 @@ import { expect } from 'vitest';
  * one pod, and linear code read 4.2–10.0× there on every stage run of rounds
  * 26 and 26b (5, 46, 1 and 18 failures), while `node-contract-gate` ran the
  * same commit's suite green in 26 s. That step sets {@link SKIP_GROWTH_ENV}, so
- * there only the ceiling runs, on the full input; the growth steps run in the
+ * there only the ceiling runs, on the full input and in CPU time (one wall-clock
+ * run there could stall for seconds); the growth steps run in the
  * jobs that run this package alone: `node-contract-gate` in ci.yml and
  * `node-contract` in promotion-gate.yml.
  */
@@ -77,8 +82,6 @@ const EARLY_EXIT_SLICES = 3;
 /** Rounds of (heavy batch, light batches); only the best of each side counts. */
 const MIN_ROUNDS = 2;
 const MAX_ROUNDS = 7;
-/** Runs a ceiling check may take: one stalled run on a busy machine is not a blowup. */
-const CEILING_ATTEMPTS = 3;
 
 export const DEFAULT_SIZE = 1024 * 1024;
 export const DEFAULT_MIN_SIZE = 256;
@@ -92,7 +95,7 @@ export interface LinearTimeOptions {
 	minSize?: number;
 	/** How much the cost per character may grow over one step of the ladder. */
 	maxGrowth?: number;
-	/** The most one run on the largest input may take, in ms. */
+	/** The most one run on the largest input may take, in ms of this thread's CPU time. */
 	ceilingMs?: number;
 }
 
@@ -128,22 +131,17 @@ function timed(work: () => void): number {
 }
 
 /**
- * One run of `work` under the ceiling: the best of up to {@link CEILING_ATTEMPTS}
- * runs, stopping at the first one under it (a single stalled run on a starved
- * CPU took 7.6 s for 10 ms of work). A real blowup is over on every attempt.
+ * One run of `work` under the ceiling, in this thread's CPU time (`cpuMs`): the
+ * best of up to three runs, stopping at the first one under it, or at once on
+ * a reading of four times the ceiling (a blowup, not noise). Not wall clock:
+ * a single stalled run on a starved CPU took 7.6 s for 10 ms of work, and in
+ * `lint-and-test` this is the only check left. A real blowup is CPU on every run.
  */
-function expectUnderCeiling(work: () => unknown, ceilingMs: number, what: string): number {
-	let best = Number.POSITIVE_INFINITY;
-	for (let attempt = 0; attempt < CEILING_ATTEMPTS && best >= ceilingMs; attempt += 1) {
-		best = Math.min(
-			best,
-			timed(() => {
-				sink = work();
-			})
-		);
-	}
-	expect(best, `one run on ${what} took ${best.toFixed(0)} ms`).toBeLessThan(ceilingMs);
-	return best;
+function expectUnderCeiling(work: () => unknown, ceilingMs: number, what: string): void {
+	const ms = cpuMs(() => {
+		sink = work();
+	}, ceilingMs);
+	expect(ms, `one run on ${what} took ${ms.toFixed(0)} ms of CPU time`).toBeLessThan(ceilingMs);
 }
 
 /**
@@ -154,8 +152,9 @@ function expectUnderCeiling(work: () => unknown, ceilingMs: number, what: string
  * ratio look lower, and the fastest slice is the one number a stall cannot
  * move. Over the bound, the rounds run once more from a clean heap: a
  * collection cycle that earlier work left running is not the function's cost,
- * a super-linear cost is over again. Fails first when warm runs of `heavy`
- * stay over the ceiling.
+ * a super-linear cost is over again. Fails first when `heavy` stays over the
+ * ceiling (in CPU time, see `expectUnderCeiling`); the ratio itself is wall
+ * clock, both sides over the same span.
  */
 function costRatio(
 	heavy: () => unknown,
@@ -167,8 +166,10 @@ function costRatio(
 ): number {
 	// Warm-up: compiles the patterns, flattens the built strings, settles the JIT.
 	sink = light();
-	let single = expectUnderCeiling(heavy, ceilingMs, what);
-	for (let run = 1; run < SIZING_RUNS; run += 1) {
+	expectUnderCeiling(heavy, ceilingMs, what);
+	// Sized on the wall clock, like the batches it sizes.
+	let single = Number.POSITIVE_INFINITY;
+	for (let run = 0; run < SIZING_RUNS; run += 1) {
 		single = Math.min(
 			single,
 			timed(() => {

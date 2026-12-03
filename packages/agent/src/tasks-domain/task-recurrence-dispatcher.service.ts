@@ -20,6 +20,8 @@ import {
     shouldRecordRecurrenceSkip,
     type OpenRecurrenceInstances,
 } from './recurrence-overlap';
+import { freeFailedInstanceSlots } from './recurrence-failed-slots';
+import { AgentRunRepository } from '../database/repositories/agent-run.repository';
 
 /**
  * The per-template claim a scheduled fire under an overlap limit holds while it counts the open
@@ -156,6 +158,10 @@ export class TaskRecurrenceDispatcherService {
         // shown on the Schedules page, it just leaves no activity row.
         @Optional() private readonly fireLock?: DistributedTaskLockService,
         @Optional() private readonly activityLog?: ActivityLogService,
+        // Frees the slot of an instance whose run failed before doing any work
+        // (`recurrence-failed-slots.ts`). Appended LAST + Optional for the same positional
+        // reason; unbound, every instance keeps today's 7-day rule.
+        @Optional() private readonly agentRuns?: AgentRunRepository,
     ) {}
 
     /** Per-process fire claims, used only when `fireLock` is unbound. */
@@ -515,7 +521,24 @@ export class TaskRecurrenceDispatcherService {
         now: Date,
         summary: RecurrenceDispatchSummary,
     ): Promise<void> {
-        const open = await this.tasks.countOpenRecurrenceInstances(template, now);
+        let open = await this.tasks.countOpenRecurrenceInstances(template, now);
+        if (open.count >= maxOpen) {
+            // About to skip: first free the slots held by instances whose run failed on the
+            // node's side (dispatch failed, signed out) a day or more ago, and count again.
+            open = await freeFailedInstanceSlots(
+                {
+                    tasks: this.tasks,
+                    agentRuns: this.agentRuns,
+                    transitions: this.transitions,
+                    activityLog: this.activityLog,
+                    warn: (message) => this.logger.warn(message),
+                },
+                template,
+                maxOpen,
+                open,
+                now,
+            );
+        }
         if (open.count >= maxOpen) {
             await this.skipOccurrence(template, scheduledFor, maxOpen, open, now, summary);
             return;

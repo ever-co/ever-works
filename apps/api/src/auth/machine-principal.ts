@@ -38,6 +38,70 @@ export type MachinePrincipalKind = 'fleet-run' | 'integration';
 /** The request shape these helpers read: only what `AuthSessionGuard` stashes. */
 export interface MachinePrincipalRequest {
     fleetRunCredential?: FleetRunCredentialBinding | unknown;
+    /** Express's lower-cased request headers (read only by {@link isMcpRelayedRequest}). */
+    headers?: Record<string, string | string[] | undefined>;
+}
+
+/**
+ * The header the hosted MCP server's API client sets on EVERY upstream call it makes for a
+ * client (apps/mcp `ApiClientService`: both the per-user-JWT and the shared-key paths), so the
+ * API can tell "an MCP client's AI agent, through the relay" from "a person in the web app".
+ * In per-user-JWT mode the relay forwards the person's own session JWT, which passes
+ * {@link isHumanSession} — this marker is the only thing that tells the two apart.
+ *
+ * It is a RESTRICTION marker, never a grant: seeing it can only take a capability away (see
+ * {@link isMcpRelayedRequest}), so a caller who forges it hurts only themselves, and the MCP
+ * client cannot remove it — the relay, not the client, builds the upstream request.
+ * `apps/mcp/src/api-client/api-client.service.ts` has the same literal; both specs pin it.
+ */
+export const MCP_RELAY_HEADER = 'x-ever-works-relay';
+export const MCP_RELAY_HEADER_VALUE = 'mcp';
+
+/**
+ * The same header, set by the web app's in-app assistant (`apps/web` generated-tool `callApi`) on
+ * every API call a model makes there. The assistant also acts with the person's own session, so
+ * without the marker a model in it could answer a fleet run's parked question for the person —
+ * the same class of gap as the MCP relay. The assistant has no tool for any other human gate
+ * (approvals, Inbox replies), so "an assistant call never answers" is the matching posture.
+ * `apps/web/src/lib/ai/tools/generated/api-call.ts` has the same literal; both specs pin it.
+ */
+export const ASSISTANT_RELAY_HEADER_VALUE = 'assistant';
+
+/** True when this request carries the relay marker with one of `values` (any copy, any case). */
+function carriesRelayMarker(
+    req: MachinePrincipalRequest | null | undefined,
+    values: readonly string[],
+): boolean {
+    const raw = req?.headers?.[MCP_RELAY_HEADER];
+    // A repeated header arrives joined ("a, b") or as a list: ANY copy marks the request, since
+    // the marker only ever restricts.
+    const present = (Array.isArray(raw) ? raw : [raw]).filter(
+        (value): value is string => typeof value === 'string',
+    );
+    return present.some((value) =>
+        value.split(',').some((part) => values.includes(part.trim().toLowerCase())),
+    );
+}
+
+/** True when the hosted MCP server's API client made this request (see {@link MCP_RELAY_HEADER}). */
+export function isMcpRelayedRequest(req: MachinePrincipalRequest | null | undefined): boolean {
+    return carriesRelayMarker(req, [MCP_RELAY_HEADER_VALUE]);
+}
+
+/** True when the web app's in-app assistant made this request (see {@link ASSISTANT_RELAY_HEADER_VALUE}). */
+export function isAssistantRelayedRequest(
+    req: MachinePrincipalRequest | null | undefined,
+): boolean {
+    return carriesRelayMarker(req, [ASSISTANT_RELAY_HEADER_VALUE]);
+}
+
+/**
+ * True when an AI acting with the person's own session made this request: the hosted MCP server
+ * or the in-app assistant. Such a request may never DECIDE a human gate (answer a parked owner
+ * question). Restriction only, like the marker it reads.
+ */
+export function isAiRelayedRequest(req: MachinePrincipalRequest | null | undefined): boolean {
+    return carriesRelayMarker(req, [MCP_RELAY_HEADER_VALUE, ASSISTANT_RELAY_HEADER_VALUE]);
 }
 
 /** The fleet-run binding on this request, or `null` for every other credential. */
@@ -416,9 +480,23 @@ export function widerAgentPermissions(
  * `SessionOnlyGuard`: only `authMethod === 'session'` passes, and a missing
  * stamp is NOT a person. Every route that is not a decision keeps accepting
  * personal keys.
+ *
+ * The AI relays' own short-lived tokens (`authMethod: 'mcp-relay' | 'assistant-relay'`, see
+ * `relay-token/relay-token.service.ts`) are the person's user id but fail this predicate by
+ * construction, so they need no list of their own here.
  */
 export function isHumanSession(auth: AuthenticatedUser | null | undefined): boolean {
     return auth?.authMethod === 'session';
+}
+
+/**
+ * True when an AI-relay token (`ew_rly_…`, `authMethod: 'mcp-relay' | 'assistant-relay'`)
+ * authenticated this request. Only possible while `AI_RELAY_TOKEN_EXCHANGE_ENABLED=true`.
+ * For a route that keeps a personal API key in but must keep an AI relay out: answering a
+ * fleet run's parked owner question in the Inbox is open to the CLI's key, never to a relay.
+ */
+export function isAiRelayPrincipal(auth: AuthenticatedUser | null | undefined): boolean {
+    return auth?.authMethod === 'mcp-relay' || auth?.authMethod === 'assistant-relay';
 }
 
 export function requireHumanSession(

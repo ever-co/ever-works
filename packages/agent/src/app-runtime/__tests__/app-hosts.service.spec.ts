@@ -44,6 +44,7 @@ import {
     type AppHostsWorkView,
     type AppIngressReconcileOpPayload,
 } from '../app-hosts.service';
+import { cpuMs } from '../../../test/cpu-time';
 
 /* -------------------------------------------------------------------------- *
  * Fakes — one per seam, each recording what it was asked
@@ -284,12 +285,10 @@ describe('appUrlScheme (APW-06 T26, plan §4.11:621-626)', () => {
     it('normalises a host with a long interior run of dots in linear time', () => {
         const host = `a${'.'.repeat(200_000)}b`;
 
-        const started = performance.now();
-        const normalised = normaliseHost(host);
-        const elapsedMs = performance.now() - started;
-
+        let normalised: unknown;
+        const ceilingMs = 2_000;
+        expect(cpuMs(() => (normalised = normaliseHost(host)), ceilingMs)).toBeLessThan(ceilingMs);
         expect(normalised).toBe(host);
-        expect(elapsedMs).toBeLessThan(2_000);
     });
 
     it.each<[string | null | undefined, string]>([

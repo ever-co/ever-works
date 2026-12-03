@@ -1,4 +1,5 @@
 import { MAX_TAG_STRIP_PASSES, stripHtmlTags } from './strip-html-tags';
+import { cpuMs } from '../../test/cpu-time';
 
 describe('stripHtmlTags', () => {
     it('removes tags, keeping the text between them', () => {
@@ -28,8 +29,8 @@ describe('stripHtmlTags', () => {
     });
 
     it('stays fast on a long run of unclosed openers', () => {
-        const started = Date.now();
-        stripHtmlTags('<'.repeat(100_000));
-        expect(Date.now() - started).toBeLessThan(1_000);
+        const openers = '<'.repeat(100_000);
+        const ceilingMs = 1_000;
+        expect(cpuMs(() => stripHtmlTags(openers), ceilingMs)).toBeLessThan(ceilingMs);
     });
 });

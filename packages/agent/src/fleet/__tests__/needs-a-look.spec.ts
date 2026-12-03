@@ -452,7 +452,7 @@ describe('FL-03 producers in FL-01’s registry (CONTRACTS §4.6 conformance)', 
         node({ id: 'helper', helperTrust: 'hash-pinned' }),
     ];
 
-    it('registers all five, in order, under fl-03 ids', () => {
+    it('registers all six, in order, under fl-03 ids', () => {
         const registry = new NeedsALookService(FL03_NEEDS_A_LOOK_PRODUCERS.map((P) => new P()));
         expect(registry.registered()).toEqual([
             'fl-03.disk-low',
@@ -460,6 +460,7 @@ describe('FL-03 producers in FL-01’s registry (CONTRACTS §4.6 conformance)', 
             'fl-03.node-quarantined',
             'fl-03.consent-missing',
             'fl-03.helper-untrusted',
+            'fl-03.agent-not-ready',
         ]);
     });
 

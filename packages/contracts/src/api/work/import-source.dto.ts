@@ -74,6 +74,18 @@ export interface SourceRepository<TImportedAt = string> {
 	 * existing row or caller changes meaning (`plan.md:240`, §4.2 step 10).
 	 */
 	autoProvision?: boolean;
+	/**
+	 * The provider's stable id of the linked repository (GitHub's numeric `id`, as a string).
+	 *
+	 * Written by the platform only, never from a request: when a GitHub repository is linked or
+	 * created for the Work and its id is already in hand (the App installation snapshot row, an
+	 * identity read, a create response), when it follows a moved repository, or by the refresh's
+	 * backfill (`WorkSourceRepositoryRefreshService`). Older records have none, which is why every
+	 * reader treats it as optional. Once present it is the identity a later move is checked
+	 * against: a name that now answers with a DIFFERENT id is a different repository and is
+	 * never followed.
+	 */
+	repositoryId?: string;
 }
 
 export interface RepoVisibility {

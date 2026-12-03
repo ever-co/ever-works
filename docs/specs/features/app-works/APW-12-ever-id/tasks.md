@@ -285,7 +285,8 @@ _Delivers spec FR-1…FR-53 and ACC-12-01…ACC-12-39._
       **Test**: run `cd apps/api && pnpm test -- ever-id.flow.integration`. Assertions: a connected identity signs in and
       Activity holds `user.login.ever-id` (ACC-12-13 API half); sign-up confirm with terms creates the account, the
       connection and a session (ACC-12-14 API half); `POST /session` with a freshly minted exchange token returns a
-      `TokenResponse` in the body in < 5 s and no captured log line contains the token (ACC-12-28 API half); a test
+      `TokenResponse` in the body (under 10 s of wall clock: a CI runner stalls, so the spec cannot time the
+      production 5 s) and no captured log line contains the token (ACC-12-28 API half); a test
       controller with `@DelegatedRead('apps:read')` returns the person's App Works (ACC-12-33 API half); sign-up,
       connect, disconnect and back-channel logout also pass end to end; and the two states the browser lane cannot
       reach are written directly here — a session row aged past `connectMaxSessionAgeSeconds` (S15, ACC-12-17 API

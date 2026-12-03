@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { notInPausedWorkSql } from './work-pause.sql';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
     Brackets,
@@ -178,6 +179,17 @@ export class TaskRepository {
 
     async findBySlug(slug: string): Promise<Task | null> {
         return this.repository.findOne({ where: { slug } });
+    }
+
+    /**
+     * The Task one user knows by `slug` (`T-123`). Slugs are unique per USER
+     * (`uq_tasks_slug`), never globally, so the user is part of the key: a
+     * caller that holds only a slug read out of free text (a pull request
+     * title) must never reach another account's `T-123`.
+     */
+    async findByUserAndSlug(userId: string, slug: string): Promise<Task | null> {
+        if (!userId || !slug) return null;
+        return this.repository.findOne({ where: { userId, slug } });
     }
 
     /**
@@ -1058,6 +1070,9 @@ export class TaskRepository {
                 // `TaskRecurrenceDispatcherService.dispatchDue`, so the pause is
                 // honoured wherever the cron is hosted.
                 .andWhere('task.recurrencePausedAt IS NULL')
+                // Work pause — a paused Work's template is not due either; on
+                // Resume its missed slots collapse into one fire, as above.
+                .andWhere(notInPausedWorkSql('task.workId'))
                 .andWhere('task.nextOccurrenceAt IS NOT NULL')
                 .andWhere('task.nextOccurrenceAt <= :now', { now })
                 .orderBy('task.nextOccurrenceAt', 'ASC')
@@ -1228,18 +1243,22 @@ export class TaskRepository {
      * tasks across tenant boundaries.
      */
     async findDueScheduledTasks(limit: number, now: Date = new Date()): Promise<Task[]> {
-        return this.repository
-            .createQueryBuilder('task')
-            .where('task.scheduledAt IS NOT NULL')
-            .andWhere('task.scheduledAt <= :now', { now })
-            .andWhere('task.scheduleClaimedAt IS NULL')
-            .andWhere('task.isRecurring = :recurring', { recurring: false })
-            .andWhere('task.status NOT IN (:...terminalStatuses)', {
-                terminalStatuses: TERMINAL_TASK_STATUSES,
-            })
-            .orderBy('task.scheduledAt', 'ASC')
-            .take(limit)
-            .getMany();
+        return (
+            this.repository
+                .createQueryBuilder('task')
+                .where('task.scheduledAt IS NOT NULL')
+                .andWhere('task.scheduledAt <= :now', { now })
+                .andWhere('task.scheduleClaimedAt IS NULL')
+                // Work pause — a paused Work's one-shot waits, unclaimed, for its Resume.
+                .andWhere(notInPausedWorkSql('task.workId'))
+                .andWhere('task.isRecurring = :recurring', { recurring: false })
+                .andWhere('task.status NOT IN (:...terminalStatuses)', {
+                    terminalStatuses: TERMINAL_TASK_STATUSES,
+                })
+                .orderBy('task.scheduledAt', 'ASC')
+                .take(limit)
+                .getMany()
+        );
     }
 
     /**

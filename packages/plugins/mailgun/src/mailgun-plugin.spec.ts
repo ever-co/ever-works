@@ -335,6 +335,19 @@ describe('MailgunPlugin', () => {
 	 * (A "< 200 ms" at 50 000 was one scheduler stall from red — develop CI, 2026-10-09.)
 	 */
 	describe('recipient parsing on hostile headers', () => {
+		/** CPU time of `run` on this thread, in ms: best of up to three (as `packages/agent/test/cpu-time.ts`). */
+		function cpuMs(run: () => unknown, ceilingMs: number): number {
+			let best = Number.POSITIVE_INFINITY;
+			for (let attempt = 0; attempt < 3; attempt += 1) {
+				const before = process.threadCpuUsage();
+				run();
+				const used = process.threadCpuUsage(before);
+				best = Math.min(best, (used.user + used.system) / 1000);
+				if (best < ceilingMs || best >= 4 * ceilingMs) break;
+			}
+			return best;
+		}
+
 		const recipientsOf = (to: string) =>
 			plugin.extractInboundRecipients(Buffer.from(JSON.stringify({ To: to })), {});
 
@@ -344,12 +357,11 @@ describe('MailgunPlugin', () => {
 		])('reads %s in linear time', (_label, hostile) => {
 			const body = Buffer.from(JSON.stringify({ To: hostile }));
 
-			const started = performance.now();
-			const recipients = plugin.extractInboundRecipients(body, {});
-			const elapsedMs = performance.now() - started;
-
+			let recipients: unknown;
+			const ceilingMs = 2_000;
+			const read = () => (recipients = plugin.extractInboundRecipients(body, {}));
+			expect(cpuMs(read, ceilingMs)).toBeLessThan(ceilingMs);
 			expect(recipients).toEqual([hostile]);
-			expect(elapsedMs).toBeLessThan(2_000);
 		});
 
 		// The rewrite must name exactly the mailboxes the regex named.

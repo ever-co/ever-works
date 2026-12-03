@@ -18,6 +18,7 @@ import {
     type AppSpecValidationResult,
     type RuleContext,
 } from '../app-spec.validate';
+import { cpuMs } from '../../../../test/cpu-time';
 
 /**
  * T6 — positioned validation and the issue builder (`tasks.md:158-192`).
@@ -706,13 +707,13 @@ describe('ACC-03-08 — a 256 KiB draft validates in under 2 seconds', () => {
         const text = draftOfBytes(APP_SPEC_FILE_MAX_BYTES);
         expect(Buffer.byteLength(text, 'utf8')).toBe(APP_SPEC_FILE_MAX_BYTES);
 
-        const started = Date.now();
-        const result = validateAppSpecDocument(text, { mode: 'draft' });
-        const elapsed = Date.now() - started;
+        let result: ReturnType<typeof validateAppSpecDocument>;
+        const ceilingMs = 2_000;
+        const validate = () => (result = validateAppSpecDocument(text, { mode: 'draft' }));
+        expect(cpuMs(validate, ceilingMs)).toBeLessThan(ceilingMs);
 
         expect(result.issues).toEqual([]);
         expect(result.status).toBe('valid');
-        expect(elapsed).toBeLessThan(2000);
         // Nothing is stored: the validator is a pure function of its input, so a
         // second call on the same text is byte-identical.
         expect(JSON.stringify(validateAppSpecDocument(text, { mode: 'draft' }))).toBe(

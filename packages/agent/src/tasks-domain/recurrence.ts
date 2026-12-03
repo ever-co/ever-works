@@ -339,6 +339,12 @@ export function computeNextTemplateOccurrence(ctx: TemplateCadenceContext): Date
     return next;
 }
 
+/** A deep copy of a `simple-json` list column (plain JSON by construction); null when absent or empty. */
+function copyJsonList<T>(list: readonly T[] | null | undefined): T[] | null {
+    if (!Array.isArray(list) || list.length === 0) return null;
+    return JSON.parse(JSON.stringify(list)) as T[];
+}
+
 /**
  * Phase 17.5 — clone a recurring template Task into a fresh
  * instance. Returns the partial entity ready to insert. Caller
@@ -349,6 +355,11 @@ export function computeNextTemplateOccurrence(ctx: TemplateCadenceContext): Date
  *   - copies identity (title, description, priority, labels, FULL owner
  *     tuple — mission/idea/work AND team/agent/goal, so a spawned
  *     instance keeps the agent binding that lets it dispatch)
+ *   - copies the run settings (extraRepos incl. read-only mounts,
+ *     isolationMode, acceptanceChecks, maxGateAttempts), deep-copied. Left
+ *     on the template on purpose: dueAt/startAt/estimateMinutes (planning
+ *     dates and effort of ONE piece of work, not of every spawn) and the
+ *     server-written provenance (origin, delegationDepth, hiddenFromBoard)
  *   - resets state (status=todo — instances are actionable, not parked
  *     in backlog; startedAt/completedAt=null, previousStatus=null)
  *   - sets parentRecurringTaskId = template.id
@@ -397,6 +408,12 @@ export function cloneRecurringTaskAsInstance(template: Task): Partial<Task> {
         createdByType: template.createdByType,
         createdById: template.createdById,
         requireAllApprovers: template.requireAllApprovers,
+        // Run settings: they decide HOW the instance runs, so they travel with
+        // it. Deep copies, so editing an instance never reaches the template.
+        extraRepos: copyJsonList(template.extraRepos),
+        isolationMode: template.isolationMode ?? null,
+        acceptanceChecks: copyJsonList(template.acceptanceChecks),
+        maxGateAttempts: template.maxGateAttempts ?? null,
         startedAt: null,
         completedAt: null,
         // Recurring columns — the instance is not itself a template.

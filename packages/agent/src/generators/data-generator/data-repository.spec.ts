@@ -2,6 +2,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { DataRepository, RuntimeYamlCompatibilityError } from './data-repository';
+import { cpuMsAsync } from '../../../test/cpu-time';
 
 describe('DataRepository', () => {
     afterEach(async () => {
@@ -617,8 +618,7 @@ describe('DataRepository', () => {
             error,
         });
 
-        const started = Date.now();
-        await repository.writeReferences([
+        const references = [
             reference(
                 'https://a.test/',
                 'Content extraction failed for https://a.test/; tried 2 plugins',
@@ -628,9 +628,12 @@ describe('DataRepository', () => {
                 'Content extraction failed for https://b.test/   (plugin: local)',
             ),
             reference('https://c.test/', `Content extraction failed for x${' '.repeat(80_000)}y`),
-        ]);
-        // The old lazy captures took seconds on 30k spaces; the fix is linear.
-        expect(Date.now() - started).toBeLessThan(1_500);
+        ];
+        // The old lazy captures took seconds on 30k spaces; the fix is linear. CPU time
+        // (`test/cpu-time.ts`): the rewrite runs on this thread, the file write does not.
+        const ceilingMs = 1_500;
+        const write = () => repository.writeReferences(references);
+        expect(await cpuMsAsync(write, ceilingMs)).toBeLessThan(ceilingMs);
 
         const referencesYaml = await fs.readFile(path.join(repoDir, 'references.yml'), 'utf-8');
         expect(referencesYaml).toContain(

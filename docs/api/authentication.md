@@ -83,6 +83,43 @@ curl -X POST http://localhost:3100/api/auth/logout-all \
   -H "Authorization: Bearer <access-token>"
 ```
 
+## AI-Relay Token Exchange
+
+`POST /api/auth/relay-token` exchanges a person's own session for a short-lived token that an AI relay (the hosted MCP server or the in-app assistant) can use in place of the session. A request carrying it is classified by the API as an AI acting for the person, never as the person: it can read and post ordinary messages, but it cannot answer a parked owner question, approve or reject, resolve an escalation, or make any other human decision.
+
+**Off by default.** While `AI_RELAY_TOKEN_EXCHANGE_ENABLED` is not `true`, the endpoint answers `404`. Turning it on also needs `AI_RELAY_TOKEN_SECRET` (a dedicated secret of at least 32 characters; the session secret is never used). `AI_RELAY_TOKEN_TTL_SECONDS` optionally sets the lifetime (default 600, clamped to 60–3600). Design and status: [AI relays and the human gates](https://github.com/ever-co/ever-works/blob/develop/docs/specs/security/ai-relay-credential-design.md).
+
+```bash
+curl -X POST http://localhost:3100/api/auth/relay-token \
+  -H "Authorization: Bearer <session-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"relay": "mcp"}'
+```
+
+```json
+{
+	"token": "ew_rly_…",
+	"tokenType": "Bearer",
+	"relay": "mcp",
+	"expiresAt": "2026-12-03T12:10:00.000Z",
+	"expiresIn": 600
+}
+```
+
+| Field   | Values               | Description                                    |
+| ------- | -------------------- | ---------------------------------------------- |
+| `relay` | `mcp` \| `assistant` | The relay the token is bound to (request body) |
+
+| Status | Meaning                                                                                                                      |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `200`  | Token issued; the exchange is recorded in the activity log (user, relay, expiry; never the token)                            |
+| `400`  | `relay` is missing or not one of the two names                                                                               |
+| `403`  | Not a person's own session: a personal API key, fleet-run token, delegated token, relay token, or a request an AI relay made |
+| `404`  | The exchange is not enabled on this server                                                                                   |
+| `503`  | No signing secret is configured, or the activity row could not be written (no token is issued)                               |
+
+Send the token as `Authorization: Bearer ew_rly_…`. It expires on its own; a refused, expired, tampered or foreign token is a plain `401`.
+
 ## Profile
 
 | Method | Endpoint                  | Description                     |

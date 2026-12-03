@@ -9,6 +9,7 @@ import {
     rewriteKbDocumentLinks,
     slugOfKbPath,
 } from './kb-document-move';
+import { cpuMs } from '../../test/cpu-time';
 
 const WORK_ID = '00000000-0000-0000-0000-000000000001';
 const OTHER_WORK_ID = '00000000-0000-0000-0000-000000000002';
@@ -202,11 +203,11 @@ describe('kb-document-move', () => {
      * before the fix.
      */
     describe('review fixes', () => {
-        /** Wall-clock milliseconds of one rewrite. */
-        const timed = (body: string, input = move) => {
-            const started = process.hrtime.bigint();
-            const out = rewriteKbDocumentLinks(body, input);
-            return { out, ms: Number(process.hrtime.bigint() - started) / 1e6 };
+        /** One rewrite, and its CPU time in ms (`test/cpu-time.ts`: not a stall's wall clock). */
+        const timed = (body: string, ceilingMs: number) => {
+            let out: ReturnType<typeof rewriteKbDocumentLinks>;
+            const ms = cpuMs(() => (out = rewriteKbDocumentLinks(body, move)), ceilingMs);
+            return { out, ms };
         };
 
         it.each([
@@ -219,17 +220,19 @@ describe('kb-document-move', () => {
             ],
             ['40k unclosed comments', `[[brand/voice.md]] ${'<!-- '.repeat(40_000)}`],
         ])('⭐ stays linear on a pathological body: %s (was seconds)', (_label, body) => {
-            const { out, ms } = timed(body);
+            const ceilingMs = 1_500;
+            const { out, ms } = timed(body, ceilingMs);
             expect(out.rewritten).toBeGreaterThan(0);
             // Before: 6.4 s for one line of 80k "[" (a quadratic scan).
-            expect(ms).toBeLessThan(1500);
+            expect(ms).toBeLessThan(ceilingMs);
         });
 
         it('returns a body that does not mention the old path untouched, without a scan', () => {
             const body = '['.repeat(200_000);
-            const { out, ms } = timed(body);
+            const ceilingMs = 200;
+            const { out, ms } = timed(body, ceilingMs);
             expect(out).toEqual({ body, rewritten: 0 });
-            expect(ms).toBeLessThan(200);
+            expect(ms).toBeLessThan(ceilingMs);
         });
 
         it.each([

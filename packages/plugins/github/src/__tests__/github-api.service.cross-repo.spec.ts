@@ -303,6 +303,15 @@ describe('GitHubApiService — headRepoFullName on every read (APW-09 T1)', () =
 		expect(status?.headRepoFullName).toBe(`${FORK_OWNER}/${FORK_REPO}`);
 	});
 
+	it('reports the head commit on getPullRequest, and omits it when the payload has none', async () => {
+		const pr = await svc.getPullRequest(UPSTREAM_OWNER, UPSTREAM_REPO, 41, TOKEN);
+		expect(pr?.headSha).toBe(FORK_HEAD_SHA);
+
+		pullsGetMock.mockResolvedValue({ data: prPayload({ head: { ref: BRANCH, repo: null } }) });
+		const without = await svc.getPullRequest(UPSTREAM_OWNER, UPSTREAM_REPO, 41, TOKEN);
+		expect(without).not.toHaveProperty('headSha');
+	});
+
 	it('answers null — never undefined — when the head repository was deleted', async () => {
 		// GitHub sends `head.repo: null` once the fork is gone; "the head
 		// repository is gone" is a fact APW-09 tracks, not an absent field.

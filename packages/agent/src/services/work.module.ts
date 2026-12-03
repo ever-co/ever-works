@@ -16,6 +16,7 @@ import { WorkDetailService } from './work-detail.service';
 import { WorkOwnershipService } from './work-ownership.service';
 import { WorkQueryService } from './work-query.service';
 import { WorkLifecycleService } from './work-lifecycle.service';
+import { WorkSourceRepositoryRefreshService } from './work-source-repository-refresh.service';
 import { WorkGenerationService } from './work-generation.service';
 import { WorkMemoryService } from './work-memory.service';
 import { WorkScheduleService } from './work-schedule.service';
@@ -102,6 +103,7 @@ import { AgentRepository } from '@src/database/repositories/agent.repository';
         WorkWebsiteRepositoryStateService,
         WorkQueryService,
         WorkLifecycleService,
+        WorkSourceRepositoryRefreshService,
         WorkGenerationService,
         WorkMemoryService,
         WorkDetailService,
@@ -170,6 +172,7 @@ import { AgentRepository } from '@src/database/repositories/agent.repository';
         WorkWebsiteRepositoryStateService,
         WorkQueryService,
         WorkLifecycleService,
+        WorkSourceRepositoryRefreshService,
         WorkGenerationService,
         WorkMemoryService,
         WorkDetailService,

@@ -3,6 +3,7 @@ import type { RunCreditsPrecheck } from './run-credits-precheck';
 import type { RunKillSwitch } from './run-kill-switch';
 import type { RunPlanLimits } from './run-plan-limits';
 import type { RunWorkBudget } from './run-work-budget';
+import type { RunWorkPause } from './run-work-pause';
 
 /**
  * Pre-run admission chain (judgment layer G15).
@@ -50,6 +51,15 @@ export const QUEUED_REASON_KILL_SWITCH = 'kill-switch' as const;
  * held by a pause is waiting for a person, not stuck.
  */
 export const QUEUED_REASON_AGENT_PAUSED = 'agent-paused' as const;
+
+/**
+ * Work pause — stamped when the WORK PAUSE middleware parks a run because its
+ * Work is paused. Re-exported by the gate service. Released by
+ * `RunDispatchGateService.promoteParkedForWork` on Resume (and by the
+ * sweeper's tick once the Work runs again), and exempt from the stuck-run
+ * sweeper: work held by a pause is waiting for a person, not stuck.
+ */
+export const QUEUED_REASON_WORK_PAUSED = 'work-paused' as const;
 
 /**
  * APW-08 T56 (XC-19, FR-73, FR-66) — stamped when an App Work's own monthly
@@ -122,6 +132,8 @@ export interface RunAdmissionContext {
     readonly killSwitch?: RunKillSwitch;
     /** AW-23 — the per-Agent brake port. Absent = nothing bound; pass everything. */
     readonly agentBrake?: RunAgentBrake;
+    /** Work pause — the per-Work pause port. Absent = nothing bound; pass everything. */
+    readonly workPause?: RunWorkPause;
 }
 
 export type RunAdmissionNext = () => Promise<RunAdmissionVerdict>;
@@ -235,6 +247,34 @@ export const agentBrakeAdmission: RunAdmissionMiddleware = async (context, next)
             `${verdict.reason ? ` (${verdict.reason})` : ''} — holding the run.`,
     );
     return { admitted: false, queuedReason: QUEUED_REASON_AGENT_PAUSED };
+};
+
+/**
+ * Work pause — a run whose Work is paused parks as `work-paused`.
+ *
+ * Placed right after the Agent brake: a stopped platform and a paused Agent
+ * keep their own park reasons (an Agent resume re-admits the run, and this
+ * middleware then relabels it `work-paused`), and a paused Work's run never
+ * consumes a concurrency count. A run with no Work skips it.
+ *
+ * FAIL-OPEN, like the Work budget (see `run-work-pause.ts` for why): a port
+ * that throws admits the run and logs it.
+ */
+export const workPauseAdmission: RunAdmissionMiddleware = async (context, next) => {
+    const { input, logger, workPause } = context;
+    if (!workPause || !input.workId) return next();
+    let paused: boolean;
+    try {
+        paused = await workPause.isWorkPaused(input.workId);
+    } catch (err) {
+        logger.warn(
+            `Dispatch gate: Work ${input.workId} pause could not be read (fail-open): ${err}`,
+        );
+        return next();
+    }
+    if (!paused) return next();
+    logger.log(`Dispatch gate: Work ${input.workId} is paused — holding the run.`);
+    return { admitted: false, queuedReason: QUEUED_REASON_WORK_PAUSED };
 };
 
 /** Structural echo of `AgentBrakeVerdict`, so this file stays import-light. */
@@ -441,7 +481,7 @@ export function createWorkBudgetAdmission(budget: RunWorkBudget): RunAdmissionMi
 
 /**
  * APW-08 T56 — `chain` with the Work-budget middleware inserted right after the
- * per-Agent brake: a stopped platform and a paused Agent keep their own (more
+ * Work pause (or the per-Agent brake): a stopped platform, a paused Agent and a paused Work keep their own (more
  * precise) park reasons, and a spent budget parks a run before it is counted
  * against a concurrency valve. Every other middleware keeps its place.
  */
@@ -451,9 +491,12 @@ export function withWorkBudgetAdmission(
 ): RunAdmissionMiddleware[] {
     const middleware = createWorkBudgetAdmission(budget);
     const out = [...chain];
+    // After the Work pause when present: a paused Work's run keeps the more
+    // precise `work-paused` reason instead of being parked on its budget.
+    const pause = out.indexOf(workPauseAdmission);
     const brake = out.indexOf(agentBrakeAdmission);
     const stop = out.indexOf(killSwitchAdmission);
-    const at = brake >= 0 ? brake + 1 : stop >= 0 ? stop + 1 : 0;
+    const at = pause >= 0 ? pause + 1 : brake >= 0 ? brake + 1 : stop >= 0 ? stop + 1 : 0;
     out.splice(at, 0, middleware);
     return out;
 }
@@ -470,6 +513,7 @@ export function withWorkBudgetAdmission(
 export const DEFAULT_RUN_ADMISSION_CHAIN: readonly RunAdmissionMiddleware[] = [
     killSwitchAdmission,
     agentBrakeAdmission,
+    workPauseAdmission,
     workConcurrencyAdmission,
     orgConcurrencyAdmission,
     creditsAdmission,

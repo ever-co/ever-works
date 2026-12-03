@@ -2660,7 +2660,7 @@
                     "parkedHint": "This run is parked. Resume it to continue the same session, optionally with a new instruction.",
                     "waitingForAnswer": "The agent paused this run with a question for you.",
                     "answerInInbox": "Answer it in the Inbox",
-                    "parkedHintQuestion": "Answer the question in the Inbox to continue on the same branch. Archive the question there if you want to drop this run.",
+                    "parkedHintQuestion": "Reply here in the Task chat or in the Inbox to answer the question and continue on the same branch. Archive the question in the Inbox if you want to drop this run.",
                     "steerPlaceholder": "Message the running agent…",
                     "resumePlaceholder": "Optional instruction to resume with…",
                     "steer": "Steer",
@@ -3115,7 +3115,12 @@
                 "liveNoUrl": "Live.",
                 "deployFailed": "Deployment failed: {outcome}.",
                 "followUpOpened": "Opened follow-up {taskSlug}.",
-                "closedWithoutDeploy": "Closed without deploying."
+                "closedWithoutDeploy": "Closed without deploying.",
+                "answerSent": "Sent to @{slug} as the answer to its question.",
+                "answerSentUnnamed": "Sent to the agent as the answer to its question.",
+                "answerRecorded": "Recorded as your answer to the question, but it did not reach a run. Resume the run to continue.",
+                "answerRoutingFailed": "Saved, but it could not be sent to the run as the answer to the question. Check the question in the Inbox and answer there if it is still open.",
+                "answerTooLong": "Saved, but not sent as the answer to the question: it is longer than {limit} characters. Shorten it and send it again, or answer in the Inbox."
             }
         },
         "skillsPage": {
@@ -7033,6 +7038,23 @@
             "createButton": "New Work"
         },
         "workDetail": {
+            "pause": {
+                "badge": "Paused",
+                "badgeTooltip": "Paused: nothing new starts for this Work until it is resumed",
+                "pause": "Pause",
+                "resume": "Resume",
+                "dialogTitle": "Pause {name}",
+                "dialogDescription": "Anything already running finishes. Nothing new starts for this Work (scheduled updates, syncs, checks, agent runs for its Tasks) until you resume it.",
+                "reasonLabel": "Note (optional)",
+                "reasonPlaceholder": "Why it is paused",
+                "cancel": "Cancel",
+                "confirm": "Pause Work",
+                "pausedToast": "{name} is paused",
+                "resumedToast": "{name} is running again",
+                "resumedToastReleased": "{name} is running again, {count, plural, one {# held run} other {# held runs}} released",
+                "pauseError": "Could not pause the Work",
+                "resumeError": "Could not resume the Work"
+            },
             "missions": {
                 "title": "Missions",
                 "subtitle": "Your Missions that relate to this Work. Missions never own Works — these are references.",

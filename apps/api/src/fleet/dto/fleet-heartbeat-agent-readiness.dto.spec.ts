@@ -6,6 +6,7 @@ import {
     FLEET_AGENT_READINESS_STATUSES,
 } from '@ever-works/contracts';
 import { EnrollFleetNodeDto, FleetHeartbeatDto } from './fleet.dto';
+import { cpuMsAsync } from '../../../test/cpu-time';
 
 /**
  * Fleet agent readiness — the heartbeat DTO's half of the compatibility
@@ -139,9 +140,11 @@ describe('FleetHeartbeatDto — agent readiness', () => {
                     agents: [agent({ account: 'a-'.repeat(500_000) })],
                 },
             });
-            const started = performance.now();
-            await expect(failingProperties(dto)).resolves.toEqual(['agents']);
-            expect(performance.now() - started).toBeLessThan(250);
+            let failing: string[] = [];
+            const ceilingMs = 250;
+            const check = async () => (failing = await failingProperties(dto));
+            expect(await cpuMsAsync(check, ceilingMs)).toBeLessThan(ceilingMs);
+            expect(failing).toEqual(['agents']);
         });
 
         it('refuses a list of very many agents the same way', async () => {

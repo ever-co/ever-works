@@ -80,7 +80,7 @@ import { GitHubApiService } from './github-api.service.js';
 // import the same resolver without importing this plugin back (a cycle).
 import { resolveGitHubE2eFakeOrigin } from './e2e-fakes.js';
 import { GitHubActionsService } from './github-actions.service.js';
-import type { GitHubSettings, GitHubPublicKey } from './types.js';
+import type { GitHubSettings, GitHubPublicKey, GitHubCommitStatus } from './types.js';
 import { GITHUB_CONNECTION_SCOPE_PRESETS } from './github.connection-scopes.js';
 
 export class GitHubPlugin implements IPlugin, IGitProviderPlugin, IOAuthPlugin, IConnectionScopesPlugin {
@@ -858,6 +858,25 @@ export class GitHubPlugin implements IPlugin, IGitProviderPlugin, IOAuthPlugin, 
 			settings.apiBaseUrl
 		);
 		return secret?.updated_at ?? null;
+	}
+
+	/**
+	 * The newest status of one context (for example `ci-builds/k8s-build.yml`) on the commit `ref` names, or `null`
+	 * when there is none (or no such ref). One REST read (GitHub's combined status).
+	 */
+	async getCommitStatus(
+		data: { owner: string; repo: string; ref: string; context: string },
+		token: string
+	): Promise<GitHubCommitStatus | null> {
+		const settings = await this.getSettings();
+		return this.actionsService.getCommitStatus(
+			data.owner,
+			data.repo,
+			data.ref,
+			data.context,
+			token,
+			settings.apiBaseUrl
+		);
 	}
 
 	/** `true` when the secret was deleted, `false` when the repository had none by that name. */

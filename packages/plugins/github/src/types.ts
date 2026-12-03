@@ -46,6 +46,13 @@ export interface GitHubActionSecret {
 	readonly updated_at: string;
 }
 
+/** The newest commit status of one context on a commit (GitHub's combined status keeps one per context). */
+export interface GitHubCommitStatus {
+	readonly state: 'error' | 'failure' | 'pending' | 'success';
+	readonly description: string | null;
+	readonly updatedAt: string | null;
+}
+
 /**
  * The deploy workflows a website repository keeps enabled; `enableDeploymentWorkflows` disables every other one.
  * Each deploy provider's dispatched workflow must be listed here, or its deploy disables the very workflow it is

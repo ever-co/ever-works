@@ -2,7 +2,12 @@ import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs
 import { DomainEventPublisher } from '../domain-events/domain-event-publisher.service';
 import type { GitDiffResult, GitPullRequestStatus } from '@ever-works/plugin';
 import { DEFAULT_DIFF_MAX_BYTES, DEFAULT_DIFF_MAX_FILES, capChecks } from '@ever-works/plugin';
-import { isAppWorkKind, normalizeCommitSha } from '@ever-works/contracts';
+import {
+    isAppWorkKind,
+    isPromotionTask,
+    isReleaseRevertTask,
+    normalizeCommitSha,
+} from '@ever-works/contracts';
 import { Task, TaskStatus } from '../entities/task.entity';
 import { TaskRepository } from '../database/repositories/task.repository';
 import { WorkRepository } from '../database/repositories/work.repository';
@@ -17,6 +22,7 @@ import {
     type PromotionLaneWatcher,
 } from '../policy/promotion-merge-guard.port';
 import { pickOwnerRepo, requireTaskRepository } from './task-repository';
+import { isWorkBaseBranch } from './task-pr-base-branch';
 import { TASK_DELIVERY_TRACKER, type TaskDeliveryTracker } from './task-delivery.port';
 import { TASK_LIFECYCLE_POSTER, type TaskLifecyclePoster } from './task-lifecycle-poster.port';
 import { checksSettledPost } from './task-lifecycle-posts';
@@ -152,6 +158,8 @@ interface TaskPrRepoTarget {
     owner: string;
     repo: string;
     baseRef: string;
+    /** The Work's own base branch setting; `null` when unset (`baseRef` then falls back to `main`). */
+    configuredBase: string | null;
     gitOptions: { userId: string; providerId: string; workId: string };
     /** APW-08 FR-43 — the Work's kind, so the thread post needs no second Work read. */
     workKind: string | null;
@@ -442,7 +450,7 @@ export class TaskPrStatusService {
                         summary.merged += 1;
                         if (await this.recordTrackedMerge(after, status)) {
                             summary.deliveryTracked += 1;
-                        } else if (await this.completeOnMerge(after)) {
+                        } else if (await this.completeOnMerge(after, status)) {
                             summary.completed += 1;
                         }
                     } else if (status) {
@@ -1122,13 +1130,32 @@ export class TaskPrStatusService {
      * apply. A refusal is NOT an error — the Task stays where it is and
      * the merge simply waits on the humans. Returns whether the Task
      * actually moved.
+     *
+     * Only a merge INTO THE BASE completes the Task — the Work's configured base
+     * branch, else the repository's default branch (the webhook link service's rule,
+     * `isWorkBaseBranch`). A merge into a stacked or feature branch has not reached the
+     * base: the merge stays recorded (`prState = 'merged'`, written by the read) and the
+     * status is left alone, so the later merge into the base can still complete it.
+     * See `mergedIntoWorkBase` for the two cases that complete as before: a release
+     * promotion, and a merge whose base cannot be told.
      */
-    private async completeOnMerge(task: Task): Promise<boolean> {
+    private async completeOnMerge(
+        task: Task,
+        status: GitPullRequestStatus | null,
+    ): Promise<boolean> {
         if (!this.transitions) return false;
         if (task.status === TaskStatus.DONE || task.status === TaskStatus.CANCELLED) return false;
         // `done` is only reachable from in_progress / in_review; anything
         // else (blocked on a conflict, still in backlog) is a human's call.
         if (task.status !== TaskStatus.IN_PROGRESS && task.status !== TaskStatus.IN_REVIEW) {
+            return false;
+        }
+        if (!(await this.mergedIntoWorkBase(task, status))) {
+            this.logger.log(
+                `Task ${task.id} PR #${task.prNumber} merged into ${
+                    status?.baseRef?.trim() || 'an unknown branch'
+                }, not the base of the Work; the Task keeps its status.`,
+            );
             return false;
         }
         try {
@@ -1161,6 +1188,51 @@ export class TaskPrStatusService {
         }
     }
 
+    /**
+     * The merged pull request's base (`status.baseRef`) is the Work's base branch or the
+     * repository's default branch. Only a KNOWN other branch (a stacked or feature branch)
+     * holds the Task open.
+     *
+     * Two cases complete the Task as before:
+     *
+     *   * A release promotion (`release:promotion`) or a release revert (`release:revert`):
+     *     its pull request targets a rung of the ladder (`stage`, `main`), never the Work's
+     *     base, and its merge IS the Task's work landing.
+     *   * A base that cannot be told: the provider reported none, or the Work or the
+     *     repository's default branch could not be read. The sweep never re-reads a merged
+     *     pull request, so holding the Task on such a read would leave it in review for
+     *     good (and holding its Mission slot); completing repeats the old behaviour.
+     */
+    private async mergedIntoWorkBase(
+        task: Task,
+        status: GitPullRequestStatus | null,
+    ): Promise<boolean> {
+        if (isPromotionTask(task.labels) || isReleaseRevertTask(task.labels)) return true;
+        const base = status?.baseRef?.trim();
+        if (!base) return true;
+        try {
+            const target = await this.resolveRepo(task, task.userId);
+            if (isWorkBaseBranch(base, { configured: target.configuredBase })) return true;
+            if (!this.gitFacade) return true;
+            // Otherwise the repository's default branch (what an unconfigured Work targets).
+            const repository = await this.gitFacade.getRepository(
+                target.owner,
+                target.repo,
+                target.gitOptions,
+            );
+            const defaultBranch = repository?.defaultBranch?.trim();
+            if (!defaultBranch) return true;
+            return isWorkBaseBranch(base, { defaultBranch });
+        } catch (error) {
+            this.logger.warn(
+                `Task ${task.id}: the base of the Work could not be resolved; completing on merge as before (${
+                    error instanceof Error ? error.message : String(error)
+                }).`,
+            );
+            return true;
+        }
+    }
+
     /** Work → (owner, repo, baseRef, facade options). Mirrors TaskWorkspaceService. */
     private async resolveRepo(task: Task, userId: string): Promise<TaskPrRepoTarget> {
         const work = await this.works.findById(task.workId as string);
@@ -1172,6 +1244,7 @@ export class TaskPrStatusService {
             ...pickOwnerRepo(requireTaskRepository(work, 'pull request status')),
             baseRef:
                 (work.taskIsolationBaseBranch && work.taskIsolationBaseBranch.trim()) || 'main',
+            configuredBase: work.taskIsolationBaseBranch?.trim() || null,
             gitOptions: { userId, providerId: work.gitProvider, workId: work.id },
             workKind: work.kind ?? null,
             credentialKey: this.credentialKeyOfWork(work, userId),

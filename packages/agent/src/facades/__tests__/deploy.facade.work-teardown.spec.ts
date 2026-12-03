@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DeployFacadeService, normaliseObjectName } from '../deploy.facade';
+import { cpuMs } from '../../../test/cpu-time';
 
 /**
  * `DeployFacadeService.prepareWorkDeploymentTeardown` — resolving, while the Work
@@ -1149,8 +1150,12 @@ describe('normaliseObjectName (parity with the k8s plugin sanitiseSlug)', () => 
     });
 
     it('stays linear over a long inner run of "-"', () => {
-        const started = performance.now();
-        expect(normaliseObjectName(`a${'-'.repeat(200_000)}a`)).toBe('a-a');
-        expect(performance.now() - started).toBeLessThan(2_000);
+        const hostile = `a${'-'.repeat(200_000)}a`;
+        let name: unknown;
+        const ceilingMs = 2_000;
+        expect(cpuMs(() => (name = normaliseObjectName(hostile)), ceilingMs)).toBeLessThan(
+            ceilingMs,
+        );
+        expect(name).toBe('a-a');
     });
 });

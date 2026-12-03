@@ -608,6 +608,13 @@ export class WorkImportService {
             gitProvider: string;
             organization?: boolean;
             auth?: SourceRepository['auth'];
+            /**
+             * GitHub's numeric id of the repository, from platform data the
+             * caller already holds (the installation snapshot row). Recorded as
+             * `sourceRepository.repositoryId` when it is a positive integer
+             * string; anything else is dropped.
+             */
+            repositoryId?: string;
         },
         user: User,
     ): Promise<ImportWorkResponseDto> {
@@ -671,6 +678,7 @@ export class WorkImportService {
             },
             user,
             input.auth,
+            input.repositoryId,
         );
     }
 
@@ -1267,6 +1275,7 @@ export class WorkImportService {
         parsed: { owner: string; repo: string },
         user: User,
         auth?: SourceRepository['auth'],
+        repositoryId?: string,
     ): Promise<ImportWorkResponseDto> {
         const now = new Date();
         const sourceRepository: SourceRepository = {
@@ -1277,6 +1286,11 @@ export class WorkImportService {
             importedAt: now,
             auth,
         };
+        // Only GitHub's numeric id, and only when the platform supplied it
+        // (`onboardLinkedRepository`); the plain import path passes none.
+        if (dto.gitProvider === 'github' && repositoryId && /^[1-9][0-9]*$/.test(repositoryId)) {
+            sourceRepository.repositoryId = repositoryId;
+        }
         const relatedRepositories = linkedRepositoryRoles(work.slug, parsed);
         if (relatedRepositories) {
             sourceRepository.relatedRepositories = relatedRepositories;

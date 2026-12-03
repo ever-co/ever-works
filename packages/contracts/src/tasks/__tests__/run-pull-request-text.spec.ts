@@ -20,6 +20,7 @@ import {
 import { containsCiSkipDirective } from '../../fleet/fleet-commit-message.types.js';
 import { containsReservedFleetPushTrailer } from '../../fleet/fleet-push-credential.types.js';
 import { expectLinearTime } from '../../__tests__/linear-time.js';
+import { cpuMs } from '../../__tests__/cpu-time.js';
 
 /**
  * The text a pull request gets from an agent run. The summary is
@@ -739,25 +740,27 @@ describe('sanitizeRunPullRequestBody', () => {
 		});
 
 		it('handles a very long line and a wall of markup in bounded time', () => {
-			const started = Date.now();
-			for (const hostile of [
-				`${'a'.repeat(400_000)} @octocat`,
-				'<img src=x '.repeat(40_000),
-				'![a]('.repeat(60_000),
-				'`'.repeat(100_000),
-				'<!--'.repeat(80_000),
-				'@octocat #1 '.repeat(40_000),
-				'[x](javascript:'.repeat(30_000),
-				`${'\\'.repeat(100_000)}\`@octocat\``,
-				'| ` '.repeat(60_000),
-				'&#64;'.repeat(60_000)
-			]) {
-				const output = sanitizeRunPullRequestBody(hostile);
-				expect(Array.from(output).length).toBeLessThanOrEqual(RUN_PULL_REQUEST_BODY_MAX_LENGTH);
-				expectInert(output);
-			}
+			const sanitizeAll = () => {
+				for (const hostile of [
+					`${'a'.repeat(400_000)} @octocat`,
+					'<img src=x '.repeat(40_000),
+					'![a]('.repeat(60_000),
+					'`'.repeat(100_000),
+					'<!--'.repeat(80_000),
+					'@octocat #1 '.repeat(40_000),
+					'[x](javascript:'.repeat(30_000),
+					`${'\\'.repeat(100_000)}\`@octocat\``,
+					'| ` '.repeat(60_000),
+					'&#64;'.repeat(60_000)
+				]) {
+					const output = sanitizeRunPullRequestBody(hostile);
+					expect(Array.from(output).length).toBeLessThanOrEqual(RUN_PULL_REQUEST_BODY_MAX_LENGTH);
+					expectInert(output);
+				}
+			};
 			// Generous: this is a guard against a quadratic pattern, not a benchmark.
-			expect(Date.now() - started).toBeLessThan(15_000);
+			const ceilingMs = 15_000;
+			expect(cpuMs(sanitizeAll, ceilingMs)).toBeLessThan(ceilingMs);
 		});
 
 		it('clamps a nonsensical cap instead of trusting it', () => {

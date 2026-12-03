@@ -20,6 +20,9 @@ import 'reflect-metadata';
  */
 jest.mock('@ever-works/agent/services', () => ({
     KnowledgeBaseModule: class KnowledgeBaseModule {},
+    // The moved-repository refresh the planner injects by token. Its own dependencies are
+    // pinned below by token, because the real class lives behind this barrel.
+    WorkSourceRepositoryRefreshService: class WorkSourceRepositoryRefreshService {},
 }));
 jest.mock('@ever-works/trigger-tasks', () => ({
     agentTaskExecuteTriggerAdapter: {},
@@ -30,13 +33,20 @@ jest.mock('./tasks.controller', () => ({ TasksController: class TasksController 
 jest.mock('./task-chat.controller', () => ({ TaskChatController: class TaskChatController {} }));
 
 import { getRepositoryToken, TypeOrmModule } from '@nestjs/typeorm';
-import { DatabaseModule } from '@ever-works/agent/database';
+import { ActivityLogService } from '@ever-works/agent/activity-log';
+import { DatabaseModule, WorkRepository } from '@ever-works/agent/database';
+import { DomainEventPublisher, DomainEventsModule } from '@ever-works/agent/domain-events';
 import { Goal, Mission } from '@ever-works/agent/entities';
+import { GitFacadeService } from '@ever-works/agent/facades';
 import { PluginSettingsService } from '@ever-works/agent/plugins';
 import { AGENT_CONVERSATION_REPLY_DISPATCHER } from '@ever-works/agent/conversations';
 import { AGENT_CHAT_REPLY_DISPATCHER, TaskBoardService } from '@ever-works/agent/tasks-domain';
 import { SkillsService } from '@ever-works/agent/skills';
-import { FleetAgentTaskPlannerService } from '../fleet/fleet-agent-task-planner.service';
+import { WorkSourceRepositoryRefreshService } from '@ever-works/agent/services';
+import {
+    FLEET_WORK_SOURCE_REFRESH,
+    FleetAgentTaskPlannerService,
+} from '../fleet/fleet-agent-task-planner.service';
 import { FleetAgentTaskReconcilerService } from '../fleet/fleet-agent-task-reconciler.service';
 import { FleetTaskScopeResolverService } from '../fleet/fleet-task-scope.resolver';
 import { TasksModule } from './tasks.module';
@@ -193,6 +203,29 @@ describe('TasksModule — the fleet providers can resolve their dependencies', (
         expect(factory.inject.filter((dep) => typeof dep !== 'function')).toEqual(
             factory.inject.filter((dep) => typeof dep !== 'function' && resolvable.has(dep)),
         );
+    });
+
+    it('binds the moved-repository refresh the planner injects by token, over reachable deps', () => {
+        // The planner takes it `@Optional()`: unbound, a Work whose GitHub repository was
+        // transferred or renamed would keep being refused at dispatch, with no error.
+        const binding = moduleProviders.find(
+            (provider) => asToken(provider) === FLEET_WORK_SOURCE_REFRESH,
+        ) as { useExisting?: unknown } | undefined;
+        expect(binding?.useExisting).toBe(WorkSourceRepositoryRefreshService);
+        expect(moduleProviders).toContain(WorkSourceRepositoryRefreshService);
+        const injected = (Reflect.getMetadata('self:paramtypes', FleetAgentTaskPlannerService) ??
+            []) as Array<{ param: unknown }>;
+        expect(injected.map((entry) => entry.param)).toContain(FLEET_WORK_SOURCE_REFRESH);
+        // What `WorkSourceRepositoryRefreshService` itself injects.
+        for (const dependency of [
+            WorkRepository,
+            GitFacadeService,
+            ActivityLogService,
+            DomainEventPublisher,
+        ]) {
+            expect(resolvable.has(dependency)).toBe(true);
+        }
+        expect(moduleImports).toContain(DomainEventsModule);
     });
 
     it('reaches the Mission and Goal repositories the planner and the reconciler inject by token', () => {

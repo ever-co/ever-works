@@ -1459,9 +1459,13 @@ describe('WorkRepository', () => {
 
     describe('feature-flag finders', () => {
         it.each([
-            ['findWithWebsiteAutoUpdateEnabled', { websiteTemplateAutoUpdate: true }],
-            ['findWithCommunityPrEnabled', { communityPrEnabled: true }],
-            ['findWithComparisonsEnabled', { comparisonsEnabled: true }],
+            // Work pause: the three scheduler finders skip a paused Work.
+            [
+                'findWithWebsiteAutoUpdateEnabled',
+                { websiteTemplateAutoUpdate: true, pausedAt: IsNull() },
+            ],
+            ['findWithCommunityPrEnabled', { communityPrEnabled: true, pausedAt: IsNull() }],
+            ['findWithComparisonsEnabled', { comparisonsEnabled: true, pausedAt: IsNull() }],
             ['findWithScheduledSourceValidationEnabled', { scheduledUpdatesEnabled: true }],
         ] as const)('%s queries by the flag with user joined', async (method, where) => {
             const rows = [{ id: 'w1' } as Work];
@@ -1575,6 +1579,53 @@ describe('WorkRepository', () => {
             expect(partial.sourceValidationLastRunAt.getTime()).toBeGreaterThanOrEqual(before);
             expect(partial.sourceValidationLastRunAt.getTime()).toBeLessThanOrEqual(after);
             expect(partial.sourceValidationNextRunAt).toBe(nextRunAt);
+        });
+    });
+
+    describe('deferSourceValidationRun', () => {
+        beforeEach(() => {
+            (
+                repository as unknown as {
+                    manager: { connection: { driver: { escape: (name: string) => string } } };
+                }
+            ).manager = {
+                connection: { driver: { escape: (name: string) => `"${name}"` } },
+            };
+        });
+
+        it('writes ONLY nextRunAt (nothing ran, so lastRunAt must not move) and keeps updatedAt', async () => {
+            repository.update.mockResolvedValueOnce({} as never);
+            const nextRunAt = new Date('2026-05-09T01:00:00Z');
+
+            await service.deferSourceValidationRun('w1', nextRunAt);
+
+            const partial = repository.update.mock.calls[0][1] as Record<string, unknown>;
+            expect(Object.keys(partial).sort()).toEqual(['sourceValidationNextRunAt', 'updatedAt']);
+            expect(partial.sourceValidationNextRunAt).toBe(nextRunAt);
+            // A sweep write: `updatedAt` is set to its own value, never bumped.
+            expect((partial.updatedAt as () => string)()).toBe('"updatedAt"');
+            expect(partial).not.toHaveProperty('sourceValidationLastRunAt');
+        });
+
+        it('only matches the row while it is still enabled and still due', async () => {
+            repository.update.mockResolvedValueOnce({} as never);
+            const before = Date.now();
+
+            await service.deferSourceValidationRun('w1', new Date('2026-05-09T01:00:00Z'));
+
+            const after = Date.now();
+            const criteria = repository.update.mock.calls[0][0] as {
+                id: string;
+                sourceValidationEnabled: boolean;
+                sourceValidationNextRunAt: { type: string; value: Date };
+            };
+            expect(criteria.id).toBe('w1');
+            expect(criteria.sourceValidationEnabled).toBe(true);
+            expect(criteria.sourceValidationNextRunAt.type).toBe('lessThanOrEqual');
+            expect(criteria.sourceValidationNextRunAt.value.getTime()).toBeGreaterThanOrEqual(
+                before,
+            );
+            expect(criteria.sourceValidationNextRunAt.value.getTime()).toBeLessThanOrEqual(after);
         });
     });
 

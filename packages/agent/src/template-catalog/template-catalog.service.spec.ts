@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { WebsiteTemplateResolverService } from '@src/generators/website-generator/website-template-resolver.service';
 import { TemplateCatalogService } from './template-catalog.service';
+import { cpuMs } from '../../test/cpu-time';
 
 describe('TemplateCatalogService', () => {
     let templateRepository: any;
@@ -1729,12 +1730,10 @@ describe('TemplateCatalogService', () => {
         it('sanitizes 200,000 unclosed tag openers in linear time', () => {
             const value = `${'<'.repeat(200_000)}ok`;
 
-            const started = performance.now();
-            const sanitized = sanitize(value);
-            const elapsedMs = performance.now() - started;
-
+            let sanitized: unknown;
+            const ceilingMs = 2_000;
+            expect(cpuMs(() => (sanitized = sanitize(value)), ceilingMs)).toBeLessThan(ceilingMs);
             expect(sanitized).toBe('ok');
-            expect(elapsedMs).toBeLessThan(2_000);
         });
     });
 });
