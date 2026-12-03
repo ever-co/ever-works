@@ -98,6 +98,8 @@ interface LinkContext {
     input: LinkPullRequestInput;
     merging: boolean;
     workIds: readonly string[];
+    /** Every slug the pull request names (canonical `T-123`). */
+    named: ReadonlySet<string>;
 }
 
 /**
@@ -119,7 +121,12 @@ interface LinkContext {
  *   * A Task whose pull request is still alive (open, draft, merged, or not
  *     yet read) keeps it, and a pull request another Task already carries is
  *     not taken from it. A Task whose pull request was closed without merging
- *     (or is gone from the provider) takes the new one in its place.
+ *     (or is gone from the provider) takes the new one in its place, but only
+ *     from a trusted author (`authorTrusted`), on a merge too.
+ *   * One pull request is linked to ONE Task of a Work (review, approval and
+ *     CI routing read it back by number). When it names several Tasks of the
+ *     same Work, the first takes the link; the others are not linked, but its
+ *     merge into the base completes each of them too.
  *   * Opened / edited / reopened writes `prNumber` / `prUrl` only (never
  *     `branchRef`, which belongs to the worktree path), so the PR-status
  *     sweep, CI chips and the review flow pick the pull request up — and
@@ -130,8 +137,12 @@ interface LinkContext {
  *     starting no agent work — and posts ONE system line in the Task chat,
  *     but only when the pull request merged into the Work's base branch or the
  *     repository's default branch. A merge into any other branch (a stacked or
- *     feature branch) has not reached the base yet: the link is recorded and
- *     the Task keeps its status.
+ *     feature branch) has not reached the base yet: the link is recorded with
+ *     `prState = 'merged'` (so the PR-status sweep, which completes a Task
+ *     whose pull request it newly reads as merged, leaves it alone too) and
+ *     the Task keeps its status. A later pull request that names it and
+ *     merges into the base (the stack landing) completes it, keeping the
+ *     merged link.
  *   * Closed without merging changes nothing. A `done` or `cancelled` Task is
  *     left alone.
  *   * Idempotent: a redelivery finds the pull request already linked and the
@@ -194,7 +205,8 @@ export class TaskPullRequestReferenceService {
         const workIds = await this.taskLinks.findTaskRepositoryWorkIds({ userId, owner, repo });
         if (workIds.length === 0) return [{ status: 'ignored', reason: 'not-task-repository' }];
 
-        const ctx: LinkContext = { input, merging, workIds };
+        const named = new Set(references.map((reference) => reference.slug));
+        const ctx: LinkContext = { input, merging, workIds, named };
         const outcomes: LinkPullRequestOutcome[] = [];
         for (const reference of references) {
             try {
@@ -217,7 +229,7 @@ export class TaskPullRequestReferenceService {
 
     /** One named Task. Null when the slug is not a Task of the Works of this repository. */
     private async linkTask(ctx: LinkContext, slug: string): Promise<LinkPullRequestOutcome | null> {
-        const { input, merging, workIds } = ctx;
+        const { input, merging, workIds, named } = ctx;
         const { userId, owner, repo, pullRequest: pr } = input;
 
         const task = await this.tasks.findByUserAndSlug(userId, slug);
@@ -227,46 +239,91 @@ export class TaskPullRequestReferenceService {
             return { status: 'ignored', reason: 'task-finished' };
         }
 
+        // A merge that has not reached the base links only (see `mergedIntoBase`).
+        const intoBase = merging && (await this.mergedIntoBase(task, input));
+        const mergedElsewhere = merging && !intoBase;
+
         let changed = false;
-        const replacing = task.prNumber != null && task.prNumber !== pr.number;
+        // Whether this Task carries the pull request once this step is done.
+        let carries = task.prNumber === pr.number;
+        // Whether it may take the pull request: it has none, or one that will never merge.
+        let mayLink = !carries;
+        const replacing = task.prNumber != null && !carries;
         if (replacing && !this.isReplaceable(task)) {
-            this.logger.debug(
-                `Task ${slug} already carries pull request #${task.prNumber}; not relinking it to ${owner}/${repo}#${pr.number}`,
-            );
-            return { status: 'ignored', reason: 'different-pull-request' };
+            // Its own pull request already merged — into a stacked or feature
+            // branch, or into the base behind a gate that held the Task. It
+            // keeps that link, and a merge into the base that names it
+            // completes it: the change has now reached the base.
+            if (!(intoBase && task.prState === 'merged')) {
+                this.logger.debug(
+                    `Task ${slug} already carries pull request #${task.prNumber}; not relinking it to ${owner}/${repo}#${pr.number}`,
+                );
+                return { status: 'ignored', reason: 'different-pull-request' };
+            }
+            mayLink = false;
         }
-        if (task.prNumber == null || replacing) {
+        // Taking a Task's link over needs a trusted author on EVERY action, a
+        // merge included: a maintainer can merge a fork's pull request that
+        // names a Task whose own pull request was only closed for a rebase.
+        if (replacing && mayLink && input.authorTrusted !== true) {
+            this.logger.debug(
+                `Task ${slug}: an untrusted author's pull request ${owner}/${repo}#${pr.number} does not replace #${task.prNumber}`,
+            );
+            return { status: 'ignored', reason: 'untrusted-author' };
+        }
+        if (mayLink) {
             const holder = await this.tasks.findByWorkAndPrNumber(task.workId, pr.number);
             if (holder && holder.id !== task.id) {
-                this.logger.debug(
-                    `Pull request ${owner}/${repo}#${pr.number} already belongs to Task ${holder.slug}; not linking it to ${slug}`,
-                );
-                return { status: 'ignored', reason: 'pull-request-owned-by-another-task' };
+                // One pull request is ONE Task's in a Work. When the holder is
+                // another Task this same pull request names, this Task is not
+                // linked, but a merge into the base still completes it below.
+                if (!intoBase || !named.has(holder.slug)) {
+                    this.logger.debug(
+                        `Pull request ${owner}/${repo}#${pr.number} already belongs to Task ${holder.slug}; not linking it to ${slug}`,
+                    );
+                    return { status: 'ignored', reason: 'pull-request-owned-by-another-task' };
+                }
+            } else {
+                const url = typeof pr.url === 'string' ? pr.url.trim() : '';
+                await this.tasks.updateById(task.id, {
+                    prNumber: pr.number,
+                    prUrl:
+                        url.startsWith('https://') && url.length <= PR_URL_MAX_CHARS ? url : null,
+                    ...(replacing ? CLEARED_PR_STATUS_CACHE : {}),
+                    // The sweep never re-reads a merged pull request, so it never
+                    // completes the Task for a merge that has not reached the base.
+                    ...(mergedElsewhere ? { prState: 'merged' } : {}),
+                });
+                if (replacing) {
+                    this.logger.log(
+                        `Task ${slug}: pull request #${task.prNumber} (${task.prState}) replaced by ${owner}/${repo}#${pr.number}`,
+                    );
+                }
+                await this.recordLinked(task);
+                carries = true;
+                changed = true;
             }
-            const url = typeof pr.url === 'string' ? pr.url.trim() : '';
-            await this.tasks.updateById(task.id, {
-                prNumber: pr.number,
-                prUrl: url.startsWith('https://') && url.length <= PR_URL_MAX_CHARS ? url : null,
-                ...(replacing ? CLEARED_PR_STATUS_CACHE : {}),
-            });
-            if (replacing) {
-                this.logger.log(
-                    `Task ${slug}: pull request #${task.prNumber} (${task.prState}) replaced by ${owner}/${repo}#${pr.number}`,
-                );
-            }
+        } else if (carries && mergedElsewhere && task.prState !== 'merged') {
+            // Linked earlier (on open): record the merge for the same reason.
+            await this.tasks.updateById(task.id, { prState: 'merged' });
             await this.recordLinked(task);
             changed = true;
         }
 
         if (!merging) return { status: 'linked', taskId: task.id, taskSlug: slug, changed };
 
-        if (!(await this.mergedIntoBase(task, input))) {
+        if (mergedElsewhere) {
             this.logger.debug(
                 `Pull request ${owner}/${repo}#${pr.number} merged into ${
                     pr.baseBranch?.trim() || 'an unknown branch'
                 }, not the base of the Work; Task ${slug} is linked and keeps its status`,
             );
             return { status: 'linked', taskId: task.id, taskSlug: slug, changed };
+        }
+        if (!carries) {
+            this.logger.log(
+                `Pull request ${owner}/${repo}#${pr.number} merged into the base; completing Task ${slug} without linking it`,
+            );
         }
 
         const moved = await this.markDone(userId, task.id, slug);

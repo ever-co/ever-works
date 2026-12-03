@@ -69,10 +69,7 @@ function visibleBody(body: string): string {
         // Inside a fence: only a line of the SAME character, at least as long as
         // the opening one and with nothing after it, closes it.
         const trimmed = line.trim();
-        if (
-            trimmed.length >= fenceLength &&
-            trimmed.split('').every((ch) => ch === fenceChar)
-        ) {
+        if (trimmed.length >= fenceLength && trimmed.split('').every((ch) => ch === fenceChar)) {
             fenceChar = '';
             fenceLength = 0;
         }

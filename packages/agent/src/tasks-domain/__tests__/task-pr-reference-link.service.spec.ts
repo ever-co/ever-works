@@ -203,9 +203,10 @@ describe('TaskPullRequestReferenceService', () => {
         it.each(['opened', 'edited', 'reopened'])(
             'does not link an untrusted author on %s, and reads nothing',
             async (action) => {
-                await expect(
-                    linkOne(input({ action, authorTrusted: false })),
-                ).resolves.toEqual({ status: 'ignored', reason: 'untrusted-author' });
+                await expect(linkOne(input({ action, authorTrusted: false }))).resolves.toEqual({
+                    status: 'ignored',
+                    reason: 'untrusted-author',
+                });
                 expect(taskLinks.findTaskRepositoryWorkIds).not.toHaveBeenCalled();
                 expect(tasks.findByUserAndSlug).not.toHaveBeenCalled();
                 expect(tasks.updateById).not.toHaveBeenCalled();
@@ -224,9 +225,11 @@ describe('TaskPullRequestReferenceService', () => {
 
         it("still completes the Task when an outside author's pull request is MERGED", async () => {
             // Merging takes write access: the person who merged is the authority.
-            await expect(
-                linkOne({ ...merged(), authorTrusted: false }),
-            ).resolves.toMatchObject({ status: 'merged', taskSlug: 'T-42', changed: true });
+            await expect(linkOne({ ...merged(), authorTrusted: false })).resolves.toMatchObject({
+                status: 'merged',
+                taskSlug: 'T-42',
+                changed: true,
+            });
             expect(tasksService.syncTransition).toHaveBeenCalledTimes(1);
         });
     });
@@ -473,9 +476,7 @@ describe('TaskPullRequestReferenceService', () => {
 
         it('ignores a pull request number that is not a positive integer', async () => {
             await expect(
-                linkOne(
-                    input({ pullRequest: { number: 0, title: '[T-42]' } }),
-                ),
+                linkOne(input({ pullRequest: { number: 0, title: '[T-42]' } })),
             ).resolves.toMatchObject({ status: 'ignored' });
             expect(tasks.updateById).not.toHaveBeenCalled();
         });
@@ -483,12 +484,15 @@ describe('TaskPullRequestReferenceService', () => {
 
     describe('a merge completes the Task only when it reaches the base', () => {
         it('links but does not complete a merge into a stacked or feature branch', async () => {
-            await expect(
-                linkOne(merged({ baseBranch: 'feature/stack-1' })),
-            ).resolves.toMatchObject({ status: 'linked', taskSlug: 'T-42', changed: true });
+            await expect(linkOne(merged({ baseBranch: 'feature/stack-1' }))).resolves.toMatchObject(
+                { status: 'linked', taskSlug: 'T-42', changed: true },
+            );
+            // `prState = 'merged'`: the PR-status sweep never re-reads it, so it
+            // cannot complete the Task behind the base gate's back.
             expect(tasks.updateById).toHaveBeenCalledWith('task-42', {
                 prNumber: 7,
                 prUrl: PR_URL,
+                prState: 'merged',
             });
             expect(tasksService.syncTransition).not.toHaveBeenCalled();
             expect(chat.post).not.toHaveBeenCalled();
@@ -525,11 +529,58 @@ describe('TaskPullRequestReferenceService', () => {
 
         it('leaves a Task that was linked earlier in its status after a merge into another branch', async () => {
             task.prNumber = 7;
+            task.prState = 'open';
             await expect(linkOne(merged({ baseBranch: 'feature/x' }))).resolves.toEqual({
                 status: 'linked',
                 taskId: 'task-42',
                 taskSlug: 'T-42',
+                changed: true,
+            });
+            // Recorded as merged, so the sweep does not complete it either.
+            expect(tasks.updateById).toHaveBeenCalledWith('task-42', { prState: 'merged' });
+            expect(tasksService.syncTransition).not.toHaveBeenCalled();
+        });
+
+        it('writes nothing on a redelivery of a merge into another branch', async () => {
+            task.prNumber = 7;
+            task.prState = 'merged';
+            await expect(linkOne(merged({ baseBranch: 'feature/x' }))).resolves.toMatchObject({
+                status: 'linked',
                 changed: false,
+            });
+            expect(tasks.updateById).not.toHaveBeenCalled();
+            expect(tasksService.syncTransition).not.toHaveBeenCalled();
+        });
+
+        it('completes the Task when a later pull request that names it lands the stack on the base', async () => {
+            // #3 merged into a feature branch earlier; #7 (feature → develop) lands it.
+            task.prNumber = 3;
+            task.prState = 'merged';
+            await expect(linkOne(merged({ baseBranch: 'develop' }))).resolves.toMatchObject({
+                status: 'merged',
+                taskSlug: 'T-42',
+                changed: true,
+            });
+            expect(tasks.updateById).not.toHaveBeenCalled();
+            expect(tasksService.syncTransition).toHaveBeenCalledTimes(1);
+        });
+
+        it('does not complete a Task whose own pull request merged when the later one is not into the base', async () => {
+            task.prNumber = 3;
+            task.prState = 'merged';
+            await expect(linkOne(merged({ baseBranch: 'feature/y' }))).resolves.toEqual({
+                status: 'ignored',
+                reason: 'different-pull-request',
+            });
+            expect(tasksService.syncTransition).not.toHaveBeenCalled();
+        });
+
+        it('does not complete a Task whose own pull request is still open', async () => {
+            task.prNumber = 3;
+            task.prState = 'open';
+            await expect(linkOne(merged({ baseBranch: 'develop' }))).resolves.toEqual({
+                status: 'ignored',
+                reason: 'different-pull-request',
             });
             expect(tasksService.syncTransition).not.toHaveBeenCalled();
         });
@@ -586,6 +637,20 @@ describe('TaskPullRequestReferenceService', () => {
             expect(tasks.updateById).not.toHaveBeenCalled();
         });
 
+        it('does not let an untrusted author replace the link with a merged pull request', async () => {
+            // A maintainer merging a fork's pull request is not the Task's owner
+            // choosing it: the closed link stays and the Task keeps its status.
+            task.prState = 'closed';
+            await expect(
+                linkOne({ ...merged({ baseBranch: 'develop' }), authorTrusted: false }),
+            ).resolves.toEqual({
+                status: 'ignored',
+                reason: 'untrusted-author',
+            });
+            expect(tasks.updateById).not.toHaveBeenCalled();
+            expect(tasksService.syncTransition).not.toHaveBeenCalled();
+        });
+
         it('does not take a pull request another Task carries', async () => {
             task.prState = 'closed';
             tasks.findByWorkAndPrNumber.mockResolvedValue({ id: 'task-other', slug: 'T-1' });
@@ -611,21 +676,91 @@ describe('TaskPullRequestReferenceService', () => {
         const names = (title: string, body = '') =>
             input({ pullRequest: { number: 7, title, body, url: PR_URL } });
 
+        let rowsForSlugs: Record<string, Record<string, unknown>>;
+
         beforeEach(() => {
-            const rows: Record<string, Record<string, unknown>> = {
+            rowsForSlugs = {
                 'T-42': task,
                 'T-43': { ...task, id: 'task-43', slug: 'T-43' },
                 'T-44': { ...task, id: 'task-44', slug: 'T-44', workId: 'work-OTHER' },
                 'T-45': { ...task, id: 'task-45', slug: 'T-45', status: TaskStatus.DONE },
             };
+            const rows = rowsForSlugs;
             tasks.findByUserAndSlug.mockImplementation(async (_u: string, slug: string) =>
                 rows[slug] ? { ...rows[slug] } : null,
             );
             // Task 43 and the pull request 7: nobody holds it.
         });
 
-        it('links every Task, each separately', async () => {
-            const outcomes = await makeSvc().linkFromPullRequest(names('fix [T-42]', 'Closes T-43'));
+        /** Task 43 lives in a second Work whose Task repository is this one too. */
+        function sharedRepository(): void {
+            rowsForSlugs['T-43'] = { ...task, id: 'task-43', slug: 'T-43', workId: 'work-2' };
+            taskLinks.findTaskRepositoryWorkIds.mockResolvedValue(['work-1', 'work-2']);
+        }
+
+        /** `findByWorkAndPrNumber` answers from what `updateById` wrote, as the table does. */
+        function holdLinks(): void {
+            const linked = new Map<string, { id: string; slug: string }>();
+            tasks.updateById.mockImplementation(
+                async (id: string, patch: { prNumber?: number }) => {
+                    if (patch.prNumber != null) {
+                        linked.set(`work-1#${patch.prNumber}`, { id, slug: `T-${id.slice(5)}` });
+                    }
+                },
+            );
+            tasks.findByWorkAndPrNumber.mockImplementation(
+                async (workId: string, prNumber: number) =>
+                    linked.get(`${workId}#${prNumber}`) ?? null,
+            );
+        }
+
+        it('links the first Task of a Work only: one pull request is one Task in a Work', async () => {
+            holdLinks();
+            const outcomes = await makeSvc().linkFromPullRequest(names('fix [T-42] [T-43]'));
+            expect(outcomes).toEqual([
+                { status: 'linked', taskId: 'task-42', taskSlug: 'T-42', changed: true },
+                { status: 'ignored', reason: 'pull-request-owned-by-another-task' },
+            ]);
+            expect(tasks.updateById).toHaveBeenCalledTimes(1);
+        });
+
+        it('completes every Task of the same Work when the pull request merges into the base', async () => {
+            holdLinks();
+            const outcomes = await makeSvc().linkFromPullRequest(
+                merged({ title: 'fix [T-42] [T-43]' }),
+            );
+            expect(outcomes).toEqual([
+                { status: 'merged', taskId: 'task-42', taskSlug: 'T-42', changed: true },
+                { status: 'merged', taskId: 'task-43', taskSlug: 'T-43', changed: true },
+            ]);
+            // Only Task 42 carries the pull request; both are done.
+            expect(tasks.updateById).toHaveBeenCalledTimes(1);
+            expect(tasksService.syncTransition).toHaveBeenCalledTimes(2);
+        });
+
+        it('completes nothing for a Task of the same Work when the merge is not into the base', async () => {
+            holdLinks();
+            const outcomes = await makeSvc().linkFromPullRequest(
+                merged({ title: 'fix [T-42] [T-43]', baseBranch: 'feature/x' }),
+            );
+            expect(outcomes.map((o) => o.status)).toEqual(['linked', 'ignored']);
+            expect(tasksService.syncTransition).not.toHaveBeenCalled();
+        });
+
+        it('does not complete a Task whose pull request number another Task it does NOT name holds', async () => {
+            tasks.findByWorkAndPrNumber.mockResolvedValue({ id: 'task-1', slug: 'T-1' });
+            await expect(linkOne(merged({ title: 'fix [T-42]' }))).resolves.toEqual({
+                status: 'ignored',
+                reason: 'pull-request-owned-by-another-task',
+            });
+            expect(tasksService.syncTransition).not.toHaveBeenCalled();
+        });
+
+        it('links every Task, each separately, when each is in its own Work of this repository', async () => {
+            sharedRepository();
+            const outcomes = await makeSvc().linkFromPullRequest(
+                names('fix [T-42]', 'Closes T-43'),
+            );
             expect(outcomes).toEqual([
                 { status: 'linked', taskId: 'task-42', taskSlug: 'T-42', changed: true },
                 { status: 'linked', taskId: 'task-43', taskSlug: 'T-43', changed: true },
@@ -635,6 +770,7 @@ describe('TaskPullRequestReferenceService', () => {
         });
 
         it('completes every Task when the pull request merges into the base', async () => {
+            sharedRepository();
             const outcomes = await makeSvc().linkFromPullRequest(
                 merged({ title: 'fix [T-42] [T-43]' }),
             );
@@ -644,9 +780,7 @@ describe('TaskPullRequestReferenceService', () => {
         });
 
         it('checks scope and status per Task: another Work and a finished Task are skipped', async () => {
-            const outcomes = await makeSvc().linkFromPullRequest(
-                names('[T-44] [T-45] [T-42]', ''),
-            );
+            const outcomes = await makeSvc().linkFromPullRequest(names('[T-44] [T-45] [T-42]', ''));
             expect(outcomes).toEqual([
                 { status: 'ignored', reason: 'task-finished' },
                 { status: 'linked', taskId: 'task-42', taskSlug: 'T-42', changed: true },

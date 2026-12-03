@@ -81,12 +81,15 @@ describe('extractTaskPrReferences', () => {
             },
         );
 
-        it.each(['Closes T-12', 'Closes: T-12', '  Closes T-12', '   - Closes T-12', '* Fixes T-12'])(
-            'still reads the line %j',
-            (line) => {
-                expect(slugs({ body: line })).toEqual(['body:T-12']);
-            },
-        );
+        it.each([
+            'Closes T-12',
+            'Closes: T-12',
+            '  Closes T-12',
+            '   - Closes T-12',
+            '* Fixes T-12',
+        ])('still reads the line %j', (line) => {
+            expect(slugs({ body: line })).toEqual(['body:T-12']);
+        });
 
         it.each([
             ['a four-backtick fence', '````\nCloses T-12\n````'],

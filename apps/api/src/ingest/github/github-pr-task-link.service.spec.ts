@@ -1,3 +1,24 @@
+// The same heavy-tree doubles as `github-pr-intake.service.spec.ts`: the review bridge imports the
+// webhook dispatcher, which imports the GitHub App sync service, whose module graph reaches the
+// API's NotificationsModule → AuthModule → the ESM-only `better-auth`, which this CJS Jest cannot
+// parse (this spec, added in #3480, never loaded).
+jest.mock('@ever-works/agent/ingest', () => ({
+    EventIngestService: class {},
+    IngestInstallBindingRepository: class {},
+}));
+jest.mock('@ever-works/agent/pr-review', () => ({ PrReviewService: class {} }));
+jest.mock('@ever-works/agent/plugins', () => ({
+    PluginSettingsService: class {},
+    UserPluginRepository: class {},
+}));
+jest.mock('@ever-works/agent/database', () => ({
+    GitHubAppInstallationRepository: class {},
+    GitHubAppUserLinkRepository: class {},
+}));
+jest.mock('../../integrations/github-app/github-app-sync.service', () => ({
+    GitHubAppSyncService: class {},
+}));
+
 import { GitHubPrTaskLinkService } from './github-pr-task-link.service';
 import type { GitHubEventsBinding, GitHubWebhookBody } from './github-pr-review-bridge.service';
 
@@ -44,9 +65,11 @@ describe('GitHubPrTaskLinkService', () => {
     beforeEach(() => {
         dispatcher = { registerConsumer: jest.fn() };
         links = {
-            linkFromPullRequest: jest.fn().mockResolvedValue([
-                { status: 'linked', taskId: 'task-42', taskSlug: 'T-42', changed: true },
-            ]),
+            linkFromPullRequest: jest
+                .fn()
+                .mockResolvedValue([
+                    { status: 'linked', taskId: 'task-42', taskSlug: 'T-42', changed: true },
+                ]),
         };
     });
 
