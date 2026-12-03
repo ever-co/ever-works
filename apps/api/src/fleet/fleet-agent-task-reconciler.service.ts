@@ -71,6 +71,7 @@ import {
     type FleetAgentTaskCorrelation,
 } from './fleet-agent-task.correlation';
 import { FLEET_TIMELINE_LOG_STEPS, fleetModelTimelineLogRows } from './fleet-run-evidence';
+import { explainFleetFailureReason } from './fleet-push-refusal';
 
 /** What an `agent-task` job correlates to on the platform side (declared in the leaf). */
 export type { FleetAgentTaskCorrelation };
@@ -531,14 +532,20 @@ export class FleetAgentTaskReconcilerService {
             // `failureReason`), but the notice says "never started" rather
             // than "failed": the owner's fix is a runner, not the code.
             const queueExpired = event.source === 'queue-expired';
+            // A push GitHub refused for a workflow file the App may not write
+            // gets a stable code and a sentence ahead of the raw git text.
+            // Read from the node's git verdicts, never from the model's words.
             const reason = truncate(
-                result?.failureReason ||
-                    event.error ||
-                    (event.source === 'lease-exhausted'
-                        ? 'The fleet node stopped reporting; lease budget exhausted'
-                        : queueExpired
-                          ? `${FLEET_JOB_QUEUE_EXPIRED_REASON}: no eligible fleet runner took the job within its max queued age`
-                          : 'Fleet job failed without a reason'),
+                explainFleetFailureReason(
+                    result?.failureReason ||
+                        event.error ||
+                        (event.source === 'lease-exhausted'
+                            ? 'The fleet node stopped reporting; lease budget exhausted'
+                            : queueExpired
+                              ? `${FLEET_JOB_QUEUE_EXPIRED_REASON}: no eligible fleet runner took the job within its max queued age`
+                              : 'Fleet job failed without a reason'),
+                    result,
+                ),
                 MAX_SUMMARY_CHARS,
             );
             await this.runs.markFailed(ctx.runId, reason);

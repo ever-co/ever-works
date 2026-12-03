@@ -80,7 +80,11 @@ cancelled → (terminal)
 The `task-recurrence-dispatcher` Trigger.dev cron walks templates
 where `nextOccurrenceAt <= now`, CAS-claims each one, clones a
 fresh instance via `cloneRecurringTaskAsInstance`, and advances
-`nextOccurrenceAt` to the next computed slot.
+`nextOccurrenceAt` to the next computed slot. The instance (from a
+scheduled fire and from run-now alike) carries the template's run
+settings as deep copies: `extraRepos` (with each entry's `writable`
+flag, so a read-only mount stays read-only), `isolationMode`,
+`acceptanceChecks` and `maxGateAttempts`.
 
 A template with `recurrenceMaxOpenInstances` set is counted first
 (`TaskRepository.countOpenRecurrenceInstances`, under the

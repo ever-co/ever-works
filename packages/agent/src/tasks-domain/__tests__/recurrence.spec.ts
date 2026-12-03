@@ -255,4 +255,93 @@ describe('recurrence.cloneRecurringTaskAsInstance', () => {
         expect(clone).not.toHaveProperty('visibility');
         expect(clone).not.toHaveProperty('visibilityExplicit');
     });
+
+    describe('run settings carry over', () => {
+        const extraRepos = [
+            { repoConnectionId: 'conn-product', mountDir: 'product', writable: false },
+            { repoConnectionId: 'conn-site' },
+        ];
+
+        it("copies the template's extra repositories, read-only flag included", () => {
+            const clone = cloneRecurringTaskAsInstance({ ...template, extraRepos } as Task);
+            expect(clone.extraRepos).toEqual(extraRepos);
+            expect(clone.extraRepos![0].writable).toBe(false);
+            expect(clone.extraRepos![1]).not.toHaveProperty('writable');
+        });
+
+        it('deep-copies them: editing the instance never changes the template', () => {
+            const source = {
+                ...template,
+                extraRepos: extraRepos.map((extra) => ({ ...extra })),
+            } as Task;
+            const clone = cloneRecurringTaskAsInstance(source);
+            expect(clone.extraRepos).not.toBe(source.extraRepos);
+            clone.extraRepos![0].writable = true;
+            clone.extraRepos!.push({ repoConnectionId: 'conn-other' });
+            expect(source.extraRepos).toEqual(extraRepos);
+        });
+
+        it('gives a template with none (null, undefined or empty) an instance with none', () => {
+            expect(cloneRecurringTaskAsInstance(template).extraRepos).toBeNull();
+            expect(
+                cloneRecurringTaskAsInstance({ ...template, extraRepos: null } as Task).extraRepos,
+            ).toBeNull();
+            expect(
+                cloneRecurringTaskAsInstance({ ...template, extraRepos: [] } as Task).extraRepos,
+            ).toBeNull();
+        });
+
+        it('copies the isolation override and the quality gates, deeply', () => {
+            const acceptanceChecks = [
+                {
+                    id: 'docs-build',
+                    name: 'Docs build',
+                    kind: 'build',
+                    command: 'pnpm build',
+                    env: ['NODE_ENV'],
+                },
+            ];
+            const source = {
+                ...template,
+                isolationMode: 'on',
+                maxGateAttempts: 3,
+                acceptanceChecks: JSON.parse(JSON.stringify(acceptanceChecks)),
+            } as unknown as Task;
+            const clone = cloneRecurringTaskAsInstance(source);
+            expect(clone.isolationMode).toBe('on');
+            expect(clone.maxGateAttempts).toBe(3);
+            expect(clone.acceptanceChecks).toEqual(acceptanceChecks);
+            (clone.acceptanceChecks![0] as unknown as { env: string[] }).env.push('SECRET');
+            expect(source.acceptanceChecks).toEqual(acceptanceChecks);
+        });
+
+        it('inherits (null) when the template sets none of them', () => {
+            const clone = cloneRecurringTaskAsInstance(template);
+            expect(clone.isolationMode).toBeNull();
+            expect(clone.acceptanceChecks).toBeNull();
+            expect(clone.maxGateAttempts).toBeNull();
+        });
+
+        it('keeps planning dates and server-written provenance on the template', () => {
+            const clone = cloneRecurringTaskAsInstance({
+                ...template,
+                dueAt: new Date(),
+                startAt: new Date(),
+                estimateMinutes: 30,
+                origin: 'app-provision',
+                delegationDepth: 2,
+                hiddenFromBoard: true,
+            } as unknown as Task);
+            for (const key of [
+                'dueAt',
+                'startAt',
+                'estimateMinutes',
+                'origin',
+                'delegationDepth',
+                'hiddenFromBoard',
+            ]) {
+                expect(clone).not.toHaveProperty(key);
+            }
+        });
+    });
 });

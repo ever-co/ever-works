@@ -1,12 +1,25 @@
-import { Injectable, Inject, Scope, Optional } from '@nestjs/common';
-import { REQUEST } from '@nestjs/core';
+import { Injectable, Inject } from '@nestjs/common';
 import { McpConfigService } from '../config/mcp-config.service.js';
 import { CallerContextService } from '../context/caller-context.service.js';
 import { ApiError } from './api-error.js';
 import { sanitizeResponse } from './sanitize.js';
 
+/** Same literals as `MCP_RELAY_HEADER` / `MCP_RELAY_HEADER_VALUE` in apps/api `machine-principal.ts`. */
+export const MCP_RELAY_HEADER = 'x-ever-works-relay';
+export const MCP_RELAY_HEADER_VALUE = 'mcp';
+
 /**
- * H-21 — request-scoped HTTP client.
+ * H-21 — HTTP client that acts as the caller of the request in flight.
+ *
+ * A SINGLETON on purpose. It used to be `Scope.REQUEST`, and request scope
+ * propagates to every consumer: `ToolRegistrationService` (and so the module
+ * that registers the whitelisted API tools in `onApplicationBootstrap`)
+ * became request-scoped too, and Nest never runs lifecycle hooks for
+ * request-scoped classes — so none of the whitelisted tools were registered.
+ * Per-caller identity does not need request scope: it travels in the
+ * `AsyncLocalStorage` frame that `CallerContextMiddleware` opens per request,
+ * and this class reads it again on EVERY call, so it keeps no per-caller
+ * state of its own and two overlapping callers never see each other's JWT.
  *
  * Reads the per-user JWT (if any) for the request in flight and
  * forwards it to the upstream API. The shared `EVER_WORKS_API_KEY` is
@@ -22,24 +35,24 @@ import { sanitizeResponse } from './sanitize.js';
  * the `REQUEST` token, so `httpRequest.__callerJwt` was always
  * `undefined` and every data tool 401'd.
  */
-@Injectable({ scope: Scope.REQUEST })
+@Injectable()
 export class ApiClientService {
 	constructor(
 		@Inject(McpConfigService) private readonly config: McpConfigService,
-		@Inject(CallerContextService) private readonly callerContext: CallerContextService,
-		// Retained as a secondary source for any transport that binds the
-		// real request object to REQUEST. Never the only channel — that is
-		// exactly what broke.
-		@Optional()
-		@Inject(REQUEST)
-		private readonly httpRequest: { __callerJwt?: string } | null = null
+		@Inject(CallerContextService) private readonly callerContext: CallerContextService
 	) {}
 
 	async request<T>(method: string, path: string, body?: unknown): Promise<T> {
 		const url = `${this.config.apiUrl}${path}`;
 
 		const headers: Record<string, string> = {
-			'Content-Type': 'application/json'
+			'Content-Type': 'application/json',
+			// Marks every upstream call as relayed by the MCP server. In per-user-JWT mode the
+			// credential is the person's own session JWT, which the API otherwise cannot tell from
+			// the web app, so this is what keeps an MCP client's agent from answering a parked
+			// owner question through the Task chat. The API reads it as a restriction only
+			// (apps/api `isMcpRelayedRequest`); the MCP client never builds these headers.
+			[MCP_RELAY_HEADER]: MCP_RELAY_HEADER_VALUE
 		};
 
 		// H-21: forward the per-user JWT if present, fall back to shared key.
@@ -48,7 +61,7 @@ export class ApiClientService {
 		// A missing caller identity must stay a rejection: silently upgrading
 		// it to the shared platform key would turn an auth bug into a
 		// privilege-escalation bug.
-		const callerJwt = this.callerContext.getCallerJwt() ?? this.httpRequest?.__callerJwt;
+		const callerJwt = this.callerContext.getCallerJwt();
 		if (callerJwt) {
 			headers['Authorization'] = `Bearer ${callerJwt}`;
 		} else if (this.config.apiKey) {

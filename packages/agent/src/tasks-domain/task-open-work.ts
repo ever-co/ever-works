@@ -54,6 +54,10 @@ export const TASK_PR_NOT_FOUND_RECHECK_MS = 6 * 60 * 60 * 1000;
  * `updatedAt`). So closing a loop's pull requests throttles it to at most the cap per day,
  * instead of freeing a slot the moment each closes, and a pull request nobody merges can never
  * hold a slot for good.
+ *
+ * A recurring template's limit applies the same hold to an instance whose run failed for a
+ * node-side reason (dispatch failed, the node's model CLI signed out, refused or out of credit):
+ * 24 hours after that run ended it stops holding its slot (`recurrence-failed-slots.ts`).
  */
 export const TASK_CLOSED_PR_SLOT_HOLD_MS = 24 * 60 * 60 * 1000;
 

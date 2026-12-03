@@ -374,6 +374,24 @@ describe('InboxController', () => {
             expect(service.getForUser).not.toHaveBeenCalled();
             expect(service.reply).toHaveBeenCalled();
         });
+
+        // AI-relay credential (slice a): a relay token is the person's id, but an AI acting for
+        // them. A question's answer resumes the run that parked it, so unlike a personal key a
+        // relay answers nothing here: not a question, an approval or an escalation.
+        describe.each(['mcp-relay', 'assistant-relay'] as const)('a %s token', (authMethod) => {
+            const relay = { userId: 'u1', authMethod } as unknown as AuthenticatedUser;
+
+            it.each([['question'], ['approval'], ['escalation']])(
+                'is refused answering a %s, and never reaches the service',
+                async (kind) => {
+                    service.getForUser.mockResolvedValue({ id: 'i1', kind } as never);
+                    await expect(
+                        controller.reply(relay, 'i1', { text: 'Use Postgres' }),
+                    ).rejects.toMatchObject({ status: 403 });
+                    expect(service.reply).not.toHaveBeenCalled();
+                },
+            );
+        });
     });
 });
 

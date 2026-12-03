@@ -413,4 +413,93 @@ describe('TasksService — recurring overlap limit', () => {
             expect(patch).not.toHaveProperty('recurrenceSkippedAt');
         });
     });
+
+    describe('runRecurringNow — an instance whose run failed on the node side', () => {
+        const DAY = 24 * 60 * 60 * 1000;
+
+        function failedHolder(errorMessage: string, endedAgoMs: number) {
+            const holder = {
+                ...openInstances(1).instances[0],
+                id: 'inst-failed',
+                slug: 'T-30',
+                status: TaskStatus.TODO,
+                prNumber: null,
+                prUrl: null,
+                prState: null,
+            };
+            const { service, repos } = build(template({ recurrenceMaxOpenInstances: 1 }));
+            let cancelled = false;
+            repos.tasks.countOpenRecurrenceInstances.mockImplementation(async () =>
+                cancelled ? { count: 0, instances: [] } : { count: 1, instances: [holder] },
+            );
+            (repos.tasks as Record<string, unknown>).findById = jest.fn(async () => ({
+                id: 'inst-failed',
+                userId: 'user-1',
+                parentRecurringTaskId: 'tpl-1',
+                status: TaskStatus.TODO,
+                prNumber: null,
+                prUrl: null,
+                prState: null,
+            }));
+            (repos.transitions as Record<string, unknown>).transition = jest.fn(async () => {
+                cancelled = true;
+            });
+            repos.agentRuns.findLatestForTask.mockResolvedValue({
+                id: 'run-failed',
+                status: 'failed',
+                errorMessage,
+                finishedAt: new Date(Date.now() - endedAgoMs),
+            });
+            return { service, repos };
+        }
+
+        it('a revoked-token instance older than 24 h is cancelled, and run-now goes ahead', async () => {
+            const { service, repos } = failedHolder(
+                'claude-code reported an error: Failed to authenticate: OAuth token revoked.',
+                2 * DAY,
+            );
+            const result = await service.runRecurringNow('user-1', 'tpl-1');
+
+            expect(result.instanceId).toBe('instance-1');
+            expect(
+                (repos.transitions as unknown as { transition: jest.Mock }).transition,
+            ).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 'inst-failed' }),
+                TaskStatus.CANCELLED,
+                {},
+            );
+            expect(repos.activityLog.log).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    actionType: ActivityActionType.TASK_TRANSITIONED,
+                    details: expect.objectContaining({
+                        reasonCode: 'session_expired',
+                        resourceId: 'inst-failed',
+                    }),
+                }),
+            );
+        });
+
+        it('a younger one still refuses with 409 and names it', async () => {
+            const { service } = failedHolder(
+                'claude-code reported an error: Failed to authenticate: OAuth token revoked.',
+                2 * 60 * 60 * 1000,
+            );
+            const error = await service.runRecurringNow('user-1', 'tpl-1').catch((err) => err);
+            expect(error.getResponse()).toMatchObject({
+                code: 'SCHEDULE_TOO_MANY_OPEN',
+                openInstances: 1,
+                instances: [expect.objectContaining({ slug: 'T-30' })],
+            });
+        });
+
+        it('one that failed on its own work still refuses, however old', async () => {
+            const { service, repos } = failedHolder(
+                'claude-code reported an error: 3 tests failed',
+                5 * DAY,
+            );
+            const error = await service.runRecurringNow('user-1', 'tpl-1').catch((err) => err);
+            expect(error.getResponse()).toMatchObject({ code: 'SCHEDULE_TOO_MANY_OPEN' });
+            expect(repos.tasks.create).not.toHaveBeenCalled();
+        });
+    });
 });
