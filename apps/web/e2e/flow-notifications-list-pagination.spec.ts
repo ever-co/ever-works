@@ -55,13 +55,14 @@ import { createTaskViaAPI, addTaskAssignee } from './helpers/agents-tasks';
  *        limit=k (k<total) -> exactly k rows; offset pages PARTITION with no
  *          overlap and union == full set.
  *        offset past end   -> [] (200).
- *        limit=0           -> [] (200)  (Math.min(0,100)=0 → take(0)).
+ *        limit=0           -> 1 row (200): the limit is clamped to 1-100 (#3441).
  *        limit=200 / 1000  -> all available (200); cap is Math.min(,100) but is
  *          indistinguishable below 100 rows — we assert "all available", never a
  *          fabricated 100-exactly claim.
  *        limit=3.5 (non-integer) -> 400 { statusCode:400,'Validation failed
  *          (numeric string is expected)' }  (the ONE firm reject).
- *        limit=-5 / offset=-1 (valid ints) -> 200, negative ignored → all rows.
+ *        limit=-5 (valid int) -> 1 row (200, clamped up to 1); offset=-1 -> 200,
+ *          clamped to 0 → all rows (#3441).
  *        limit=abc / offset=abc (non-numeric) -> 200 here (pipe tolerates); a
  *          different pipe build could 400 → we accept [200,400], never 5xx.
  *
@@ -387,10 +388,10 @@ test.describe('pagination — limit / offset partition + clamps', () => {
         expect(rows).toHaveLength(0);
     });
 
-    test('limit=0 returns an empty page (200)', async ({ request }) => {
+    test('limit=0 is clamped up to a one-row page (200)', async ({ request }) => {
         await produce(request, user.access_token, user.user.id, 3);
         const rows = await listRows(request, user.access_token, '?limit=0');
-        expect(rows).toHaveLength(0);
+        expect(rows).toHaveLength(1);
     });
 
     test('limit above available (200 / 1000) returns all available, never truncated below total', async ({
@@ -424,13 +425,13 @@ test.describe('pagination — validation + junk-param robustness', () => {
         expect(String(body.message)).toContain('numeric string is expected');
     });
 
-    test('negative limit (valid int) is tolerated: 200, negative ignored → all rows', async ({
+    test('negative limit (valid int) is tolerated: 200, clamped up to a one-row page', async ({
         request,
     }) => {
         const { status, body } = await getList(request, user.access_token, '?limit=-5');
         expect(status).toBe(200);
         expect(Array.isArray(body.notifications)).toBe(true);
-        expect((body.notifications as NotifRow[]).length).toBe(4);
+        expect((body.notifications as NotifRow[]).length).toBe(1);
     });
 
     test('negative offset (valid int) is tolerated: 200, does not drop rows', async ({
