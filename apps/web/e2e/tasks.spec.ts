@@ -264,9 +264,12 @@ test.describe('Tasks — UI (authenticated as the seeded user)', () => {
         await titleInput.pressSequentially(unique, { delay: 15 });
         await expect(titleInput).toHaveValue(unique);
 
-        // Scope to the form's Create button by name — the dashboard chrome
-        // also renders a global chat composer with its own submit button.
-        const submit = page.getByRole('button', { name: 'Create', exact: true });
+        // Scope to the task form's Create button — the dashboard chrome also
+        // renders a global chat composer with its own submit button, and the
+        // sidebar has a "Create" menu button (`sidebar-create`) of its own.
+        const submit = page
+            .locator('form', { has: titleInput })
+            .getByRole('button', { name: 'Create', exact: true });
         await expect(submit).toBeEnabled();
         await submit.click();
 
