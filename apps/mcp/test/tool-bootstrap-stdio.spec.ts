@@ -2,7 +2,11 @@ import 'reflect-metadata';
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { INestApplicationContext } from '@nestjs/common';
 import { McpRegistryService } from '@rekog/mcp-nest';
-import { expectedWhitelistToolNames, writeWhitelistOpenApiSpec } from './helpers/whitelist-spec.js';
+import {
+	GATE_ANSWERING_TOOLS,
+	expectedWhitelistToolNames,
+	writeWhitelistOpenApiSpec
+} from './helpers/whitelist-spec.js';
 
 /**
  * The stdio transport must register the whitelisted API tools at startup too.
@@ -52,13 +56,17 @@ describe('whitelisted API tools are registered at startup (stdio transport)', ()
 		const expected = [...new Set(expectedWhitelistToolNames())];
 		for (const name of expected) {
 			// Exactly once: a second registration would be a duplicate tool.
-			expect(registered.filter((registeredName) => registeredName === name), name).toHaveLength(1);
+			expect(
+				registered.filter((registeredName) => registeredName === name),
+				name
+			).toHaveLength(1);
 		}
 	});
 
 	it('does not register the gate-answering verbs', () => {
-		expect(registered).not.toContain('reply_inbox_item');
-		expect(registered.filter((name) => /reply|approve|reject|resume/i.test(name))).toEqual([]);
+		for (const name of GATE_ANSWERING_TOOLS) {
+			expect(registered, name).not.toContain(name);
+		}
 	});
 
 	it('resolves ApiClientService as a singleton', async () => {

@@ -20,6 +20,17 @@ export const BUILT_IN_TOOLS = [
 ] as const;
 
 /**
+ * The verbs that ANSWER a human gate (the Inbox reply that approves, rejects
+ * or resumes a parked run, an escalation's resolve, a Goal's DoD approval).
+ * The whitelist leaves them out on purpose; see the note in `whitelist.ts`
+ * and `HUMAN_GATE_PATHS` in `whitelist-tasks-inbox-goals-fleet.spec.ts`.
+ * Listed by name: a word match such as /reject|approve|resume/ also hits
+ * legitimate tools (`reject_task`, `add_task_approver`,
+ * `fleet_schedules_resume`).
+ */
+export const GATE_ANSWERING_TOOLS = ['reply_inbox_item', 'resolve_task_escalation', 'approve_goal_dod'] as const;
+
+/**
  * An OpenAPI document that contains exactly one operation per WHITELIST
  * entry, so a bootstrap test can register the real whitelist without the
  * API's full generated spec. Path parameters are derived from the `{name}`

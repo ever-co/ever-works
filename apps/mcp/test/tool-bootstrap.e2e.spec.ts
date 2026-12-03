@@ -3,7 +3,12 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { INestApplication } from '@nestjs/common';
-import { BUILT_IN_TOOLS, expectedWhitelistToolNames, writeWhitelistOpenApiSpec } from './helpers/whitelist-spec.js';
+import {
+	BUILT_IN_TOOLS,
+	GATE_ANSWERING_TOOLS,
+	expectedWhitelistToolNames,
+	writeWhitelistOpenApiSpec
+} from './helpers/whitelist-spec.js';
 
 /**
  * Regression suite for "the hosted MCP server registers none of its
@@ -158,10 +163,12 @@ describe('whitelisted API tools are registered at startup (HTTP transport)', () 
 
 	it('keeps the gate-answering verbs out of the tool list', async () => {
 		const names = await listToolNames(baseUrl, JWT_A);
-		// The Inbox reply approves / rejects / resumes a parked run: a person's
-		// call, never a tool's. The whitelist omits it and must keep doing so.
-		expect(names).not.toContain('reply_inbox_item');
-		expect(names.filter((name) => /reply|approve|reject|resume/i.test(name))).toEqual([]);
+		// Answering a human gate (the Inbox reply, an escalation's resolve, a
+		// Goal's DoD approval) is a person's call, never a tool's. The whitelist
+		// omits those verbs and must keep doing so.
+		for (const name of GATE_ANSWERING_TOOLS) {
+			expect(names, name).not.toContain(name);
+		}
 	});
 
 	it('resolves ApiClientService as a singleton (request scope would skip bootstrap)', async () => {
@@ -180,8 +187,18 @@ describe('whitelisted API tools are registered at startup (HTTP transport)', () 
 		// tool calls are in flight together. A client that kept per-call state
 		// in a shared field would send one caller's JWT for both.
 		const [resA, resB] = await Promise.all([
-			rpc(baseUrl, 'tools/call', { name: 'post_task_chat_message', arguments: { id: TASK_A, message: 'a' } }, JWT_A),
-			rpc(baseUrl, 'tools/call', { name: 'post_task_chat_message', arguments: { id: TASK_B, message: 'b' } }, JWT_B)
+			rpc(
+				baseUrl,
+				'tools/call',
+				{ name: 'post_task_chat_message', arguments: { id: TASK_A, message: 'a' } },
+				JWT_A
+			),
+			rpc(
+				baseUrl,
+				'tools/call',
+				{ name: 'post_task_chat_message', arguments: { id: TASK_B, message: 'b' } },
+				JWT_B
+			)
 		]);
 
 		expect(resA.status).toBe(200);
