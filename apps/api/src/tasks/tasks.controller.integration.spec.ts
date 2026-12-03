@@ -180,6 +180,33 @@ describe('TasksController — integration principal (EW-P1-2)', () => {
         expect(lookups).toEqual({});
     });
 
+    it('an integration comment, act-as included, never answers the parked question (T-3082)', async () => {
+        const { controller, chat } = build();
+        await controller.postChat(integration(null), TASK, { body: 'answer' } as never);
+        await controller.postChat(integration(MEMBER), TASK, { body: 'answer' } as never);
+        for (const [, input] of chat.post.mock.calls) {
+            expect(input.answersParkedQuestion).toBeUndefined();
+        }
+    });
+
+    it('a personal API key (an MCP client may hold one) never answers the parked question (T-3082)', async () => {
+        const { controller, chat } = build();
+        await controller.postChat({ userId: OWNER, authMethod: 'api-key' } as never, TASK, {
+            body: 'answer',
+        } as never);
+        expect(chat.post.mock.calls[0][1]).toMatchObject({ authorType: 'user' });
+        expect(chat.post.mock.calls[0][1].answersParkedQuestion).toBeUndefined();
+    });
+
+    it('a session user’s own message may answer the parked question (T-3082)', async () => {
+        const { controller, chat } = build();
+        await controller.postChat(session, TASK, { body: 'answer' } as never);
+        expect(chat.post.mock.calls[0][1]).toMatchObject({
+            authorType: 'user',
+            answersParkedQuestion: true,
+        });
+    });
+
     it('still resolves @agent mentions for a session user', async () => {
         const { controller, chat, agents } = build();
         await controller.postChat(session, TASK, { body: '@builder go' } as never);

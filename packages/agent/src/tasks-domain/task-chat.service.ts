@@ -27,6 +27,10 @@ import { ActivityActionType, ActivityStatus } from '../entities/activity-log.typ
 import { assertNoSecrets } from '../utils/secret-scan';
 import { AGENT_CHAT_REPLY_DISPATCHER, type AgentChatReplyDispatcher } from './task-dispatcher';
 import { RUN_STEERING_PORT, type RunSteeringPort } from './run-steering-port';
+import {
+    TASK_QUESTION_ANSWER_PORT,
+    type TaskQuestionAnswerPort,
+} from './task-question-answer-port';
 import { isAgentReviewRunScope } from './task-agent-review';
 import { RunDispatchGateService } from '../agents/run-dispatch-gate.service';
 import { DomainEventPublisher } from '../domain-events/domain-event-publisher.service';
@@ -81,6 +85,15 @@ export interface PostChatInput {
     messageKey?: string | null;
     /** APW-08 T54 — the values `messageKey`'s copy takes. */
     messageParams?: TaskChatMessageParams | null;
+    /**
+     * T-3082 — a PERSON typed this message in the Task chat in their own interactive session,
+     * so it may answer the question the Task's latest run is parked on. Only the Task chat route
+     * sets it (never for a personal API key an MCP client may hold, an integration key, act-as
+     * included, or a fleet-run token). Every other `'user'` post — an inbound email filed on
+     * the Task, a triage or GitHub event line, a provisioning / upstream note — leaves it unset
+     * and is only stored: that text is not the owner's answer and must never resume a run.
+     */
+    answersParkedQuestion?: boolean;
 }
 
 /** `messageKey` column width (migration 1792330000000). */
@@ -138,6 +151,12 @@ export class TaskChatService {
         @Optional()
         @InjectRepository(Mission)
         private readonly missionRows?: Repository<Mission>,
+        // A person's chat message answers the run's parked owner question — through the
+        // Inbox reply path, bound by the api-side InboxApiModule. Appended LAST +
+        // @Optional() (positional-spec arity rule); unbound, a message is only stored.
+        @Optional()
+        @Inject(TASK_QUESTION_ANSWER_PORT)
+        private readonly questionAnswers?: TaskQuestionAnswerPort,
     ) {}
 
     async list(
@@ -260,10 +279,21 @@ export class TaskChatService {
         // Record visibility (EW-P1-3): a reader who does not own the Task may comment,
         // but their @agent mentions only stay on the message — they never start a run
         // on somebody else's Task (no spend, no agent work in their repository).
+        //
+        // A person's message on a Task whose run is parked on an owner question is the
+        // answer to it, and that comes BEFORE the mention routing: the answer resumes the
+        // asking run, so a second chat-reply run for the same agent must not start.
+        // Only a message the Task chat route marked as a person's own (`answersParkedQuestion`):
+        // `authorType: 'user'` alone also covers platform and external posts made in the
+        // owner's name (inbound email, triage, event lines), which must never answer.
+        const answeredBy =
+            owned && input.authorType === 'user' && input.answersParkedQuestion === true
+                ? await this.tryAnswerParkedQuestion(userId, task.id, input.body, mentions, lookups)
+                : null;
         if (this.chatDispatcher && owned) {
             const agentMentions = mentions.records.filter(
                 (m): m is { type: 'agent'; id: string; slug?: string } =>
-                    m.type === 'agent' && typeof m.id === 'string',
+                    m.type === 'agent' && typeof m.id === 'string' && m.id !== answeredBy,
             );
             for (const mention of agentMentions) {
                 const dedupKey = `${task.id}:${mention.id}:${row.id}`;
@@ -613,6 +643,55 @@ export class TaskChatService {
     }
 
     // ── internals ─────────────────────────────────────────────────
+
+    /**
+     * A person's chat message as the answer to the Task's parked owner question.
+     *
+     * Offered to the answer port, which applies every rule (the poster owns the
+     * question, a live or review run is left alone, an already-answered question is
+     * left alone, a message that addresses only another agent is left alone) and
+     * answers through the Inbox reply path. The message itself is already stored.
+     *
+     * Returns the id of the agent whose run took the answer (the caller then does not
+     * start a second run for it), or `null` — nothing answered, or answered but no run
+     * took it, so today's mention routing still applies. Posts ONE system line saying
+     * what happened. Never throws: a failure here must not lose the message.
+     */
+    private async tryAnswerParkedQuestion(
+        userId: string,
+        taskId: string,
+        body: string,
+        mentions: ReturnType<TaskChatService['parseMentions']>,
+        lookups: MentionLookups,
+    ): Promise<string | null> {
+        if (!this.questionAnswers) return null;
+        try {
+            const outcome = await this.questionAnswers.answerParkedQuestion({
+                taskId,
+                userId,
+                text: body,
+                mentionedAgentIds: mentions.records
+                    .filter((m) => m.type === 'agent' && typeof m.id === 'string')
+                    .map((m) => m.id as string),
+            });
+            if (!outcome.answered || !outcome.delivered) return null;
+            const slug = outcome.agentId
+                ? [...(lookups.ownedAgentSlugs ?? [])].find(([, id]) => id === outcome.agentId)?.[0]
+                : undefined;
+            await this.post(userId, {
+                taskId,
+                authorType: 'system',
+                authorId: null,
+                body: `Sent to ${slug ? `@${slug}` : 'the agent'} as the answer to its question.`,
+            });
+            return outcome.agentId ?? null;
+        } catch (err) {
+            this.logger.warn(
+                `Task ${taskId}: answering the parked question from chat failed: ${err}`,
+            );
+            return null;
+        }
+    }
 
     /**
      * Run steering (Wave 4 M5) — the live-run routing rule.
