@@ -879,6 +879,11 @@ export class InboxService implements InboxProducer {
         try {
             outcome = await this.reply(input.userId, item.id, { text });
         } catch (err) {
+            // `reply` also refuses BEFORE its claim when the question was decided in the meantime
+            // (a second quick message, the Inbox, another tab). That is the `already-decided`
+            // outcome below, not a routing failure: say nothing, like the claim's loser.
+            const now = await this.items.findOwned(item.id, input.userId).catch(() => undefined);
+            if (now === null || (now && now.status !== 'open')) return none;
             // `reply` already released its claim: the question stays answerable in the Inbox.
             // The caller tells the person (`routingFailed`), so the failure is not silent.
             this.logger.warn(

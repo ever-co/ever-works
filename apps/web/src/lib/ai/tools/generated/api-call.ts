@@ -18,9 +18,11 @@ export interface ApiCallResult {
 }
 
 /**
- * Marks every API call a model makes in the in-app assistant. The assistant acts with the
- * person's own session, which the API cannot otherwise tell from the person clicking in the
- * app — so this is what keeps a model there from answering a fleet run's parked owner question
+ * Marks every API call that goes through `callApi` (the generated tools and `reports.ts`).
+ * Hand-written assistant tools that call `@/lib/api` or server actions directly do not carry it;
+ * none of them posts to a Task chat, so keep it that way or route them here. The assistant acts
+ * with the person's own session, which the API cannot otherwise tell from the person clicking in
+ * the app — so this is what keeps a model there from answering a fleet run's parked owner question
  * (a human gate) through the Task chat. The API reads it as a restriction only (apps/api
  * `isAiRelayedRequest`); it never grants anything. Same literals as `MCP_RELAY_HEADER` /
  * `ASSISTANT_RELAY_HEADER_VALUE` in apps/api `machine-principal.ts`.

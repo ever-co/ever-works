@@ -388,6 +388,23 @@ describe('InboxService.answerParkedTaskQuestion', () => {
         expect(warn.mock.calls[0][0]).toContain('planner refused');
     });
 
+    it('the loser of two quick messages is not told its answer failed: the question was decided', async () => {
+        const { service, steering } = build();
+        const warn = jest
+            .spyOn((service as unknown as { logger: { warn: (m: string) => void } }).logger, 'warn')
+            .mockImplementation(() => undefined);
+
+        const outcomes = await Promise.all([
+            service.answerParkedTaskQuestion({ taskId: 't1', userId: 'u1', text: 'First answer' }),
+            service.answerParkedTaskQuestion({ taskId: 't1', userId: 'u1', text: 'Second answer' }),
+        ]);
+
+        const loser = outcomes.find((outcome) => !outcome.answered);
+        expect(loser).toEqual({ answered: false, delivered: false });
+        expect(steering.resume).toHaveBeenCalledTimes(1);
+        expect(warn).not.toHaveBeenCalled();
+    });
+
     it('routingFailed is never set for an outcome that was not a routing failure', async () => {
         const { service } = build();
         const outcome = await service.answerParkedTaskQuestion({

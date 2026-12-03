@@ -18,6 +18,7 @@ vi.mock('@/lib/api/server-api', () => ({
 }));
 
 import { ASSISTANT_RELAY_HEADER, ASSISTANT_RELAY_HEADER_VALUE, callApi } from './api-call';
+import { ALL_OPERATIONS } from './registry.all';
 
 /**
  * The in-app assistant acts with the person's own session. Its API calls carry a marker so the
@@ -55,5 +56,11 @@ describe('callApi marks every assistant call', () => {
         await callApi({ method: 'GET', path: '/api/tasks/{id}', pathParams: { id: 't1' } });
         const options = serverFetch.mock.calls[0][1] as { headers?: Record<string, string> };
         expect(options.headers).toEqual({ 'x-ever-works-relay': 'assistant' });
+    });
+
+    it('tells the model a post never answers a parked question, so it does not claim it did', () => {
+        const op = ALL_OPERATIONS.find((candidate) => candidate.toolName === 'post_task_chat');
+        expect(op?.bodyHint).toMatch(/never answers a question a run is waiting on/);
+        expect(op?.bodyHint).toMatch(/Task page or the Inbox/);
     });
 });

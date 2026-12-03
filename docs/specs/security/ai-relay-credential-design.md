@@ -9,10 +9,10 @@ Two products act with a person's own session while an AI drives them: the hosted
 (its generated tools call the API with the person's session cookie token). The API cannot tell
 either from the person clicking in the app, so each marks every upstream call:
 
-| Relay            | Header                           | Set in                                                   |
-| ---------------- | -------------------------------- | -------------------------------------------------------- |
-| Hosted MCP       | `x-ever-works-relay: mcp`        | `apps/mcp/src/api-client/api-client.service.ts`          |
-| In-app assistant | `x-ever-works-relay: assistant`  | `apps/web/src/lib/ai/tools/generated/api-call.ts`        |
+| Relay            | Header                          | Set in                                            |
+| ---------------- | ------------------------------- | ------------------------------------------------- |
+| Hosted MCP       | `x-ever-works-relay: mcp`       | `apps/mcp/src/api-client/api-client.service.ts`   |
+| In-app assistant | `x-ever-works-relay: assistant` | `apps/web/src/lib/ai/tools/generated/api-call.ts` |
 
 `apps/api/src/auth/machine-principal.ts` reads it with `isAiRelayedRequest`. It is a restriction
 only: seeing it can take a capability away, never grant one. Today the one capability it removes is
