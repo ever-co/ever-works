@@ -679,8 +679,10 @@ describe('TaskPrStatusService', () => {
             expect(summary).toMatchObject({ merged: 1, completed: 1 });
         });
 
+        // The sweep never re-reads a merged pull request: holding the Task on a base it
+        // cannot tell would leave it in review for good, so it completes as before.
         it.each([null, undefined, '', '  '])(
-            'a merge whose base the provider did not report (%p) completes nothing',
+            'a merge whose base the provider did not report (%p) completes as before',
             async (baseRef) => {
                 tasks.findDuePrStatusSync.mockResolvedValue([makeTask({ id: 'task-a' })]);
                 git.getRepository = jest.fn().mockResolvedValue({ defaultBranch: 'main' });
@@ -688,27 +690,87 @@ describe('TaskPrStatusService', () => {
 
                 const summary = await service.syncDuePrStatuses();
 
-                expect(transitions.transition).not.toHaveBeenCalled();
-                expect(summary).toMatchObject({ merged: 1, completed: 0 });
+                expect(transitions.transition).toHaveBeenCalledTimes(1);
+                expect(summary).toMatchObject({ merged: 1, completed: 1 });
             },
         );
 
-        it('an unreadable repository default fails closed instead of completing', async () => {
-            works.findById.mockResolvedValue({
-                id: WORK,
-                gitProvider: 'github',
-                taskIsolationBaseBranch: null,
-                getRepoOwner: () => 'acme',
-                getDataRepo: () => 'widgets',
-            });
-            git.getRepository = jest.fn().mockRejectedValue(new Error('provider down'));
+        it.each([
+            ['throws', () => jest.fn().mockRejectedValue(new Error('provider down'))],
+            ['answers no repository', () => jest.fn().mockResolvedValue(null)],
+            ['answers no default branch', () => jest.fn().mockResolvedValue({ defaultBranch: '' })],
+        ])(
+            'a repository read that %s completes as before instead of stranding the Task',
+            async (_label, makeRead) => {
+                works.findById.mockResolvedValue({
+                    id: WORK,
+                    gitProvider: 'github',
+                    taskIsolationBaseBranch: null,
+                    getRepoOwner: () => 'acme',
+                    getDataRepo: () => 'widgets',
+                });
+                git.getRepository = makeRead();
+                tasks.findDuePrStatusSync.mockResolvedValue([makeTask({ id: 'task-a' })]);
+                mergedInto('main');
+
+                const summary = await service.syncDuePrStatuses();
+
+                expect(transitions.transition).toHaveBeenCalledTimes(1);
+                expect(summary).toMatchObject({ merged: 1, completed: 1, failed: 0 });
+            },
+        );
+
+        it('a merge into the default branch while the Work names another base completes the Task', async () => {
+            git.getRepository = jest.fn().mockResolvedValue({ defaultBranch: 'main' });
             tasks.findDuePrStatusSync.mockResolvedValue([makeTask({ id: 'task-a' })]);
             mergedInto('main');
 
             const summary = await service.syncDuePrStatuses();
 
+            expect(summary).toMatchObject({ merged: 1, completed: 1 });
+        });
+
+        it.each([
+            [
+                'a promotion develop → stage',
+                ['release:promotion', 'release:promotion:develop-to-stage'],
+                'stage',
+            ],
+            [
+                'a promotion stage → main',
+                ['release:promotion', 'release:promotion:stage-to-main'],
+                'main',
+            ],
+            ['a revert on stage', ['release:revert', 'release:revert:develop-to-stage'], 'stage'],
+        ])(
+            'a release Task (%s) completes on its merge into the rung, never the Work base',
+            async (_label, labels, baseRef) => {
+                git.getRepository = jest.fn().mockResolvedValue({ defaultBranch: 'develop' });
+                tasks.findDuePrStatusSync.mockResolvedValue([
+                    makeTask({ id: 'task-release', branchRef: null, labels } as Partial<Task>),
+                ]);
+                mergedInto(baseRef);
+
+                const summary = await service.syncDuePrStatuses();
+
+                expect(transitions.transition).toHaveBeenCalledWith(
+                    expect.objectContaining({ id: 'task-release' }),
+                    TaskStatus.DONE,
+                    expect.objectContaining({ actorType: 'agent' }),
+                );
+                expect(summary).toMatchObject({ merged: 1, completed: 1 });
+            },
+        );
+
+        it('an ordinary Task merged into stage stays open (the release exemption is by label only)', async () => {
+            git.getRepository = jest.fn().mockResolvedValue({ defaultBranch: 'develop' });
+            tasks.findDuePrStatusSync.mockResolvedValue([makeTask({ id: 'task-a' })]);
+            mergedInto('stage');
+
+            const summary = await service.syncDuePrStatuses();
+
             expect(transitions.transition).not.toHaveBeenCalled();
-            expect(summary).toMatchObject({ merged: 1, completed: 0, failed: 0 });
+            expect(summary).toMatchObject({ merged: 1, completed: 0 });
         });
     });
 

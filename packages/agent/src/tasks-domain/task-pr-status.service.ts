@@ -2,7 +2,12 @@ import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs
 import { DomainEventPublisher } from '../domain-events/domain-event-publisher.service';
 import type { GitDiffResult, GitPullRequestStatus } from '@ever-works/plugin';
 import { DEFAULT_DIFF_MAX_BYTES, DEFAULT_DIFF_MAX_FILES, capChecks } from '@ever-works/plugin';
-import { isAppWorkKind, normalizeCommitSha } from '@ever-works/contracts';
+import {
+    isAppWorkKind,
+    isPromotionTask,
+    isReleaseRevertTask,
+    normalizeCommitSha,
+} from '@ever-works/contracts';
 import { Task, TaskStatus } from '../entities/task.entity';
 import { TaskRepository } from '../database/repositories/task.repository';
 import { WorkRepository } from '../database/repositories/work.repository';
@@ -1131,6 +1136,8 @@ export class TaskPrStatusService {
      * `isWorkBaseBranch`). A merge into a stacked or feature branch has not reached the
      * base: the merge stays recorded (`prState = 'merged'`, written by the read) and the
      * status is left alone, so the later merge into the base can still complete it.
+     * See `mergedIntoWorkBase` for the two cases that complete as before: a release
+     * promotion, and a merge whose base cannot be told.
      */
     private async completeOnMerge(
         task: Task,
@@ -1183,33 +1190,46 @@ export class TaskPrStatusService {
 
     /**
      * The merged pull request's base (`status.baseRef`) is the Work's base branch or the
-     * repository's default branch. Fails closed: an unreported base, an unreadable Work or
-     * repository is not the base, so the Task is not completed on a guess.
+     * repository's default branch. Only a KNOWN other branch (a stacked or feature branch)
+     * holds the Task open.
+     *
+     * Two cases complete the Task as before:
+     *
+     *   * A release promotion (`release:promotion`) or a release revert (`release:revert`):
+     *     its pull request targets a rung of the ladder (`stage`, `main`), never the Work's
+     *     base, and its merge IS the Task's work landing.
+     *   * A base that cannot be told: the provider reported none, or the Work or the
+     *     repository's default branch could not be read. The sweep never re-reads a merged
+     *     pull request, so holding the Task on such a read would leave it in review for
+     *     good (and holding its Mission slot); completing repeats the old behaviour.
      */
     private async mergedIntoWorkBase(
         task: Task,
         status: GitPullRequestStatus | null,
     ): Promise<boolean> {
+        if (isPromotionTask(task.labels) || isReleaseRevertTask(task.labels)) return true;
         const base = status?.baseRef?.trim();
-        if (!base) return false;
+        if (!base) return true;
         try {
             const target = await this.resolveRepo(task, task.userId);
             if (isWorkBaseBranch(base, { configured: target.configuredBase })) return true;
-            if (!this.gitFacade) return false;
+            if (!this.gitFacade) return true;
             // Otherwise the repository's default branch (what an unconfigured Work targets).
             const repository = await this.gitFacade.getRepository(
                 target.owner,
                 target.repo,
                 target.gitOptions,
             );
-            return isWorkBaseBranch(base, { defaultBranch: repository?.defaultBranch });
+            const defaultBranch = repository?.defaultBranch?.trim();
+            if (!defaultBranch) return true;
+            return isWorkBaseBranch(base, { defaultBranch });
         } catch (error) {
             this.logger.warn(
-                `Task ${task.id}: the base of the Work could not be resolved; not completing on merge (${
+                `Task ${task.id}: the base of the Work could not be resolved; completing on merge as before (${
                     error instanceof Error ? error.message : String(error)
                 }).`,
             );
-            return false;
+            return true;
         }
     }
 
