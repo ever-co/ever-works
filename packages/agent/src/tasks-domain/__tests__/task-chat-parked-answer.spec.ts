@@ -1,3 +1,4 @@
+import { INBOX_MAX_REPLY_CHARS } from '@ever-works/contracts';
 import { TaskChatService } from '../task-chat.service';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -270,11 +271,53 @@ describe('TaskChatService — a chat message answers the parked question', () =>
             messageKey: 'deliveryPosts.answerRecorded',
             messageParams: null,
         });
-        expect(lines[0].body).toMatch(/^Recorded as the answer to its question/);
+        expect(lines[0].body).toMatch(/^Recorded as your answer to the question/);
         expect(lines[0].body).not.toMatch(/Sent to/);
         expect(chatDispatcher.enqueue).toHaveBeenCalledWith(
             expect.objectContaining({ agentId: ASKER }),
         );
+    });
+
+    it('a routing failure is stored, says so with a keyed line, and still lets mention routing run', async () => {
+        port.answerParkedQuestion.mockResolvedValue({
+            answered: false,
+            delivered: false,
+            routingFailed: true,
+        });
+
+        const row = await post('@ever-demand use the settings page');
+
+        // The message itself is kept…
+        expect(row.id).toBe('m1');
+        // …and exactly one keyed line tells the person it did not reach the run.
+        const lines = systemLines();
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatchObject({
+            authorType: 'system',
+            authorId: null,
+            messageKey: 'deliveryPosts.answerRoutingFailed',
+            messageParams: null,
+        });
+        expect(lines[0].body).toMatch(/could not be sent to the run/);
+        expect(lines[0].body).not.toMatch(/Sent to/);
+        expect(chatDispatcher.enqueue).toHaveBeenCalledWith(
+            expect.objectContaining({ agentId: ASKER }),
+        );
+    });
+
+    it('an over-limit report without its limit falls back to the contract limit', async () => {
+        port.answerParkedQuestion.mockResolvedValue({
+            answered: false,
+            delivered: false,
+            tooLong: true,
+        });
+
+        await post('x'.repeat(8001));
+
+        expect(systemLines()[0]).toMatchObject({
+            messageKey: 'deliveryPosts.answerTooLong',
+            messageParams: { limit: INBOX_MAX_REPLY_CHARS },
+        });
     });
 
     it('a message over the reply limit is stored, says why it was not sent, and is never truncated', async () => {

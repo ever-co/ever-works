@@ -363,12 +363,15 @@ describe('InboxService.answerParkedTaskQuestion', () => {
         expect(outcome).toEqual({ answered: false, delivered: false });
     });
 
-    it('a routing failure releases the claim and reports nothing answered', async () => {
+    it('a routing failure releases the claim, reports nothing answered but routingFailed, and logs the run', async () => {
         const steering = {
             steer: jest.fn(),
             resume: jest.fn().mockRejectedValue(new Error('planner refused')),
         };
         const { service, store } = build({ steering });
+        const warn = jest
+            .spyOn((service as unknown as { logger: { warn: (m: string) => void } }).logger, 'warn')
+            .mockImplementation(() => undefined);
 
         const outcome = await service.answerParkedTaskQuestion({
             taskId: 't1',
@@ -376,9 +379,40 @@ describe('InboxService.answerParkedTaskQuestion', () => {
             text: ANSWER,
         });
 
-        expect(outcome).toEqual({ answered: false, delivered: false });
+        // Not silent: the caller is told, so the Task thread can say so.
+        expect(outcome).toEqual({ answered: false, delivered: false, routingFailed: true });
         // `reply` reopened the question: it can still be answered from the Inbox.
         expect(store.rows.get('i1')?.status).toBe('open');
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0][0]).toContain('run run-1');
+        expect(warn.mock.calls[0][0]).toContain('planner refused');
+    });
+
+    it('the loser of two quick messages is not told its answer failed: the question was decided', async () => {
+        const { service, steering } = build();
+        const warn = jest
+            .spyOn((service as unknown as { logger: { warn: (m: string) => void } }).logger, 'warn')
+            .mockImplementation(() => undefined);
+
+        const outcomes = await Promise.all([
+            service.answerParkedTaskQuestion({ taskId: 't1', userId: 'u1', text: 'First answer' }),
+            service.answerParkedTaskQuestion({ taskId: 't1', userId: 'u1', text: 'Second answer' }),
+        ]);
+
+        const loser = outcomes.find((outcome) => !outcome.answered);
+        expect(loser).toEqual({ answered: false, delivered: false });
+        expect(steering.resume).toHaveBeenCalledTimes(1);
+        expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('routingFailed is never set for an outcome that was not a routing failure', async () => {
+        const { service } = build();
+        const outcome = await service.answerParkedTaskQuestion({
+            taskId: 't1',
+            userId: 'u1',
+            text: ANSWER,
+        });
+        expect(outcome.routingFailed).toBeUndefined();
     });
 
     it('records the answer but reports it NOT delivered when no steering runtime is bound', async () => {

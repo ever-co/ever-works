@@ -2028,7 +2028,8 @@
                 "closedWithoutDeploy": "Closed without deploying.",
                 "answerSent": "Sent to @{slug} as the answer to its question.",
                 "answerSentUnnamed": "Sent to the agent as the answer to its question.",
-                "answerRecorded": "Recorded as the answer to its question, but no run was started from it. Resume the run to continue.",
+                "answerRecorded": "Recorded as your answer to the question, but it did not reach a run. Resume the run to continue.",
+                "answerRoutingFailed": "Saved, but it could not be sent to the run as the answer to the question. Check the question in the Inbox and answer there if it is still open.",
                 "answerTooLong": "Saved, but not sent as the answer to the question: it is longer than {limit} characters. Shorten it and send it again, or answer in the Inbox."
             }
         },

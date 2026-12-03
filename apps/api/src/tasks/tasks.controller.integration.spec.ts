@@ -210,6 +210,18 @@ describe('TasksController — integration principal (EW-P1-2)', () => {
         expect(chat.post.mock.calls[0][1].answersParkedQuestion).toBeUndefined();
     });
 
+    it('a session post the in-app assistant made never answers the parked question', async () => {
+        const { controller, chat } = build();
+        await controller.postChat(
+            session,
+            TASK,
+            { body: 'answer' } as never,
+            { headers: { 'x-ever-works-relay': 'assistant' } } as never,
+        );
+        expect(chat.post.mock.calls[0][1]).toMatchObject({ authorType: 'user' });
+        expect(chat.post.mock.calls[0][1].answersParkedQuestion).toBeUndefined();
+    });
+
     it('a session post carrying other headers (the web app) may still answer', async () => {
         const { controller, chat } = build();
         await controller.postChat(
