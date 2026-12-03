@@ -3,8 +3,8 @@
  *
  * Distinct angle vs the sibling activity specs. The existing files exercise the
  * read surface with only the single auto-seeded `user_signup` row:
- *   - flow-activity-log-validation-authz-matrix.spec.ts owns the ParseIntPipe
- *     4xx matrix, the cast-through filter matrix, the authz sweep, per-user
+ *   - flow-activity-log-validation-authz-matrix.spec.ts owns the paging and
+ *     date validation matrix, the cast-through filter matrix, the authz sweep, per-user
  *     isolation, immutability, and the ingest-guard header matrix — all against
  *     a 1-row account.
  *   - flow-activity-ingest-platform.spec.ts owns the EW-120 ingest contract
@@ -292,10 +292,7 @@ test.describe('Activity log list — limit semantics (default 25 / clamp 100 / z
         expect(status).toBe(200);
         expect(body.total).toBe(expectedTotal);
         // #3467 clamps the limit to 1-100, so 0 becomes 1: one row, never an empty page.
-        expect(body.activities.length, 'limit=0 returns rows, not an empty page').toBeGreaterThan(
-            0,
-        );
-        expect(body.activities).toHaveLength(1);
+        expect(body.activities, 'limit=0 returns one row, not an empty page').toHaveLength(1);
     });
 
     test('offset omitted is identical to offset=0 (first page)', async ({ request }) => {

@@ -95,13 +95,18 @@ test.describe('Activity log — pagination validation matrix', () => {
         const user = await registerUserViaAPI(request);
         const h = authedHeaders(user.access_token);
 
-        // A fresh account has exactly one row (its signup), so the page length shows
-        // the limit and offset the server actually used.
+        // A fresh account has exactly one row (its signup, written by an event right
+        // after the register answers). With one row the limit cases only show a 200
+        // and a non-empty page; the offset cases show the truncation (1 and 3 are both
+        // past the only row, so the page is empty while the total stays 1).
+        await expect
+            .poll(async () => (await (await request.get(ACT_BASE, { headers: h })).json()).total)
+            .toBe(1);
         for (const [qs, rows] of [
             ['limit=1.5', 1], // parseInt → 1
-            ['limit=2.75', 1], // parseInt → 2; only one row exists
+            ['limit=2.75', 1], // parseInt → 2
             ['limit=Infinity', 1], // not a number → default 25
-            ['offset=1.9', 0], // parseInt → 1: past the only row
+            ['offset=1.9', 0], // parseInt → 1
             ['offset=3.14', 0], // parseInt → 3
         ] as const) {
             const res = await request.get(`${ACT_BASE}?${qs}`, { headers: h });
