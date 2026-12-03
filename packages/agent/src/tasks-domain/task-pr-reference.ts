@@ -44,8 +44,30 @@ function canonical(slug: string): string {
     return `T-${slug.slice(2)}`;
 }
 
-/** A line that opens a code fence: indentation, then three or more backticks or tildes. */
-const FENCE_OPEN = /^[ \t]*(`{3,}|~{3,})/;
+/**
+ * A line that opens a code fence: indentation, any number of list markers
+ * (`-`, `*`, `+`, `1.`, `1)`) each followed by whitespace — a fence may open
+ * inside a list item — then three or more backticks or tildes. Group 1 is the
+ * text in front of the fence, group 2 the fence. Linear: whitespace is only
+ * ever matched by one quantifier at a time (the indentation, or the gap after
+ * a marker), so there is no backtracking between them.
+ */
+const FENCE_OPEN = /^([ \t]*(?:(?:[*+-]|\d{1,9}[.)])[ \t]+)*)(`{3,}|~{3,})/;
+
+/** How wide a run of leading whitespace is, a tab counting as four columns. */
+function indentWidth(text: string): number {
+    let width = 0;
+    for (const ch of text) width += ch === '\t' ? 4 : 1;
+    return width;
+}
+
+/**
+ * CommonMark closes a fence with up to three spaces of indentation, counted from
+ * the container the fence sits in: a top-level fence from column 0, a fence in a
+ * list item from the item's content (the column where the fence starts). Four or
+ * more spaces beyond that is not a closing fence.
+ */
+const CLOSING_FENCE_MAX_INDENT = 3;
 
 /** The body without fenced code blocks (any fence length) and HTML comments. */
 function visibleBody(body: string): string {
@@ -55,21 +77,34 @@ function visibleBody(body: string): string {
     const kept: string[] = [];
     let fenceChar = '';
     let fenceLength = 0;
+    let closingMaxIndent = CLOSING_FENCE_MAX_INDENT;
     for (const line of withoutComments.split(/\r?\n/)) {
         if (fenceLength === 0) {
             const open = FENCE_OPEN.exec(line);
             if (open) {
-                fenceChar = open[1][0];
-                fenceLength = open[1].length;
+                fenceChar = open[2][0];
+                fenceLength = open[2].length;
+                // A fence in a list item closes relative to the item's content; a
+                // top-level one at most three spaces in (or, for an over-indented
+                // opener we still treat as a fence, as far in as it opened).
+                const opened = indentWidth(open[1]);
+                closingMaxIndent = /[^ \t]/.test(open[1])
+                    ? opened + CLOSING_FENCE_MAX_INDENT
+                    : Math.max(opened, CLOSING_FENCE_MAX_INDENT);
                 continue;
             }
             kept.push(line);
             continue;
         }
         // Inside a fence: only a line of the SAME character, at least as long as
-        // the opening one and with nothing after it, closes it.
+        // the opening one, with nothing after it and not indented four or more
+        // spaces past its container, closes it.
         const trimmed = line.trim();
-        if (trimmed.length >= fenceLength && trimmed.split('').every((ch) => ch === fenceChar)) {
+        if (
+            trimmed.length >= fenceLength &&
+            trimmed.split('').every((ch) => ch === fenceChar) &&
+            indentWidth(line.slice(0, line.length - line.trimStart().length)) <= closingMaxIndent
+        ) {
             fenceChar = '';
             fenceLength = 0;
         }
