@@ -99,6 +99,12 @@ interface ServerFetchOptions extends RequestInit {
     rawResponse?: boolean;
     /** Public server routes outside the workspace proxy may opt into personal scope only. */
     publicRouteScope?: 'personal';
+    /**
+     * Send this bearer token instead of the person's session cookie token. Only the in-app
+     * assistant sets it, to a relay token minted from that same session (see
+     * `lib/ai/tools/generated/relay-token.ts`); everything else leaves it unset and is unchanged.
+     */
+    authToken?: string;
 }
 
 export async function serverFetch<T>(
@@ -106,7 +112,12 @@ export async function serverFetch<T>(
     options: ServerFetchOptions = {},
 ): Promise<T> {
     const requestHeaders = await headers();
-    const { rawResponse, publicRouteScope, ...fetchOptions } = options;
+    const {
+        rawResponse,
+        publicRouteScope,
+        authToken: credentialOverride,
+        ...fetchOptions
+    } = options;
     const selectedScope =
         publicRouteScope === 'personal'
             ? { kind: 'personal' as const }
@@ -133,7 +144,7 @@ export async function serverFetch<T>(
         });
     };
 
-    const token = await getAuthAccessCookie();
+    const token = credentialOverride ?? (await getAuthAccessCookie());
     const response = await doFetch(token);
 
     // Return raw response for streaming
@@ -260,6 +271,7 @@ export async function serverMutation<T>({
     wrapInData = false,
     headers,
     publicRouteScope,
+    authToken,
 }: {
     endpoint: string;
     data: any;
@@ -267,11 +279,15 @@ export async function serverMutation<T>({
     wrapInData: boolean;
     headers?: Record<string, string>;
     publicRouteScope?: 'personal';
+    /** See {@link ServerFetchOptions.authToken}. */
+    authToken?: string;
 }): Promise<T> {
     return serverFetch<T>(endpoint, {
         method,
         headers,
         body: JSON.stringify(wrapInData ? { data } : data),
         publicRouteScope,
+        // Spread only when set, so every other caller's options object is exactly what it was.
+        ...(authToken ? { authToken } : {}),
     });
 }

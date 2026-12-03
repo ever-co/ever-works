@@ -290,17 +290,35 @@ async function ensureFixtures(request: APIRequestContext): Promise<RecheckFixtur
     const workId = await createWork('recheck');
     const throttleWorkId = await createWork('throttle');
 
-    // The viewer, added synchronously — `201` and a member row, the idiom
-    // `flow-activity-org-audit.spec.ts:131-148` records.
+    // The viewer joins through an invitation link: the owner issues it, the seeded user accepts
+    // it. That is the path an account whose email is not verified yet takes (since #3314/#3323 a
+    // direct add by email, `POST /api/works/:id/members`, needs a verified address), and the
+    // seeded user stays unverified for the rest of the suite. Accepting lands the same member
+    // row a direct add would (`flow-work-transfer-sharing-multistep.spec.ts` "Share paths converge").
     for (const id of [workId, throttleWorkId]) {
-        const member = await request.post(`${API_BASE}/api/works/${id}/members`, {
+        const issued = await request.post(`${API_BASE}/api/works/${id}/invitations`, {
             headers: authedHeaders(owner.access_token),
             data: { email: seeded.email, role: 'viewer' },
         });
+        const issuedText = await issued.text().catch(() => '');
+        expect(issued.status(), `invite ${seeded.email} as viewer on ${id}: ${issuedText}`).toBe(
+            201,
+        );
+        const claimUrl = String(
+            (JSON.parse(issuedText || '{}') as { claimUrl?: string }).claimUrl ?? '',
+        );
+        const token = claimUrl.match(/\/claim\/([0-9a-f]+)/)?.[1] ?? '';
+        expect(token, `the invitation on ${id} carries its claim token`).not.toBe('');
+        const accepted = await request.post(`${API_BASE}/api/claim/accept`, {
+            headers: authedHeaders(viewerToken),
+            data: { token },
+        });
         expect(
-            member.status(),
-            `invite ${seeded.email} as viewer on ${id}: ${await member.text().catch(() => '')}`,
-        ).toBe(201);
+            accepted.status(),
+            `${seeded.email} accepts the viewer invitation on ${id}: ${await accepted
+                .text()
+                .catch(() => '')}`,
+        ).toBe(200);
     }
 
     fixtures = {

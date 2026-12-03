@@ -55,9 +55,10 @@
  *     • GET  /preferences -> 200 { subscriptions:[], preference:null, mutes:[] }.
  *
  *   PARAM PIPES  (list route)
- *     • limit is clamped server-side to <= 100 (Math.min(limit,100)); limit=9999 -> 200.
+ *     • limit is clamped server-side to 1-100 and offset to 0-1,000,000 (#3441);
+ *       limit=9999 -> 200, limit=0 | -5 -> 200 with at most one row.
  *     • MALFORMED numeric/boolean params are TOLERATED -> 200 (fall back, do NOT 400):
- *       limit=abc | 5x | +7 | 1e2 | 0x10 | -5, offset=-5, unreadOnly=maybe|1.
+ *       limit=abc | 5x | +7 | 1e2 | 0x10, offset=-5, unreadOnly=maybe|1.
  *     • The ONE rejected shape is a FRACTIONAL limit: limit=1.9 -> 400
  *       { message:"Validation failed (numeric string is expected)", ... }.
  *

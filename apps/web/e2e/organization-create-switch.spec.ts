@@ -33,7 +33,7 @@ import {
  *    fixed-position headlessui menu with no scroll (WorkspaceSwitcher.tsx +
  *    ui/dropdown-menu.tsx). Across a full sharded run the seeded user
  *    accumulates dozens of orgs from sibling org specs, which pushes the
- *    trailing "Create Organization" item below the viewport fold — where its
+ *    trailing "Add organization" item below the viewport fold — where its
  *    (config has no `actionTimeout`, so untimed) click never becomes
  *    actionable and hangs to the 120s test timeout. A dedicated user keeps the
  *    switcher bounded to the three orgs THIS test creates, so the item is
@@ -55,7 +55,7 @@ test.describe('Organizations — create + switch via header', () => {
         const beta = `E2E Org Beta ${stamp}`;
 
         // Fresh, isolated user — see the file docblock for why (bounded switcher
-        // menu so the "Create Organization" item can never fall below the fold).
+        // menu so the "Add organization" item can never fall below the fold).
         const fresh = await registerUserViaAPI(request);
         const token = fresh.access_token;
 

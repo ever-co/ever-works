@@ -52,7 +52,7 @@ test.describe('Webhooks — delivery listing + redeliver', () => {
         // Bootstrap: subscription + test-fire so we have a known delivery id.
         const created = await request.post(`${API_BASE}${WEBHOOKS_BASE}`, {
             headers: authedHeaders(u.access_token),
-            data: { url: 'https://webhook.invalid.ever.works/redeliver-target' },
+            data: { url: 'https://webhook.ever-works-e2e.invalid/redeliver-target' },
         });
         expect(created.status()).toBe(201);
         const { subscription } = await created.json();

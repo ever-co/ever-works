@@ -1,8 +1,9 @@
 # AI relays and the human gates — marker today, credential next
 
 Status: the marker in section 1 ships. Section 3, slice (a) is built and OFF by default
-(section 4 says how to turn it on); slices (b) and (c) are not built. Nothing changes for anyone
-while the flag is off.
+(section 4 says how to turn it on); slice (b), the relays asking for and using the token, is built
+(section 5) and does nothing until the flag is on; slice (c) is not built. Nothing changes for
+anyone while the flag is off.
 
 ## 1. What ships
 
@@ -35,7 +36,7 @@ The marker is a plain header. Anything that holds the person's session token can
 directly without it, so it stops a well-behaved relay, not a hostile one. It does not weaken
 anything that existed before; it does not close that hole either.
 
-## 3. A real credential (slice a built, flag off; b and c not built)
+## 3. A real credential (slices a and b built, flag off; c not built)
 
 The robust fix is a credential the API classifies as non-human by itself, like a fleet-run token
 (`ew_run_…`, `authMethod: 'api-key'`) or an integration key.
@@ -128,9 +129,82 @@ While off, the endpoint answers 404 and an `ew_rly_…` bearer is a 401 like any
 (The global `AuthSessionGuard` runs before the controller, so a caller with no credential at all
 still gets 401 first, as on every route.)
 
-**Not in this slice.** The MCP server and the assistant do not request a token and still send the
-header marker; nothing changes for them. For slice (b): the exchange refuses a request that carries
-the marker, so the relay must make its exchange call without it (a relay that omits it can do so
-anyway, which is exactly why the marker is not the guard); tokens are not individually revocable
-before they expire (the lifetime is minutes, and a suspended account stops verifying at once); a
-rotated secret ends every outstanding token.
+**Not in this slice.** The MCP server and the assistant did not request a token and still sent the
+header marker (slice (b), next section, changed that). Facts slice (b) builds on: the exchange
+refuses a request that carries the marker, so the relay must make its exchange call without it (a
+relay that omits it can do so anyway, which is exactly why the marker is not the guard); tokens are
+not individually revocable before they expire (the lifetime is minutes, and a suspended account
+stops verifying at once); a rotated secret ends every outstanding token.
+
+## 5. Slice (b): what is built
+
+Both relays now ask for a token and use it. Nothing about the API changed; no setting was added to
+either relay. Whether a token is used is decided by the API's answer to the exchange, so while
+`AI_RELAY_TOKEN_EXCHANGE_ENABLED` is off the only visible difference is one extra, refused call
+(then none for five minutes, below).
+
+| Relay            | Where                                                                                   | Exchange                            |
+| ---------------- | --------------------------------------------------------------------------------------- | ----------------------------------- |
+| Hosted MCP       | `apps/mcp/src/api-client/relay-token-exchange.ts`, used by `api-client.service.ts`      | per-user-JWT callers only (`mcp`)   |
+| In-app assistant | `apps/web/src/lib/ai/tools/generated/relay-token.ts`, used by `api-call.ts` (`callApi`) | the signed-in session (`assistant`) |
+
+**What each does.**
+
+1. With a session credential in hand it calls `POST /auth/relay-token` as the person, without the
+   marker (the API refuses to mint for a request that carries it).
+2. A `200` with an `ew_rly_…` token is cached, and every upstream call sends
+   `Authorization: Bearer <relay token>` instead of the session. The marker is still sent with it.
+3. A `404` (switch off), a `5xx`, a network error or a `200` without a usable token falls back to
+   exactly what was sent before: the session plus the marker. The fallback is logged once per
+   process at debug, never with a credential.
+4. A `401` on a call that carried a relay token (secret rotated, switch turned off, expiry racing
+   the call) forgets the token and repeats the call once with the session. A `401` means nothing
+   ran, so the repeat cannot double an action.
+5. The shared-key and stdio paths of the MCP server have no caller session and never exchange.
+
+**When the assistant exchanges: once per session, reused until 30 s before expiry; not per tool
+call and not per request.** A turn runs several tool calls, often at once, and no single request
+object spans them. Per call would add a round trip to every tool call and write one audit row per
+call. The cache is process-local; overlapping calls of one session share one exchange, so a turn
+costs at most one, and the activity log gets about one row per ten minutes of use. The MCP server
+does the same per caller.
+
+**No new trust, no mixed identities.**
+
+- The cache key is a SHA-256 of the session credential the token was minted from. Both relays pass
+  the current caller's session in on every call (the MCP server reads it from the per-request
+  caller-context frame from #3484, the assistant from the request's cookie), so a token is only
+  handed back to a call holding that very session. A relay token is never reused for another
+  session or another relay name.
+- A token never reaches more than its session did: the API binds it to the session's user and
+  classifies it as non-human, so it can read Tasks and post ordinary chat, and it cannot answer a
+  parked question, an Inbox item or an escalation.
+- The only state shared between people is a server fact: "the exchange is off" (five minutes) and
+  "the API is unreachable or failing" (thirty seconds). It stops new exchanges and never discards a
+  token already cached. One person's refusal (`401`, `403`, `422`) is remembered for that
+  credential only (MCP server, five minutes), so one bad credential cannot move anyone else off the
+  token. The MCP server never asks to exchange a machine credential (`ew_live_`, `ew_run_`,
+  `ew_int_`, `ew_rly_`): a fleet run's `ew_run_` token goes upstream as before.
+- **Signing out does not end a cached token.** A relay token is not tied to the session it came
+  from: the API checks only its signature, expiry and that the account is active. While a relay
+  holds one, a call that presents the same, now signed-out session (the MCP server's
+  `x-ever-works-jwt`, the assistant's cookie) is still sent with the cached token, until 30 s before
+  it expires: up to `AI_RELAY_TOKEN_TTL_SECONDS` (default 10 minutes, at most an hour). It is
+  still a relay token: it cannot answer a gate. Suspending the account ends it at once. Binding the
+  token to its session, so that sign-out ends it too, is a change to slice (a).
+- The cache holds at most 500 sessions, drops each token 30 s before it expires and never keeps one
+  longer than an hour. Tokens and sessions are never logged.
+
+**Tests.** `apps/mcp/test/api-client.service.spec.ts` and `caller-identity.e2e.spec.ts` (overlapping
+callers, reuse until expiry, refresh, 404 and other fallbacks, the marker on every call),
+`apps/web/src/lib/ai/tools/generated/api-call.unit.spec.ts` (the same for the assistant), and
+`apps/api/src/auth/relay-token/relay-token.client-flow.spec.ts` (a token from either relay reads
+Tasks and posts a plain chat message and cannot answer a parked question, an Inbox item or an
+escalation).
+
+**What slice (c) removes.** Slice (b) keeps both the marker and the session fallback, so a relay
+that skips the exchange still works and still carries only the advisory marker. Slice (c) makes the
+token required for the relay's calls: the API stops accepting a session that carries the marker as
+a relay, the `404`/failure fallback in both relays goes away (an unavailable exchange becomes an
+error, not a quieter credential), and the marker stops being the only guard. Until then the
+protection against a hostile holder of a session token is unchanged (section 2).

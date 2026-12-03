@@ -3,8 +3,8 @@
  *
  * Distinct angle vs the sibling activity specs. The existing files exercise the
  * read surface with only the single auto-seeded `user_signup` row:
- *   - flow-activity-log-validation-authz-matrix.spec.ts owns the ParseIntPipe
- *     4xx matrix, the cast-through filter matrix, the authz sweep, per-user
+ *   - flow-activity-log-validation-authz-matrix.spec.ts owns the paging and
+ *     date validation matrix, the cast-through filter matrix, the authz sweep, per-user
  *     isolation, immutability, and the ingest-guard header matrix — all against
  *     a 1-row account.
  *   - flow-activity-ingest-platform.spec.ts owns the EW-120 ingest contract
@@ -20,8 +20,8 @@
  *  GET /api/activity-log → 200 { activities: ActivityRow[], total: number }
  *    - default page size = 25 (no `limit` param → returns min(total, 25) rows);
  *      `limit` clamped server-side to 100 (Math.min); a page is NEVER > 100.
- *    - `limit=0` falls back to the default 25 (repo `options.limit || 25`), so a
- *      zero limit returns rows, NOT an empty page.
+ *    - `limit=0` (or below) is clamped up to 1 (#3467, `clampQueryInt`), so a
+ *      zero limit returns one row, NOT an empty page.
  *    - `offset` past the end → empty `activities`, `total` unchanged.
  *    - ordering is `createdAt DESC`. createdAt is SECOND-granularity (`…:55.000Z`),
  *      so rows minted in the same wall-clock second TIE — ordering among ties is
@@ -281,7 +281,7 @@ test.describe('Activity log list — limit semantics (default 25 / clamp 100 / z
         }
     });
 
-    test('limit=0 falls back to the default page rather than returning an empty list', async ({
+    test('limit=0 is clamped up to one row rather than returning an empty list', async ({
         request,
     }) => {
         const user = await registerUserViaAPI(request);
@@ -291,11 +291,8 @@ test.describe('Activity log list — limit semantics (default 25 / clamp 100 / z
         const { status, body } = await list(request, user.access_token, 'limit=0');
         expect(status).toBe(200);
         expect(body.total).toBe(expectedTotal);
-        // `options.limit || 25` treats 0 as falsy → default 25 → all 7 rows.
-        expect(body.activities.length, 'limit=0 returns rows, not an empty page').toBeGreaterThan(
-            0,
-        );
-        expect(body.activities).toHaveLength(Math.min(expectedTotal, 25));
+        // #3467 clamps the limit to 1-100, so 0 becomes 1: one row, never an empty page.
+        expect(body.activities, 'limit=0 returns one row, not an empty page').toHaveLength(1);
     });
 
     test('offset omitted is identical to offset=0 (first page)', async ({ request }) => {

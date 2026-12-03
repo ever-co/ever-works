@@ -201,7 +201,7 @@ test.describe('Work / GitHub-App webhook signatures — INBOUND + OUTBOUND', () 
         //    exactly ONCE here.
         const created = await request.post(`${API_BASE}${WEBHOOKS}`, {
             headers: authedHeaders(u.access_token),
-            data: { url: `https://webhook.invalid.ever.works/sig-${Date.now().toString(36)}` },
+            data: { url: `https://webhook.ever-works-e2e.invalid/sig-${Date.now().toString(36)}` },
         });
         expect(created.status()).toBe(201);
         const createBody = await created.json();
@@ -262,7 +262,9 @@ test.describe('Work / GitHub-App webhook signatures — INBOUND + OUTBOUND', () 
 
         const created = await request.post(`${API_BASE}${WEBHOOKS}`, {
             headers: authedHeaders(u.access_token),
-            data: { url: `https://webhook.invalid.ever.works/rotate-${Date.now().toString(36)}` },
+            data: {
+                url: `https://webhook.ever-works-e2e.invalid/rotate-${Date.now().toString(36)}`,
+            },
         });
         expect(created.status()).toBe(201);
         const { subscription, signingSecret: oldSecret } = await created.json();
@@ -318,7 +320,7 @@ test.describe('Work / GitHub-App webhook signatures — INBOUND + OUTBOUND', () 
         const created = await request.post(`${API_BASE}${WEBHOOKS}`, {
             headers: authedHeaders(u.access_token),
             data: {
-                url: `https://webhook.invalid.ever.works/integrity-${Date.now().toString(36)}`,
+                url: `https://webhook.ever-works-e2e.invalid/integrity-${Date.now().toString(36)}`,
             },
         });
         expect(created.status()).toBe(201);
@@ -386,7 +388,7 @@ test.describe('Work / GitHub-App webhook signatures — INBOUND + OUTBOUND', () 
 
         const created = await request.post(`${API_BASE}${WEBHOOKS}`, {
             headers: authedHeaders(owner.access_token),
-            data: { url: `https://webhook.invalid.ever.works/iso-${Date.now().toString(36)}` },
+            data: { url: `https://webhook.ever-works-e2e.invalid/iso-${Date.now().toString(36)}` },
         });
         expect(created.status()).toBe(201);
         const { subscription } = await created.json();
