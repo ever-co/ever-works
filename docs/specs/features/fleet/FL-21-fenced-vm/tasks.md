@@ -50,7 +50,10 @@
       signed in, `touch /etc/cloud/cloud-init.disabled`). Tests: YAML of all three documents parses,
       `users` is an empty list, no `ssh_authorized_keys`/password, the getty mask is in `bootcmd`; the LLM set appears only with an exception;
       `sanitizeGuestLine` strips controls; `parseFenceOutput` counts unexpected lines; `fenceTargets`
-      includes every host address + canary port; the canary reports a real connection (loopback test).
+      includes every host address, loopback, the VM gateway, the public egress address and the canary
+      port; the canary reports a real connection (loopback test); `judgeFence` fails Hyper-V on any
+      refusal, fails QEMU when the drop counters rose less than the private probes, and fails both on any
+      canary hit.
 
 ## Wave 3 — backends and CLI (after T-02, T-03; parallel)
 
