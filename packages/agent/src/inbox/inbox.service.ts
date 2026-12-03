@@ -880,10 +880,11 @@ export class InboxService implements InboxProducer {
             outcome = await this.reply(input.userId, item.id, { text });
         } catch (err) {
             // `reply` already released its claim: the question stays answerable in the Inbox.
+            // The caller tells the person (`routingFailed`), so the failure is not silent.
             this.logger.warn(
-                `Task ${input.taskId}: the chat answer to item ${item.id} could not be routed: ${err}`,
+                `Task ${input.taskId}: the chat answer to item ${item.id} (run ${latest.id}) could not be routed: ${err}`,
             );
-            return none;
+            return { ...none, routingFailed: true };
         }
         if (outcome.routed === 'already-decided') return none;
         const delivered =

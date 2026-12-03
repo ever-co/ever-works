@@ -113,7 +113,10 @@ describe('TaskChatMessageText (APW-08 T54)', () => {
         expect(text()).toContain('longer than 8000 characters');
         cleanup();
         show({ body: 'x', messageKey: 'deliveryPosts.answerRecorded' }, 'en');
-        expect(text()).toMatch(/^Recorded as the answer to its question/);
+        expect(text()).toMatch(/^Recorded as your answer to the question/);
+        cleanup();
+        show({ body: 'x', messageKey: 'deliveryPosts.answerRoutingFailed' }, 'en');
+        expect(text()).toMatch(/^Saved, but it could not be sent to the run/);
         cleanup();
         show({ body: 'x', messageKey: 'deliveryPosts.answerSentUnnamed' }, 'en');
         expect(text()).toBe('Sent to the agent as the answer to its question.');

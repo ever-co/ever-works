@@ -72,7 +72,10 @@ describe('task-thread-posts — the copy', () => {
             'longer than 8000 characters',
         );
         expect(renderTaskThreadPost(taskThreadPost('answerRecorded'))).toMatch(
-            /^Recorded as the answer to its question/,
+            /^Recorded as your answer to the question, but it did not reach a run\./,
+        );
+        expect(renderTaskThreadPost(taskThreadPost('answerRoutingFailed'))).toMatch(
+            /^Saved, but it could not be sent to the run.*Inbox/,
         );
     });
 

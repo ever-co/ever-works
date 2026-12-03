@@ -18,6 +18,17 @@ export interface ApiCallResult {
 }
 
 /**
+ * Marks every API call a model makes in the in-app assistant. The assistant acts with the
+ * person's own session, which the API cannot otherwise tell from the person clicking in the
+ * app — so this is what keeps a model there from answering a fleet run's parked owner question
+ * (a human gate) through the Task chat. The API reads it as a restriction only (apps/api
+ * `isAiRelayedRequest`); it never grants anything. Same literals as `MCP_RELAY_HEADER` /
+ * `ASSISTANT_RELAY_HEADER_VALUE` in apps/api `machine-principal.ts`.
+ */
+export const ASSISTANT_RELAY_HEADER = 'x-ever-works-relay';
+export const ASSISTANT_RELAY_HEADER_VALUE = 'assistant';
+
+/**
  * Single entry point every generated chat tool routes through. Runs as the
  * logged-in user — `serverFetch` injects the JWT from the auth cookie, so the
  * API enforces ownership/scope exactly as it does for the UI. Errors are
@@ -26,10 +37,11 @@ export interface ApiCallResult {
  */
 export async function callApi(input: ApiCallInput): Promise<ApiCallResult> {
     const endpoint = buildEndpoint(input);
+    const headers = { [ASSISTANT_RELAY_HEADER]: ASSISTANT_RELAY_HEADER_VALUE };
 
     try {
         if (input.method === 'GET') {
-            const data = await serverFetch<unknown>(endpoint, { method: 'GET' });
+            const data = await serverFetch<unknown>(endpoint, { method: 'GET', headers });
             return { success: true, data };
         }
 
@@ -38,6 +50,7 @@ export async function callApi(input: ApiCallInput): Promise<ApiCallResult> {
             method: input.method,
             data: input.body ?? {},
             wrapInData: false,
+            headers,
         });
         return { success: true, data };
     } catch (err) {

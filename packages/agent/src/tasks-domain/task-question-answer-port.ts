@@ -48,6 +48,12 @@ export interface TaskQuestionAnswerOutcome {
     tooLong?: boolean;
     /** The reply limit in characters (`tooLong` only). */
     limit?: number;
+    /**
+     * The message was for the open question but routing the answer failed (the Inbox reply threw
+     * and released its claim): nothing was answered and the question is normally still open in
+     * the Inbox. Never set together with `answered` or `tooLong`. The caller tells the person.
+     */
+    routingFailed?: boolean;
 }
 
 export interface TaskQuestionAnswerPort {

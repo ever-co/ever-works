@@ -101,7 +101,7 @@ import {
     refuseMachinePrincipalReservedLabels,
     refuseRunTokenRefileOfBranchedTask,
     isHumanSession,
-    isMcpRelayedRequest,
+    isAiRelayedRequest,
     requireHumanSession,
     reservedLabelRestrictionOf,
     rethrowReservedLabelRefusal,
@@ -1903,12 +1903,14 @@ export class TasksController {
         // (`post_task_chat_message`), which are kept away from every verb that answers a
         // gate (apps/mcp whitelist) so an agent cannot answer its own question. In per-user-JWT
         // mode the MCP server relays the person's own session JWT (`authMethod: 'session'`), so
-        // a call the MCP server relays — marked by its API client — never answers either.
+        // a call the MCP server relays — marked by its API client — never answers either. The
+        // web app's in-app assistant posts with the person's own session too and marks its calls
+        // the same way (`assistant`): a model there never answers a gate on the person's behalf.
         const answersParkedQuestion =
             author.type === 'user' &&
             isHumanSession(auth) &&
             machinePrincipalKind(auth, req) === null &&
-            !isMcpRelayedRequest(req);
+            !isAiRelayedRequest(req);
         return this.chat.post(
             auth.userId,
             {

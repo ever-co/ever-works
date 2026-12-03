@@ -36,12 +36,10 @@ import { RunDispatchGateService } from '../agents/run-dispatch-gate.service';
 import { DomainEventPublisher } from '../domain-events/domain-event-publisher.service';
 import { toTaskCommentDto } from '../domain-events/domain-event-snapshots';
 import { RecordAccessPolicy } from '../record-visibility/record-access-policy.service';
+import { INBOX_MAX_REPLY_CHARS } from '@ever-works/contracts';
 import { Mission } from '../entities/mission.entity';
 import { resolveTaskRunBudgetCapCents } from './run-budget-cap';
 import { renderTaskThreadPost, taskThreadPost, type TaskThreadPost } from './task-thread-posts';
-
-/** The Inbox reply limit, used only if a port reports `tooLong` without its `limit`. */
-const ANSWER_LIMIT_FALLBACK = 8000;
 
 /**
  * Tasks feature — Phase 13.2.
@@ -688,9 +686,13 @@ export class TaskChatService {
                         limit:
                             typeof outcome.limit === 'number'
                                 ? outcome.limit
-                                : ANSWER_LIMIT_FALLBACK,
+                                : INBOX_MAX_REPLY_CHARS,
                     }),
                 );
+                return null;
+            }
+            if (outcome.routingFailed) {
+                await this.postAnswerLine(userId, taskId, taskThreadPost('answerRoutingFailed'));
                 return null;
             }
             if (!outcome.answered) return null;
