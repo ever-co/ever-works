@@ -749,15 +749,19 @@ export class WorkRepository {
      */
     async findWebhookFlushDueWorks(debounceMs: number, limit = 100): Promise<Work[]> {
         const cutoff = Date.now() - debounceMs;
-        return this.repository
-            .createQueryBuilder('work')
-            .leftJoinAndSelect('work.user', 'user')
-            .where('work.githubAppInstalled = :installed', { installed: true })
-            .andWhere('work.pendingSyncRequestedAt IS NOT NULL')
-            .andWhere('work.pendingSyncRequestedAt <= :cutoff', { cutoff })
-            .orderBy('work.pendingSyncRequestedAt', 'ASC')
-            .take(limit)
-            .getMany();
+        return (
+            this.repository
+                .createQueryBuilder('work')
+                .leftJoinAndSelect('work.user', 'user')
+                .where('work.githubAppInstalled = :installed', { installed: true })
+                // Work pause — the request stays pending and flushes once the Work is resumed.
+                .andWhere('work.pausedAt IS NULL')
+                .andWhere('work.pendingSyncRequestedAt IS NOT NULL')
+                .andWhere('work.pendingSyncRequestedAt <= :cutoff', { cutoff })
+                .orderBy('work.pendingSyncRequestedAt', 'ASC')
+                .take(limit)
+                .getMany()
+        );
     }
 
     /**
@@ -777,6 +781,8 @@ export class WorkRepository {
             .createQueryBuilder('work')
             .leftJoinAndSelect('work.user', 'user')
             .where('work.githubAppInstalled = :installed', { installed: false })
+            // Work pause — a paused Work is not polled.
+            .andWhere('work.pausedAt IS NULL')
             .andWhere('work.syncIntervalMinutes > 0')
             .orderBy('work.lastPolledAt', 'ASC')
             .take(limit)
@@ -1495,7 +1501,8 @@ export class WorkRepository {
      */
     async findWithWebsiteAutoUpdateEnabled(): Promise<Work[]> {
         return this.repository.find({
-            where: { websiteTemplateAutoUpdate: true },
+            // Work pause — a paused Work gets no template update.
+            where: { websiteTemplateAutoUpdate: true, pausedAt: IsNull() },
             relations: ['user'],
         });
     }
@@ -1505,7 +1512,8 @@ export class WorkRepository {
      */
     async findWithCommunityPrEnabled(): Promise<Work[]> {
         return this.repository.find({
-            where: { communityPrEnabled: true },
+            // Work pause — a paused Work's community pull requests wait.
+            where: { communityPrEnabled: true, pausedAt: IsNull() },
             relations: ['user'],
         });
     }
@@ -1515,7 +1523,8 @@ export class WorkRepository {
      */
     async findWithComparisonsEnabled(): Promise<Work[]> {
         return this.repository.find({
-            where: { comparisonsEnabled: true },
+            // Work pause — a paused Work generates no comparisons.
+            where: { comparisonsEnabled: true, pausedAt: IsNull() },
             relations: ['user'],
         });
     }
@@ -1565,6 +1574,9 @@ export class WorkRepository {
             where: {
                 sourceValidationEnabled: true,
                 sourceValidationNextRunAt: LessThanOrEqual(new Date()),
+                // Work pause — skipped in SQL so a paused row never holds a batch
+                // slot; once resumed it is simply overdue and runs on the next tick.
+                pausedAt: IsNull(),
             },
             order: { sourceValidationNextRunAt: 'ASC' },
             take: limit,

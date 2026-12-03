@@ -325,11 +325,33 @@ export type SourceRepository = ContractSourceRepository<string> & {
 };
 
 // Response Types
+/** Work pause — what `POST /api/works/:id/pause` and `…/resume` answer. */
+export interface WorkPauseResult {
+    paused: boolean;
+    pausedAt: string | null;
+    pausedByUserId: string | null;
+    pauseReason: string | null;
+    /** False when the Work was already in the asked-for state. */
+    changed: boolean;
+    /** Resume only: held runs that went out again right away. */
+    releasedCount?: number;
+    /** Resume only: the held runs go out on the sweeper's next tick instead. */
+    releaseDeferred?: boolean;
+}
+
 export interface Work {
     id: string;
     slug: string;
     name: string;
     description: string;
+    /**
+     * Work pause — set while the Work is paused: nothing new starts for it
+     * (scheduled updates, syncs, validation, agent runs for its Tasks) until
+     * it is resumed. Absent or null = running.
+     */
+    pausedAt?: string | null;
+    pausedByUserId?: string | null;
+    pauseReason?: string | null;
     owner?: string;
     website?: string;
     /**
@@ -1014,6 +1036,26 @@ export const workAPI = {
             endpoint: `/works/${id}/source-validation`,
             data,
             method: 'PUT',
+            wrapInData: false,
+        });
+    },
+
+    /** Work pause — `POST /api/works/:id/pause`. */
+    pause: async (id: string, reason?: string) => {
+        return serverMutation<WorkPauseResult>({
+            endpoint: `/works/${id}/pause`,
+            data: reason ? { reason } : {},
+            method: 'POST',
+            wrapInData: false,
+        });
+    },
+
+    /** Work pause — `POST /api/works/:id/resume`. */
+    resume: async (id: string) => {
+        return serverMutation<WorkPauseResult>({
+            endpoint: `/works/${id}/resume`,
+            data: {},
+            method: 'POST',
             wrapInData: false,
         });
     },

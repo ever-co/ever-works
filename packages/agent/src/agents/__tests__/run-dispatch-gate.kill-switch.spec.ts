@@ -2,6 +2,7 @@ import {
     QUEUED_REASON_AGENT_PAUSED,
     QUEUED_REASON_CONCURRENCY,
     QUEUED_REASON_KILL_SWITCH,
+    QUEUED_REASON_WORK_PAUSED,
     RunDispatchGateService,
 } from '../run-dispatch-gate.service';
 import { FLEET_JOB_MODEL_USAGE_LIMIT_QUEUED_REASON } from '@ever-works/contracts';
@@ -406,6 +407,7 @@ describe('AgentRunSweeperService — kill-switch-parked runs are never reaped (E
         // not stuck. Appended, so `kill-switch` still leads. APW-08 T56 then
         // APPENDED `work-budget` (an App Work run waiting for a new budget
         // period) and T49 `app-changes-paused` (waiting for the operator).
+        // Work pause then APPENDED `work-paused` (waiting for a Resume).
         expect(runs.findStuckNonTerminal).toHaveBeenCalledWith(
             expect.any(Date),
             expect.any(Number),
@@ -415,6 +417,7 @@ describe('AgentRunSweeperService — kill-switch-parked runs are never reaped (E
                 FLEET_JOB_MODEL_USAGE_LIMIT_QUEUED_REASON,
                 QUEUED_REASON_WORK_BUDGET,
                 QUEUED_REASON_APP_CHANGES_PAUSED,
+                QUEUED_REASON_WORK_PAUSED,
             ],
         );
     });

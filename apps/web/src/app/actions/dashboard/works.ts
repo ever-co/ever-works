@@ -2446,3 +2446,45 @@ export async function updateWorkDefaultAgent(workId: string, defaultAgentId: str
         };
     }
 }
+
+/** Work pause — pause one Work: what is running finishes, nothing new starts. */
+export async function pauseWorkAction(workId: string, reason?: string) {
+    const user = await getAuthFromCookie();
+    if (!user) {
+        return { success: false as const, error: 'Not signed in' };
+    }
+    try {
+        const result = await workAPI.pause(workId, reason);
+        revalidatePath(`/works/${workId}`);
+        revalidatePath(`/works`);
+        revalidatePath(`/schedules`);
+        return { success: true as const, result };
+    } catch (error) {
+        console.error('Failed to pause Work:', error);
+        return {
+            success: false as const,
+            error: error instanceof Error ? error.message : 'Failed to pause',
+        };
+    }
+}
+
+/** Work pause — resume one Work and release the runs held while it was paused. */
+export async function resumeWorkAction(workId: string) {
+    const user = await getAuthFromCookie();
+    if (!user) {
+        return { success: false as const, error: 'Not signed in' };
+    }
+    try {
+        const result = await workAPI.resume(workId);
+        revalidatePath(`/works/${workId}`);
+        revalidatePath(`/works`);
+        revalidatePath(`/schedules`);
+        return { success: true as const, result };
+    } catch (error) {
+        console.error('Failed to resume Work:', error);
+        return {
+            success: false as const,
+            error: error instanceof Error ? error.message : 'Failed to resume',
+        };
+    }
+}

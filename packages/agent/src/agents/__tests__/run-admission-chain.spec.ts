@@ -5,6 +5,7 @@ import {
     killSwitchAdmission,
     orgConcurrencyAdmission,
     workConcurrencyAdmission,
+    workPauseAdmission,
     DEFAULT_RUN_ADMISSION_CHAIN,
     QUEUED_REASON_CONCURRENCY,
     QUEUED_REASON_INSUFFICIENT_CREDITS,
@@ -448,10 +449,11 @@ describe('run admission chain', () => {
     describe('DEFAULT_RUN_ADMISSION_CHAIN', () => {
         // EW-778 — the global stop flag leads the chain (fail-closed, and
         // before any counter is spent); below it the order is unchanged.
-        it('is the shipped order: stop flag, agent brake, Work valve, org/user valve, credits', () => {
+        it('is the shipped order: stop flag, agent brake, Work pause, Work valve, org/user valve, credits', () => {
             expect(DEFAULT_RUN_ADMISSION_CHAIN).toEqual([
                 killSwitchAdmission,
                 agentBrakeAdmission,
+                workPauseAdmission,
                 workConcurrencyAdmission,
                 orgConcurrencyAdmission,
                 creditsAdmission,
