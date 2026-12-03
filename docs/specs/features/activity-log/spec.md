@@ -190,7 +190,7 @@ JITSU_WRITE_KEY` line at construction, and MUST NOT throw on
   be `logger.error`-ed and MUST NOT propagate back to the event
   emitter (so a transient DB blip cannot break work creation, sign-up,
   deployment, etc.).
-- **FR-18** The seven-column CSV export MUST escape embedded
+- **FR-18** The six-column CSV export MUST escape embedded
   double-quotes via `"` doubling and MUST quote both the
   `Work` and `Summary` columns so commas inside human-readable
   strings do not break the format.
