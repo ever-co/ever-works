@@ -3,7 +3,7 @@
 **Feature ID**: `activity-log`
 **Status**: `Retrospective`
 **Created**: 2026-05-08
-**Last updated**: 2026-05-08
+**Last updated**: 2026-12-03
 **Owner**: Ever Works Team
 
 ---
@@ -54,8 +54,23 @@ service-side anomalies to the same user.
 ### 2.2 Edge cases & failures
 
 - **Given** I request `limit=500`, **when** the list endpoint runs,
-  **then** the limit is clamped via `Math.min(limit, 100)` and at most
-  100 rows are returned.
+  **then** the limit is clamped to 100 and at most 100 rows are
+  returned.
+- **Given** I page the list with an out-of-range or malformed number,
+  **when** the list endpoint runs, **then** it answers 200 and never
+  500 (#3467, T-3053): `limit` is clamped to 1-100 (`limit=0` and
+  `limit=-5` return one row), `offset` to 0-1,000,000, a fraction is
+  truncated (`limit=1.5` is 1) and a value that is not a number at all
+  (`limit=abc`, `limit=Infinity`) falls back to the default (25 rows,
+  offset 0). This is the lenient `parseInt` + clamp convention most
+  list endpoints of the API follow (`clampQueryInt` in
+  `apps/api/src/common/clamp-query-int.ts`), not a validation error.
+- **Given** I filter with a `dateFrom` or `dateTo` that is not a date
+  (`notadate`, `2026-13-45`) or has a year outside 1-9999, **when**
+  the list or the CSV export runs, **then** it answers 400
+  `<name> must be a valid ISO date` before the reconcile or the query
+  runs (#3467). A bad filter is an error, never a silently unfiltered
+  page.
 - **Given** a previous generation's `in_progress` row was orphaned
   (the work moved to `ERROR` / `CANCELLED` / `IDLE` without a
   `WorkGenerationCompletedEvent` firing), **when** I open _any_
@@ -108,8 +123,10 @@ NULL`) so the audit trail is not lost.
   for free-form caller annotations and MUST NOT contain secrets.
 - **FR-4** `GET /api/activity-log` MUST accept `actionType`, `workId`,
   `status`, `dateFrom`, `dateTo`, `search`, `limit` (default 25,
-  capped at 100), and `offset` (default 0) and MUST return
-  `{activities, total}`.
+  clamped to 1-100), and `offset` (default 0, clamped to
+  0-1,000,000) and MUST return `{activities, total}`. A malformed
+  `limit` / `offset` MUST NOT fail the request (see §2.2); an invalid
+  `dateFrom` / `dateTo` MUST answer 400.
 - **FR-5** `GET /api/activity-log/running-count` MUST return
   `{count}` (rows with `status=in_progress` for the authenticated
   user).
@@ -265,7 +282,9 @@ JITSU_HOST or JITSU_WRITE_KEY` once at boot when not
 
 - [x] All six controller endpoints sit behind `AuthSessionGuard` and
       filter by `userId`.
-- [x] List endpoint clamps `limit` at 100 regardless of input.
+- [x] List endpoint clamps `limit` to 1-100 and `offset` to
+      0-1,000,000 regardless of input, and answers 400 for an invalid
+      `dateFrom` / `dateTo` (list and export).
 - [x] CSV export sets `Content-Type: text/csv` and
       `Content-Disposition: attachment; filename=activity-log.csv`,
       escapes embedded quotes via `"` doubling, and truncates at
