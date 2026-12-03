@@ -117,6 +117,62 @@ describe('extractTaskPrReferences', () => {
             expect(slugs({ body: '```\n~~~\nCloses T-1\n```\nCloses T-2' })).toEqual(['body:T-2']);
         });
 
+        describe('a fence opened inside a list item', () => {
+            it.each([
+                ['a dash item', '- ```\n  Closes T-1\n  ```\nCloses T-2'],
+                ['a star item with an info string', '* ```md\n  Closes T-1\n  ```\nCloses T-2'],
+                ['a plus item with tildes', '+ ~~~\n  Closes T-1\n  ~~~\nCloses T-2'],
+                ['a numbered item', '1. ```\n   Closes T-1\n   ```\nCloses T-2'],
+                ['a parenthesis-numbered item', '2) ```\n   Closes T-1\n   ```\nCloses T-2'],
+                ['an indented item', '  - ```\n    Closes T-1\n    ```\nCloses T-2'],
+                ['a nested item', '- - ```\n    Closes T-1\n    ```\nCloses T-2'],
+                ['a closing fence not indented at all', '- ```\n  Closes T-1\n```\nCloses T-2'],
+            ])('hides what is inside it and reads after it closes: %s', (_label, body) => {
+                expect(slugs({ body })).toEqual(['body:T-2']);
+            });
+
+            it('keeps a list-item fence open until its own closing fence', () => {
+                expect(slugs({ body: '- ```\n  Closes T-1\n  Closes T-2' })).toEqual([]);
+            });
+
+            it('still reads an ordinary list item that merely mentions backticks', () => {
+                expect(slugs({ body: '- use `code`\n- Closes T-5' })).toEqual(['body:T-5']);
+            });
+        });
+
+        describe('the indentation of a closing fence', () => {
+            it.each([
+                ['no indentation', '```\nCloses T-1\n```\nCloses T-2'],
+                ['one space', '```\nCloses T-1\n ```\nCloses T-2'],
+                ['three spaces', '```\nCloses T-1\n   ```\nCloses T-2'],
+            ])('closes the fence with %s', (_label, body) => {
+                expect(slugs({ body })).toEqual(['body:T-2']);
+            });
+
+            it.each([
+                ['four spaces', '```\nCloses T-1\n    ```\nCloses T-2'],
+                ['five spaces', '```\nCloses T-1\n     ```\nCloses T-2'],
+                ['a tab', '```\nCloses T-1\n\t```\nCloses T-2'],
+            ])('does not close the fence with %s', (_label, body) => {
+                expect(slugs({ body })).toEqual([]);
+            });
+
+            it('closes a list-item fence up to three spaces past its content, not four', () => {
+                // `- ` puts the content at column 2: a closer at column 5 closes, at 6 does not.
+                expect(slugs({ body: '- ```\n  Closes T-1\n     ```\nCloses T-2' })).toEqual([
+                    'body:T-2',
+                ]);
+                expect(slugs({ body: '- ```\n  Closes T-1\n      ```\nCloses T-2' })).toEqual([]);
+            });
+        });
+
+        it('stays fast on a body of long list-marker runs', () => {
+            const started = Date.now();
+            extractTaskPrReferences({ body: `${'-  '.repeat(6000)}x\n${'1.   '.repeat(3000)}` });
+            extractTaskPrReferences({ body: `${'- '.repeat(6000)}\`\`\`\n`.repeat(3) });
+            expect(Date.now() - started).toBeLessThan(1000);
+        });
+
         it.each([
             ['a quoted line', '> Closes T-12'],
             ['a quoted line without a space', '>Closes T-12'],

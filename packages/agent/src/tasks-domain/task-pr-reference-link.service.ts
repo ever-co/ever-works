@@ -6,6 +6,7 @@ import { Task, TaskStatus } from '../entities/task.entity';
 import { TaskChatService } from './task-chat.service';
 import { TaskGitLinkService } from './task-git-link.service';
 import { TASK_PR_NOT_FOUND_STATE } from './task-open-work';
+import { isWorkBaseBranch } from './task-pr-base-branch';
 import { extractTaskPrReferences, TASK_PR_REFERENCE_MAX } from './task-pr-reference';
 import { TasksService } from './tasks.service';
 
@@ -348,10 +349,9 @@ export class TaskPullRequestReferenceService {
         const base = input.pullRequest.baseBranch?.trim();
         if (!base) return false;
         const defaultBranch = input.defaultBranch?.trim();
-        if (defaultBranch && base === defaultBranch) return true;
+        if (isWorkBaseBranch(base, { defaultBranch })) return true;
         const work = await this.works.findById(task.workId as string);
-        const configured = work?.taskIsolationBaseBranch?.trim();
-        return !!configured && base === configured;
+        return isWorkBaseBranch(base, { configured: work?.taskIsolationBaseBranch });
     }
 
     /** `task.runtime_updated`, so the board shows the link without a reload. Best-effort. */
