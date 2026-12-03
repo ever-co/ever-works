@@ -14,9 +14,21 @@ const OFF_BACKOFF_MS = 5 * 60_000;
 const TRANSIENT_BACKOFF_MS = 30_000;
 /** Whatever the API says, never hold a token longer than this (the API's own maximum is an hour). */
 const MAX_CACHE_MS = 60 * 60_000;
+/**
+ * The API refused THIS caller's exchange (401 / 403 / 422). Remembered for this caller's credential
+ * only (by its hash, like the cache), so its next calls do not each pay a refused round trip.
+ */
+const REFUSED_BACKOFF_MS = 5 * 60_000;
 const EXCHANGE_TIMEOUT_MS = 10_000;
 /** Upper bound on callers remembered at once; the oldest entry goes first. */
 const MAX_CACHED_CALLERS = 500;
+/**
+ * A machine credential (`ew_live_…` personal API key, `ew_run_…` fleet-run token, `ew_int_…`
+ * integration key, `ew_rly_…` relay token) is never a person's session, and the API refuses to
+ * mint for one. A fleet run's MCP bridge sends its `ew_run_…` token in `x-ever-works-jwt` on every
+ * tool call, so without this check each of its calls would first make a refused exchange.
+ */
+const MACHINE_CREDENTIAL = /^ew_[a-z]+_/;
 
 interface CachedToken {
 	token: string;
@@ -37,8 +49,9 @@ interface CachedToken {
  *    `ApiClientService` from the per-request caller-context frame on every call; nothing here
  *    reads "the current caller" from shared state);
  *  - the only state shared across callers is a SERVER fact ("the exchange is off" after a 404, or
- *    "the API is unreachable" after a 5xx or a network error). A rejection of one caller (401,
- *    403, 422) is never remembered, so one bad credential cannot push others off the relay token.
+ *    "the API is unreachable" after a 5xx or a network error), and it never discards a token
+ *    already cached for a caller. A rejection of one caller (401, 403, 422) is remembered for that
+ *    caller's credential only, so one bad credential cannot push others off the relay token.
  *
  * Any failure answers `null` and the caller falls back to today's behaviour: the session JWT plus
  * the `x-ever-works-relay: mcp` marker. A token and a JWT are never logged.
@@ -47,6 +60,8 @@ export class RelayTokenExchange {
 	private readonly logger = new Logger('RelayTokenExchange');
 	private readonly cache = new Map<string, CachedToken>();
 	private readonly inflight = new Map<string, Promise<string | null>>();
+	/** Callers whose exchange the API refused, by credential hash: epoch ms until which not to ask. */
+	private readonly refused = new Map<string, number>();
 	private unavailableUntil = 0;
 	private loggedFallback = false;
 
@@ -57,14 +72,21 @@ export class RelayTokenExchange {
 
 	/** The relay token for this session JWT, or `null` to use the session as before. Never throws. */
 	async tokenFor(sessionJwt: string): Promise<string | null> {
+		if (MACHINE_CREDENTIAL.test(sessionJwt)) return null;
 		const now = Date.now();
-		if (now < this.unavailableUntil) return null;
 
 		const key = fingerprint(sessionJwt);
 		const cached = this.cache.get(key);
 		if (cached) {
 			if (cached.expiresAt - REFRESH_MARGIN_MS > now) return cached.token;
 			this.cache.delete(key);
+		}
+
+		if (now < this.unavailableUntil) return null;
+		const refusedUntil = this.refused.get(key);
+		if (refusedUntil !== undefined) {
+			if (now < refusedUntil) return null;
+			this.refused.delete(key);
 		}
 
 		// Overlapping calls from the SAME caller share one exchange; a different caller has a
@@ -110,7 +132,9 @@ export class RelayTokenExchange {
 			return null;
 		}
 		if (!response.ok) {
-			// 401 / 403 / 422 ...: about THIS caller, so it is not remembered for anyone else.
+			// 401 / 403 / 422 ...: about THIS caller, so it is remembered for this caller's credential
+			// only, never for anyone else.
+			this.refuse(key);
 			this.noteFallback(`the API refused the exchange (${response.status})`);
 			return null;
 		}
@@ -138,6 +162,19 @@ export class RelayTokenExchange {
 			this.cache.delete(oldest);
 		}
 		this.cache.set(key, { token: issued.token, expiresAt });
+	}
+
+	private refuse(key: string): void {
+		const now = Date.now();
+		for (const [k, until] of this.refused) {
+			if (until <= now) this.refused.delete(k);
+		}
+		while (this.refused.size >= MAX_CACHED_CALLERS) {
+			const oldest = this.refused.keys().next().value;
+			if (oldest === undefined) break;
+			this.refused.delete(oldest);
+		}
+		this.refused.set(key, now + REFUSED_BACKOFF_MS);
 	}
 
 	private back(ms: number, reason: string): void {

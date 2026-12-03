@@ -66,6 +66,14 @@ function noteFallback(reason: string): void {
     );
 }
 
+/** `fetch` itself failed (DNS, refused connection, reset, timeout): the API could not be reached. */
+function isNetworkFailure(err: unknown): boolean {
+    return (
+        err instanceof TypeError ||
+        (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError'))
+    );
+}
+
 function back(ms: number, reason: string): void {
     unavailableUntil = Date.now() + ms;
     noteFallback(reason);
@@ -111,8 +119,13 @@ async function exchange(key: string): Promise<string | null> {
         const status = err instanceof ApiResponseError ? err.statusCode : undefined;
         if (status === 404) {
             back(OFF_BACKOFF_MS, 'the exchange is not enabled on the API (404)');
-        } else if (status === undefined || status >= 500) {
+        } else if ((status !== undefined && status >= 500) || isNetworkFailure(err)) {
             back(TRANSIENT_BACKOFF_MS, 'the API could not be reached or failed');
+        } else if (status === undefined) {
+            // Thrown before any answer, by THIS request's own state (for one, `serverFetch` refuses
+            // a malformed `x-ever-workspace` header, which the browser sends): not a server fact,
+            // so it is not remembered for anyone else.
+            noteFallback('the exchange could not be sent for this request');
         } else {
             // 401 / 403 / 422 ...: about THIS person, so it is not remembered for anyone else.
             noteFallback(`the API refused the exchange (${status})`);
@@ -136,7 +149,6 @@ export async function getAssistantRelayToken(): Promise<{
     sessionKey: string;
 } | null> {
     const now = Date.now();
-    if (now < unavailableUntil) return null;
 
     let sessionToken: string | undefined;
     try {
@@ -149,9 +161,14 @@ export async function getAssistantRelayToken(): Promise<{
     const key = fingerprint(sessionToken);
     const cached = cache.get(key);
     if (cached) {
-        if (cached.expiresAt - REFRESH_MARGIN_MS > now) return { token: cached.token, sessionKey: key };
+        if (cached.expiresAt - REFRESH_MARGIN_MS > now)
+            return { token: cached.token, sessionKey: key };
         cache.delete(key);
     }
+    // A back-off (exchange off, API failing) stops new exchanges; it never discards a token already
+    // cached for this session, which the API either still accepts or refuses with a 401 that
+    // `callApi` answers by forgetting it and repeating the call with the session.
+    if (now < unavailableUntil) return null;
 
     // Overlapping tool calls of the SAME session share one exchange; another session has another key.
     let pending = inflight.get(key);

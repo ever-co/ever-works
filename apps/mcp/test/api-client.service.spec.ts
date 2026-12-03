@@ -228,10 +228,11 @@ describe('ApiClientService', () => {
 			expect(tokenOf(byPath('/tasks/b'))).toContain('for-session-b');
 			expect(tokenOf(byPath('/tasks/b'))).not.toContain('session-a');
 			// Two sessions, so two exchanges: the overlapping calls of caller A share one.
-			expect(exchangeCalls().map((call) => call.headers['Authorization']).sort()).toEqual([
-				'Bearer session-a',
-				'Bearer session-b'
-			]);
+			expect(
+				exchangeCalls()
+					.map((call) => call.headers['Authorization'])
+					.sort()
+			).toEqual(['Bearer session-a', 'Bearer session-b']);
 			expect(tokenOf(byPath('/tasks/a'))).toBe(tokenOf(byPath('/tasks/a2')));
 		});
 
@@ -296,7 +297,10 @@ describe('ApiClientService', () => {
 			['a 503', () => ({ status: 503, body: { message: 'no secret' } })],
 			['a network error', () => new Error('ECONNREFUSED')],
 			['a 200 with no token in it', () => ({ status: 200, body: { items: [] } })],
-			['a 200 with a token that is not a relay token', () => ({ status: 200, body: { token: 'abc', expiresIn: 600 } })]
+			[
+				'a 200 with a token that is not a relay token',
+				() => ({ status: 200, body: { token: 'abc', expiresIn: 600 } })
+			]
 		] as const)('falls back to the session JWT and the marker on %s', async (_name, answer) => {
 			exchangeAnswer = answer;
 			const caller = new CallerContextService();
@@ -318,6 +322,57 @@ describe('ApiClientService', () => {
 
 			expect(upstreamCalls()[0].headers['Authorization']).toBe('Bearer session-bad');
 			expect(upstreamCalls()[1].headers['Authorization']).toBe('Bearer ew_rly_ok-session-good');
+		});
+
+		it.each([
+			['a fleet-run token', 'ew_run_0123456789abcdef'],
+			['a personal API key', 'ew_live_0123456789abcdef'],
+			['an integration key', 'ew_int_0123456789abcdef'],
+			['a relay token', 'ew_rly_payload.signature']
+		])('never asks to exchange %s, which is not a session', async (_name, credential) => {
+			const caller = new CallerContextService();
+			const client = build(caller);
+			await callAs(caller, client, credential);
+			await callAs(caller, client, credential);
+			expect(exchangeCalls()).toHaveLength(0);
+			expect(upstreamCalls().map((c) => c.headers['Authorization'])).toEqual([
+				`Bearer ${credential}`,
+				`Bearer ${credential}`
+			]);
+			expect(upstreamCalls().every((c) => c.headers['x-ever-works-relay'] === 'mcp')).toBe(true);
+		});
+
+		it('remembers a refused exchange for that caller only: no refused round trip per call', async () => {
+			exchangeAnswer = (jwt) =>
+				jwt === 'session-bad'
+					? { status: 401, body: { message: 'Unauthorized' } }
+					: { status: 200, body: { token: `ew_rly_ok-${jwt}`, expiresIn: 600 } };
+			const caller = new CallerContextService();
+			const client = build(caller);
+
+			for (let i = 0; i < 5; i++) await callAs(caller, client, 'session-bad');
+			await callAs(caller, client, 'session-good');
+
+			expect(exchangeCalls().map((c) => c.headers['Authorization'])).toEqual([
+				'Bearer session-bad',
+				'Bearer session-good'
+			]);
+			expect(upstreamCalls().at(-1)!.headers['Authorization']).toBe('Bearer ew_rly_ok-session-good');
+		});
+
+		it('keeps using a cached token while another caller’s exchange failure backs the exchange off', async () => {
+			const caller = new CallerContextService();
+			const client = build(caller);
+			await callAs(caller, client, 'session-a'); // token cached for A
+			exchangeAnswer = () => ({ status: 503, body: { message: 'audit row could not be written' } });
+			await callAs(caller, client, 'session-b'); // B's exchange fails: 30 s back-off
+			await callAs(caller, client, 'session-a');
+
+			expect(upstreamCalls().map((c) => c.headers['Authorization'])).toEqual([
+				'Bearer ew_rly_minted-1-for-session-a',
+				'Bearer session-b',
+				'Bearer ew_rly_minted-1-for-session-a'
+			]);
 		});
 
 		it('retries once with the session when the API refuses the token (401), and asks again next call', async () => {

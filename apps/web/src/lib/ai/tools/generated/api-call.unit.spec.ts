@@ -129,7 +129,8 @@ describe('callApi with the relay-token exchange (slice b)', () => {
             pathParams: { id: 't1' },
             body: { body: 'a note' },
         });
-    const read = () => callApi({ method: 'GET', path: '/api/tasks/{id}', pathParams: { id: 't1' } });
+    const read = () =>
+        callApi({ method: 'GET', path: '/api/tasks/{id}', pathParams: { id: 't1' } });
 
     const mutationOf = (index = 0) =>
         serverMutation.mock.calls[index][0] as {
@@ -141,7 +142,10 @@ describe('callApi with the relay-token exchange (slice b)', () => {
         await expect(post()).resolves.toEqual({ success: true, data: { ok: true } });
 
         expect(exchangeCalls()).toHaveLength(1);
-        const [, init] = exchangeCalls()[0] as [string, { method: string; body: string; headers?: unknown }];
+        const [, init] = exchangeCalls()[0] as [
+            string,
+            { method: string; body: string; headers?: unknown },
+        ];
         expect(init.method).toBe('POST');
         expect(JSON.parse(init.body)).toEqual({ relay: 'assistant' });
         // The API refuses to mint for a request that says an AI relay made it.
@@ -166,7 +170,9 @@ describe('callApi with the relay-token exchange (slice b)', () => {
         vi.setSystemTime(new Date('2026-12-03T10:05:00Z'));
         await post();
         expect(exchangeCalls()).toHaveLength(1);
-        expect((apiCalls()[0][1] as { authToken?: string }).authToken).toBe('ew_rly_1_for_session-a');
+        expect((apiCalls()[0][1] as { authToken?: string }).authToken).toBe(
+            'ew_rly_1_for_session-a',
+        );
         expect(mutationOf().authToken).toBe('ew_rly_1_for_session-a');
 
         // 20 s before expiry is inside the 30 s refresh margin.
@@ -219,7 +225,8 @@ describe('callApi with the relay-token exchange (slice b)', () => {
 
     it.each([
         ['a 503', () => new ApiResponseError('down', 503)],
-        ['a network error', () => new Error('fetch failed')],
+        // What Node's fetch throws when the API cannot be reached.
+        ['a network error', () => new TypeError('fetch failed')],
         ['a 200 with no token', () => ({ items: [] })],
         ['a 200 with a token that is not a relay token', () => ({ token: 'abc', expiresIn: 600 })],
     ])('falls back to the session and the marker on %s', async (_name, answer) => {
@@ -239,6 +246,31 @@ describe('callApi with the relay-token exchange (slice b)', () => {
         exchange = () => ({ token: 'ew_rly_ok', expiresIn: 600 });
         await post();
         expect(mutationOf(1).authToken).toBe('ew_rly_ok');
+    });
+
+    it('does not let one request’s own failure (a bad workspace header) push others off the token', async () => {
+        session = 'session-bad';
+        exchange = () => new Error('Invalid workspace scope');
+        await post();
+        expect('authToken' in mutationOf(0)).toBe(false);
+
+        session = 'session-good';
+        exchange = () => ({ token: 'ew_rly_ok', expiresIn: 600 });
+        await post();
+        expect(mutationOf(1).authToken).toBe('ew_rly_ok');
+    });
+
+    it('keeps using a cached token while another session’s failure backs the exchange off', async () => {
+        await post(); // token cached for session-a
+        session = 'session-b';
+        exchange = () => new ApiResponseError('down', 503);
+        await post();
+        session = 'session-a';
+        await post();
+
+        expect(mutationOf(0).authToken).toBe('ew_rly_1_for_session-a');
+        expect('authToken' in mutationOf(1)).toBe(false);
+        expect(mutationOf(2).authToken).toBe('ew_rly_1_for_session-a');
     });
 
     it('does not exchange for a signed-out request', async () => {

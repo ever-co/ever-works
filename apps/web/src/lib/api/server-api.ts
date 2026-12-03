@@ -112,7 +112,12 @@ export async function serverFetch<T>(
     options: ServerFetchOptions = {},
 ): Promise<T> {
     const requestHeaders = await headers();
-    const { rawResponse, publicRouteScope, authToken: credentialOverride, ...fetchOptions } = options;
+    const {
+        rawResponse,
+        publicRouteScope,
+        authToken: credentialOverride,
+        ...fetchOptions
+    } = options;
     const selectedScope =
         publicRouteScope === 'personal'
             ? { kind: 'personal' as const }

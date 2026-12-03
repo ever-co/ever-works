@@ -172,14 +172,21 @@ describe('relay tokens in the Task and Inbox flows (slice b, exchange on)', () =
         it('can read a Task', async () => {
             const request = await relayRequest(relay, withMarker);
             const { controller, service } = buildTasks();
-            await expect(controller.getOne(request.user, TASK)).resolves.toMatchObject({ id: TASK });
+            await expect(controller.getOne(request.user, TASK)).resolves.toMatchObject({
+                id: TASK,
+            });
             expect(service.getReadable).toHaveBeenCalledWith(OWNER, TASK, scope);
         });
 
         it('can post a plain chat message as the person, but never answers the parked question', async () => {
             const request = await relayRequest(relay, withMarker);
             const { controller, chat } = buildTasks();
-            await controller.postChat(request.user, TASK, { body: 'a note' } as never, request as never);
+            await controller.postChat(
+                request.user,
+                TASK,
+                { body: 'a note' } as never,
+                request as never,
+            );
 
             expect(chat.post).toHaveBeenCalledTimes(1);
             const [owner, input] = chat.post.mock.calls[0];
@@ -205,7 +212,9 @@ describe('relay tokens in the Task and Inbox flows (slice b, exchange on)', () =
             const request = await relayRequest(relay, withMarker);
             const { controller, service, escalations } = buildTasks();
             await expect(
-                controller.resolveEscalation(request.user, TASK, ESCALATION, { note: 'ok' } as never),
+                controller.resolveEscalation(request.user, TASK, ESCALATION, {
+                    note: 'ok',
+                } as never),
             ).rejects.toBeInstanceOf(ForbiddenException);
             expect(service.getOne).not.toHaveBeenCalled();
             expect(escalations.resolveForTask).not.toHaveBeenCalled();
@@ -217,9 +226,14 @@ describe('relay tokens in the Task and Inbox flows (slice b, exchange on)', () =
 
         it('a session chat post with no marker still answers the parked question', async () => {
             const { controller, chat } = buildTasks();
-            await controller.postChat(session, TASK, { body: 'answer' } as never, {
-                headers: {},
-            } as never);
+            await controller.postChat(
+                session,
+                TASK,
+                { body: 'answer' } as never,
+                {
+                    headers: {},
+                } as never,
+            );
             expect(chat.post.mock.calls[0][1].answersParkedQuestion).toBe(true);
         });
 

@@ -143,10 +143,10 @@ either relay. Whether a token is used is decided by the API's answer to the exch
 `AI_RELAY_TOKEN_EXCHANGE_ENABLED` is off the only visible difference is one extra, refused call
 (then none for five minutes, below).
 
-| Relay            | Where                                                                                       | Exchange                            |
-| ---------------- | ------------------------------------------------------------------------------------------- | ----------------------------------- |
-| Hosted MCP       | `apps/mcp/src/api-client/relay-token-exchange.ts`, used by `api-client.service.ts`          | per-user-JWT callers only (`mcp`)   |
-| In-app assistant | `apps/web/src/lib/ai/tools/generated/relay-token.ts`, used by `api-call.ts` (`callApi`)     | the signed-in session (`assistant`) |
+| Relay            | Where                                                                                   | Exchange                            |
+| ---------------- | --------------------------------------------------------------------------------------- | ----------------------------------- |
+| Hosted MCP       | `apps/mcp/src/api-client/relay-token-exchange.ts`, used by `api-client.service.ts`      | per-user-JWT callers only (`mcp`)   |
+| In-app assistant | `apps/web/src/lib/ai/tools/generated/relay-token.ts`, used by `api-call.ts` (`callApi`) | the signed-in session (`assistant`) |
 
 **What each does.**
 
@@ -180,8 +180,18 @@ does the same per caller.
   classifies it as non-human, so it can read Tasks and post ordinary chat, and it cannot answer a
   parked question, an Inbox item or an escalation.
 - The only state shared between people is a server fact: "the exchange is off" (five minutes) and
-  "the API is unreachable or failing" (thirty seconds). One person's refusal (`401`, `403`, `422`)
-  is not remembered, so one bad credential cannot move anyone else off the token.
+  "the API is unreachable or failing" (thirty seconds). It stops new exchanges and never discards a
+  token already cached. One person's refusal (`401`, `403`, `422`) is remembered for that
+  credential only (MCP server, five minutes), so one bad credential cannot move anyone else off the
+  token. The MCP server never asks to exchange a machine credential (`ew_live_`, `ew_run_`,
+  `ew_int_`, `ew_rly_`): a fleet run's `ew_run_` token goes upstream as before.
+- **Signing out does not end a cached token.** A relay token is not tied to the session it came
+  from: the API checks only its signature, expiry and that the account is active. While a relay
+  holds one, a call that presents the same, now signed-out session (the MCP server's
+  `x-ever-works-jwt`, the assistant's cookie) is still sent with the cached token, until 30 s before
+  it expires: up to `AI_RELAY_TOKEN_TTL_SECONDS` (default 10 minutes, at most an hour). It is
+  still a relay token: it cannot answer a gate. Suspending the account ends it at once. Binding the
+  token to its session, so that sign-out ends it too, is a change to slice (a).
 - The cache holds at most 500 sessions, drops each token 30 s before it expires and never keeps one
   longer than an hour. Tokens and sessions are never logged.
 

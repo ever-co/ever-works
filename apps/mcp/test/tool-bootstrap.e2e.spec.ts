@@ -44,6 +44,14 @@ class Upstream {
 
 	async start(): Promise<string> {
 		this.server = createServer((req, res) => {
+			// The relay-token exchange (slice b) is asked before a per-user-JWT caller's first call.
+			// Answer it as an API with the switch off does (404), outside the recorded tool calls, so
+			// every call below goes up with the caller's own JWT, as before slice (b).
+			if ((req.url ?? '').endsWith('/auth/relay-token')) {
+				res.writeHead(404, { 'content-type': 'application/json' });
+				res.end(JSON.stringify({ message: 'Cannot POST /api/auth/relay-token' }));
+				return;
+			}
 			this.calls.push({
 				url: req.url ?? '',
 				method: req.method ?? '',
