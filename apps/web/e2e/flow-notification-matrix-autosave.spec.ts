@@ -376,17 +376,16 @@ test.describe('Notification matrix — autosave, explicit nothing, reset', () =>
             // No Save button anywhere on the matrix.
             await expect(page.getByRole('button', { name: /^save$/i })).toHaveCount(0);
 
-            const saved = page.waitForResponse(
-                (res) =>
-                    res.request().method() === 'POST' &&
-                    res.url().includes('/settings/notifications') &&
-                    res.status() === 200,
-                { timeout: TIMEOUT },
-            );
+            // Wait on the row itself, not on a POST: every server action on the page posts
+            // to this URL (the onboarding state write answered first in a diagnostic run). The row says
+            // "Saving…" from the toggle until the write lands, then "Saved" for 2 s; a write
+            // that fails or outlives the client's save timeout says "Couldn't save" instead.
+            const row = page.locator('[role="row"][data-event-key="schedule_paused"]');
             await inApp.click();
             await expect(inApp).toHaveAttribute('aria-checked', 'false');
-            await saved;
-            await expect(page.getByText('Saved').first()).toBeVisible({ timeout: TIMEOUT });
+            await expect(row.getByText('Saved', { exact: true })).toBeVisible({ timeout: TIMEOUT });
+            await expect(row.getByText("Couldn't save")).toHaveCount(0);
+            await expect(inApp).toHaveAttribute('aria-checked', 'false');
 
             await expect
                 .poll(
