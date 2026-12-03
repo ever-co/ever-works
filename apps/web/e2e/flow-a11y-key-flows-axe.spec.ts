@@ -1,6 +1,7 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
 import { API_BASE } from './helpers/api';
 import { loadSeededTestUser } from './helpers/seeded-test-user';
+import { addOrganizationItem } from './helpers/organizations';
 import { openChatPanel, chatComposer } from './helpers/chat';
 import { runAxe, seriousViolations, WCAG_A_AA } from './helpers/axe';
 
@@ -32,12 +33,12 @@ import { runAxe, seriousViolations, WCAG_A_AA } from './helpers/axe';
  *     in the default (open, non-expanded) state main is NOT aria-hidden.
  *   - The chat side-panel opens server-side via the `chat-panel-open=1` cookie;
  *     its composer is a <textarea placeholder="Ask Ever SI">. (helpers/chat.ts)
- *   - The WorkspaceSwitcher trigger is a headlessui MenuButton with
- *     aria-label="Switch Organization" (→ aria-haspopup="menu" + aria-expanded
- *     toggled by headlessui). Its menu items are one-per-org + "Create
- *     Organization". (apps/web/src/components/layout/WorkspaceSwitcher.tsx,
+ *   - The WorkspaceSwitcher trigger is a headlessui MenuButton whose name ends
+ *     in "Switch organization" (→ aria-haspopup="menu" + aria-expanded
+ *     toggled by headlessui). Its menu items are one-per-org + "Add
+ *     organization" (#3365). (apps/web/src/components/layout/WorkspaceSwitcher.tsx,
  *     components/ui/dropdown-menu.tsx)
- *   - "Create Organization" opens CreateOrganizationModal — a headlessui Dialog
+ *   - "Add organization" opens CreateOrganizationModal — a headlessui Dialog
  *     (role="dialog", aria-modal="true", focus-trapped, Escape-to-close) with a
  *     "Name" input + "Create" button. (components/ui/dialog.tsx)
  *   - axe-core is an `apps/web` devDependency, injected from the installed
@@ -305,7 +306,7 @@ test.describe('a11y — axe + keyboard + focus on authenticated key flows', () =
         expect(['false', null]).toContain(expandedClosed);
 
         // (b) Open via KEYBOARD (Enter). Retry-to-open rides the hydration race.
-        const createItem = page.getByRole('menuitem', { name: 'Create Organization' });
+        const createItem = addOrganizationItem(page);
         let opened = false;
         for (let attempt = 0; attempt < 4 && !opened; attempt++) {
             await trigger.focus();
@@ -366,15 +367,15 @@ test.describe('a11y — axe + keyboard + focus on authenticated key flows', () =
             test.skip(true, 'WorkspaceSwitcher trigger not rendered');
         }
 
-        // Open the switcher (retry-on-open) then the Create Organization modal.
-        const createItem = page.getByRole('menuitem', { name: 'Create Organization' });
+        // Open the switcher (retry-on-open) then the create-organization modal.
+        const createItem = addOrganizationItem(page);
         let menuOpen = false;
         for (let attempt = 0; attempt < 4 && !menuOpen; attempt++) {
             await trigger.click();
             menuOpen = await createItem.isVisible({ timeout: 2_500 }).catch(() => false);
             if (!menuOpen) await page.waitForTimeout(500);
         }
-        test.skip(!menuOpen, 'could not open the switcher menu to reach Create Organization');
+        test.skip(!menuOpen, 'could not open the switcher menu to reach Add organization');
         await createItem.click();
 
         // Dialog must announce itself. The visible content lives in the inner

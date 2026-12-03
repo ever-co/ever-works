@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { API_BASE, authedHeaders, createWorkViaAPI, registerUserViaAPI } from './helpers/api';
+import { registerVerifiedUserViaAPI } from './helpers/verified-user';
 
 /**
  * Work collaboration chain — member actions emit ATTRIBUTED activity, and the
@@ -275,8 +276,8 @@ test.describe('Collaboration chain — member actions emit attributed activity',
     }) => {
         const tag = uniq('invite-emit');
         const owner = await registerUserViaAPI(request);
-        const m1 = await registerUserViaAPI(request);
-        const m2 = await registerUserViaAPI(request);
+        const m1 = await registerVerifiedUserViaAPI(request);
+        const m2 = await registerVerifiedUserViaAPI(request);
         const workName = `Invite Emit ${tag}`;
         const work = await createWorkViaAPI(request, owner.access_token, { name: workName });
 
@@ -311,8 +312,8 @@ test.describe('Collaboration chain — member actions emit attributed activity',
     }) => {
         const tag = uniq('role-emit');
         const owner = await registerUserViaAPI(request);
-        const manager = await registerUserViaAPI(request);
-        const target = await registerUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
+        const target = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `RoleEmit ${tag}`,
         });
@@ -358,8 +359,8 @@ test.describe('Collaboration chain — member actions emit attributed activity',
     }) => {
         const tag = uniq('remove-emit');
         const owner = await registerUserViaAPI(request);
-        const manager = await registerUserViaAPI(request);
-        const target = await registerUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
+        const target = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `RemoveEmit ${tag}`,
         });
@@ -392,7 +393,7 @@ test.describe('Collaboration chain — member actions emit attributed activity',
     }) => {
         const tag = uniq('edit-attr');
         const owner = await registerUserViaAPI(request);
-        const editor = await registerUserViaAPI(request);
+        const editor = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `EditAttr ${tag}`,
         });
@@ -431,8 +432,8 @@ test.describe('Collaboration chain — feed (per-Work) vs log (per-user) duality
         test.setTimeout(60_000);
         const tag = uniq('duality');
         const owner = await registerUserViaAPI(request);
-        const manager = await registerUserViaAPI(request);
-        const editor = await registerUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
+        const editor = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `Duality ${tag}`,
         });
@@ -490,7 +491,7 @@ test.describe('Collaboration chain — feed (per-Work) vs log (per-user) duality
     }) => {
         const tag = uniq('actor-hidden');
         const owner = await registerUserViaAPI(request);
-        const editor = await registerUserViaAPI(request);
+        const editor = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `Hidden ${tag}` });
         await invite(request, owner.access_token, work.id, editor.email, 'editor');
         await patchWork(request, editor.access_token, work.id, { description: 'x' });
@@ -544,8 +545,8 @@ test.describe('Collaboration chain — authority transfer within the roster', ()
     }) => {
         const tag = uniq('promote');
         const owner = await registerUserViaAPI(request);
-        const promotee = await registerUserViaAPI(request);
-        const bystander = await registerUserViaAPI(request);
+        const promotee = await registerVerifiedUserViaAPI(request);
+        const bystander = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `Promote ${tag}`,
         });
@@ -599,8 +600,8 @@ test.describe('Collaboration chain — authority transfer within the roster', ()
     }) => {
         const tag = uniq('demote');
         const owner = await registerUserViaAPI(request);
-        const manager = await registerUserViaAPI(request);
-        const peer = await registerUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
+        const peer = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `Demote ${tag}` });
 
         const managerRow = await invite(
@@ -638,8 +639,8 @@ test.describe('Collaboration chain — authority transfer within the roster', ()
     }) => {
         const tag = uniq('split');
         const owner = await registerUserViaAPI(request);
-        const editor = await registerUserViaAPI(request);
-        const peer = await registerUserViaAPI(request);
+        const editor = await registerVerifiedUserViaAPI(request);
+        const peer = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `Split ${tag}` });
 
         await invite(request, owner.access_token, work.id, editor.email, 'editor');
@@ -679,9 +680,9 @@ test.describe('Collaboration chain — feed access, category + pagination', () =
     }) => {
         const tag = uniq('access-matrix');
         const owner = await registerUserViaAPI(request);
-        const viewer = await registerUserViaAPI(request);
-        const editor = await registerUserViaAPI(request);
-        const manager = await registerUserViaAPI(request);
+        const viewer = await registerVerifiedUserViaAPI(request);
+        const editor = await registerVerifiedUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
         const stranger = await registerUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `AccessMatrix ${tag}`,
@@ -715,7 +716,7 @@ test.describe('Collaboration chain — feed access, category + pagination', () =
     }) => {
         const tag = uniq('cat-quirk');
         const owner = await registerUserViaAPI(request);
-        const target = await registerUserViaAPI(request);
+        const target = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `CatQuirk ${tag}`,
         });
@@ -779,8 +780,8 @@ test.describe('Collaboration chain — feed access, category + pagination', () =
         test.setTimeout(60_000);
         const tag = uniq('paginate');
         const owner = await registerUserViaAPI(request);
-        const a = await registerUserViaAPI(request);
-        const b = await registerUserViaAPI(request);
+        const a = await registerVerifiedUserViaAPI(request);
+        const b = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `Paginate ${tag}`,
         });
@@ -854,7 +855,7 @@ test.describe('Collaboration chain — removal severs the feed, audit trail pers
         test.setTimeout(60_000);
         const tag = uniq('sever');
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `Sever ${tag}` });
         const row = await invite(request, owner.access_token, work.id, member.email, 'editor');
 
@@ -890,7 +891,7 @@ test.describe('Collaboration chain — removal severs the feed, audit trail pers
     }) => {
         const tag = uniq('trail-follows');
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `Trail ${tag}` });
         const row = await invite(request, owner.access_token, work.id, member.email, 'editor');
         expect(
@@ -932,7 +933,7 @@ test.describe('Collaboration chain — cross-work isolation', () => {
     }) => {
         const tag = uniq('cross-work');
         const owner = await registerUserViaAPI(request);
-        const memberA = await registerUserViaAPI(request);
+        const memberA = await registerVerifiedUserViaAPI(request);
         const workA = await createWorkViaAPI(request, owner.access_token, { name: `XW-A ${tag}` });
         const workB = await createWorkViaAPI(request, owner.access_token, { name: `XW-B ${tag}` });
 
@@ -964,7 +965,7 @@ test.describe('Collaboration chain — cross-work isolation', () => {
     }) => {
         const tag = uniq('member-scope');
         const owner = await registerUserViaAPI(request);
-        const member = await registerUserViaAPI(request);
+        const member = await registerVerifiedUserViaAPI(request);
         const workA = await createWorkViaAPI(request, owner.access_token, { name: `MS-A ${tag}` });
         const workB = await createWorkViaAPI(request, owner.access_token, { name: `MS-B ${tag}` });
 
@@ -991,8 +992,8 @@ test.describe('Collaboration chain — capstone ordered multi-actor timeline', (
         test.setTimeout(90_000);
         const tag = uniq('capstone');
         const owner = await registerUserViaAPI(request);
-        const manager = await registerUserViaAPI(request);
-        const editor = await registerUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
+        const editor = await registerVerifiedUserViaAPI(request);
         // Space each mutation into its own clock-second (activity_log stores
         // whole-second timestamps) so the DESC-ordered feed is deterministic.
         const gap = () => new Promise((r) => setTimeout(r, 1_200));

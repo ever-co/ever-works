@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { API_BASE, authedHeaders, createWorkViaAPI, registerUserViaAPI } from './helpers/api';
+import { registerVerifiedUserViaAPI } from './helpers/verified-user';
 
 /**
  * flow-work-members-invitations-validation-matrix.spec.ts
@@ -150,7 +151,7 @@ test.describe('Work members — invite (POST) field validation matrix', () => {
     }) => {
         const tag = uniq('m-role');
         const owner = await registerUserViaAPI(request);
-        const invitee = await registerUserViaAPI(request);
+        const invitee = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
 
         // 'owner' is a REAL WorkMemberRole but is excluded from ASSIGNABLE_MEMBER_ROLES.
@@ -212,7 +213,7 @@ test.describe('Work members — invite (POST) field validation matrix', () => {
     }) => {
         const tag = uniq('m-whitelist');
         const owner = await registerUserViaAPI(request);
-        const invitee = await registerUserViaAPI(request);
+        const invitee = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
 
         const res = await request.post(`${API_BASE}/api/works/${work.id}/members`, {
@@ -271,10 +272,10 @@ test.describe('Work members — POST authz tiers + uuid posture', () => {
     }) => {
         const tag = uniq('m-tier');
         const owner = await registerUserViaAPI(request);
-        const viewer = await registerUserViaAPI(request);
-        const editor = await registerUserViaAPI(request);
-        const manager = await registerUserViaAPI(request);
-        const target = await registerUserViaAPI(request);
+        const viewer = await registerVerifiedUserViaAPI(request);
+        const editor = await registerVerifiedUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
+        const target = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
 
         await addMember(request, owner.access_token, work.id, viewer.email, 'viewer');
@@ -307,7 +308,7 @@ test.describe('Work members — POST authz tiers + uuid posture', () => {
         const tag = uniq('m-posture');
         const owner = await registerUserViaAPI(request);
         const stranger = await registerUserViaAPI(request);
-        const invitee = await registerUserViaAPI(request);
+        const invitee = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
 
         // Well-formed but non-existent work → 404 (the missing-work NotFound is caught
@@ -331,7 +332,7 @@ test.describe('Work members — POST authz tiers + uuid posture', () => {
     }) => {
         const tag = uniq('m-nopipe');
         const owner = await registerUserViaAPI(request);
-        const invitee = await registerUserViaAPI(request);
+        const invitee = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
         await addMember(request, owner.access_token, work.id, invitee.email, 'viewer');
 
@@ -596,7 +597,7 @@ test.describe('Work invitations — RBAC tiers + uuid posture', () => {
     }) => {
         const tag = uniq('i-tier');
         const owner = await registerUserViaAPI(request);
-        const manager = await registerUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
         const invitee = await registerUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
         await addMember(request, owner.access_token, work.id, manager.email, 'manager');
@@ -633,9 +634,9 @@ test.describe('Work invitations — RBAC tiers + uuid posture', () => {
     }) => {
         const tag = uniq('i-listtier');
         const owner = await registerUserViaAPI(request);
-        const viewer = await registerUserViaAPI(request);
-        const editor = await registerUserViaAPI(request);
-        const manager = await registerUserViaAPI(request);
+        const viewer = await registerVerifiedUserViaAPI(request);
+        const editor = await registerVerifiedUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
         const invitee = await registerUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: tag });
         await addMember(request, owner.access_token, work.id, viewer.email, 'viewer');

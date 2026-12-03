@@ -397,9 +397,12 @@ test.describe('flow-settings-security-deep', () => {
 
             await nameField.fill(keyName);
 
+            // Scoped to the dialog: since e12a73afc the sidebar carries its own "Create"
+            // menu button, which the modal does not hide from the a11y tree; an unscoped
+            // `.first()` picks that one, and the overlay keeps the click from ever landing.
             await page
+                .getByRole('dialog')
                 .getByRole('button', { name: /^create$/i })
-                .first()
                 .click();
 
             // The reveal-once panel shows the secret + the warning. The secret lives in
@@ -727,9 +730,10 @@ test.describe('flow-settings-security-deep', () => {
             }).toPass({ timeout: T });
 
             await nameField.fill('over-the-cap');
+            // Scoped to the dialog (the sidebar has a "Create" button too, see above).
             await page
+                .getByRole('dialog')
                 .getByRole('button', { name: /^create$/i })
-                .first()
                 .click();
 
             // The create runs in a server action (no browser-visible request); the cap
