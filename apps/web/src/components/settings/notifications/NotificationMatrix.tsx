@@ -293,7 +293,9 @@ export function NotificationMatrix({ initialMatrix }: { initialMatrix: Notificat
 
     // A row save revalidates nothing (see `setNotificationEventTargets`), so Back and
     // Forward can bring this page back from the router's cache with the matrix as it was
-    // first loaded. Read it once on mount; a row changed here meanwhile keeps its choice.
+    // first loaded. Read it once on mount. Server actions run one at a time, so no save
+    // from this page has answered before this read: its values are the newest stored ones.
+    // A row clicked before the read answers keeps (and saves) the list it was clicked from.
     useEffect(() => {
         let active = true;
         void (async () => {
@@ -304,25 +306,15 @@ export function NotificationMatrix({ initialMatrix }: { initialMatrix: Notificat
                 return;
             }
             if (!active || !result?.success || !result.data) return;
-            const next = result.data;
-            const touched = touchedRef.current;
-            const fresh = selectionsOf(next);
-            const keepTouched = (current: Record<string, string[]>) => {
-                const merged = { ...fresh };
-                for (const key of touched) {
-                    if (current[key]) merged[key] = current[key];
-                }
-                return merged;
-            };
-            confirmedRef.current = keepTouched(confirmedRef.current);
-            selectionsRef.current = keepTouched(selectionsRef.current);
-            setSelections(selectionsRef.current);
-            setMatrix((prev) => ({
-                ...next,
-                events: next.events.map((e) =>
-                    touched.has(e.key) ? (prev.events.find((p) => p.key === e.key) ?? e) : e,
-                ),
-            }));
+            const fresh = selectionsOf(result.data);
+            const merged = { ...fresh };
+            for (const key of touchedRef.current) {
+                if (selectionsRef.current[key]) merged[key] = selectionsRef.current[key];
+            }
+            confirmedRef.current = fresh;
+            selectionsRef.current = merged;
+            setSelections(merged);
+            setMatrix(result.data);
         })();
         return () => {
             active = false;

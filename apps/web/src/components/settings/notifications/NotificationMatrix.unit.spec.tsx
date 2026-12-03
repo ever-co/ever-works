@@ -394,6 +394,36 @@ describe('NotificationMatrix', () => {
         expect(setTargets).toHaveBeenCalledWith('generation_error', []);
     });
 
+    it('reverts a row changed before the read on mount answers to the stored value when its save fails', async () => {
+        setTargets.mockImplementation(async () => ({ success: false, error: 'boom' }));
+        const base = matrix();
+        const fresh: NotificationMatrixDto = {
+            ...base,
+            events: base.events.map((e) =>
+                e.key === 'generation_error'
+                    ? { ...e, selectedTargets: ['in-app', 'email'], explicit: true }
+                    : e,
+            ),
+        };
+        let answer: (value: unknown) => void = () => undefined;
+        loadMatrix.mockReturnValue(
+            new Promise((resolve) => {
+                answer = resolve;
+            }),
+        );
+        render(<NotificationMatrix initialMatrix={base} />);
+        fireEvent.click(box('Generation failed → In-app'));
+        await act(async () => {
+            answer({ success: true, data: fresh });
+            await vi.advanceTimersByTimeAsync(400);
+        });
+
+        // Back to what the server stores, not to the list the page was first rendered with.
+        expect(screen.getByText("Couldn't save")).toBeTruthy();
+        expect(box('Generation failed → In-app').getAttribute('aria-checked')).toBe('true');
+        expect(box('Generation failed → Email').getAttribute('aria-checked')).toBe('true');
+    });
+
     describe('quiet hours — urgent events opt-in', () => {
         const OPT_IN = 'quietHours.urgentBypass';
         const withWindow = (urgentBypassesQuietHours?: boolean) =>
