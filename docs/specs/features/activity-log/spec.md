@@ -3,7 +3,7 @@
 **Feature ID**: `activity-log`
 **Status**: `Retrospective`
 **Created**: 2026-05-08
-**Last updated**: 2026-05-08
+**Last updated**: 2026-12-03
 **Owner**: Ever Works Team
 
 ---
@@ -54,8 +54,26 @@ service-side anomalies to the same user.
 ### 2.2 Edge cases & failures
 
 - **Given** I request `limit=500`, **when** the list endpoint runs,
-  **then** the limit is clamped via `Math.min(limit, 100)` and at most
-  100 rows are returned.
+  **then** the limit is clamped to 100 and at most 100 rows are
+  returned.
+- **Given** I page the list with an out-of-range or malformed number,
+  **when** the list endpoint runs, **then** it answers 200 and never
+  500 (#3467, T-3053): `limit` is clamped to 1-100 (`limit=0` and
+  `limit=-5` return at most one row), `offset` to 0-1,000,000, a
+  fraction is truncated (`limit=1.5` is 1) and a value that is not a
+  number at all (`limit=abc`, `limit=Infinity`) falls back to the
+  default (a page of up to 25 rows). `offset` follows the same rules
+  with default 0 (`offset=-1` and `offset=abc` are 0, `offset=2.9` is
+  2). This is the lenient `parseInt` + clamp convention many list
+  endpoints of the API follow (`clampQueryInt` in
+  `apps/api/src/common/clamp-query-int.ts`), not a validation error.
+- **Given** I filter with a `dateFrom` or `dateTo` that `new Date()`
+  cannot parse (`notadate`, `2026-13-45`) or whose year is outside
+  1-9999, **when** the list or the CSV export runs, **then** it
+  answers 400 `<name> must be a valid ISO date` before the reconcile
+  or the query runs (#3467). A bad filter is an error, never a
+  silently unfiltered page. (A string `new Date()` accepts still
+  passes: `2026-02-30` rolls over to 2026-03-02.)
 - **Given** a previous generation's `in_progress` row was orphaned
   (the work moved to `ERROR` / `CANCELLED` / `IDLE` without a
   `WorkGenerationCompletedEvent` firing), **when** I open _any_
@@ -108,14 +126,16 @@ NULL`) so the audit trail is not lost.
   for free-form caller annotations and MUST NOT contain secrets.
 - **FR-4** `GET /api/activity-log` MUST accept `actionType`, `workId`,
   `status`, `dateFrom`, `dateTo`, `search`, `limit` (default 25,
-  capped at 100), and `offset` (default 0) and MUST return
-  `{activities, total}`.
+  clamped to 1-100), and `offset` (default 0, clamped to
+  0-1,000,000) and MUST return `{activities, total}`. A malformed
+  `limit` / `offset` MUST NOT fail the request (see §2.2); an invalid
+  `dateFrom` / `dateTo` MUST answer 400.
 - **FR-5** `GET /api/activity-log/running-count` MUST return
   `{count}` (rows with `status=in_progress` for the authenticated
   user).
 - **FR-6** `GET /api/activity-log/summary` MUST return `{counts}`
   grouped by `ActivityStatus` for the authenticated user.
-- **FR-7** `GET /api/activity-log/export` MUST stream a CSV with the
+- **FR-7** `GET /api/activity-log/export` MUST return a CSV with the
   six-column header
   `Date, Action Type, Action, Status, Work, Summary` and the
   `Content-Disposition: attachment; filename=activity-log.csv`
@@ -130,7 +150,8 @@ found`. When the row is `in_progress` and references a live work,
 - **FR-9** Every list/summary/detail endpoint MUST first run
   `reconcileActivities(userId)` so any orphaned in-progress rows are
   rewritten to their actual terminal status before serving the
-  request.
+  request. A request rejected by input validation (an invalid
+  `dateFrom` / `dateTo`, FR-4) answers 400 without running it.
 - **FR-10** Reconciliation MUST be debounced per user via an
   in-flight promise map and a 5-second `recently-completed` cache
   (`ACTIVITY_RECONCILE_TTL_MS`) so concurrent requests do not run
@@ -169,7 +190,7 @@ JITSU_WRITE_KEY` line at construction, and MUST NOT throw on
   be `logger.error`-ed and MUST NOT propagate back to the event
   emitter (so a transient DB blip cannot break work creation, sign-up,
   deployment, etc.).
-- **FR-18** The seven-column CSV export MUST escape embedded
+- **FR-18** The six-column CSV export MUST escape embedded
   double-quotes via `"` doubling and MUST quote both the
   `Work` and `Summary` columns so commas inside human-readable
   strings do not break the format.
@@ -265,7 +286,9 @@ JITSU_HOST or JITSU_WRITE_KEY` once at boot when not
 
 - [x] All six controller endpoints sit behind `AuthSessionGuard` and
       filter by `userId`.
-- [x] List endpoint clamps `limit` at 100 regardless of input.
+- [x] List endpoint clamps `limit` to 1-100 and `offset` to
+      0-1,000,000 regardless of input, and answers 400 for an invalid
+      `dateFrom` / `dateTo` (list and export).
 - [x] CSV export sets `Content-Type: text/csv` and
       `Content-Disposition: attachment; filename=activity-log.csv`,
       escapes embedded quotes via `"` doubling, and truncates at
@@ -284,19 +307,20 @@ JITSU_HOST or JITSU_WRITE_KEY` once at boot when not
       MUST NOT throw out of `log()` / `updateStatus()`.
 - [x] Jitsu disabled-mode logs the construction notice and the
       `track()` method becomes a no-op.
-- [x] Tests cover the controller (note: not yet — see §8 Open
-      Questions / follow-ups), the service (`activity-log.service.spec.ts`
-      in `packages/agent`), the Jitsu adapter (9 unit tests in #482),
-      and the listener (25 unit tests in #482).
+- [x] Tests cover the controller
+      (`apps/api/src/activity-log/activity-log.controller.spec.ts`,
+      added 2026-05-09; paging bounds and date 400s since #3467), the
+      service (`activity-log.service.spec.ts` in `packages/agent`), the
+      Jitsu adapter (9 unit tests in #482), and the listener (25 unit
+      tests in #482).
 
 ## 8. Open Questions
 
-- **OQ-1 (controller-level unit tests).** As of 2026-05-08 the only
-  controller-level coverage is the agent-package `ActivityLogService`
-  spec; the API controller's reconcile-debounce, CSV-export response
-  shape, `liveLogs` enrichment, and `Math.min(limit, 100)` cap have no
-  dedicated `apps/api/src/activity-log/activity-log.controller.spec.ts`.
-  Tracked as a follow-up in `tasks.md`; not blocking this spec.
+- **OQ-1 (controller-level unit tests).** Resolved:
+  `apps/api/src/activity-log/activity-log.controller.spec.ts` (added
+  2026-05-09) covers the reconcile debounce, the CSV-export response
+  shape, `liveLogs` enrichment and, since #3467, the paging bounds
+  and the date 400s.
 - **OQ-2 (filter-group server mapping).** Today the History tab maps
   `actionType` to filter groups client-side. Consolidating this on
   the server would centralise the taxonomy but is not on the
@@ -324,7 +348,7 @@ JITSU_HOST or JITSU_WRITE_KEY` once at boot when not
       `packages/agent`, plus `jitsu.service.spec.ts` (9) and
       `activity-log.listener.spec.ts` (25) in `apps/api` (PR
       [#482](https://github.com/ever-works/ever-works/pull/482)).
-      A controller-level spec is the documented follow-up (OQ-1).
+      plus `activity-log.controller.spec.ts` in `apps/api` (OQ-1).
 - [x] **VII — Secret hygiene**: producers strip secrets before
       writing; `details` and `metadata` columns are documented as
       secret-free.
@@ -353,6 +377,7 @@ JITSU_HOST or JITSU_WRITE_KEY` once at boot when not
 - Tests:
     - `packages/agent/src/activity-log/activity-log.service.spec.ts`
     - `packages/agent/src/activity-log/activity-log-summary.spec.ts`
+    - `apps/api/src/activity-log/activity-log.controller.spec.ts`
     - `apps/api/src/activity-log/activity-log.listener.spec.ts` (25)
     - `apps/api/src/activity-log/jitsu.service.spec.ts` (9)
 - Architecture spec:
