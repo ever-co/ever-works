@@ -134,6 +134,9 @@ describe('AgentApprovalsController', () => {
                 { userId: 'u1', authMethod: 'integration', integration: { keyId: 'k' } },
             ],
             ['an unstamped credential', { userId: 'u1' }],
+            // AI-relay credential (slice a): the person's id, but an AI acting for them.
+            ['an MCP relay token', { userId: 'u1', authMethod: 'mcp-relay' }],
+            ['an assistant relay token', { userId: 'u1', authMethod: 'assistant-relay' }],
         ])('refuses approve, reject and approve-all from %s', async (_label, who) => {
             const caller = who as unknown as AuthenticatedUser;
             await expect(controller.approve(caller, 'p1')).rejects.toMatchObject({
@@ -147,6 +150,14 @@ describe('AgentApprovalsController', () => {
 
         it('still lets any credential READ proposals', async () => {
             await controller.list({ userId: 'u1', authMethod: 'api-key' } as AuthenticatedUser, {});
+            expect(service.list).toHaveBeenCalled();
+        });
+
+        it('still lets a relay token READ proposals', async () => {
+            await controller.list(
+                { userId: 'u1', authMethod: 'mcp-relay' } as AuthenticatedUser,
+                {},
+            );
             expect(service.list).toHaveBeenCalled();
         });
     });

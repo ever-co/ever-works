@@ -31,6 +31,11 @@ import {
     type EverIdSignedOutProbe,
 } from './ever-id-guard.tokens';
 import { isActiveApiKeyOwner } from './api-key-owner';
+import {
+    RELAY_AUTH_METHODS,
+    RelayTokenService,
+    isRelayTokenShaped,
+} from '../relay-token/relay-token.service';
 
 const API_KEY_PREFIX = 'ew_live_';
 
@@ -205,6 +210,17 @@ export class AuthSessionGuard {
             };
 
             request.user = authenticatedUser;
+            return true;
+        }
+
+        // AI-relay credential (slice a) — a bearer in the relay-token format is an AI relay's
+        // short-lived credential, never a session. Handled here for the same reason a
+        // machine key is: the caller asked for that code path and gets a deterministic 401,
+        // never a silent fall-through to the provider. With the exchange switched off no token
+        // verifies, so this is a 401 exactly as the provider would have answered.
+        const relayBearer = this.extractBearer(request);
+        if (relayBearer && isRelayTokenShaped(relayBearer)) {
+            request.user = await this.authenticateRelayToken(relayBearer);
             return true;
         }
 
@@ -387,6 +403,48 @@ export class AuthSessionGuard {
         };
         request.fleetRunCredential = stash;
         return { userId: binding.userId };
+    }
+
+    /**
+     * AI-relay credential (slice a) — validate an `ew_rly_…` relay token and build its principal.
+     *
+     * The principal is the token's user with `authMethod: 'mcp-relay' | 'assistant-relay'`: the
+     * person's own data scope (every ownership check downstream is the one it always was), but
+     * not a session, so every human-gate route refuses it (`isHumanSession` admits only
+     * `'session'`). The account must still exist and be active: a token outlives a suspension
+     * by at most its few minutes, never longer. Every failure is the same 401.
+     */
+    private async authenticateRelayToken(rawToken: string): Promise<AuthenticatedUser> {
+        const invalid = () => new UnauthorizedException('Invalid or expired relay token');
+        let relayTokens: RelayTokenService | undefined;
+        try {
+            relayTokens = this.moduleRef.get(RelayTokenService, { strict: false });
+        } catch {
+            // An install without the auth module's relay service has no relay tokens at all.
+            throw invalid();
+        }
+        const verified = relayTokens?.verify(rawToken);
+        if (!verified) throw invalid();
+
+        if (!this.userRepository) {
+            this.userRepository = this.moduleRef.get(UserRepository, { strict: false });
+        }
+        const user = await this.userRepository.findById(verified.userId);
+        if (!isActiveApiKeyOwner(user)) throw invalid();
+
+        return {
+            userId: user.id,
+            email: user.email,
+            username: user.username,
+            provider: user.registrationProvider,
+            emailVerified: user.emailVerified,
+            isActive: user.isActive,
+            avatar: user.avatar || null,
+            iat: Math.floor(Date.now() / 1000),
+            iss: 'ever-works',
+            aud: 'ever-works',
+            authMethod: RELAY_AUTH_METHODS[verified.relay],
+        };
     }
 
     /**

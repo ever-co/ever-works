@@ -19,6 +19,8 @@ describe('SessionOnlyGuard', () => {
     it.each([
         ['an API key', { userId: 'u', authMethod: 'api-key' }],
         ['a delegated token', { userId: 'u', authMethod: 'ever-id-delegated' }],
+        ['an MCP relay token', { userId: 'u', authMethod: 'mcp-relay' }],
+        ['an assistant relay token', { userId: 'u', authMethod: 'assistant-relay' }],
         ['a principal without a stamp', { userId: 'u' }],
         ['no principal', undefined],
     ])('refuses %s with 403 session_required', (_label, user) => {

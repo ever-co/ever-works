@@ -11,6 +11,10 @@ jest.mock('../../auth/auth.module', () => ({
 }));
 
 import { INBOX_PRODUCER, InboxService, type InboxProducer } from '@ever-works/agent/inbox';
+import {
+    TASK_QUESTION_ANSWER_PORT,
+    type TaskQuestionAnswerPort,
+} from '@ever-works/agent/tasks-domain';
 import { InboxApiModule } from '../inbox.module';
 
 /**
@@ -127,6 +131,35 @@ describe('InboxApiModule — INBOX_PRODUCER binding', () => {
         expect(inbox.proposalDecided).toHaveBeenCalledWith(
             expect.objectContaining({ proposalId: 'p1', decision: 'approved' }),
         );
+    });
+
+    it('binds TASK_QUESTION_ANSWER_PORT lazily to InboxService.answerParkedTaskQuestion', async () => {
+        const providers = Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InboxApiModule) as Array<
+            Record<string, unknown>
+        >;
+        const provider = providers.find((entry) => entry?.provide === TASK_QUESTION_ANSWER_PORT);
+        expect(provider).toBeDefined();
+        // Same boot-or-hang rule as the producer: never an eager alias of InboxService.
+        expect(provider!.useExisting).toBeUndefined();
+        expect(provider!.inject).toEqual([ModuleRef]);
+        expect(Reflect.getMetadata(MODULE_METADATA.EXPORTS, InboxApiModule)).toContain(
+            TASK_QUESTION_ANSWER_PORT,
+        );
+
+        const inbox = {
+            answerParkedTaskQuestion: jest.fn(async () => ({ answered: true, delivered: true })),
+        };
+        const get = jest.fn(() => inbox);
+        const port = (provider!.useFactory as (ref: unknown) => TaskQuestionAnswerPort)({ get });
+        expect(get).not.toHaveBeenCalled();
+
+        const input = { taskId: 't1', userId: 'u1', text: 'Use the settings page.' };
+        await expect(port.answerParkedQuestion(input)).resolves.toEqual({
+            answered: true,
+            delivered: true,
+        });
+        expect(get).toHaveBeenCalledWith(InboxService, { strict: false });
+        expect(inbox.answerParkedTaskQuestion).toHaveBeenCalledWith(input);
     });
 
     it('the cyclic graph shape boots (this hangs with useExisting)', async () => {

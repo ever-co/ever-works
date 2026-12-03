@@ -72,8 +72,20 @@ export interface AuthenticatedUser {
      * integration guards admit it only on routes that declare
      * `@RequireScopes(...)`, and `userId` is the user the request acts for —
      * the validated `X-Act-As-User` on a write, otherwise the key's owner.
+     *
+     * AI-relay credential (slice a) appends `'mcp-relay'` and `'assistant-relay'`: a short-lived
+     * relay token (`ew_rly_…`) a person's session was exchanged for. It is the person's own user
+     * id, but a credential the API itself classifies as an AI acting for them, so it is NOT a
+     * session: `isHumanSession`, `HumanActorGuard` and `SessionOnlyGuard` all refuse it, and
+     * nothing grants it more than a personal API key has.
      */
-    authMethod?: 'session' | 'api-key' | 'ever-id-delegated' | 'integration';
+    authMethod?:
+        | 'session'
+        | 'api-key'
+        | 'ever-id-delegated'
+        | 'integration'
+        | 'mcp-relay'
+        | 'assistant-relay';
     /**
      * EW-P1-2 — set only when `authMethod === 'integration'`. The key's own
      * facts (scopes, pins, owner) and the act-as resolution of this request.

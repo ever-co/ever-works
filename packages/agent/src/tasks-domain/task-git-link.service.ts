@@ -142,6 +142,18 @@ export class TaskGitLinkService {
         return null;
     }
 
+    /**
+     * The ids of the owner's Works whose TASK repository is `owner/repo`
+     * (see {@link TaskGitLink.isTaskRepo}), resolved by the same
+     * owner-scoped walk as every lookup above. A repository that fills only
+     * another role of a Work (a website repo behind a directory Work) is not
+     * in the answer. Empty is ordinary; never throws.
+     */
+    async findTaskRepositoryWorkIds(base: TaskGitLookupBase): Promise<string[]> {
+        const matches = await this.matchWorks(base);
+        return matches.filter((m) => m.isTaskRepo).map((m) => m.work.id);
+    }
+
     /** The Task whose isolated worktree branch is `branch`, or null. */
     async findByBranch(input: TaskGitLookupBase & { branch: string }): Promise<TaskGitLink | null> {
         const branch = (input.branch ?? '').trim();

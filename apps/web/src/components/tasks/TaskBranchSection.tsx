@@ -15,7 +15,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { cn } from '@/lib/utils/cn';
-import type { Task, TaskBranchState, TaskIsolationMode } from '@/lib/api/tasks';
+import type { Task, TaskIsolationMode } from '@/lib/api/tasks';
 import {
     discardTaskBranchAction,
     resolveTaskConflictsAction,
@@ -23,6 +23,7 @@ import {
 } from '@/app/actions/tasks';
 import { activeGuardRefusal } from './task-guard-refusal';
 import { safePrUrl } from './TaskPrPill';
+import { BRANCH_VIEW_TONES, branchViewTone, resolveBranchPrView } from './task-pr-view';
 
 /**
  * Wave 2 M7 — Task detail "Branch" cockpit.
@@ -61,20 +62,8 @@ import { safePrUrl } from './TaskPrPill';
  * saved via the Task PATCH.
  */
 
-const STATE_TONES: Record<TaskBranchState, string> = {
-    created: 'bg-slate-100 dark:bg-slate-800/40 text-slate-600 dark:text-slate-300',
-    pushed: 'bg-slate-100 dark:bg-slate-800/40 text-slate-600 dark:text-slate-300',
-    'pr-open': 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300',
-    conflict: 'bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300',
-    merged: 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300',
-    discarded: 'bg-slate-100 dark:bg-slate-800/40 text-slate-500 dark:text-slate-400',
-    cleaned: 'bg-slate-100 dark:bg-slate-800/40 text-slate-500 dark:text-slate-400',
-};
-
-const FALLBACK_TONE = 'bg-slate-100 dark:bg-slate-800/40 text-slate-600 dark:text-slate-300';
-
 /** The pill on a linked repository row that must not read as healthy. */
-const LINKED_ALERT_TONE = STATE_TONES.conflict;
+const LINKED_ALERT_TONE = BRANCH_VIEW_TONES.conflict;
 
 export function TaskBranchSection({ task }: { task: Task }) {
     if (task.branchRef) {
@@ -92,7 +81,11 @@ function BranchPanel({ task }: { task: Task }) {
     const [error, setError] = useState<string | null>(null);
 
     const branchRef = task.branchRef as string;
-    const tone = (task.branchState && STATE_TONES[task.branchState]) || FALLBACK_TONE;
+    // A close without merging leaves `branchState` at `pr-open`; the cached provider
+    // `prState` decides how the pull request reads (see `task-pr-view`).
+    const prView = resolveBranchPrView(task);
+    const tone = branchViewTone(prView.state);
+    const prLabelSuffix = prView.suffix ? ` ${prView.suffix}` : '';
     const conflictPaths = task.conflictPaths ?? [];
     const guardRefusal = activeGuardRefusal(task);
     // C-12: `prUrl` (and each linked entry's) is written from agent / provider data, so
@@ -263,7 +256,7 @@ function BranchPanel({ task }: { task: Task }) {
                             )}
                             data-testid="task-branch-state"
                         >
-                            {task.branchState ?? '—'}
+                            {prView.state ?? '—'}
                         </span>
                     </dd>
                 </div>
@@ -280,7 +273,8 @@ function BranchPanel({ task }: { task: Task }) {
                                     className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
                                     data-testid="task-branch-pr-link"
                                 >
-                                    {task.prNumber != null ? `#${task.prNumber}` : t('openPr')}
+                                    {(task.prNumber != null ? `#${task.prNumber}` : t('openPr')) +
+                                        prLabelSuffix}
                                     <ExternalLink className="w-3 h-3" />
                                 </a>
                             ) : (
@@ -288,7 +282,8 @@ function BranchPanel({ task }: { task: Task }) {
                                     className="text-xs text-text dark:text-text-dark"
                                     data-testid="task-branch-pr-text"
                                 >
-                                    {task.prNumber != null ? `#${task.prNumber}` : t('openPr')}
+                                    {(task.prNumber != null ? `#${task.prNumber}` : t('openPr')) +
+                                        prLabelSuffix}
                                 </span>
                             )}
                         </dd>
