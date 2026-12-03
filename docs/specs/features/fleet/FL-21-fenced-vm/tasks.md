@@ -36,18 +36,19 @@
       `image.spec.ts`. Plan §4.3–4.4. Tests: ISO round trip through a minimal reader in the spec (PVD,
       Joliet SVD, both directory trees, names `user-data` / `meta-data` / `network-config`, volume id
       `CIDATA`); qcow2 reader on a qcow2 built in the test (one plain cluster, one zlib-compressed
-      cluster, one unallocated) gives the right bytes; refusals (backing file, encryption, unknown
-      compression type, bad magic); VHD footer checksum and geometry; `fetchVerifiedImage` keeps nothing
+      cluster, one unallocated, one with the "reads as zero" flag) gives the right bytes; refusals
+      (backing file, encryption, unknown compression type, external data file, extended L2, bad magic); VHD footer checksum and geometry; `fetchVerifiedImage` keeps nothing
       on a checksum mismatch (injected fetch).
 
 ## Wave 2 — the guest (after T-01)
 
 - [ ] **T-03** Cloud-init + guest kit + channel. `fenced-vm/cloud-init.ts`, `fenced-vm/guest-kit.ts`,
       `fenced-vm/serial-channel.ts`, `fenced-vm/canary.ts`, `fenced-vm/fence-test.ts` + specs. Plan
-      §4.5–4.7, spec FR-11–24. Port the homelab guest scripts named in plan §10 (read them in the
+      §4.5–4.7, spec FR-11–24 (`users: []`, getty masked and echo off before any `NEED-…`, the
+      token file owned by `ewnode` in a 0700 `/run` directory, `FENCE` as `ip:port` items). Port the homelab guest scripts named in plan §10 (read them in the
       spec's references; behaviour must match: order of the gates, strict token regexes, CLIs off until
-      signed in, `touch /etc/cloud/cloud-init.disabled`). Tests: YAML of all three documents parses and
-      has no `users`/`ssh_authorized_keys`/password; the LLM set appears only with an exception;
+      signed in, `touch /etc/cloud/cloud-init.disabled`). Tests: YAML of all three documents parses,
+      `users` is an empty list, no `ssh_authorized_keys`/password, the getty mask is in `bootcmd`; the LLM set appears only with an exception;
       `sanitizeGuestLine` strips controls; `parseFenceOutput` counts unexpected lines; `fenceTargets`
       includes every host address + canary port; the canary reports a real connection (loopback test).
 
@@ -55,12 +56,15 @@
 
 - [ ] **T-04** Linux KVM backend. `fenced-vm/backend.ts` (interface + `backendFor`),
       `fenced-vm/backends/linux-kvm.ts` + spec. Plan §4.8, §5.2. Tests (injected runner/fs): `check`
-      names each missing tool with the distro's install command; the nft file text (sets, rule order,
-      LLM rule before the drops, `fib daddr type local`); unit files (fail-closed `ExecStartPre`,
-      hardening, `Requires=` fence); QEMU argv has no `hostfwd`/`guestfwd`/`smb`/`9p`/`virtiofs` and has
-      `ipv6=off`; `destroy` keeps shared objects while another VM exists.
+      names each missing tool with the distro's install command; the nft file text (positive `skuid`
+      match + jump, no `skuid !=` anywhere, no drop outside `vm_egress`, counters, LLM rule before the
+      drops, `fib daddr type local`); unit files (fail-closed `ExecStartPre`, `BindsTo=` fence,
+      `IPAddressDeny=` layer, quoted `ExecStart`, `ExecStop` + `TimeoutStopSec`, caps, hardening), the
+      nftables drop-in and the watchdog; QEMU argv has none of the forbidden options listed in plan §5.2
+      and has `ipv6=off`, `-no-user-config`; `destroy` keeps shared objects while another VM exists.
 - [ ] **T-05** Windows Hyper-V backend. `fenced-vm/backends/hyperv.ts` (+ generated script templates) +
-      spec. Plan §5.1. Tests: Home edition message; script text is ASCII; every deny ACL; gateway allow;
+      spec. Plan §5.1. Tests: Home edition detected by `EditionID` (not the localized caption);
+      `::/0` denied; `-AutomaticStopAction ShutDown`; automatic start only after `verifyFence`; script text is ASCII; every deny ACL; gateway allow;
       extended weight 10 deny to the host; LLM exception order (11 deny, 20 allow TCP port, then basic
       `/32` allow); GSI/KVP/VSS off by GUID; COM1 pipe path; overlapping NetNat refused with its name;
       `verifyFence` reports a missing ACL.

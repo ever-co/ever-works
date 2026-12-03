@@ -157,8 +157,12 @@ in practice, gets the fence wrong: NAT alone does **not** stop a guest from reac
 - **FR-7.** The guest can open connections to public internet addresses only. Denied, IPv4: `0.0.0.0/8`,
   `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.0.0.0/24`,
   `192.168.0.0/16`, `198.18.0.0/15`, `224.0.0.0/3`; IPv6: `::/127`, `::ffff:0:0/96`, `64:ff9b::/96`,
-  `64:ff9b:1::/48`, `2002::/16`, `fc00::/7`, `fe80::/10`, `ff00::/8`; and **every address of the host
-  itself**, public ones included. (Backends whose NAT only carries IPv4 deny IPv6 entirely.)
+  `64:ff9b:1::/48`, `2002::/16`, `fc00::/7`, `fe80::/10`, `ff00::/8`; `168.63.129.16/32` (the cloud
+  host endpoint of Azure, where the host may itself be a cloud VM); **every address of the host itself**,
+  public ones included; and the host's **public egress address** as the internet sees it (the home or
+  office router's WAN address usually serves its admin page and port forwards into the LAN). The egress
+  address is read at `create`, at every `start` and by `doctor`. Every P1/P2 backend carries IPv4 only
+  and denies IPv6 entirely (Hyper-V: `::/0` in both directions; QEMU: IPv6 off plus a host rule).
 - **FR-8.** The one exception, `--host-llm-gateway <IPv4>:<port>`: the guest may open TCP connections to
   that port on that address, and nothing else there (no other port, no UDP, no ICMP). The address must be
   one of this host's own addresses; any other is refused before anything is changed. Without the flag
@@ -166,8 +170,12 @@ in practice, gets the fence wrong: NAT alone does **not** stop a guest from reac
 - **FR-9.** The guest uses public DNS resolvers (1.1.1.1 and 9.9.9.9 by default, `--dns` to change, public
   addresses only); a private resolver would be denied by FR-7.
 - **FR-10.** A fence that cannot be installed or verified stops `vm create` before the VM first boots, and
-  `vm start` refuses to start a VM whose fence is missing (fail closed). On Linux a watchdog re-applies a
-  fence that disappeared (another tool flushed the ruleset) within 30 seconds and logs it.
+  `vm start` refuses to start a VM whose fence is missing (fail closed). On Linux the fence has two
+  host layers so that one tool flushing the ruleset cannot open it: nftables rules **and** the VM
+  service's own IP filter (systemd `IPAddressDeny=`, which a ruleset flush does not touch). The
+  nftables fence is re-loaded whenever the system's nftables service restarts, and a watchdog checks
+  the rules' content every 2 seconds; while they are missing or changed it freezes the VMs, re-applies
+  the fence, thaws them, and logs it.
 - **FR-11.** Inside the guest a second layer, the guest firewall, allows only DNS to the configured
   resolvers, TCP 80/443, NTP, ICMP echo, and the LLM exception if any, and denies every private range. It
   is defence in depth only; the fence test proves the host fence alone first.
@@ -179,9 +187,11 @@ in practice, gets the fence wrong: NAT alone does **not** stop a guest from reac
   integration off, checkpoints off. QEMU: no 9p/virtiofs/SMB, no port forwards, no guest agent.
 - **FR-13.** The host↔guest channel is one serial line (Hyper-V named pipe / QEMU socket, readable only by
   an administrator). Guest → host: progress and fence lines. Host → guest: exactly `TOKEN <token>`,
-  `CLAUDE <token>` / `CLAUDE SKIP`, `FENCE <targets>`, `STATUS`, `POWEROFF`. The guest ignores anything
-  else, validates each value strictly, and never echoes a secret. The host strips control characters from
-  everything it prints.
+  `CLAUDE <token>` / `CLAUDE SKIP`, `FENCE <ip:port …>`, `STATUS`, `POWEROFF`. The guest ignores anything
+  else, validates each value strictly, and never echoes a secret. The host sends a secret **only in reply
+  to the guest's `NEED-TOKEN` / `NEED-CLAUDE` line**, after the guest has masked the serial login prompt
+  and switched the line to raw mode with echo off. The host strips control characters from everything it
+  prints and acts only on lines that start with `EWF `.
 - **FR-14.** The cloud-init seed disc carries **no secret** (no token, no key, no password); it is detached
   after the first boot and cloud-init is disabled in the guest when setup ends.
 
@@ -191,8 +201,9 @@ in practice, gets the fence wrong: NAT alone does **not** stop a guest from reac
   public DNS, the guest firewall, unattended security upgrades, Node.js (newest 26.x line from
   nodejs.org, SHA-256 checked), `ever-works-node` (the same version as the host's CLI unless
   `--node-version`), Claude Code and (unless `--no-codex`) Codex, and the node's systemd unit.
-- **FR-16.** No login is configured: no password, no SSH server reachable, no cloud default user. The
-  owner observes the guest through `vm status` and the serial channel.
+- **FR-16.** No login is configured: no password, no cloud default user (cloud-init `users: []`), the SSH
+  server disabled, no login prompt on the serial line. The owner observes the guest through `vm status`
+  and the serial channel.
 - **FR-17.** Order: fence test with the guest firewall **off** (the host fence alone must hold) → guest
   firewall → packages and node → fence test with the guest firewall **on** → ask the host for the
   enrollment token → enroll → CLIs off until signed in → start the node → report `DONE`. Any `REACHABLE`
@@ -213,12 +224,18 @@ in practice, gets the fence wrong: NAT alone does **not** stop a guest from reac
 - **FR-21.** `vm fence-test <name>` (and both setup gates) runs from **inside** the guest: TCP connects to
   the host's own addresses, its default gateway, its DNS servers, well-known private targets
   (`10.0.0.1`, `172.16.0.1`, `192.168.0.1`, `192.168.1.1`, `100.100.100.100`, `100.64.0.1`,
-  `169.254.169.254`) and the VM's own gateway, on common ports; every one must fail (time out or be
-  refused locally). The internet must answer (`https://<api host>/`, `https://registry.npmjs.org/`,
-  `https://github.com/`).
+  `169.254.169.254`), the host's public egress address (80, 443), the VM's own gateway, and one IPv6
+  target, on common ports; none may connect. What counts as blocked depends on the backend: behind
+  Hyper-V a port ACL drops silently, so only a **timeout** is blocked (a refusal means a packet got
+  through and a host answered); with QEMU user-mode networking a host-side drop reaches the guest as a
+  **refusal** that looks like a closed port, so a refusal or timeout counts as blocked **only if** the
+  host's fence drop counters rose by at least the number of private probes during the test. The
+  internet must answer (`https://<api host>/`, `https://registry.npmjs.org/`, `https://github.com/`).
 - **FR-22.** **Host canary:** for the test the host opens a short-lived TCP listener on a random port on
-  each of its own addresses and asks the guest to connect to all of them. Any connection the host accepts
-  is a fence failure, whatever the guest reports. The listener closes as soon as the test ends.
+  each of its own addresses, its loopback address and the VM's gateway address, and asks the guest to
+  connect to all of them (with QEMU the guest's gateway `10.0.2.2` is the host's loopback). Any
+  connection the host accepts is a fence failure, whatever the guest reports. The listener closes as soon
+  as the test ends.
 - **FR-23.** With `--host-llm-gateway`, the gateway port must connect, and every other probed port on that
   address must not.
 - **FR-24.** Output: one line per target (`BLOCKED` / `REACHABLE`), the canary verdict, the internet
@@ -231,7 +248,8 @@ in practice, gets the fence wrong: NAT alone does **not** stop a guest from reac
 - **FR-26.** `vm status <name>` adds the guest's own line (`ever-works-node status`) when it is running.
 - **FR-27.** `vm start <name>` checks the fence first (FR-10). `vm stop <name>` asks the guest to shut
   down and waits up to 120 seconds before it powers the VM off (`--force` skips the wait). A VM keeps its
-  start-with-host setting.
+  start-with-host setting. When the host shuts down, the VM is shut down too, never saved: a saved VM
+  writes its memory (the node credential, the Claude token) to the host's disk.
 - **FR-28.** `vm destroy <name>` removes the VM, its disk and its state, and the per-VM fence objects. It
   requires the owner to type the name (or `--confirm <name>` for scripts). It never removes shared host
   objects (the Hyper-V switch and NAT, the Linux user and fence table, the image cache) while another
@@ -273,6 +291,10 @@ in practice, gets the fence wrong: NAT alone does **not** stop a guest from reac
   only through the serial line, where the host accepts nothing but progress text (FR-13).
 - Threat: a mistake in the fence. Countered by the two-stage in-guest test plus the host canary (FR-21,
   FR-22) before enrollment, `vm doctor`, and the watchdog.
+- Threat: host services reachable without IP. Hyper-V sockets (`hv_sock`) bypass the port ACLs: a host
+  service registered under the Hyper-V guest communication services that listens for every VM would be
+  reachable. `vm doctor` lists those services, Enhanced Session is never used with these VMs, and QEMU
+  VMs get no vsock or virtio-serial device.
 - Residual (documented): on macOS, `pf` user matching covers TCP and UDP only, so ICMP echo from the VM
   process to a private address is not matched (no data channel to a service). The serial named pipe on
   Windows is readable by administrators only. The guest's own node credential lives inside the guest.
