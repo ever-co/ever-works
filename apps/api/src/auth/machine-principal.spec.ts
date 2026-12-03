@@ -3,7 +3,10 @@ import { IntegrationHttpException } from './integration/integration-http.excepti
 import { RefuseFleetRunGuard } from './guards/refuse-fleet-run.guard';
 import {
     fleetRunBindingOf,
+    isAiRelayedRequest,
+    isAssistantRelayedRequest,
     isHumanSession,
+    isMcpRelayedRequest,
     machinePrincipalKind,
     presentFields,
     refuseMachinePrincipalAction,
@@ -28,6 +31,72 @@ const integration = {
     integration: { keyId: 'k1', actAsUserId: null },
 } as unknown as AuthenticatedUser;
 const runToken = { fleetRunCredential: { jobId: 'j1', organizationId: null, agentId: 'a1' } };
+
+describe('isMcpRelayedRequest (the hosted MCP server’s upstream marker)', () => {
+    it('is true for the marker the MCP api-client sets, in any case or repetition', () => {
+        expect(isMcpRelayedRequest({ headers: { 'x-ever-works-relay': 'mcp' } })).toBe(true);
+        expect(isMcpRelayedRequest({ headers: { 'x-ever-works-relay': ' MCP ' } })).toBe(true);
+        expect(isMcpRelayedRequest({ headers: { 'x-ever-works-relay': 'web, mcp' } })).toBe(true);
+        expect(isMcpRelayedRequest({ headers: { 'x-ever-works-relay': ['web', 'mcp'] } })).toBe(
+            true,
+        );
+    });
+
+    it('is false for every request that does not carry it (a person in the web app)', () => {
+        expect(isMcpRelayedRequest(undefined)).toBe(false);
+        expect(isMcpRelayedRequest(null)).toBe(false);
+        expect(isMcpRelayedRequest({})).toBe(false);
+        expect(isMcpRelayedRequest({ headers: {} })).toBe(false);
+        expect(isMcpRelayedRequest({ headers: { 'x-ever-works-relay': 'web' } })).toBe(false);
+        expect(isMcpRelayedRequest({ headers: { 'x-ever-works-relay': 'mcpx' } })).toBe(false);
+        expect(isMcpRelayedRequest({ headers: { 'x-scope-slug': 'mcp' } })).toBe(false);
+    });
+
+    it('does not change who counts as a person: a marked session is still a session', () => {
+        expect(isHumanSession(session)).toBe(true);
+        expect(
+            machinePrincipalKind(session, { headers: { 'x-ever-works-relay': 'mcp' } }),
+        ).toBeNull();
+    });
+});
+
+describe('isAssistantRelayedRequest / isAiRelayedRequest (the in-app assistant’s marker)', () => {
+    it('the assistant marker is its own value, in any case or repetition', () => {
+        expect(isAssistantRelayedRequest({ headers: { 'x-ever-works-relay': 'assistant' } })).toBe(
+            true,
+        );
+        expect(
+            isAssistantRelayedRequest({ headers: { 'x-ever-works-relay': ' Assistant ' } }),
+        ).toBe(true);
+        expect(
+            isAssistantRelayedRequest({ headers: { 'x-ever-works-relay': ['web', 'assistant'] } }),
+        ).toBe(true);
+        expect(isAssistantRelayedRequest({ headers: { 'x-ever-works-relay': 'mcp' } })).toBe(false);
+        expect(isAssistantRelayedRequest({ headers: { 'x-ever-works-relay': 'assistantx' } })).toBe(
+            false,
+        );
+        expect(isAssistantRelayedRequest(undefined)).toBe(false);
+        // The MCP check is unchanged: it does not claim the assistant's calls.
+        expect(isMcpRelayedRequest({ headers: { 'x-ever-works-relay': 'assistant' } })).toBe(false);
+    });
+
+    it('isAiRelayedRequest covers the MCP relay and the assistant, nothing else', () => {
+        expect(isAiRelayedRequest({ headers: { 'x-ever-works-relay': 'mcp' } })).toBe(true);
+        expect(isAiRelayedRequest({ headers: { 'x-ever-works-relay': 'assistant' } })).toBe(true);
+        expect(isAiRelayedRequest({ headers: { 'x-ever-works-relay': 'web, assistant' } })).toBe(
+            true,
+        );
+        expect(isAiRelayedRequest({ headers: { 'x-ever-works-relay': 'web' } })).toBe(false);
+        expect(isAiRelayedRequest({ headers: {} })).toBe(false);
+        expect(isAiRelayedRequest(null)).toBe(false);
+    });
+
+    it('a marked session is still a session (the marker only restricts)', () => {
+        expect(
+            machinePrincipalKind(session, { headers: { 'x-ever-works-relay': 'assistant' } }),
+        ).toBeNull();
+    });
+});
 
 const WORK_GATE_FIELDS = ['mergePolicy', 'checkDefaults', 'checksPolicy', 'repoDeclaredCommands'];
 

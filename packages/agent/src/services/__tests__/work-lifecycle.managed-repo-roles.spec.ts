@@ -180,4 +180,25 @@ describe('WorkLifecycleService.createWork — managed storage repository roles',
         expect(data).toEqual({ owner: PLATFORM_ORG, repo: PROVISIONED_REPO });
         expect(`${data!.owner}/${data!.repo}`).toBe(`${PLATFORM_ORG}/${PROVISIONED_REPO}`);
     });
+
+    it('records GitHub’s repository id from the create response that made the repository', async () => {
+        const { service, workRepo, everWorksGit } = makeService();
+        everWorksGit.createRepository.mockResolvedValue({
+            id: 556677,
+            owner: PLATFORM_ORG,
+            repo: PROVISIONED_REPO,
+            htmlUrl: `https://github.com/${PLATFORM_ORG}/${PROVISIONED_REPO}`,
+        });
+
+        await service.createWork(baseDto, baseUser);
+
+        const persisted = workRepo.create.mock.calls[0][0] as Partial<Work>;
+        expect(persisted.sourceRepository?.repositoryId).toBe('556677');
+    });
+
+    it('records no repository id when the create response carries none', async () => {
+        const work = await persistedWork();
+
+        expect(work.sourceRepository).not.toHaveProperty('repositoryId');
+    });
 });

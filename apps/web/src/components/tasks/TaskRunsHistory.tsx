@@ -53,7 +53,26 @@ export function formatDuration(ms: number | null | undefined): string | null {
     return `${minutes}m ${seconds % 60}s`;
 }
 
-function RunRow({ run }: { run: AgentRunSession }) {
+/**
+ * The id of the Task's latest run — the only run whose parked question a Task chat reply
+ * answers (the server answers the LATEST run's question; an older parked run is not reachable
+ * from the chat). Newest `createdAt` wins, so it does not depend on the order the list came in.
+ */
+export function latestRunId(runs: readonly AgentRunSession[] | null | undefined): string | null {
+    let latest: AgentRunSession | null = null;
+    let latestAt = Number.NEGATIVE_INFINITY;
+    for (const run of runs ?? []) {
+        const at = Date.parse(run.createdAt);
+        const comparable = Number.isFinite(at) ? at : Number.NEGATIVE_INFINITY;
+        if (latest === null || comparable > latestAt) {
+            latest = run;
+            latestAt = comparable;
+        }
+    }
+    return latest?.id ?? null;
+}
+
+function RunRow({ run, isLatest }: { run: AgentRunSession; isLatest: boolean }) {
     // Slice AU (review): the parked chip reuses the run controls' own strings.
     const t = useTranslations('dashboard.tasksPage.detail.runControls');
     const tokens = formatTokens(run.totalTokens);
@@ -80,12 +99,17 @@ function RunRow({ run }: { run: AgentRunSession }) {
                     answer, typically a fleet run that asked a question. The
                     status alone made it look done. Not shown on a live run:
                     a live run that is awaiting input is the run's controls'
-                    business, not the history's. */}
+                    business, not the history's. The "reply in the Task chat" hint is
+                    only true of the LATEST run: a chat message answers that run's
+                    question and nothing older, so an older parked run gets the
+                    generic hint. */}
                 {run.awaitingInput && run.status !== 'queued' && run.status !== 'running' && (
                     <span
                         className="text-[10px] px-1.5 py-0.5 rounded shrink-0 bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300"
                         data-testid="task-run-history-parked"
-                        title={isFleetRun(run) ? t('parkedHintQuestion') : t('parkedHint')}
+                        title={
+                            isLatest && isFleetRun(run) ? t('parkedHintQuestion') : t('parkedHint')
+                        }
                     >
                         {t('awaitingInput')}
                     </span>
@@ -168,6 +192,7 @@ export function TaskRunsHistory({ runs }: { runs: AgentRunSession[] }) {
     const start = current * RUNS_PER_PAGE;
     const visible = runs?.slice(start, start + RUNS_PER_PAGE) ?? [];
     const tabbed = total > RUNS_PER_PAGE;
+    const latestId = latestRunId(runs);
 
     if (total === 0) return null;
 
@@ -209,7 +234,7 @@ export function TaskRunsHistory({ runs }: { runs: AgentRunSession[] }) {
                 className="flex flex-col"
             >
                 {visible.map((run) => (
-                    <RunRow key={run.id} run={run} />
+                    <RunRow key={run.id} run={run} isLatest={run.id === latestId} />
                 ))}
             </ul>
 

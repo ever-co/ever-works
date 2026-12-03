@@ -266,6 +266,20 @@ describe('TasksService — recurrence pause / resume / run-now', () => {
         );
     });
 
+    it('run-now spawns an instance with the template extra repositories, like a scheduled fire', async () => {
+        const extraRepos = [
+            { repoConnectionId: 'conn-product', mountDir: 'product', writable: false },
+        ];
+        const original = template({ extraRepos: extraRepos.map((extra) => ({ ...extra })) });
+        const { service, repos, current } = build(original);
+        await service.runRecurringNow('user-1', 'tpl-1');
+
+        const created = repos.tasks.create.mock.calls[0][0];
+        expect(created.extraRepos).toEqual(extraRepos);
+        created.extraRepos[0].writable = true;
+        expect(current().extraRepos).toEqual(extraRepos);
+    });
+
     it('run-now prefers agent assignees over the template agentId', async () => {
         const { service, repos } = build(template());
         repos.assignees.findAgentAssignees.mockResolvedValue([{ assigneeId: 'agent-9' }]);

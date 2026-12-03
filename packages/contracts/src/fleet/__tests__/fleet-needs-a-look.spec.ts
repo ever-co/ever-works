@@ -31,7 +31,7 @@ function item(over: Partial<NeedsALookItem> = {}): NeedsALookItem {
 }
 
 describe('kinds and severities', () => {
-	it('is the closed set of CONTRACTS §4.6 (revision 4: thirteen kinds)', () => {
+	it('is the closed set of CONTRACTS §4.6 (thirteen kinds, plus agent-not-ready)', () => {
 		expect(NEEDS_A_LOOK_KINDS).toEqual([
 			'disk-low',
 			'node-throttled',
@@ -45,7 +45,8 @@ describe('kinds and severities', () => {
 			'schedule-failed',
 			'cloud-idle',
 			'helper-untrusted',
-			'consent-missing'
+			'consent-missing',
+			'agent-not-ready'
 		]);
 		expect(isNeedsALookKind('disk-low')).toBe(true);
 		expect(isNeedsALookKind('disk-full')).toBe(false);

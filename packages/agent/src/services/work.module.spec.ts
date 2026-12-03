@@ -53,6 +53,9 @@ jest.mock('./work-detail.service', () => ({ WorkDetailService: class {} }));
 jest.mock('./work-ownership.service', () => ({ WorkOwnershipService: class {} }));
 jest.mock('./work-query.service', () => ({ WorkQueryService: class {} }));
 jest.mock('./work-lifecycle.service', () => ({ WorkLifecycleService: class {} }));
+jest.mock('./work-source-repository-refresh.service', () => ({
+    WorkSourceRepositoryRefreshService: class {},
+}));
 jest.mock('./work-generation.service', () => ({ WorkGenerationService: class {} }));
 jest.mock('./work-memory.service', () => ({ WorkMemoryService: class {} }));
 jest.mock('./work-schedule.service', () => ({ WorkScheduleService: class {} }));
@@ -135,6 +138,7 @@ import { WorkDetailService } from './work-detail.service';
 import { WorkOwnershipService } from './work-ownership.service';
 import { WorkQueryService } from './work-query.service';
 import { WorkLifecycleService } from './work-lifecycle.service';
+import { WorkSourceRepositoryRefreshService } from './work-source-repository-refresh.service';
 import { WorkGenerationService } from './work-generation.service';
 import { WorkMemoryService } from './work-memory.service';
 import { WorkScheduleService } from './work-schedule.service';
@@ -225,6 +229,9 @@ describe('WorkModule', () => {
             WorkWebsiteRepositoryStateService,
             WorkQueryService,
             WorkLifecycleService,
+            // Follows a linked repository that was moved or renamed; exported so the API's
+            // Works controller and the Fleet task planner can inject the one instance.
+            WorkSourceRepositoryRefreshService,
             WorkGenerationService,
             // Scheduled-run learnings → shared Memory (develop eb3a317a).
             WorkMemoryService,
@@ -269,9 +276,10 @@ describe('WorkModule', () => {
         });
 
         it('keeps the providers list at the documented shape (class providers + the EverWorks quota counter factory)', () => {
-            // 30 class providers + 1 factory provider object for the
-            // EVER_WORKS_DEPLOY_QUOTA_COUNTER token = 31 entries total.
-            // (EW-120 added PlatformSyncSecretService; EW-614 added EverWorksGitProvider.)
+            // 40 class providers + 1 factory provider object for the
+            // EVER_WORKS_DEPLOY_QUOTA_COUNTER token = 41 entries total.
+            // (EW-120 added PlatformSyncSecretService; EW-614 added EverWorksGitProvider;
+            // the repository-move follow added WorkSourceRepositoryRefreshService.)
             expect(meta('providers')).toHaveLength(expectedProviders.length + 1);
         });
 
@@ -343,7 +351,7 @@ describe('WorkModule', () => {
             expect(exports).toContain(TemplateCatalogModule);
         });
 
-        it('keeps the exports list at the documented 35-entry shape (32 services + 3 re-exported modules)', () => {
+        it('keeps the exports list at the documented 36-entry shape (33 services + 3 re-exported modules)', () => {
             // Bumped to 28 with the PlatformSyncSecretService resurrection for
             // EW-120 dual-mode (pull/push/disabled) Activity Feed sync.
             // Bumped to 29 with AnonymousUserCleanupService for EW-617 G2
@@ -358,7 +366,8 @@ describe('WorkModule', () => {
             // written into shared Memory).
             // Bumped to 35 with PluginOperationsService, now exported so
             // CampaignsModule can pin `gtm-pipeline` on a campaign Work.
-            expect(meta('exports')).toHaveLength(35);
+            // Bumped to 36 with WorkSourceRepositoryRefreshService (follow a moved repository).
+            expect(meta('exports')).toHaveLength(36);
         });
 
         it('does NOT re-export DatabaseModule (callers must import it explicitly when they need entities/repositories)', () => {

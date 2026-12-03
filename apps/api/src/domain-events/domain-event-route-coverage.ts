@@ -372,6 +372,8 @@ export const DOMAIN_EVENT_ROUTE_COVERAGE: Readonly<Record<string, RouteCoverage>
     'PATCH /api/works/:id': { events: ['work.updated'] },
     'POST /api/works/:id/delete': { events: ['work.deleted'] },
     'POST /api/works/import': { events: ['work.created'] },
+    // Follows a transferred / renamed GitHub repository: the DTO's `repoUrls` change.
+    'POST /api/works/:id/source/refresh': { events: ['work.updated'] },
     'POST /api/works/:id/activity-sync/rotate-secret': { exempt: WORK_CONTENT },
     'POST /api/works/:id/import-items/validate': { exempt: WORK_CONTENT },
     'POST /api/works/:id/import-items': { exempt: WORK_CONTENT },
