@@ -28,12 +28,12 @@ name: Node Packaging (Windows)
 # trigger is CONVERTED rather than dropped. Removing `pull_request` without
 # adding `push` would have left it reachable only by manual dispatch, which
 # would be a real loss of coverage rather than a move of it.
-# Runner: windows-2022, GitHub-hosted (not the self-hosted ARC pool).
-# It stays hosted on purpose, unlike the other Windows jobs that use our own
-# machines (vars.RUNNER_WINDOWS_X64, 2026-11-05): the steps below prove the
-# installer leaves no EverWorksNode task behind, which needs a clean, ephemeral
-# machine. Our Windows runners are persistent and EVERDESK1/EVERDESK4 run a
-# real fleet node, so the check would fail there for the wrong reason.
+# Runner: windows-2022. In forks that is GitHub-hosted. In ever-co it is the
+# ci-builds Windows builder VM (below), never one of our persistent Windows
+# machines (vars.RUNNER_WINDOWS_X64): the steps below prove the installer
+# leaves no EverWorksNode task behind, which needs a clean, ephemeral machine.
+# Our persistent Windows machines (EVERDESK1/EVERDESK4) run a real fleet node,
+# so the check would fail there for the wrong reason.
 #
 # OFF ON GITHUB ACTIONS IN EVER-CO since 2026-11-11 (owner: GitHub Actions and
 # its artifact storage are not used, permanently). In ever-co the job runs
