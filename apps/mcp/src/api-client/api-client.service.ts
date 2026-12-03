@@ -2,6 +2,7 @@ import { Injectable, Inject } from '@nestjs/common';
 import { McpConfigService } from '../config/mcp-config.service.js';
 import { CallerContextService } from '../context/caller-context.service.js';
 import { ApiError } from './api-error.js';
+import { RelayTokenExchange } from './relay-token-exchange.js';
 import { sanitizeResponse } from './sanitize.js';
 
 /** Same literals as `MCP_RELAY_HEADER` / `MCP_RELAY_HEADER_VALUE` in apps/api `machine-principal.ts`. */
@@ -37,6 +38,13 @@ export const MCP_RELAY_HEADER_VALUE = 'mcp';
  */
 @Injectable()
 export class ApiClientService {
+	/**
+	 * AI-relay credential, slice (b): per-user-JWT callers are exchanged for a short-lived `mcp`
+	 * relay token when the API offers the exchange. Its cache is keyed by the session JWT the token
+	 * came from (see `RelayTokenExchange`), so it holds no notion of "the current caller".
+	 */
+	private readonly relayTokens = new RelayTokenExchange(() => this.config.apiUrl, 'mcp');
+
 	constructor(
 		@Inject(McpConfigService) private readonly config: McpConfigService,
 		@Inject(CallerContextService) private readonly callerContext: CallerContextService
@@ -45,16 +53,6 @@ export class ApiClientService {
 	async request<T>(method: string, path: string, body?: unknown): Promise<T> {
 		const url = `${this.config.apiUrl}${path}`;
 
-		const headers: Record<string, string> = {
-			'Content-Type': 'application/json',
-			// Marks every upstream call as relayed by the MCP server. In per-user-JWT mode the
-			// credential is the person's own session JWT, which the API otherwise cannot tell from
-			// the web app, so this is what keeps an MCP client's agent from answering a parked
-			// owner question through the Task chat. The API reads it as a restriction only
-			// (apps/api `isMcpRelayedRequest`); the MCP client never builds these headers.
-			[MCP_RELAY_HEADER]: MCP_RELAY_HEADER_VALUE
-		};
-
 		// H-21: forward the per-user JWT if present, fall back to shared key.
 		// In `per-user-jwt` mode the shared key is null on the config, so
 		// we never send it even if a JWT is missing — the upstream will reject.
@@ -62,8 +60,60 @@ export class ApiClientService {
 		// it to the shared platform key would turn an auth bug into a
 		// privilege-escalation bug.
 		const callerJwt = this.callerContext.getCallerJwt();
+
+		// Slice (b): when the API's exchange is on, send a relay token minted from THIS caller's
+		// session instead of the session itself. `null` (exchange off, failed, or no JWT) keeps
+		// today's behaviour exactly. The shared-key and stdio paths never exchange anything.
+		const relayToken = callerJwt ? await this.relayTokens.tokenFor(callerJwt) : null;
+
+		let response = await this.send(method, url, body, callerJwt, relayToken);
+		if (relayToken && callerJwt && response.status === 401) {
+			// The API no longer accepts the token (its secret rotated, the switch went off, or it
+			// expired between the cache check and the call). A 401 means nothing ran, so repeating
+			// the call with the session, as before slice (b), is safe.
+			this.relayTokens.forget(callerJwt);
+			response = await this.send(method, url, body, callerJwt, null);
+		}
+
+		let data: unknown;
+		const contentType = response.headers.get('content-type');
+		if (contentType?.includes('application/json')) {
+			data = await response.json();
+		} else {
+			data = await response.text();
+		}
+
+		if (!response.ok) {
+			const message =
+				data && typeof data === 'object' && 'message' in data
+					? String((data as Record<string, unknown>).message)
+					: `HTTP ${response.status} ${response.statusText}`;
+			throw new ApiError(response.status, message, data);
+		}
+
+		return sanitizeResponse(data as T);
+	}
+
+	private send(
+		method: string,
+		url: string,
+		body: unknown,
+		callerJwt: string | null,
+		relayToken: string | null
+	): Promise<Response> {
+		const headers: Record<string, string> = {
+			'Content-Type': 'application/json',
+			// Marks every upstream call as relayed by the MCP server. In per-user-JWT mode the
+			// credential is the person's own session JWT, which the API otherwise cannot tell from
+			// the web app, so this is what keeps an MCP client's agent from answering a parked
+			// owner question through the Task chat. The API reads it as a restriction only
+			// (apps/api `isMcpRelayedRequest`); the MCP client never builds these headers. It is
+			// sent whichever credential follows, including a relay token (removed only in slice c).
+			[MCP_RELAY_HEADER]: MCP_RELAY_HEADER_VALUE
+		};
+
 		if (callerJwt) {
-			headers['Authorization'] = `Bearer ${callerJwt}`;
+			headers['Authorization'] = `Bearer ${relayToken ?? callerJwt}`;
 		} else if (this.config.apiKey) {
 			headers['x-api-key'] = this.config.apiKey;
 		}
@@ -86,24 +136,6 @@ export class ApiClientService {
 			init.body = JSON.stringify(body);
 		}
 
-		const response = await fetch(url, init);
-
-		let data: unknown;
-		const contentType = response.headers.get('content-type');
-		if (contentType?.includes('application/json')) {
-			data = await response.json();
-		} else {
-			data = await response.text();
-		}
-
-		if (!response.ok) {
-			const message =
-				data && typeof data === 'object' && 'message' in data
-					? String((data as Record<string, unknown>).message)
-					: `HTTP ${response.status} ${response.statusText}`;
-			throw new ApiError(response.status, message, data);
-		}
-
-		return sanitizeResponse(data as T);
+		return fetch(url, init);
 	}
 }
