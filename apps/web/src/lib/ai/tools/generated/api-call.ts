@@ -1,6 +1,7 @@
 import 'server-only';
 import { serverFetch, serverMutation, ApiResponseError } from '@/lib/api/server-api';
 import { buildEndpoint, type EndpointInput, type HttpMethod } from './endpoint';
+import { forgetAssistantRelayToken, getAssistantRelayToken } from './relay-token';
 
 export type { HttpMethod };
 
@@ -39,21 +40,47 @@ export const ASSISTANT_RELAY_HEADER_VALUE = 'assistant';
  */
 export async function callApi(input: ApiCallInput): Promise<ApiCallResult> {
     const endpoint = buildEndpoint(input);
+    // The marker goes with every call, whichever credential follows (it is dropped only in slice c).
     const headers = { [ASSISTANT_RELAY_HEADER]: ASSISTANT_RELAY_HEADER_VALUE };
 
-    try {
-        if (input.method === 'GET') {
-            const data = await serverFetch<unknown>(endpoint, { method: 'GET', headers });
-            return { success: true, data };
-        }
+    // Slice (b) of the relay-credential design: when the API's exchange is on, send a relay token
+    // minted from THIS request's session instead of the session itself. `null` (exchange off, failed,
+    // no session) is today's call exactly: no `authToken` option, the session cookie as the credential.
+    const relay = await getAssistantRelayToken();
 
-        const data = await serverMutation<unknown>({
+    const send = async (authToken?: string): Promise<unknown> => {
+        if (input.method === 'GET') {
+            return serverFetch<unknown>(endpoint, {
+                method: 'GET',
+                headers,
+                ...(authToken ? { authToken } : {}),
+            });
+        }
+        return serverMutation<unknown>({
             endpoint,
             method: input.method,
             data: input.body ?? {},
             wrapInData: false,
             headers,
+            ...(authToken ? { authToken } : {}),
         });
+    };
+
+    try {
+        let data: unknown;
+        try {
+            data = await send(relay?.token);
+        } catch (err) {
+            // The API no longer accepts the token (its secret rotated, the switch went off, or it
+            // expired between the cache check and the call). A 401 means nothing ran, so repeating
+            // the call with the session, as before slice (b), is safe.
+            if (relay && err instanceof ApiResponseError && err.statusCode === 401) {
+                forgetAssistantRelayToken(relay.sessionKey);
+                data = await send();
+            } else {
+                throw err;
+            }
+        }
         return { success: true, data };
     } catch (err) {
         if (err instanceof ApiResponseError) {
