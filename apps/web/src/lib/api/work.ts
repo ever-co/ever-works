@@ -335,6 +335,8 @@ export interface WorkPauseResult {
     changed: boolean;
     /** Resume only: held runs that went out again right away. */
     releasedCount?: number;
+    /** Resume only: the held runs go out on the sweeper's next tick instead. */
+    releaseDeferred?: boolean;
 }
 
 export interface Work {

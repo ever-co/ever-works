@@ -4,6 +4,7 @@ import {
     Controller,
     HttpCode,
     HttpStatus,
+    Logger,
     Param,
     ParseUUIDPipe,
     Post,
@@ -54,6 +55,8 @@ export class PauseWorkDto {
 @Controller('api')
 @UseGuards(AuthSessionGuard)
 export class WorkPauseController {
+    private readonly logger = new Logger(WorkPauseController.name);
+
     constructor(
         private readonly pauses: WorkPauseService,
         private readonly ownership: WorkOwnershipService,
@@ -74,6 +77,7 @@ export class WorkPauseController {
         @Param('id', ParseUUIDPipe) id: string,
         @Body() body?: PauseWorkDto,
     ): Promise<WorkPauseResult> {
+        await this.ownership.ensureCanEdit(id, auth.userId);
         const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
         if (reason && containsSecret(reason)) {
             // The value is never echoed back; nothing was stored.
@@ -81,7 +85,6 @@ export class WorkPauseController {
                 'That looks like a secret. Remove it from the pause note and try again.',
             );
         }
-        await this.ownership.ensureCanEdit(id, auth.userId);
         const result = await this.pauses.pause(id, auth.userId, reason || null);
         if (result.changed) {
             this.log(auth.userId, id, 'work.paused', 'Paused the Work', {
@@ -138,6 +141,9 @@ export class WorkPauseController {
                 summary,
                 details,
             })
-            .catch(() => {});
+            .catch((err: unknown) => {
+                // The change itself stands; a missing audit row is worth a warning.
+                this.logger.warn(`Activity log for ${action} on Work ${workId} failed: ${err}`);
+            });
     }
 }

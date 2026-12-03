@@ -77,7 +77,14 @@ describe('WorkPauseController', () => {
             // Built at run time so no token-shaped literal sits in the repo.
             controller.pause(session, 'work-1', { reason: `key ${'ghp_'}${'a'.repeat(36)}` }),
         ).rejects.toBeInstanceOf(BadRequestException);
-        expect(ownership.ensureCanEdit).not.toHaveBeenCalled();
+        expect(pauses.pause).not.toHaveBeenCalled();
+    });
+
+    it('checks edit rights before it reads the note', async () => {
+        ownership.ensureCanEdit.mockRejectedValue(new ForbiddenException());
+        await expect(
+            controller.pause(session, 'work-1', { reason: `key ${'ghp_'}${'a'.repeat(36)}` }),
+        ).rejects.toBeInstanceOf(ForbiddenException);
         expect(pauses.pause).not.toHaveBeenCalled();
     });
 

@@ -18,6 +18,12 @@ export interface WorkPauseResult extends WorkPauseState {
     changed: boolean;
     /** Resume only: runs held while paused that went out again right away. */
     releasedCount?: number;
+    /**
+     * Resume only: true when the held runs could not be released now. They
+     * stay held and the stuck-run sweeper's next tick releases them, so a
+     * `releasedCount` of 0 then means "later", not "none".
+     */
+    releaseDeferred?: boolean;
 }
 
 /**
@@ -64,12 +70,13 @@ export class WorkPauseService {
         if (isWorkPaused(work)) {
             return { ...WorkPauseService.stateOf(work), changed: false };
         }
-        await this.works.update(workId, {
-            pausedAt: new Date(),
-            pausedByUserId: actorUserId,
-            pauseReason: normalizeReason(reason),
-        });
-        const after = await this.require(workId);
+        // `update` re-reads the row, so the result is what was stored.
+        const after =
+            (await this.works.update(workId, {
+                pausedAt: new Date(),
+                pausedByUserId: actorUserId,
+                pauseReason: normalizeReason(reason),
+            })) ?? (await this.require(workId));
         this.logger.log(`Work ${workId} PAUSED by ${actorUserId}`);
         return { ...WorkPauseService.stateOf(after), changed: true };
     }
@@ -79,29 +86,39 @@ export class WorkPauseService {
         if (!isWorkPaused(work)) {
             return { ...WorkPauseService.stateOf(work), changed: false, releasedCount: 0 };
         }
-        await this.works.update(workId, {
-            pausedAt: null,
-            pausedByUserId: null,
-            pauseReason: null,
-        });
-        const releasedCount = await this.releaseHeld(workId);
+        const after =
+            (await this.works.update(workId, {
+                pausedAt: null,
+                pausedByUserId: null,
+                pauseReason: null,
+            })) ?? (await this.require(workId));
+        const release = await this.releaseHeld(workId);
         this.logger.log(
-            `Work ${workId} RESUMED by ${actorUserId} (released ${releasedCount} held run(s))`,
+            `Work ${workId} RESUMED by ${actorUserId} (released ${release.releasedCount} held run(s))`,
         );
-        const after = await this.require(workId);
-        return { ...WorkPauseService.stateOf(after), changed: true, releasedCount };
+        const result: WorkPauseResult = {
+            ...WorkPauseService.stateOf(after),
+            changed: true,
+            releasedCount: release.releasedCount,
+        };
+        if (release.deferred) result.releaseDeferred = true;
+        return result;
     }
 
-    private async releaseHeld(workId: string): Promise<number> {
-        if (!this.dispatchGate || typeof this.dispatchGate.promoteParkedForWork !== 'function')
-            return 0;
+    private async releaseHeld(
+        workId: string,
+    ): Promise<{ releasedCount: number; deferred: boolean }> {
+        if (!this.dispatchGate || typeof this.dispatchGate.promoteParkedForWork !== 'function') {
+            // No gate in this install: the sweeper's tick releases held runs.
+            return { releasedCount: 0, deferred: true };
+        }
         try {
             const result = await this.dispatchGate.promoteParkedForWork(workId);
-            return result.promoted;
+            return { releasedCount: result.promoted, deferred: false };
         } catch (err) {
             // Never fail the Resume: the sweeper's tick releases what is left.
             this.logger.warn(`Work ${workId}: releasing held runs failed: ${err}`);
-            return 0;
+            return { releasedCount: 0, deferred: true };
         }
     }
 

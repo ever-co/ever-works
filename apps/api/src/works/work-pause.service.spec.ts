@@ -18,6 +18,7 @@ describe('WorkPauseService', () => {
             findById: jest.fn(async () => ({ ...row })),
             update: jest.fn(async (_id: string, patch: Record<string, unknown>) => {
                 row = { ...row, ...patch };
+                return { ...row };
             }),
         };
         gate = {
@@ -83,6 +84,8 @@ describe('WorkPauseService', () => {
             changed: true,
             releasedCount: 3,
         });
+        // `update` re-reads the row: one read before, none after.
+        expect(works.findById).toHaveBeenCalledTimes(1);
     });
 
     it('resuming a running Work is a no-op', async () => {
@@ -100,6 +103,7 @@ describe('WorkPauseService', () => {
         expect(result.changed).toBe(true);
         expect(result.paused).toBe(false);
         expect(result.releasedCount).toBe(0);
+        expect(result.releaseDeferred).toBe(true);
     });
 
     it('resumes without a dispatch gate (the sweeper releases instead)', async () => {
@@ -107,6 +111,7 @@ describe('WorkPauseService', () => {
         const result = await make(false).resume('work-1', 'user-1');
         expect(result.changed).toBe(true);
         expect(result.releasedCount).toBe(0);
+        expect(result.releaseDeferred).toBe(true);
     });
 
     it('404s for a Work that does not exist', async () => {
