@@ -72,6 +72,7 @@ describe('activity-log.types', () => {
             ['USER_LOGOUT', 'user_logout'],
             ['DELEGATED_ACCESS', 'delegated_access'],
             ['IDENTITY_PROVIDER_CONFIG_CHANGED', 'identity_provider_config_changed'],
+            ['RELAY_TOKEN_ISSUED', 'relay_token_issued'],
             // Chat / AI
             ['CHAT_CONVERSATION', 'chat_conversation'],
             // Community
@@ -528,7 +529,10 @@ describe('activity-log.types', () => {
             // +1 schedule_skipped (Recurring Tasks overlap limit — a scheduled fire skipped
             //    because the template is at its open-instance limit), with its `feed-kind.ts`
             //    row in the same change -> 225. Nothing existing moves.
-            expect(literals).toHaveLength(225);
+            // +1 relay_token_issued (AI-relay credential, slice a — a person's session was
+            //    exchanged for a short-lived relay token), with its `feed-kind.ts` row in the
+            //    same change -> 226. Nothing existing moves.
+            expect(literals).toHaveLength(226);
         });
 
         it('every literal fits the varchar(50) action_type column', () => {

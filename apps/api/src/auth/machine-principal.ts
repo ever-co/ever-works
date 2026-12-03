@@ -480,6 +480,10 @@ export function widerAgentPermissions(
  * `SessionOnlyGuard`: only `authMethod === 'session'` passes, and a missing
  * stamp is NOT a person. Every route that is not a decision keeps accepting
  * personal keys.
+ *
+ * The AI relays' own short-lived tokens (`authMethod: 'mcp-relay' | 'assistant-relay'`, see
+ * `relay-token/relay-token.service.ts`) are the person's user id but fail this predicate by
+ * construction, so they need no list of their own here.
  */
 export function isHumanSession(auth: AuthenticatedUser | null | undefined): boolean {
     return auth?.authMethod === 'session';

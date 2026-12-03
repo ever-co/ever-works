@@ -48,6 +48,19 @@ describe('HumanActorGuard', () => {
         ).rejects.toThrow(ForbiddenException);
     });
 
+    it.each(['mcp-relay', 'assistant-relay'] as const)(
+        'refuses a %s token: the person’s id, but an AI acting for them',
+        async (authMethod) => {
+            const { guard, refusals } = createGuard(true);
+            await expect(
+                guard.canActivate(createContext({ userId: 'u1', authMethod })),
+            ).rejects.toThrow(ForbiddenException);
+            expect(refusals.record).toHaveBeenCalledWith(
+                expect.objectContaining({ reasonCode: 'non-human-actor', requested: { authMethod } }),
+            );
+        },
+    );
+
     it('refuses a MISSING stamp — the unknown path fails closed', async () => {
         // A request with no stamp took a path this guard does not know about,
         // and "I cannot tell whether this is a person" is not a person.

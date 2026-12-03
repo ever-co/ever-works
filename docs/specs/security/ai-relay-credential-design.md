@@ -1,6 +1,8 @@
 # AI relays and the human gates — marker today, credential next
 
-Status: design note. The marker in section 1 ships; section 3 is not built.
+Status: the marker in section 1 ships. Section 3, slice (a) is built and OFF by default
+(section 4 says how to turn it on); slices (b) and (c) are not built. Nothing changes for anyone
+while the flag is off.
 
 ## 1. What ships
 
@@ -33,7 +35,7 @@ The marker is a plain header. Anything that holds the person's session token can
 directly without it, so it stops a well-behaved relay, not a hostile one. It does not weaken
 anything that existed before; it does not close that hole either.
 
-## 3. A real credential (not built)
+## 3. A real credential (slice a built, flag off; b and c not built)
 
 The robust fix is a credential the API classifies as non-human by itself, like a fleet-run token
 (`ew_run_…`, `authMethod: 'api-key'`) or an integration key.
@@ -46,6 +48,8 @@ What a distinct credential needs, and why it is more than one change:
    Session JWTs are issued by the auth provider (`aud: 'ever-works-users'`,
    `auth-provider.service.ts`); whether the provider can mint a second audience from the same
    session was not verified here. If it cannot, the exchange endpoint signs the relay token itself.
+   (Checked for slice (a): it cannot, because the session is an opaque bearer, not a JWT; the
+   API signs the relay token itself. See section 4.)
 2. **Classification.** `AuthSessionGuard` would stamp `authMethod: 'mcp-relay'` (or
    `'assistant-relay'`) for such a token. `isHumanSession` already fails closed on anything other
    than `'session'`, so every human-gate route would refuse it with no further change. Routes that
@@ -63,3 +67,64 @@ What a distinct credential needs, and why it is more than one change:
 Recommended slicing: (a) the exchange endpoint and the new `authMethod`, default off behind a
 flag; (b) the MCP server and the assistant request the token; (c) enforce, drop the marker as the
 only guard. Do not remove the header marker before (c).
+
+## 4. Slice (a): what is built
+
+**Signing: the API signs the token itself.** The session credential is an opaque bearer the auth
+provider looks up per request (`AuthProviderService.authenticate`); there is no JWT to re-issue,
+so the provider cannot mint a second audience from the same session. The relay token is therefore
+signed in the API (`apps/api/src/auth/relay-token/relay-token.service.ts`) with HMAC-SHA256 under
+a dedicated secret, `AI_RELAY_TOKEN_SECRET`. The session secret is never reused, not even as a
+fallback: with no relay secret (or one shorter than 32 characters) the exchange answers 503 and no
+relay token verifies. The token carries its own audience, `ever-works-relay`, and the signature
+covers a fixed label as well as the payload, so a payload signed under the same secret for another
+purpose does not verify.
+
+```
+ew_rly_<base64url(payload)>.<base64url(HMAC-SHA256)>
+payload = { v: 1, aud: 'ever-works-relay', sub: <user id>, rel: 'mcp' | 'assistant', iat, exp, jti }
+```
+
+**Exchange.** `POST /api/auth/relay-token` with `{ "relay": "mcp" | "assistant" }`. It needs the
+caller's own interactive session (`isHumanSession`): a fleet-run token, an integration key, a
+personal API key, a delegated Ever ID token, an already-issued relay token and a session request
+that itself carries the relay marker are all refused (403; an integration key gets its own 422
+envelope). It answers `{ token, tokenType, relay, expiresAt, expiresIn }`, and writes an activity
+row (`relay_token_issued`, `auth.relay_token.issued`) with the user, relay, expiry and a token id,
+never the token. If that row cannot be written, no token is handed out (503).
+
+**Classification.** `AuthSessionGuard` handles an `ew_rly_…` bearer on its own branch, before the
+session provider: it verifies the token, requires the user to exist and be active, and stamps
+`authMethod: 'mcp-relay'` or `'assistant-relay'` with the token's user id. Every failure (switched
+off, expired, tampered, wrong audience or secret, unknown or inactive user) is the same 401, and the
+bearer never falls through to the provider. No `machinePrincipalKind` was added: a relay call keeps
+the field permissions a session has (the product decision stays open).
+
+`isHumanSession` is `authMethod === 'session'`, so a relay token fails every human gate with no
+further change: answering a parked question (`postChat`), approve / reject, escalation resolve,
+Inbox replies, definition-of-done sign-off, App deploy attestations and the rest. Every comparison
+of `authMethod` in `apps/api/src` was checked: `HumanActorGuard`, `SessionOnlyGuard`,
+`IntegrationForbiddenGuard` (`@SessionCredentialOnly`) and the Ever ID controller admit only
+`'session'` and so refuse it by design; the integration, delegated-read, throttler, record-visibility
+and domain-event comparisons test for `'integration'` or `'ever-id-delegated'` and treat a relay
+token as an ordinary user, as they treat a personal API key; the scope guards do not read
+`authMethod` at all. Nothing needed to be widened.
+
+**Turning it on.** Both settings are read from the API's environment:
+
+| Variable                          | Default | Meaning                                                              |
+| --------------------------------- | ------- | -------------------------------------------------------------------- |
+| `AI_RELAY_TOKEN_EXCHANGE_ENABLED` | off     | `true` enables the endpoint and the token branch; anything else off. |
+| `AI_RELAY_TOKEN_SECRET`           | unset   | Signing secret, at least 32 characters, used for nothing else.       |
+| `AI_RELAY_TOKEN_TTL_SECONDS`      | `600`   | Token lifetime; clamped to 60..3600 whatever is set.                 |
+
+While off, the endpoint answers 404 and an `ew_rly_…` bearer is a 401 like any unknown credential.
+(The global `AuthSessionGuard` runs before the controller, so a caller with no credential at all
+still gets 401 first, as on every route.)
+
+**Not in this slice.** The MCP server and the assistant do not request a token and still send the
+header marker; nothing changes for them. For slice (b): the exchange refuses a request that carries
+the marker, so the relay must make its exchange call without it (a relay that omits it can do so
+anyway, which is exactly why the marker is not the guard); tokens are not individually revocable
+before they expire (the lifetime is minutes, and a suspended account stops verifying at once); a
+rotated secret ends every outstanding token.
