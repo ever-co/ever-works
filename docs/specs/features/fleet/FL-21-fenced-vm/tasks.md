@@ -1,0 +1,84 @@
+# FL-21 — Fenced VM · Task breakdown
+
+> Ordered, executable tasks derived from [`plan.md`](./plan.md). Each carries explicit file paths and its
+> tests (Constitution VI). Tasks in the same wave touch different files and may run in parallel.
+
+**Feature ID**: `FL-21-fenced-vm`
+**Spec**: [`./spec.md`](./spec.md) · **Plan**: [`./plan.md`](./plan.md)
+**Status**: `Draft`
+**Last updated**: 2026-12-04
+
+---
+
+## How to use
+
+- All code is in `apps/node` (Vitest). Run `pnpm --filter ever-works-node test` and
+  `pnpm --filter ever-works-node type-check` from the root.
+- New modules go under `apps/node/src/core/fenced-vm/` and are exported from its `index.ts`; the CLI file
+  is `apps/node/src/cli/vm-command.ts`. Interfaces are fixed in plan §4: implement them as written, and
+  change the plan in the same PR if one must change.
+- No shell on the host side: argv arrays through an injected runner. No secret in any log, state file,
+  argv, seed or test fixture (use obviously fake values).
+- Windows scripts: ASCII only, PowerShell 5.1.
+- Commit style: `feat(node-vm): …`, `test(node-vm): …`, `docs(node-vm): …`.
+- Each task ends as one PR into `develop`. Fleet agents cannot run commands, so every PR is tested by the
+  lead before merge (specs, type-check, Prettier) and the backends again on real hosts (wave 4).
+
+---
+
+## Wave 1 — pure building blocks (parallel)
+
+- [ ] **T-01** Policy + state. `fenced-vm/policy.ts`, `fenced-vm/state.ts`, `fenced-vm/index.ts`, specs
+      `policy.spec.ts`, `state.spec.ts`. Plan §4.1–4.2. Tests: every FR-7 range denied and a public
+      address allowed (`isPublicIpv4`), `parseLlmGateway` refuses non-own / private-but-not-own / bad port,
+      name and size bounds, state round trip and atomic write, `defaultVmRoot` per platform.
+- [ ] **T-02** Seed ISO + image. `fenced-vm/seed-iso.ts`, `fenced-vm/image.ts`, specs `seed-iso.spec.ts`,
+      `image.spec.ts`. Plan §4.3–4.4. Tests: ISO round trip through a minimal reader in the spec (PVD,
+      Joliet SVD, both directory trees, names `user-data` / `meta-data` / `network-config`, volume id
+      `CIDATA`); qcow2 reader on a qcow2 built in the test (one plain cluster, one zlib-compressed
+      cluster, one unallocated) gives the right bytes; refusals (backing file, encryption, unknown
+      compression type, bad magic); VHD footer checksum and geometry; `fetchVerifiedImage` keeps nothing
+      on a checksum mismatch (injected fetch).
+
+## Wave 2 — the guest (after T-01)
+
+- [ ] **T-03** Cloud-init + guest kit + channel. `fenced-vm/cloud-init.ts`, `fenced-vm/guest-kit.ts`,
+      `fenced-vm/serial-channel.ts`, `fenced-vm/canary.ts`, `fenced-vm/fence-test.ts` + specs. Plan
+      §4.5–4.7, spec FR-11–24. Port the homelab guest scripts named in plan §10 (read them in the
+      spec's references; behaviour must match: order of the gates, strict token regexes, CLIs off until
+      signed in, `touch /etc/cloud/cloud-init.disabled`). Tests: YAML of all three documents parses and
+      has no `users`/`ssh_authorized_keys`/password; the LLM set appears only with an exception;
+      `sanitizeGuestLine` strips controls; `parseFenceOutput` counts unexpected lines; `fenceTargets`
+      includes every host address + canary port; the canary reports a real connection (loopback test).
+
+## Wave 3 — backends and CLI (after T-02, T-03; parallel)
+
+- [ ] **T-04** Linux KVM backend. `fenced-vm/backend.ts` (interface + `backendFor`),
+      `fenced-vm/backends/linux-kvm.ts` + spec. Plan §4.8, §5.2. Tests (injected runner/fs): `check`
+      names each missing tool with the distro's install command; the nft file text (sets, rule order,
+      LLM rule before the drops, `fib daddr type local`); unit files (fail-closed `ExecStartPre`,
+      hardening, `Requires=` fence); QEMU argv has no `hostfwd`/`guestfwd`/`smb`/`9p`/`virtiofs` and has
+      `ipv6=off`; `destroy` keeps shared objects while another VM exists.
+- [ ] **T-05** Windows Hyper-V backend. `fenced-vm/backends/hyperv.ts` (+ generated script templates) +
+      spec. Plan §5.1. Tests: Home edition message; script text is ASCII; every deny ACL; gateway allow;
+      extended weight 10 deny to the host; LLM exception order (11 deny, 20 allow TCP port, then basic
+      `/32` allow); GSI/KVP/VSS off by GUID; COM1 pipe path; overlapping NetNat refused with its name;
+      `verifyFence` reports a missing ACL.
+- [ ] **T-06** CLI. `apps/node/src/cli/vm-command.ts` + `vm-command.spec.ts`, registration in
+      `apps/node/src/cli/program.ts`, `apps/node/README.md` section "Fenced VM", user doc
+      `docs/features/fenced-vm.md` (+ `apps/docs/sidebarsPlatform.ts` entry). Plan §1 flow, §6. Tests
+      with a fake backend: resumable steps, `--dry-run` changes nothing, token only by file or prompt
+      (no `--token`), the token file is deleted after reading and never logged, three enroll attempts,
+      `destroy` needs the typed name, exit codes.
+
+## Wave 4 — prove it (lead, real hosts; not a fleet task)
+
+- [ ] **T-07** End to end on Windows Pro + Hyper-V and on Linux + KVM: ACC-FL21-02…07, recorded in
+      `docs/internal/fleet/lanes/FL-21.md` (commands, fence output, node online in Fleet, rollback).
+      Fixes found here go in as follow-up PRs.
+
+## Wave 5 — macOS (P2)
+
+- [ ] **T-08** macOS backend. `fenced-vm/backends/macos-qemu.ts` + spec. Plan §5.3. Tests on generated
+      text (pf anchor, launchd plist, QEMU argv for arm64 and x86_64). E2E only when a Mac is available.
+- [ ] **T-09** `vm claude-token <name>` (serial `CLAUDE`), spec FR (P2).

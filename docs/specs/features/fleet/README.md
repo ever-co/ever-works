@@ -308,6 +308,7 @@ epic are in [TRACKER.md](./TRACKER.md).
 | [FL-18](./FL-18-actions-runners/)        | Actions runners on computers — install, status, jobs                                       | GitHub App, services module, log sources                    | M   | FL-01, FL-02, FL-08, FL-09                                                  |
 | [FL-19](./FL-19-agent-mcp-cli/)          | Agent, MCP & CLI surface — tool parity, typed errors, permissions                          | `agent-fleet-tools`, `apps/mcp`, `apps/cli`                 | M   | FL-01, FL-02, FL-04 (+ each family's epic for its rows; FL-16/17/18 for P3) |
 | [FL-20](./FL-20-usage-and-cost/)         | Usage & cost on the fleet — transcript scan, attribution, Usage tab                        | Budgets, AW-17, `costCents`, headless-run cost settlement   | M   | FL-04 (+ FL-01 for P2)                                                      |
+| [FL-21](./FL-21-fenced-vm/)              | Fenced VM — `ever-works-node vm`: the node in a host-fenced VM on Windows, Linux, macOS    | `ever-works-node` CLI, enrolment tokens, systemd packaging  | L   | — (node-only)                                                               |
 
 ## 6. Waves
 
@@ -318,7 +319,7 @@ Every epic's blocking dependencies sit in an earlier wave or its own (checked ag
 | 0    | FL-01, FL-02, FL-03                                           | The hub is where everything lands; the link is what everything rides; health is the first useful content                                                                                                                                                                             |
 | 1    | FL-04, FL-05, FL-14, FL-12, FL-08                             | The flagship: sessions you can start, watch, attach to and be told about — plus the two cheapest machine views                                                                                                                                                                       |
 | 2    | FL-06, FL-07, FL-09, FL-10, FL-11, FL-13, FL-15, FL-19, FL-20 | Depth on every machine tab, desktop, schedules, GitHub, and the agent surface once the nouns are stable (FL-19 ships each family's tools as that family lands; its P3 follows Wave 3). FL-20 lands first of the three management-lane epics, so it creates the lane (CONTRACTS R-34) |
-| 3    | FL-16, FL-17, FL-18                                           | Machines and CI on top of Wave 2: virtual computers on FL-09's Docker module, cloud computers through a provider plugin, Actions runners on FL-09's service module and FL-08's log sources                                                                                           |
+| 3    | FL-16, FL-17, FL-18, FL-21                                    | Machines and CI on top of Wave 2: virtual computers on FL-09's Docker module, cloud computers through a provider plugin, Actions runners on FL-09's service module and FL-08's log sources                                                                                           |
 
 ## 7. Rules every epic spec in this program must follow
 
