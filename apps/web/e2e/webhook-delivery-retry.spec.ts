@@ -81,7 +81,7 @@ test.describe('Webhook test-fire — exercises the worker end-to-end', () => {
         // appears in the deliveries listing.
         const created = await request.post(`${API_BASE}${WEBHOOKS_BASE}`, {
             headers: authedHeaders(u.access_token),
-            data: { url: 'https://webhook.invalid.ever.works/never-resolves' },
+            data: { url: 'https://webhook.ever-works-e2e.invalid/never-resolves' },
         });
         expect(created.status()).toBe(201);
         const { subscription } = await created.json();

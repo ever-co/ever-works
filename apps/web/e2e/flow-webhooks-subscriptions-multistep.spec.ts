@@ -133,8 +133,13 @@ function stamp(): string {
     return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/**
+ * The reserved `.invalid` TLD (RFC 2606) never resolves, so every delivery is refused at the
+ * DNS pin (`ssrf_blocked`, terminal `failed`). `*.ever.works` has a wildcard DNS record now,
+ * so the old `webhook.invalid.ever.works` resolved and its deliveries settled as `retrying`.
+ */
 function invalidUrl(tag: string): string {
-    return `https://webhook.invalid.ever.works/${tag}-${stamp()}`;
+    return `https://webhook.ever-works-e2e.invalid/${tag}-${stamp()}`;
 }
 
 async function createSubscription(

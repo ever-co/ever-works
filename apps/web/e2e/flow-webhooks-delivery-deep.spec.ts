@@ -110,9 +110,14 @@ interface DeliveryView {
 
 /** Per-test monotonic counter — unique URL suffixes without a module-scope clock. */
 let seq = 0;
+/**
+ * An unreachable receiver: the reserved `.invalid` TLD (RFC 2606) never resolves, so the
+ * DNS-pinned fetch refuses it (`ssrf_blocked`, terminal). `*.ever.works` has a wildcard DNS
+ * record now, so the old `webhook.invalid.ever.works` resolved and settled as `retrying`.
+ */
 function uniqUrl(tag: string): string {
     seq += 1;
-    return `https://webhook.invalid.ever.works/${tag}-${seq}-${Math.random().toString(36).slice(2, 8)}`;
+    return `https://webhook.ever-works-e2e.invalid/${tag}-${seq}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 async function createSubscription(
