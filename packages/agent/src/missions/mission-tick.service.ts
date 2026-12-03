@@ -1048,6 +1048,7 @@ export class MissionTickService {
         const seen = new Set<string>();
         const blocked = noBlockedRepoWorks();
         let pausedAppWorks = 0;
+        let pausedWorks = 0;
         for (const row of relations) {
             const eligibility = missionTaskOutputEligibility(row);
             // One verdict per Work: the first applicable row wins, as before (a Work attached
@@ -1062,6 +1063,11 @@ export class MissionTickService {
             }
             if (missionTaskOutputPausedBySwitch(row, appChangesEnabled)) {
                 pausedAppWorks += 1;
+                continue;
+            }
+            // Work pause — a paused Work is not a target: no planner call, nothing filed.
+            if (row.workPausedAt !== undefined && row.workPausedAt !== null) {
+                pausedWorks += 1;
                 continue;
             }
             candidates.push({
@@ -1120,7 +1126,7 @@ export class MissionTickService {
             const reason = blockedReason(blocked);
             if (reason) {
                 await this.recordNothingToFile(mission, now, reason, blocked);
-            } else if (pausedAppWorks === 0 && candidates.length === 0) {
+            } else if (pausedAppWorks === 0 && pausedWorks === 0 && candidates.length === 0) {
                 await this.recordNothingToFile(mission, now, 'no-app-work');
             }
             return {
@@ -1129,7 +1135,9 @@ export class MissionTickService {
                 message:
                     pausedAppWorks > 0
                         ? 'app-changes-paused'
-                        : (reason ?? (candidates.length > 0 ? 'repo-unreadable' : 'no-app-work')),
+                        : pausedWorks > 0 && candidates.length === 0
+                          ? 'works-paused'
+                          : (reason ?? (candidates.length > 0 ? 'repo-unreadable' : 'no-app-work')),
             };
         }
 
@@ -1187,6 +1195,7 @@ export class MissionTickService {
             ['agent-blocked', blocked.agentCannotOpenPullRequests.length],
             ['merge-allowed', blocked.agentMergeAllowed.length],
             ['app-paused', pausedAppWorks],
+            ['work-paused', pausedWorks],
         ] as const;
         return {
             outcome: tasksFiled > 0 ? 'tasks-filed' : 'no-tasks',

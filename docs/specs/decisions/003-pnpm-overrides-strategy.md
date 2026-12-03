@@ -147,7 +147,8 @@ the root `package.json`. The bar is both of:
 Current entries. The first two rows (struck through) are `image-size`, reached via
 `apps/docs > @docusaurus/core > @docusaurus/mdx-loader`, and are kept for the record only — they
 are no longer ignored; the next two are `extract-zip`, reached via `packages/plugins/opencode`;
-the last two are `http-cache-semantics` and `braces` (see below):
+then `http-cache-semantics` and `braces`; the last row is the 18 `tar` 7 advisories of 2026-12-01/02, reached
+only via `packages/agent > pacote` (see below):
 
 | GHSA                      | Issue                                                          | Why it's ignored                                                                                                             |
 | ------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -157,6 +158,7 @@ the last two are `http-cache-semantics` and `braces` (see below):
 | `GHSA-7pqw-9j4j-h8q3`     | `extract-zip` write through a planted same-name symlink entry  | No fix exists (`patched_versions` is `<0.0.0`); same call site, same symlink vector — see below                              |
 | `GHSA-ch52-4w7c-c8xp`     | `http-cache-semantics` `max-stale` cross-user cache disclosure | No fix exists (`<=4.2.0`, `patched_versions` `<0.0.0`); no shared cache serves one user's response to another — see below    |
 | `GHSA-vfj7-8cjw-p6xm`     | `braces` stack exhaustion on deeply nested patterns            | No fix exists (`<=3.0.3`, `patched_versions` `<0.0.0`); every pattern is ours or the docs build's — see below                |
+| 18 `tar` GHSAs (below)    | `tar` 7 extraction: symlinks, PAX framing, exhaustion          | Only fix is `tar` 8, which `pacote` cannot use; allowlisted packages only, links dropped — see below                         |
 
 **Removed 2026-10-09:** `GHSA-w3rx-r6r6-pgpr` and `GHSA-5p2g-fcmc-qvqq` (`image-size`) came out of `ignoreGhsas` — `image-size` 2.0.3 fixed both and the lockfile now resolves 2.0.4, inside `@docusaurus/mdx-loader`'s `^2.0.2`.
 
@@ -235,6 +237,35 @@ vulnerable path unreachable in our usage:
 release above 2.0.1, or if the plugin ever extracts an archive whose source is
 not checksum-pinned. Review at the next dependency sweep and no later than
 **2027-02-15**.
+
+**On the 18 `tar` 7 advisories (added 2026-12-03).** `GHSA-25mm-r35j-6hgm`, `GHSA-3wwj-8j6r-q339`,
+`GHSA-4pf9-5fpx-xmr6`, `GHSA-6wwr-g865-f46r`, `GHSA-72fp-85cc-g945`, `GHSA-7c32-79xj-j3jp`, `GHSA-98v3-7xjr-fg83`,
+`GHSA-9hmx-4f52-v64x`, `GHSA-ffhw-4r4q-5cwv`, `GHSA-gvrf-jx37-rjv5`, `GHSA-hqgx-p3r3-2cfg`, `GHSA-jmj2-9c5q-vw73`,
+`GHSA-mhqm-9wj8-w7r4`, `GHSA-mpg7-vg3p-wc3m`, `GHSA-qv2w-fc3h-pm27`, `GHSA-rgjp-p5j7-w36x`, `GHSA-wpwg-r92p-fjjh`
+and `GHSA-xm6h-2993-3ch9` were published on 2026-12-01/02 against every `tar` below 8.0.0 (8.0.2 for
+`GHSA-7c32`). Our own two consumers, the codex and opencode plugins, moved to `tar` `^8.1.0` the same day; the
+one advisory with a 7.x fix (`GHSA-ph3c-p786-j4rp`, 7.5.24) is cleared by the override `tar@<7.5.24` instead of
+being ignored. What is left is `@ever-works/agent > pacote > tar` 7.5.24:
+
+1. **No fix that `pacote` can take.** `tar` 8 is a rewrite: `extract()` returns a promise and needs `file` or
+   `input`, while `pacote` pipes the tarball into the stream `tar.x()` returned in 7.x. Both the `pacote`
+   we resolve (21.5.1, from `^21.5.1`) and the newest release (22.0.2, 2026-12-02) depend on `tar` `^7.4.3`,
+   so neither a `pacote` bump nor a `pacote>tar` override helps: the override would break every plugin install.
+2. **The input is not attacker-controlled.** `pacote.extract` runs only in `PluginInstallerService` and the
+   Agent Plugins `npm-source`, both allowlist-first and fail-closed: a package is fetched only if it is
+   first-party `@ever-works/*` or an operator enabled its allowlist row, with a registry version grammar that
+   cannot name a git or file transport, and its integrity is checked against the registry manifest. That is the
+   same trust as installing that package with npm itself (npm uses `pacote` and `tar` 7 too).
+3. **The symlink half is filtered anyway.** `pacote`'s extract filter returns `false` for every `*Link` entry
+   and keeps only file entries, so the symlink containment advisories (`3wwj`, `4pf9`, `6wwr`, `gvrf`, `hqgx`,
+   `jmj2`, `mhqm`) have no link to create. The header-framing and exhaustion advisories remain reachable by
+   the publisher of an allowlisted package; the impact there is a crash or a wrong file set inside the
+   extraction directory of one install.
+
+**Re-check trigger:** drop these entries the moment `pacote` releases a version on `tar` 8 (then bump it), or
+if anything else starts extracting a `tar` 7 archive from input we do not choose. The other way out is to stop
+calling `pacote.extract` (fetch with `pacote.tarball()` and unpack with our own `tar` 8, then override
+`pacote>tar`). Review at the next dependency sweep and no later than **2027-01-31**.
 
 Ignores are a bigger hammer than overrides: they silence the advisory
 everywhere in the workspace, including a future path where the package

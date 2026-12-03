@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { notInPausedWorkSql } from './work-pause.sql';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
     Brackets,
@@ -1069,6 +1070,9 @@ export class TaskRepository {
                 // `TaskRecurrenceDispatcherService.dispatchDue`, so the pause is
                 // honoured wherever the cron is hosted.
                 .andWhere('task.recurrencePausedAt IS NULL')
+                // Work pause — a paused Work's template is not due either; on
+                // Resume its missed slots collapse into one fire, as above.
+                .andWhere(notInPausedWorkSql('task.workId'))
                 .andWhere('task.nextOccurrenceAt IS NOT NULL')
                 .andWhere('task.nextOccurrenceAt <= :now', { now })
                 .orderBy('task.nextOccurrenceAt', 'ASC')
@@ -1239,18 +1243,22 @@ export class TaskRepository {
      * tasks across tenant boundaries.
      */
     async findDueScheduledTasks(limit: number, now: Date = new Date()): Promise<Task[]> {
-        return this.repository
-            .createQueryBuilder('task')
-            .where('task.scheduledAt IS NOT NULL')
-            .andWhere('task.scheduledAt <= :now', { now })
-            .andWhere('task.scheduleClaimedAt IS NULL')
-            .andWhere('task.isRecurring = :recurring', { recurring: false })
-            .andWhere('task.status NOT IN (:...terminalStatuses)', {
-                terminalStatuses: TERMINAL_TASK_STATUSES,
-            })
-            .orderBy('task.scheduledAt', 'ASC')
-            .take(limit)
-            .getMany();
+        return (
+            this.repository
+                .createQueryBuilder('task')
+                .where('task.scheduledAt IS NOT NULL')
+                .andWhere('task.scheduledAt <= :now', { now })
+                .andWhere('task.scheduleClaimedAt IS NULL')
+                // Work pause — a paused Work's one-shot waits, unclaimed, for its Resume.
+                .andWhere(notInPausedWorkSql('task.workId'))
+                .andWhere('task.isRecurring = :recurring', { recurring: false })
+                .andWhere('task.status NOT IN (:...terminalStatuses)', {
+                    terminalStatuses: TERMINAL_TASK_STATUSES,
+                })
+                .orderBy('task.scheduledAt', 'ASC')
+                .take(limit)
+                .getMany()
+        );
     }
 
     /**

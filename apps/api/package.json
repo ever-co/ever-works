@@ -89,7 +89,7 @@
         "terms-acceptance": "^0.1.1",
         "typeorm": "^0.3.31",
         "yaml": "^2.8.3",
-        "ws": "^8.21.0"
+        "ws": "^8.23.1"
     },
     "devDependencies": {
         "@ever-co/connect-contracts": "1.0.0-rc.8",

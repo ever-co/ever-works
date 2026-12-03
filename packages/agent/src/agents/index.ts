@@ -25,6 +25,8 @@ export * from './run-capture';
 // re-exports them for every pre-existing importer.
 export {
     agentBrakeAdmission,
+    // Work pause — the per-Work pause middleware.
+    workPauseAdmission,
     composeRunAdmission,
     creditsAdmission,
     killSwitchAdmission,
@@ -70,6 +72,9 @@ export * from './run-kill-switch';
 export * from './run-agent-brake';
 // APW-08 T56 (FR-73) — the Work-budget port the admission chain's budget middleware asks.
 export * from './run-work-budget';
+// Work pause — the per-Work pause port the admission chain asks, and its implementation.
+export * from './run-work-pause';
+export * from './work-pause-brake.service';
 export * from './agent-brake.service';
 export * from './agent-halt.service';
 export * from './agent-halt-classifier';

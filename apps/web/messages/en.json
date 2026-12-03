@@ -7038,6 +7038,23 @@
             "createButton": "New Work"
         },
         "workDetail": {
+            "pause": {
+                "badge": "Paused",
+                "badgeTooltip": "Paused: nothing new starts for this Work until it is resumed",
+                "pause": "Pause",
+                "resume": "Resume",
+                "dialogTitle": "Pause {name}",
+                "dialogDescription": "Anything already running finishes. Nothing new starts for this Work (scheduled updates, syncs, checks, agent runs for its Tasks) until you resume it.",
+                "reasonLabel": "Note (optional)",
+                "reasonPlaceholder": "Why it is paused",
+                "cancel": "Cancel",
+                "confirm": "Pause Work",
+                "pausedToast": "{name} is paused",
+                "resumedToast": "{name} is running again",
+                "resumedToastReleased": "{name} is running again, {count, plural, one {# held run} other {# held runs}} released",
+                "pauseError": "Could not pause the Work",
+                "resumeError": "Could not resume the Work"
+            },
             "missions": {
                 "title": "Missions",
                 "subtitle": "Your Missions that relate to this Work. Missions never own Works — these are references.",

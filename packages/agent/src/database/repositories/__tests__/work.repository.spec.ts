@@ -1459,9 +1459,13 @@ describe('WorkRepository', () => {
 
     describe('feature-flag finders', () => {
         it.each([
-            ['findWithWebsiteAutoUpdateEnabled', { websiteTemplateAutoUpdate: true }],
-            ['findWithCommunityPrEnabled', { communityPrEnabled: true }],
-            ['findWithComparisonsEnabled', { comparisonsEnabled: true }],
+            // Work pause: the three scheduler finders skip a paused Work.
+            [
+                'findWithWebsiteAutoUpdateEnabled',
+                { websiteTemplateAutoUpdate: true, pausedAt: IsNull() },
+            ],
+            ['findWithCommunityPrEnabled', { communityPrEnabled: true, pausedAt: IsNull() }],
+            ['findWithComparisonsEnabled', { comparisonsEnabled: true, pausedAt: IsNull() }],
             ['findWithScheduledSourceValidationEnabled', { scheduledUpdatesEnabled: true }],
         ] as const)('%s queries by the flag with user joined', async (method, where) => {
             const rows = [{ id: 'w1' } as Work];
