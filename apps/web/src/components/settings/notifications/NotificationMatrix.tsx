@@ -88,6 +88,8 @@ export function NotificationMatrix({ initialMatrix }: { initialMatrix: Notificat
     const timersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
     const inflightRef = useRef(new Map<string, number>());
     const tokenRef = useRef(0);
+    // Rows the person changed since this page mounted.
+    const touchedRef = useRef(new Set<string>());
 
     const [rowStates, setRowStates] = useState<Record<string, RowState>>({});
     const [focus, setFocus] = useState<GridPosition>({ row: 0, col: 0 });
@@ -223,6 +225,7 @@ export function NotificationMatrix({ initialMatrix }: { initialMatrix: Notificat
                 });
                 return;
             }
+            touchedRef.current.add(event.key);
             setSelection(event.key, next);
             setRowState(event.key, { status: 'saving' });
             const existing = timersRef.current.get(event.key);
@@ -287,6 +290,44 @@ export function NotificationMatrix({ initialMatrix }: { initialMatrix: Notificat
         document.addEventListener('visibilitychange', onVisibility);
         return () => document.removeEventListener('visibilitychange', onVisibility);
     }, [refetch]);
+
+    // A row save revalidates nothing (see `setNotificationEventTargets`), so Back and
+    // Forward can bring this page back from the router's cache with the matrix as it was
+    // first loaded. Read it once on mount; a row changed here meanwhile keeps its choice.
+    useEffect(() => {
+        let active = true;
+        void (async () => {
+            let result: Awaited<ReturnType<typeof loadNotificationMatrix>> | undefined;
+            try {
+                result = await loadNotificationMatrix();
+            } catch {
+                return;
+            }
+            if (!active || !result?.success || !result.data) return;
+            const next = result.data;
+            const touched = touchedRef.current;
+            const fresh = selectionsOf(next);
+            const keepTouched = (current: Record<string, string[]>) => {
+                const merged = { ...fresh };
+                for (const key of touched) {
+                    if (current[key]) merged[key] = current[key];
+                }
+                return merged;
+            };
+            confirmedRef.current = keepTouched(confirmedRef.current);
+            selectionsRef.current = keepTouched(selectionsRef.current);
+            setSelections(selectionsRef.current);
+            setMatrix((prev) => ({
+                ...next,
+                events: next.events.map((e) =>
+                    touched.has(e.key) ? (prev.events.find((p) => p.key === e.key) ?? e) : e,
+                ),
+            }));
+        })();
+        return () => {
+            active = false;
+        };
+    }, []);
 
     const focusCell = (position: GridPosition) => {
         const el = gridRef.current?.querySelector<HTMLElement>(

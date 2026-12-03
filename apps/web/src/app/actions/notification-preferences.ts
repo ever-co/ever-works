@@ -78,11 +78,13 @@ export async function loadNotificationMatrix(): Promise<
  * marker: only a choice made here may leave the bell or every external target
  * out. The generic per-event write keeps its original meaning for other callers.
  *
- * Nothing is revalidated: the matrix keeps each row's saved targets itself,
- * and no other page shows them. A revalidation would make the response wait
- * for a re-render of the whole settings page and dashboard layout; on a busy
- * server that outlived the row's save timeout (`MATRIX_SAVE_TIMEOUT_MS`), so
- * the row reverted and said the save failed although it had been stored.
+ * Nothing is revalidated: the matrix keeps each row's saved targets itself
+ * while it is mounted and reads the matrix again on mount (a page brought
+ * back by Back or Forward comes from the router's cache), and no other page
+ * shows them. A revalidation would make the response wait for a re-render of
+ * the whole settings page and dashboard layout; on a busy server that can
+ * outlive the row's save timeout (`MATRIX_SAVE_TIMEOUT_MS`), after which the
+ * row reverts and says the save failed although it was stored.
  */
 export async function setNotificationEventTargets(
     eventKey: string,
