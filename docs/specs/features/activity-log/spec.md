@@ -62,10 +62,11 @@ service-side anomalies to the same user.
   `limit=-5` return at most one row), `offset` to 0-1,000,000, a
   fraction is truncated (`limit=1.5` is 1) and a value that is not a
   number at all (`limit=abc`, `limit=Infinity`) falls back to the
-  default (a page of up to 25 rows, offset 0). This is the lenient
-  `parseInt` + clamp convention many list endpoints of the API follow
-  (`clampQueryInt` in `apps/api/src/common/clamp-query-int.ts`), not a
-  validation error.
+  default (a page of up to 25 rows). `offset` follows the same rules
+  with default 0 (`offset=-1` and `offset=abc` are 0, `offset=2.9` is
+  2). This is the lenient `parseInt` + clamp convention many list
+  endpoints of the API follow (`clampQueryInt` in
+  `apps/api/src/common/clamp-query-int.ts`), not a validation error.
 - **Given** I filter with a `dateFrom` or `dateTo` that `new Date()`
   cannot parse (`notadate`, `2026-13-45`) or whose year is outside
   1-9999, **when** the list or the CSV export runs, **then** it
