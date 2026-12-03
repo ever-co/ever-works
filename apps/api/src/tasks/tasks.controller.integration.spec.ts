@@ -198,6 +198,29 @@ describe('TasksController — integration principal (EW-P1-2)', () => {
         expect(chat.post.mock.calls[0][1].answersParkedQuestion).toBeUndefined();
     });
 
+    it('a session post the MCP server relayed never answers the parked question (per-user-JWT mode)', async () => {
+        const { controller, chat } = build();
+        await controller.postChat(
+            session,
+            TASK,
+            { body: 'answer' } as never,
+            { headers: { 'x-ever-works-relay': 'mcp' } } as never,
+        );
+        expect(chat.post.mock.calls[0][1]).toMatchObject({ authorType: 'user' });
+        expect(chat.post.mock.calls[0][1].answersParkedQuestion).toBeUndefined();
+    });
+
+    it('a session post carrying other headers (the web app) may still answer', async () => {
+        const { controller, chat } = build();
+        await controller.postChat(
+            session,
+            TASK,
+            { body: 'answer' } as never,
+            { headers: { 'x-scope-slug': 'ever', 'x-ever-works-relay': 'web' } } as never,
+        );
+        expect(chat.post.mock.calls[0][1].answersParkedQuestion).toBe(true);
+    });
+
     it('a session user’s own message may answer the parked question (T-3082)', async () => {
         const { controller, chat } = build();
         await controller.postChat(session, TASK, { body: 'answer' } as never);

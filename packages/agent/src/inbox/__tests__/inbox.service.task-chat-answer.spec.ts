@@ -309,11 +309,58 @@ describe('InboxService.answerParkedTaskQuestion', () => {
 
         const noRun = build({ run: null });
         expect((await ask(noRun.service, ANSWER)).answered).toBe(false);
+        // No question to answer: an over-long message here is just a chat message, so no `tooLong`.
+        expect(await ask(noRun.service, 'x'.repeat(8001))).toEqual({
+            answered: false,
+            delivered: false,
+        });
 
-        const { service, steering } = build();
+        const { service, steering, store } = build();
         expect((await ask(service, '   ')).answered).toBe(false);
         expect((await ask(service, 'x'.repeat(8001))).answered).toBe(false);
         expect(steering.resume).not.toHaveBeenCalled();
+        expect(store.rows.get('i1')?.status).toBe('open');
+    });
+
+    it('reports an over-long message for an open question as tooLong, with the limit, and answers nothing', async () => {
+        const { service, store, steering } = build();
+
+        const outcome = await service.answerParkedTaskQuestion({
+            taskId: 't1',
+            userId: 'u1',
+            text: 'x'.repeat(8001),
+        });
+
+        expect(outcome).toEqual({ answered: false, delivered: false, tooLong: true, limit: 8000 });
+        // Nothing was truncated into an answer: the question is still open for a proper reply.
+        expect(store.rows.get('i1')?.status).toBe('open');
+        expect(steering.resume).not.toHaveBeenCalled();
+    });
+
+    it('a message exactly at the limit is still an answer', async () => {
+        const { service } = build();
+
+        const outcome = await service.answerParkedTaskQuestion({
+            taskId: 't1',
+            userId: 'u1',
+            text: 'x'.repeat(8000),
+        });
+
+        expect(outcome).toMatchObject({ answered: true, delivered: true });
+        expect(outcome.tooLong).toBeUndefined();
+    });
+
+    it('an over-long message that mentions only a different agent is NOT reported (it was never for this question)', async () => {
+        const { service } = build();
+
+        const outcome = await service.answerParkedTaskQuestion({
+            taskId: 't1',
+            userId: 'u1',
+            text: 'x'.repeat(8001),
+            mentionedAgentIds: ['agent-other'],
+        });
+
+        expect(outcome).toEqual({ answered: false, delivered: false });
     });
 
     it('a routing failure releases the claim and reports nothing answered', async () => {

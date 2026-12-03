@@ -38,6 +38,10 @@ import { toTaskCommentDto } from '../domain-events/domain-event-snapshots';
 import { RecordAccessPolicy } from '../record-visibility/record-access-policy.service';
 import { Mission } from '../entities/mission.entity';
 import { resolveTaskRunBudgetCapCents } from './run-budget-cap';
+import { renderTaskThreadPost, taskThreadPost, type TaskThreadPost } from './task-thread-posts';
+
+/** The Inbox reply limit, used only if a port reports `tooLong` without its `limit`. */
+const ANSWER_LIMIT_FALLBACK = 8000;
 
 /**
  * Tasks feature — Phase 13.2.
@@ -674,16 +678,34 @@ export class TaskChatService {
                     .filter((m) => m.type === 'agent' && typeof m.id === 'string')
                     .map((m) => m.id as string),
             });
-            if (!outcome.answered || !outcome.delivered) return null;
+            // The thread always says what became of the message. Nothing answered and not too
+            // long: it was just a chat message, nothing to report.
+            if (outcome.tooLong) {
+                await this.postAnswerLine(
+                    userId,
+                    taskId,
+                    taskThreadPost('answerTooLong', {
+                        limit:
+                            typeof outcome.limit === 'number'
+                                ? outcome.limit
+                                : ANSWER_LIMIT_FALLBACK,
+                    }),
+                );
+                return null;
+            }
+            if (!outcome.answered) return null;
+            if (!outcome.delivered) {
+                await this.postAnswerLine(userId, taskId, taskThreadPost('answerRecorded'));
+                return null;
+            }
             const slug = outcome.agentId
                 ? [...(lookups.ownedAgentSlugs ?? [])].find(([, id]) => id === outcome.agentId)?.[0]
                 : undefined;
-            await this.post(userId, {
+            await this.postAnswerLine(
+                userId,
                 taskId,
-                authorType: 'system',
-                authorId: null,
-                body: `Sent to ${slug ? `@${slug}` : 'the agent'} as the answer to its question.`,
-            });
+                slug ? taskThreadPost('answerSent', { slug }) : taskThreadPost('answerSentUnnamed'),
+            );
             return outcome.agentId ?? null;
         } catch (err) {
             this.logger.warn(
@@ -691,6 +713,22 @@ export class TaskChatService {
             );
             return null;
         }
+    }
+
+    /** One keyed system line about a chat answer: the key's reader-locale copy + English `body`. */
+    private async postAnswerLine(
+        userId: string,
+        taskId: string,
+        line: TaskThreadPost,
+    ): Promise<void> {
+        await this.post(userId, {
+            taskId,
+            authorType: 'system',
+            authorId: null,
+            body: renderTaskThreadPost(line),
+            messageKey: line.key,
+            messageParams: line.params ?? null,
+        });
     }
 
     /**

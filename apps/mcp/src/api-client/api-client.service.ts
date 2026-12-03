@@ -5,6 +5,10 @@ import { CallerContextService } from '../context/caller-context.service.js';
 import { ApiError } from './api-error.js';
 import { sanitizeResponse } from './sanitize.js';
 
+/** Same literals as `MCP_RELAY_HEADER` / `MCP_RELAY_HEADER_VALUE` in apps/api `machine-principal.ts`. */
+export const MCP_RELAY_HEADER = 'x-ever-works-relay';
+export const MCP_RELAY_HEADER_VALUE = 'mcp';
+
 /**
  * H-21 — request-scoped HTTP client.
  *
@@ -39,7 +43,13 @@ export class ApiClientService {
 		const url = `${this.config.apiUrl}${path}`;
 
 		const headers: Record<string, string> = {
-			'Content-Type': 'application/json'
+			'Content-Type': 'application/json',
+			// Marks every upstream call as relayed by the MCP server. In per-user-JWT mode the
+			// credential is the person's own session JWT, which the API otherwise cannot tell from
+			// the web app, so this is what keeps an MCP client's agent from answering a parked
+			// owner question through the Task chat. The API reads it as a restriction only
+			// (apps/api `isMcpRelayedRequest`); the MCP client never builds these headers.
+			[MCP_RELAY_HEADER]: MCP_RELAY_HEADER_VALUE
 		};
 
 		// H-21: forward the per-user JWT if present, fall back to shared key.

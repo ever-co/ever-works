@@ -2025,7 +2025,11 @@
                 "liveNoUrl": "Live.",
                 "deployFailed": "Deployment failed: {outcome}.",
                 "followUpOpened": "Opened follow-up {taskSlug}.",
-                "closedWithoutDeploy": "Closed without deploying."
+                "closedWithoutDeploy": "Closed without deploying.",
+                "answerSent": "Sent to @{slug} as the answer to its question.",
+                "answerSentUnnamed": "Sent to the agent as the answer to its question.",
+                "answerRecorded": "Recorded as the answer to its question, but no run was started from it. Resume the run to continue.",
+                "answerTooLong": "Saved, but not sent as the answer to the question: it is longer than {limit} characters. Shorten it and send it again, or answer in the Inbox."
             }
         },
         "skillsPage": {

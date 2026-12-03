@@ -134,6 +134,9 @@ describe('TaskChatService — a chat message answers the parked question', () =>
                 authorType: 'system',
                 authorId: null,
                 body: 'Sent to @ever-demand as the answer to its question.',
+                // Keyed, so the Task page renders it in the reader's locale.
+                messageKey: 'deliveryPosts.answerSent',
+                messageParams: { slug: 'ever-demand' },
             }),
         ]);
         // No chat-reply run, no steer: the answer already resumed the asking run.
@@ -250,7 +253,7 @@ describe('TaskChatService — a chat message answers the parked question', () =>
         expect(port.answerParkedQuestion).toHaveBeenCalledTimes(1);
     });
 
-    it('answered but not delivered to a run: no "Sent to" line, mention routing continues', async () => {
+    it('answered but not delivered to a run: NO "Sent to" line, a "recorded" line instead, mention routing continues', async () => {
         port.answerParkedQuestion.mockResolvedValue({
             answered: true,
             delivered: false,
@@ -259,10 +262,47 @@ describe('TaskChatService — a chat message answers the parked question', () =>
 
         await post('@ever-demand use the settings page');
 
-        expect(systemLines()).toHaveLength(0);
+        const lines = systemLines();
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatchObject({
+            authorType: 'system',
+            authorId: null,
+            messageKey: 'deliveryPosts.answerRecorded',
+            messageParams: null,
+        });
+        expect(lines[0].body).toMatch(/^Recorded as the answer to its question/);
+        expect(lines[0].body).not.toMatch(/Sent to/);
         expect(chatDispatcher.enqueue).toHaveBeenCalledWith(
             expect.objectContaining({ agentId: ASKER }),
         );
+    });
+
+    it('a message over the reply limit is stored, says why it was not sent, and is never truncated', async () => {
+        port.answerParkedQuestion.mockResolvedValue({
+            answered: false,
+            delivered: false,
+            tooLong: true,
+            limit: 8000,
+        });
+        const long = 'x'.repeat(8001);
+
+        const row = await post(long);
+
+        // The full message is stored as always (first write)…
+        expect(row.body).toBe(long);
+        expect(messages.create.mock.calls[0][0].body).toHaveLength(8001);
+        // …and exactly one keyed line tells the person it was not sent as the answer.
+        const lines = systemLines();
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatchObject({
+            authorType: 'system',
+            authorId: null,
+            messageKey: 'deliveryPosts.answerTooLong',
+            messageParams: { limit: 8000 },
+        });
+        expect(lines[0].body).toContain('8000 characters');
+        expect(lines[0].body).toMatch(/not sent as the answer/);
+        expect(chatDispatcher.enqueue).not.toHaveBeenCalled();
     });
 
     it('names the agent generically when its slug is not among the poster agents', async () => {
@@ -270,7 +310,17 @@ describe('TaskChatService — a chat message answers the parked question', () =>
 
         await post('Use the settings page.');
 
-        expect(systemLines()[0].body).toBe('Sent to the agent as the answer to its question.');
+        expect(systemLines()[0]).toMatchObject({
+            body: 'Sent to the agent as the answer to its question.',
+            messageKey: 'deliveryPosts.answerSentUnnamed',
+            messageParams: null,
+        });
+    });
+
+    it('a message the port does not report on (nothing answered, not too long) adds no line', async () => {
+        await post('just a remark');
+
+        expect(systemLines()).toHaveLength(0);
     });
 
     it('a port that throws never loses the message or fails the post', async () => {

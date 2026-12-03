@@ -91,6 +91,34 @@ describe('TaskChatMessageText (APW-08 T54)', () => {
         expect(text()).toBe('Deploying.');
     });
 
+    it('renders the chat-answer lines (T-3086) from their keys and params', () => {
+        show(
+            {
+                body: 'x',
+                messageKey: 'deliveryPosts.answerSent',
+                messageParams: { slug: 'ever-demand' },
+            },
+            'en',
+        );
+        expect(text()).toBe('Sent to @ever-demand as the answer to its question.');
+        cleanup();
+        show(
+            {
+                body: 'x',
+                messageKey: 'deliveryPosts.answerTooLong',
+                messageParams: { limit: 8000 },
+            },
+            'en',
+        );
+        expect(text()).toContain('longer than 8000 characters');
+        cleanup();
+        show({ body: 'x', messageKey: 'deliveryPosts.answerRecorded' }, 'en');
+        expect(text()).toMatch(/^Recorded as the answer to its question/);
+        cleanup();
+        show({ body: 'x', messageKey: 'deliveryPosts.answerSentUnnamed' }, 'en');
+        expect(text()).toBe('Sent to the agent as the answer to its question.');
+    });
+
     it('a message without a key shows its body exactly as before', () => {
         show({
             body: 'Please add an SMS reminder.\nThanks',
