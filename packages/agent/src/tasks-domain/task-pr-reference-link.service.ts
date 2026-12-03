@@ -1,9 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { DomainEventPublisher } from '../domain-events/domain-event-publisher.service';
 import { TaskRepository } from '../database/repositories/task.repository';
+import { WorkRepository } from '../database/repositories/work.repository';
 import { Task, TaskStatus } from '../entities/task.entity';
 import { TaskChatService } from './task-chat.service';
 import { TaskGitLinkService } from './task-git-link.service';
-import { extractTaskPrReferences } from './task-pr-reference';
+import { TASK_PR_NOT_FOUND_STATE } from './task-open-work';
+import { extractTaskPrReferences, TASK_PR_REFERENCE_MAX } from './task-pr-reference';
 import { TasksService } from './tasks.service';
 
 /** `pull_request` actions that LINK an open pull request to the Task it names. */
@@ -12,6 +15,29 @@ export const TASK_PR_LINK_ACTIONS: readonly string[] = ['opened', 'edited', 'reo
 /** `tasks.prUrl` is `varchar(512)`. */
 const PR_URL_MAX_CHARS = 512;
 
+/**
+ * The PR-status cache of the pull request a Task USED to carry. A replacement
+ * pull request starts with none of it, so the board never shows the old
+ * pull request's state or checks against the new number, and the sweep reads
+ * the new one on the usual cadence.
+ */
+const CLEARED_PR_STATUS_CACHE = Object.freeze({
+    prState: null,
+    ciState: null,
+    ciCheckedAt: null,
+    prChecks: null,
+    prHeadSha: null,
+    prReadRetryAt: null,
+    prNotFoundSince: null,
+});
+
+/**
+ * `prState` values of a linked pull request that will never merge: closed
+ * without merging, or gone from the provider. Only these let a new pull
+ * request take the Task's link; an open, draft or merged one is never replaced.
+ */
+const REPLACEABLE_PR_STATES: readonly string[] = ['closed', TASK_PR_NOT_FOUND_STATE];
+
 export interface LinkPullRequestInput {
     /** The platform user the verified delivery was attributed to. */
     userId: string;
@@ -19,6 +45,8 @@ export interface LinkPullRequestInput {
     repo: string;
     /** The delivery's `action` (`opened`, `edited`, `reopened`, `closed`, …). */
     action: string;
+    /** The repository's default branch, as the delivery names it. */
+    defaultBranch?: string | null;
     /**
      * The pull request's AUTHOR can write to the repository (an owner, member
      * or collaborator, or the platform's own App) and its head branch lives in
@@ -38,9 +66,12 @@ export interface LinkPullRequestInput {
         /** `closed` fires for a merge and for an abandonment; only this tells them apart. */
         merged?: boolean;
         mergeCommitSha?: string | null;
+        /** The branch the pull request targets. Absent: a merge links only. */
+        baseBranch?: string | null;
     };
 }
 
+/** What happened to ONE Task a pull request names. */
 export type LinkPullRequestOutcome =
     | {
           status: 'ignored';
@@ -63,9 +94,15 @@ export type LinkPullRequestOutcome =
           changed: boolean;
       };
 
+interface LinkContext {
+    input: LinkPullRequestInput;
+    merging: boolean;
+    workIds: readonly string[];
+}
+
 /**
- * Link a pull request to the Task its title or body NAMES (`[T-123]`,
- * `Closes T-123`).
+ * Link a pull request to the Tasks its title or body NAMES (`[T-123]`,
+ * `Closes T-123`) — every one of them, up to {@link TASK_PR_REFERENCE_MAX}.
  *
  * `TaskGitLinkService` finds a Task from the coordinates the platform's own
  * worktree wrote (`branchRef`, `prNumber`). A pull request opened any other
@@ -73,21 +110,28 @@ export type LinkPullRequestOutcome =
  * neither, so it never linked and its Task stayed in the backlog after the
  * pull request merged. This is the second, explicit way in.
  *
- * Rules, all of them guards:
+ * Rules, all of them guards, each checked separately for every Task named:
  *
  *   * Owner-scoped, exactly as `TaskGitLinkService` is: the repository must be
  *     the TASK repository of one of the delivery owner's Works, and the Task
  *     named must be that user's own Task IN such a Work. A slug of another
  *     Work, or of another account, resolves to nothing.
- *   * A Task that already has a DIFFERENT pull request keeps it, and a pull
- *     request another Task already carries is not taken from it.
+ *   * A Task whose pull request is still alive (open, draft, merged, or not
+ *     yet read) keeps it, and a pull request another Task already carries is
+ *     not taken from it. A Task whose pull request was closed without merging
+ *     (or is gone from the provider) takes the new one in its place.
  *   * Opened / edited / reopened writes `prNumber` / `prUrl` only (never
  *     `branchRef`, which belongs to the worktree path), so the PR-status
  *     sweep, CI chips and the review flow pick the pull request up — and
  *     only for a pull request whose author can write to the repository
  *     from a branch of it (`authorTrusted`). A merge needs no such proof.
+ *     The board is told through `task.runtime_updated`.
  *   * Merged moves the Task to `done` through `syncTransition` — gated, and
- *     starting no agent work — and posts ONE system line in the Task chat.
+ *     starting no agent work — and posts ONE system line in the Task chat,
+ *     but only when the pull request merged into the Work's base branch or the
+ *     repository's default branch. A merge into any other branch (a stacked or
+ *     feature branch) has not reached the base yet: the link is recorded and
+ *     the Task keeps its status.
  *   * Closed without merging changes nothing. A `done` or `cancelled` Task is
  *     left alone.
  *   * Idempotent: a redelivery finds the pull request already linked and the
@@ -104,9 +148,12 @@ export class TaskPullRequestReferenceService {
         private readonly tasks: TaskRepository,
         private readonly tasksService: TasksService,
         private readonly chat: TaskChatService,
+        private readonly works: WorkRepository,
+        @Optional() private readonly domainEvents?: DomainEventPublisher,
     ) {}
 
-    async linkFromPullRequest(input: LinkPullRequestInput): Promise<LinkPullRequestOutcome> {
+    /** One outcome per Task the pull request names (a single `ignored` when it names none usable). */
+    async linkFromPullRequest(input: LinkPullRequestInput): Promise<LinkPullRequestOutcome[]> {
         try {
             return await this.link(input);
         } catch (error) {
@@ -115,60 +162,81 @@ export class TaskPullRequestReferenceService {
                     error instanceof Error ? error.message : String(error)
                 }`,
             );
-            return { status: 'ignored', reason: 'error' };
+            return [{ status: 'ignored', reason: 'error' }];
         }
     }
 
-    private async link(input: LinkPullRequestInput): Promise<LinkPullRequestOutcome> {
+    private async link(input: LinkPullRequestInput): Promise<LinkPullRequestOutcome[]> {
         const { userId, owner, repo, action, pullRequest: pr } = input;
         const merging = action === 'closed' && pr.merged === true;
         if (!merging && !TASK_PR_LINK_ACTIONS.includes(action)) {
-            return { status: 'ignored', reason: 'action' };
+            return [{ status: 'ignored', reason: 'action' }];
         }
         if (!Number.isSafeInteger(pr.number) || pr.number < 1) {
-            return { status: 'ignored', reason: 'action' };
+            return [{ status: 'ignored', reason: 'action' }];
         }
         // An open pull request becomes the Task's only when its author can
         // write to the repository: otherwise a stranger's pull request titled
         // with an open Task's slug would be the one the platform polls, feeds
         // to the CI fix loop and the reviewer stage, and offers to merge.
         if (!merging && input.authorTrusted !== true) {
-            return { status: 'ignored', reason: 'untrusted-author' };
+            return [{ status: 'ignored', reason: 'untrusted-author' }];
         }
 
         const references = extractTaskPrReferences({ title: pr.title, body: pr.body });
-        if (references.length === 0) return { status: 'ignored', reason: 'no-reference' };
+        if (references.length === 0) return [{ status: 'ignored', reason: 'no-reference' }];
+        if (references.length >= TASK_PR_REFERENCE_MAX) {
+            this.logger.log(
+                `Pull request ${owner}/${repo}#${pr.number} names at least ${TASK_PR_REFERENCE_MAX} Tasks; only the first ${TASK_PR_REFERENCE_MAX} are read`,
+            );
+        }
 
         const workIds = await this.taskLinks.findTaskRepositoryWorkIds({ userId, owner, repo });
-        if (workIds.length === 0) return { status: 'ignored', reason: 'not-task-repository' };
+        if (workIds.length === 0) return [{ status: 'ignored', reason: 'not-task-repository' }];
 
-        // The first reference that is a Task of one of those Works. A slug that
-        // is nobody's here — another Work's, another account's, a typo — is
-        // skipped, not an error.
-        let task: Task | null = null;
+        const ctx: LinkContext = { input, merging, workIds };
+        const outcomes: LinkPullRequestOutcome[] = [];
         for (const reference of references) {
-            const candidate = await this.tasks.findByUserAndSlug(userId, reference.slug);
-            if (candidate?.workId && workIds.includes(candidate.workId)) {
-                task = candidate;
-                break;
+            try {
+                const outcome = await this.linkTask(ctx, reference.slug);
+                if (outcome) outcomes.push(outcome);
+            } catch (error) {
+                // One Task failing must not stop the others the pull request names.
+                this.logger.warn(
+                    `Linking ${owner}/${repo}#${pr.number} to Task ${reference.slug} failed: ${
+                        error instanceof Error ? error.message : String(error)
+                    }`,
+                );
+                outcomes.push({ status: 'ignored', reason: 'error' });
             }
         }
-        if (!task) return { status: 'ignored', reason: 'no-task' };
-        const slug = task.slug;
+        // A slug that is nobody's here — another Work's, another account's, a
+        // typo — is skipped, not an error.
+        return outcomes.length > 0 ? outcomes : [{ status: 'ignored', reason: 'no-task' }];
+    }
+
+    /** One named Task. Null when the slug is not a Task of the Works of this repository. */
+    private async linkTask(ctx: LinkContext, slug: string): Promise<LinkPullRequestOutcome | null> {
+        const { input, merging, workIds } = ctx;
+        const { userId, owner, repo, pullRequest: pr } = input;
+
+        const task = await this.tasks.findByUserAndSlug(userId, slug);
+        if (!task?.workId || !workIds.includes(task.workId)) return null;
 
         if (task.status === TaskStatus.DONE || task.status === TaskStatus.CANCELLED) {
             return { status: 'ignored', reason: 'task-finished' };
         }
 
         let changed = false;
-        if (task.prNumber != null && task.prNumber !== pr.number) {
+        const replacing = task.prNumber != null && task.prNumber !== pr.number;
+        if (replacing && !this.isReplaceable(task)) {
             this.logger.debug(
                 `Task ${slug} already carries pull request #${task.prNumber}; not relinking it to ${owner}/${repo}#${pr.number}`,
             );
             return { status: 'ignored', reason: 'different-pull-request' };
         }
-        if (task.prNumber == null) {
-            const holder = await this.tasks.findByWorkAndPrNumber(task.workId as string, pr.number);
+        if (task.prNumber == null || replacing) {
+            const holder = await this.tasks.findByWorkAndPrNumber(task.workId, pr.number);
             if (holder && holder.id !== task.id) {
                 this.logger.debug(
                     `Pull request ${owner}/${repo}#${pr.number} already belongs to Task ${holder.slug}; not linking it to ${slug}`,
@@ -179,11 +247,27 @@ export class TaskPullRequestReferenceService {
             await this.tasks.updateById(task.id, {
                 prNumber: pr.number,
                 prUrl: url.startsWith('https://') && url.length <= PR_URL_MAX_CHARS ? url : null,
+                ...(replacing ? CLEARED_PR_STATUS_CACHE : {}),
             });
+            if (replacing) {
+                this.logger.log(
+                    `Task ${slug}: pull request #${task.prNumber} (${task.prState}) replaced by ${owner}/${repo}#${pr.number}`,
+                );
+            }
+            await this.recordLinked(task);
             changed = true;
         }
 
         if (!merging) return { status: 'linked', taskId: task.id, taskSlug: slug, changed };
+
+        if (!(await this.mergedIntoBase(task, input))) {
+            this.logger.debug(
+                `Pull request ${owner}/${repo}#${pr.number} merged into ${
+                    pr.baseBranch?.trim() || 'an unknown branch'
+                }, not the base of the Work; Task ${slug} is linked and keeps its status`,
+            );
+            return { status: 'linked', taskId: task.id, taskSlug: slug, changed };
+        }
 
         const moved = await this.markDone(userId, task.id, slug);
         if (moved) {
@@ -191,6 +275,49 @@ export class TaskPullRequestReferenceService {
             await this.postMerged(userId, task.id, pr.number, pr.mergeCommitSha);
         }
         return { status: 'merged', taskId: task.id, taskSlug: slug, changed };
+    }
+
+    /** The Task's current pull request will never merge: closed unmerged, or not found. */
+    private isReplaceable(task: Task): boolean {
+        return typeof task.prState === 'string' && REPLACEABLE_PR_STATES.includes(task.prState);
+    }
+
+    /**
+     * The pull request merged into the branch the Work's pull requests target
+     * (`taskIsolationBaseBranch`) or the repository's default branch. Fails
+     * closed: an unknown base is not the base.
+     */
+    private async mergedIntoBase(task: Task, input: LinkPullRequestInput): Promise<boolean> {
+        const base = input.pullRequest.baseBranch?.trim();
+        if (!base) return false;
+        const defaultBranch = input.defaultBranch?.trim();
+        if (defaultBranch && base === defaultBranch) return true;
+        const work = await this.works.findById(task.workId as string);
+        const configured = work?.taskIsolationBaseBranch?.trim();
+        return !!configured && base === configured;
+    }
+
+    /** `task.runtime_updated`, so the board shows the link without a reload. Best-effort. */
+    private async recordLinked(before: Task): Promise<void> {
+        const publisher = this.domainEvents;
+        if (!publisher) return;
+        try {
+            await publisher.transaction((manager) =>
+                publisher.runtime(manager, before.id, {
+                    changedFields: ['runtime'],
+                    previous: {
+                        runtime: { prUrl: before.prUrl ?? null, prState: before.prState ?? null },
+                    },
+                    actor: { type: 'system', id: 'pr-task-link', label: null },
+                }),
+            );
+        } catch (error) {
+            this.logger.warn(
+                `Could not record task.runtime_updated for task ${before.id}: ${
+                    error instanceof Error ? error.message : String(error)
+                }`,
+            );
+        }
     }
 
     /** Move the Task to done, mirroring the status only. True when a hop landed. */

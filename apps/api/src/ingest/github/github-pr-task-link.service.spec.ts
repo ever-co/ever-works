@@ -10,9 +10,10 @@ const binding: GitHubEventsBinding = {
 function delivery(overrides: Record<string, unknown> = {}, pr: Record<string, unknown> = {}) {
     return {
         action: 'opened',
-        repository: { full_name: 'acme/widgets' },
+        repository: { full_name: 'acme/widgets', default_branch: 'main' },
         pull_request: {
             number: 7,
+            base: { ref: 'develop' },
             title: 'fix: guard the empty list [T-42]',
             body: 'Closes T-42',
             html_url: 'https://github.com/acme/widgets/pull/7',
@@ -43,12 +44,9 @@ describe('GitHubPrTaskLinkService', () => {
     beforeEach(() => {
         dispatcher = { registerConsumer: jest.fn() };
         links = {
-            linkFromPullRequest: jest.fn().mockResolvedValue({
-                status: 'linked',
-                taskId: 'task-42',
-                taskSlug: 'T-42',
-                changed: true,
-            }),
+            linkFromPullRequest: jest.fn().mockResolvedValue([
+                { status: 'linked', taskId: 'task-42', taskSlug: 'T-42', changed: true },
+            ]),
         };
     });
 
@@ -68,6 +66,7 @@ describe('GitHubPrTaskLinkService', () => {
             owner: 'acme',
             repo: 'widgets',
             action: 'opened',
+            defaultBranch: 'main',
             authorTrusted: true,
             pullRequest: {
                 number: 7,
@@ -76,8 +75,29 @@ describe('GitHubPrTaskLinkService', () => {
                 url: 'https://github.com/acme/widgets/pull/7',
                 merged: false,
                 mergeCommitSha: null,
+                baseBranch: 'develop',
             },
         });
+    });
+
+    it('hands the base branch of the pull request and the default branch of the repository', async () => {
+        await makeSvc().handle(
+            binding,
+            'pull_request',
+            delivery(
+                { repository: { full_name: 'acme/widgets', default_branch: 'trunk' } },
+                { base: { ref: 'feature/stack-1' } },
+            ),
+        );
+        expect(links.linkFromPullRequest.mock.calls[0][0]).toMatchObject({
+            defaultBranch: 'trunk',
+            pullRequest: { baseBranch: 'feature/stack-1' },
+        });
+    });
+
+    it('hands over no base branch when the delivery has none', async () => {
+        await makeSvc().handle(binding, 'pull_request', delivery({}, { base: undefined }));
+        expect(links.linkFromPullRequest.mock.calls[0][0].pullRequest.baseBranch).toBeNull();
     });
 
     it.each(['OWNER', 'MEMBER', 'COLLABORATOR'])(
@@ -139,12 +159,14 @@ describe('GitHubPrTaskLinkService', () => {
         expect(links.linkFromPullRequest).not.toHaveBeenCalled();
     });
 
-    it('returns the link outcome', async () => {
-        await expect(makeSvc().handle(binding, 'pull_request', delivery())).resolves.toEqual({
-            status: 'linked',
-            taskId: 'task-42',
-            taskSlug: 'T-42',
-            changed: true,
-        });
+    it('returns the link outcome of every Task the pull request names', async () => {
+        const outcomes = [
+            { status: 'linked', taskId: 'task-42', taskSlug: 'T-42', changed: true },
+            { status: 'merged', taskId: 'task-43', taskSlug: 'T-43', changed: true },
+        ];
+        links.linkFromPullRequest.mockResolvedValue(outcomes);
+        await expect(makeSvc().handle(binding, 'pull_request', delivery())).resolves.toEqual(
+            outcomes,
+        );
     });
 });

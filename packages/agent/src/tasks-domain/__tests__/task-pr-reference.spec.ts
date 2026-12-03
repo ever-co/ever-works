@@ -74,6 +74,72 @@ describe('extractTaskPrReferences', () => {
             ]);
         });
 
+        it.each(['Closes:T-12', 'fixes:T-12', 'Resolves:T-12', 'Closes :T-12', '- Fixes:T-12'])(
+            'reads the line %j (a colon with no space after it)',
+            (line) => {
+                expect(slugs({ body: `${line}\n` })).toEqual(['body:T-12']);
+            },
+        );
+
+        it.each(['Closes T-12', 'Closes: T-12', '  Closes T-12', '   - Closes T-12', '* Fixes T-12'])(
+            'still reads the line %j',
+            (line) => {
+                expect(slugs({ body: line })).toEqual(['body:T-12']);
+            },
+        );
+
+        it.each([
+            ['a four-backtick fence', '````\nCloses T-12\n````'],
+            ['a five-backtick fence', '`````md\nCloses T-12\n`````'],
+            ['a tilde fence', '~~~\nCloses T-12\n~~~'],
+            ['a long tilde fence', '~~~~~~\nCloses T-12\n~~~~~~'],
+            ['a fence that is never closed', '```\nCloses T-12'],
+            [
+                'a four-backtick fence holding a three-backtick fence',
+                '````\n```\n```\nCloses T-12\n````',
+            ],
+        ])('does not read a reference inside %s', (_label, body) => {
+            expect(slugs({ body })).toEqual([]);
+        });
+
+        it('reads a reference after a long fence closes, and not one a shorter fence line would close', () => {
+            // The inner ``` is shorter than the opening ````, so it does not close it.
+            expect(slugs({ body: '````\n```\nCloses T-1\n````\nCloses T-2' })).toEqual([
+                'body:T-2',
+            ]);
+            expect(slugs({ body: '~~~~\nCloses T-1\n~~~~\nCloses T-3' })).toEqual(['body:T-3']);
+        });
+
+        it('does not let a tilde line close a backtick fence', () => {
+            expect(slugs({ body: '```\n~~~\nCloses T-1\n```\nCloses T-2' })).toEqual(['body:T-2']);
+        });
+
+        it.each([
+            ['a quoted line', '> Closes T-12'],
+            ['a quoted line without a space', '>Closes T-12'],
+            ['a nested quote', '> > Closes T-12'],
+            ['a quoted list item', '> - Closes T-12'],
+            ['a four-space indented line', '    Closes T-12'],
+            ['a tab indented line', '\tCloses T-12'],
+            ['an indented list item deeper than a code block', '     - Closes T-12'],
+        ])('does not read %s', (_label, line) => {
+            expect(slugs({ body: `Prose.\n\n${line}\n` })).toEqual([]);
+        });
+
+        it('handles windows line endings', () => {
+            expect(slugs({ body: '```\r\nCloses T-1\r\n```\r\nCloses T-2\r\n' })).toEqual([
+                'body:T-2',
+            ]);
+        });
+
+        it('stays fast on a body of many fence-like and keyword-like lines', () => {
+            const body = `${'`'.repeat(3000)}\n${'Closes '.repeat(1500)}`;
+            const started = Date.now();
+            extractTaskPrReferences({ body });
+            extractTaskPrReferences({ body: '```\n'.repeat(4000) });
+            expect(Date.now() - started).toBeLessThan(1000);
+        });
+
         it('bounds the text it scans', () => {
             expect(slugs({ body: `${'x'.repeat(30_000)}\nCloses T-12` })).toEqual([]);
         });
