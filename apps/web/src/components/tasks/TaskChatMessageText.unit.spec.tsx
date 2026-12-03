@@ -103,7 +103,11 @@ describe('TaskChatMessageText (APW-08 T54)', () => {
         expect(text()).toBe('Sent to @ever-demand as the answer to its question.');
         cleanup();
         show(
-            { body: 'x', messageKey: 'deliveryPosts.answerTooLong', messageParams: { limit: 8000 } },
+            {
+                body: 'x',
+                messageKey: 'deliveryPosts.answerTooLong',
+                messageParams: { limit: 8000 },
+            },
             'en',
         );
         expect(text()).toContain('longer than 8000 characters');

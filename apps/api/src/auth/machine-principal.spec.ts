@@ -52,7 +52,9 @@ describe('isMcpRelayedRequest (the hosted MCP server’s upstream marker)', () =
 
     it('does not change who counts as a person: a marked session is still a session', () => {
         expect(isHumanSession(session)).toBe(true);
-        expect(machinePrincipalKind(session, { headers: { 'x-ever-works-relay': 'mcp' } })).toBeNull();
+        expect(
+            machinePrincipalKind(session, { headers: { 'x-ever-works-relay': 'mcp' } }),
+        ).toBeNull();
     });
 });
 

@@ -686,7 +686,9 @@ export class TaskChatService {
                     taskId,
                     taskThreadPost('answerTooLong', {
                         limit:
-                            typeof outcome.limit === 'number' ? outcome.limit : ANSWER_LIMIT_FALLBACK,
+                            typeof outcome.limit === 'number'
+                                ? outcome.limit
+                                : ANSWER_LIMIT_FALLBACK,
                     }),
                 );
                 return null;

@@ -1,9 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import {
-	ApiClientService,
-	MCP_RELAY_HEADER,
-	MCP_RELAY_HEADER_VALUE
-} from '../src/api-client/api-client.service.js';
+import { ApiClientService, MCP_RELAY_HEADER, MCP_RELAY_HEADER_VALUE } from '../src/api-client/api-client.service.js';
 import { ApiError } from '../src/api-client/api-error.js';
 import { McpConfigService } from '../src/config/mcp-config.service.js';
 import { CallerContextService } from '../src/context/caller-context.service.js';
@@ -91,6 +87,9 @@ describe('ApiClientService', () => {
 			});
 			const headers = headersOfLastCall();
 			expect(headers['Authorization']).toBe('Bearer person-session-jwt');
+			// Literals, not the imported constants: the API reads exactly this header and value,
+			// and a missing export must not make the check pass as `undefined === undefined`.
+			expect(headers['x-ever-works-relay']).toBe('mcp');
 			expect(headers[MCP_RELAY_HEADER]).toBe(MCP_RELAY_HEADER_VALUE);
 		});
 	});
