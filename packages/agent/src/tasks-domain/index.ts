@@ -195,6 +195,9 @@ export {
 } from '../database/repositories/release-promotion.repository';
 // Git activity ingestion (audit item j) — branch/PR → Task resolver.
 export * from './task-git-link.service';
+// Explicit PR → Task link (`[T-123]` in a title, `Closes T-123` in a body).
+export * from './task-pr-reference';
+export * from './task-pr-reference-link.service';
 export {
     TaskReviewRejectionRepository,
     type RecordTaskReviewRejectionInput,

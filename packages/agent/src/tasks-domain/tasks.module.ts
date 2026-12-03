@@ -71,6 +71,7 @@ import { TaskReviewRejectionService } from './task-review-rejection.service';
 import { TaskReviewApprovalService } from './task-review-approval.service';
 import { TaskMergeGateService } from './task-merge-gate.service';
 import { TaskGitLinkService } from './task-git-link.service';
+import { TaskPullRequestReferenceService } from './task-pr-reference-link.service';
 import { TaskWorkspaceService } from './task-workspace.service';
 import { TaskPrStatusService } from './task-pr-status.service';
 import { TaskCiAutoResumeService } from './task-ci-auto-resume.service';
@@ -274,6 +275,11 @@ import { RecordVisibilityModule } from '../record-visibility/record-visibility.m
         // merge events. Reads TaskRepository + WorkRepository, both
         // already provided above.
         TaskGitLinkService,
+        // Links a pull request to the Task its title / body names
+        // (`[T-123]`, `Closes T-123`) and mirrors its merge. Reads
+        // TaskGitLinkService; writes through TaskRepository, TasksService
+        // (`syncTransition`, no agent work) and TaskChatService.
+        TaskPullRequestReferenceService,
         // Kanban run cockpit (plan 04 M5/M6) — PR status cache + capped
         // diff reads. Uses the git facade (FacadesModule, imported above)
         // and TaskTransitionService for the merged-PR -> done landing.
@@ -384,6 +390,7 @@ import { RecordVisibilityModule } from '../record-visibility/record-visibility.m
         TaskReviewApprovalService,
         TaskMergeGateService,
         TaskGitLinkService,
+        TaskPullRequestReferenceService,
         TaskPrStatusService,
         TaskCiAutoResumeService,
         TaskAgentReviewService,

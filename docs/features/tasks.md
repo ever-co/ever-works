@@ -375,6 +375,23 @@ Resuming a parked run — its Inbox answer, or **Resume** — replays the pendin
 The Task detail page has an **Agent** picker and nothing else. Reviewers, approvers, blockers, relations, and assignees of either kind (`user` or `agent`) exist in the data model and in the API, but no screen creates them. Add an assignee with `POST /api/tasks/:id/assignees`, passing `assigneeType` (`user` or `agent`) and `assigneeId`. Watchers exist as a table only — there is no endpoint for them either.
 :::
 
+## Linking a pull request you opened yourself
+
+A pull request opened by a run of the platform is linked to its Task automatically. One opened any other way — by a person, by an agent outside a run, by another tool — is linked when it **names** the Task:
+
+- put the slug in the **title** in square brackets: `fix: guard the empty list [T-123]`; or
+- start a line of the **body** with a closing keyword and the slug: `Closes T-123`, `Fixes T-123` or `Resolves T-123` (any case, an optional colon).
+
+A slug mentioned in passing (`see T-123`), or one inside a code block or an HTML comment such as a pull request template's placeholder, does not count.
+
+What happens, for a pull request in the repository the Work keeps its Tasks in:
+
+- When the pull request is **opened, edited or reopened**, it becomes the Task's pull request, so the PR status, the CI chips and the review flow pick it up. The Task's branch is not set. This needs a pull request opened by an owner, member or collaborator of the repository, from a branch of that repository: on a public repository anyone can put a slug in a title, so a pull request from a fork or an outside author is not linked while it is open.
+- When it is **merged**, whoever opened it, the Task moves to **Done** and one system line in the Task chat names the pull request and the merge commit (merging already takes write access). The move starts no Agent run; the gates in [What can refuse a transition](#what-can-refuse-a-transition) still apply, and a Task they refuse stays where it is with its pull request linked.
+- A pull request **closed without merging** changes nothing.
+
+The slug must be a Task of **your own** in a Work whose Task repository this is: a slug from another Work or another account is ignored. A Task that already has a different pull request keeps it, a pull request another Task already carries is not taken from it, and a Task that is already Done or Cancelled is left alone. A redelivered event changes nothing a second time.
+
 ## Acceptance checks (quality gates)
 
 A Task can declare its own acceptance checks — commands that must exit `0` before an Agent's work on it counts as finished. Declare them in the collapsible **Acceptance checks** section on `/tasks/new`, or edit them later in the **Checks** section on Task detail.
