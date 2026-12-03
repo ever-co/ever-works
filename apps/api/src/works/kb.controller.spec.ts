@@ -639,6 +639,21 @@ describe('KbController — uploads list paging', () => {
         );
     });
 
+    it('⭐ the route itself clamps bad paging before it reaches the service', async () => {
+        await controller.listUploads(auth, WORK_ID, undefined, 'abc', '-5');
+        expect(kb.listUploads).toHaveBeenLastCalledWith(WORK_ID, 'u-1', {
+            status: undefined,
+            limit: 50,
+            offset: undefined,
+        });
+        await controller.listUploads(auth, WORK_ID, undefined, '1000000', '999999999');
+        expect(kb.listUploads).toHaveBeenLastCalledWith(WORK_ID, 'u-1', {
+            status: undefined,
+            limit: 200,
+            offset: 100_000,
+        });
+    });
+
     it('⭐ never forwards NaN, a negative or an unbounded page to the service', () => {
         expect(parseKbUploadsPaging('abc', 'xyz')).toEqual({ limit: 50, offset: undefined });
         expect(parseKbUploadsPaging('-1', '-5')).toEqual({ limit: 50, offset: undefined });
