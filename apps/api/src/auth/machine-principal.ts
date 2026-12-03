@@ -480,9 +480,23 @@ export function widerAgentPermissions(
  * `SessionOnlyGuard`: only `authMethod === 'session'` passes, and a missing
  * stamp is NOT a person. Every route that is not a decision keeps accepting
  * personal keys.
+ *
+ * The AI relays' own short-lived tokens (`authMethod: 'mcp-relay' | 'assistant-relay'`, see
+ * `relay-token/relay-token.service.ts`) are the person's user id but fail this predicate by
+ * construction, so they need no list of their own here.
  */
 export function isHumanSession(auth: AuthenticatedUser | null | undefined): boolean {
     return auth?.authMethod === 'session';
+}
+
+/**
+ * True when an AI-relay token (`ew_rly_…`, `authMethod: 'mcp-relay' | 'assistant-relay'`)
+ * authenticated this request. Only possible while `AI_RELAY_TOKEN_EXCHANGE_ENABLED=true`.
+ * For a route that keeps a personal API key in but must keep an AI relay out: answering a
+ * fleet run's parked owner question in the Inbox is open to the CLI's key, never to a relay.
+ */
+export function isAiRelayPrincipal(auth: AuthenticatedUser | null | undefined): boolean {
+    return auth?.authMethod === 'mcp-relay' || auth?.authMethod === 'assistant-relay';
 }
 
 export function requireHumanSession(

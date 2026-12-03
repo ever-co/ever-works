@@ -143,6 +143,8 @@ export const FEED_KIND_RULES: Readonly<Record<string, FeedKindRule>> = {
     [ActivityActionType.USER_LOGOUT]: 'system',
     [ActivityActionType.DELEGATED_ACCESS]: 'system',
     [ActivityActionType.IDENTITY_PROVIDER_CONFIG_CHANGED]: 'system',
+    // AI-relay credential (slice a) — an account-security row, the same family as sign-in.
+    [ActivityActionType.RELAY_TOKEN_ISSUED]: 'system',
 
     // EW-P1-2 — an integration key writing (work, like an ingested external
     // event) and the key's own lifecycle (workspace configuration).
