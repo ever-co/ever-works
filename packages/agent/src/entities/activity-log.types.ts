@@ -66,6 +66,10 @@ export enum ActivityActionType {
     USER_LOGOUT = 'user_logout',
     DELEGATED_ACCESS = 'delegated_access',
     IDENTITY_PROVIDER_CONFIG_CHANGED = 'identity_provider_config_changed',
+    // AI-relay credential (slice a) — a person's session was exchanged for a short-lived relay
+    // token for the hosted MCP server or the in-app assistant. `details` carries
+    // `{ relay, expiresAt, ttlSeconds, tokenId }` and never the token.
+    RELAY_TOKEN_ISSUED = 'relay_token_issued',
 
     // Chat / AI
     CHAT_CONVERSATION = 'chat_conversation',

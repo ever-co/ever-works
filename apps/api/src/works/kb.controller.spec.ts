@@ -28,7 +28,7 @@ import {
 import { HTTP_CODE_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import type { KnowledgeBaseService } from '@ever-works/agent/services';
 import type { AuthenticatedUser } from '@src/auth/types/auth.types';
-import { KbController, parseKbBaseContentHash } from './kb.controller';
+import { KbController, parseKbBaseContentHash, parseKbUploadsPaging } from './kb.controller';
 
 const WORK_ID = '00000000-0000-0000-0000-000000000001';
 const DOC_ID = '00000000-0000-0000-0000-000000000010';
@@ -604,6 +604,70 @@ describe('KbController — list filters', () => {
                 tags: undefined,
             }),
         );
+    });
+});
+
+/**
+ * `GET works/:id/kb/uploads` — `?limit=abc` became `NaN` (a 500 from the query
+ * builder), `?limit=-1` a negative page size and `?limit=1000000` every row.
+ */
+describe('KbController — uploads list paging', () => {
+    const auth = { userId: 'u-1' } as AuthenticatedUser;
+    let kb: Record<string, jest.Mock>;
+    let controller: KbController;
+
+    beforeEach(() => {
+        kb = { listUploads: jest.fn().mockResolvedValue({ items: [], total: 0 }) };
+        controller = new KbController(kb as unknown as KnowledgeBaseService);
+    });
+
+    it('keeps a request without paging exactly as it was', async () => {
+        await controller.listUploads(auth, WORK_ID);
+        expect(kb.listUploads).toHaveBeenCalledWith(WORK_ID, 'u-1', {
+            status: undefined,
+            limit: undefined,
+            offset: undefined,
+        });
+    });
+
+    it('keeps a sane limit and offset unchanged', async () => {
+        await controller.listUploads(auth, WORK_ID, undefined, '10', '20');
+        expect(kb.listUploads).toHaveBeenCalledWith(
+            WORK_ID,
+            'u-1',
+            expect.objectContaining({ limit: 10, offset: 20 }),
+        );
+    });
+
+    it('⭐ the route itself clamps bad paging before it reaches the service', async () => {
+        await controller.listUploads(auth, WORK_ID, undefined, 'abc', '-5');
+        expect(kb.listUploads).toHaveBeenLastCalledWith(WORK_ID, 'u-1', {
+            status: undefined,
+            limit: 50,
+            offset: undefined,
+        });
+        await controller.listUploads(auth, WORK_ID, undefined, '1000000', '999999999');
+        expect(kb.listUploads).toHaveBeenLastCalledWith(WORK_ID, 'u-1', {
+            status: undefined,
+            limit: 200,
+            offset: 100_000,
+        });
+    });
+
+    it('⭐ never forwards NaN, a negative or an unbounded page to the service', () => {
+        expect(parseKbUploadsPaging('abc', 'xyz')).toEqual({ limit: 50, offset: undefined });
+        expect(parseKbUploadsPaging('-1', '-5')).toEqual({ limit: 50, offset: undefined });
+        expect(parseKbUploadsPaging('1.5', '2.5')).toEqual({ limit: 50, offset: undefined });
+        expect(parseKbUploadsPaging('', '')).toEqual({ limit: 50, offset: undefined });
+        expect(parseKbUploadsPaging('0', '0')).toEqual({ limit: 1, offset: 0 });
+        expect(parseKbUploadsPaging('1000000', '999999999')).toEqual({
+            limit: 200,
+            offset: 100_000,
+        });
+        expect(parseKbUploadsPaging(['1', '2'], ['3'])).toEqual({
+            limit: 50,
+            offset: undefined,
+        });
     });
 });
 

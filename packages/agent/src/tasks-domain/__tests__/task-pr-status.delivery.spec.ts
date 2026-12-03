@@ -54,7 +54,7 @@ describe('TaskPrStatusService — delivery merge hook (APW-08 T22)', () => {
         recordCiHead: jest.Mock;
     };
     let works: { findById: jest.Mock };
-    let git: { getPullRequestStatus: jest.Mock };
+    let git: { getPullRequestStatus: jest.Mock; getRepository: jest.Mock };
     let transitions: { transition: jest.Mock };
     let tracker: { isDeliveryTracked: jest.Mock; recordMerge: jest.Mock };
 
@@ -94,7 +94,11 @@ describe('TaskPrStatusService — delivery merge hook (APW-08 T22)', () => {
                 getDataRepo: () => 'bookings',
             }),
         };
-        git = { getPullRequestStatus: jest.fn().mockResolvedValue(mergedStatus) };
+        git = {
+            getPullRequestStatus: jest.fn().mockResolvedValue(mergedStatus),
+            // The Work has no base branch setting: its pull requests target the default branch.
+            getRepository: jest.fn().mockResolvedValue({ defaultBranch: 'production' }),
+        };
         transitions = { transition: jest.fn().mockResolvedValue(undefined) };
         tracker = {
             isDeliveryTracked: jest.fn().mockResolvedValue(true),

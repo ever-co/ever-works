@@ -6,6 +6,10 @@ import {
     INBOX_PRODUCER,
     type InboxProducer,
 } from '@ever-works/agent/inbox';
+import {
+    TASK_QUESTION_ANSWER_PORT,
+    type TaskQuestionAnswerPort,
+} from '@ever-works/agent/tasks-domain';
 import { AuthModule } from '../auth/auth.module';
 import { InboxController } from './inbox.controller';
 
@@ -68,7 +72,18 @@ import { InboxController } from './inbox.controller';
                 };
             },
         },
+        {
+            // A Task chat message answers the run's parked owner question through
+            // the Inbox reply path. Lazy for the same reason as the producer above:
+            // TaskChatService must not wait on a fully constructed InboxService.
+            provide: TASK_QUESTION_ANSWER_PORT,
+            inject: [ModuleRef],
+            useFactory: (moduleRef: ModuleRef): TaskQuestionAnswerPort => ({
+                answerParkedQuestion: (input) =>
+                    moduleRef.get(InboxService, { strict: false }).answerParkedTaskQuestion(input),
+            }),
+        },
     ],
-    exports: [INBOX_PRODUCER],
+    exports: [INBOX_PRODUCER, TASK_QUESTION_ANSWER_PORT],
 })
 export class InboxApiModule {}
