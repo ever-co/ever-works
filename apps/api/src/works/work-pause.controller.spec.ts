@@ -1,3 +1,16 @@
+// Barrels the controller imports for DI tokens only; the real ones pull
+// `better-auth` (ESM) through the auth module.
+jest.mock('@ever-works/agent/services', () => ({
+    WorkOwnershipService: class WorkOwnershipService {},
+}));
+jest.mock('@ever-works/agent/activity-log', () => ({
+    ActivityLogService: class ActivityLogService {},
+}));
+jest.mock('../auth', () => ({
+    AuthSessionGuard: class AuthSessionGuard {},
+    CurrentUser: () => () => undefined,
+}));
+
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/types/auth.types';
 import { WorkPauseController } from './work-pause.controller';
