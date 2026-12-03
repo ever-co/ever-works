@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { API_BASE, authedHeaders, createWorkViaAPI, registerUserViaAPI } from './helpers/api';
+import { registerVerifiedUserViaAPI } from './helpers/verified-user';
 
 /**
  * GLOBAL budget cap — complex, multi-step, cross-feature INTEGRATION flows that
@@ -564,8 +565,8 @@ test.describe('Flow: GLOBAL cap member RBAC — VIEWER reads, only owner/MANAGER
         request,
     }) => {
         const owner = await registerUserViaAPI(request);
-        const viewer = await registerUserViaAPI(request);
-        const manager = await registerUserViaAPI(request);
+        const viewer = await registerVerifiedUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
         const stranger = await registerUserViaAPI(request);
 
         const work = await createWorkViaAPI(request, owner.access_token, {
