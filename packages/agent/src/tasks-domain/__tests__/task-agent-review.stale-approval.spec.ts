@@ -341,6 +341,7 @@ describe('the → done gate binds an agent approval to the CURRENT head — real
                     findById: jest.fn(async () => ({
                         id: 'work-1',
                         gitProvider: 'github',
+                        taskIsolationBaseBranch: 'main',
                         getRepoOwner: () => 'ever-works',
                         getDataRepo: () => 'ever-works',
                     })),
@@ -350,6 +351,7 @@ describe('the → done gate binds an agent approval to the CURRENT head — real
                         number: 42,
                         state: 'merged',
                         merged: true,
+                        baseRef: 'main',
                         headSha: mergedHead,
                         ciState: 'passing',
                         checks: [],
@@ -383,6 +385,7 @@ describe('the → done gate binds an agent approval to the CURRENT head — real
                 findById: jest.fn(async () => ({
                     id: 'work-1',
                     gitProvider: 'github',
+                    taskIsolationBaseBranch: 'main',
                     getRepoOwner: () => 'ever-works',
                     getDataRepo: () => 'ever-works',
                 })),
@@ -392,6 +395,7 @@ describe('the → done gate binds an agent approval to the CURRENT head — real
                     number: 42,
                     state: 'merged',
                     merged: true,
+                    baseRef: 'main',
                     headSha: HEAD_B,
                     ciState: 'passing',
                     checks: [],

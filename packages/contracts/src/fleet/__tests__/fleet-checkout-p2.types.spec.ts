@@ -7,6 +7,7 @@ import {
 	parseFleetCheckoutsDeleteResult,
 	proposeFleetCheckoutBranch
 } from '../fleet-checkout.types.js';
+import { cpuMs } from '../../__tests__/cpu-time.js';
 
 describe('the branch rule (FL-14 spec FR-19, ACC-FL14-11)', () => {
 	it('keeps a free name and suffixes a taken one', () => {
@@ -42,9 +43,10 @@ describe('fleetCheckoutFolderName', () => {
 
 	it('stays linear on a long run of dashes that does not end the name (CodeQL #283)', () => {
 		const hostile = `a${'-'.repeat(100_000)}b!`;
-		const started = Date.now();
-		expect(fleetCheckoutFolderName(hostile)).toBe(`a${'-'.repeat(79)}`);
-		expect(Date.now() - started).toBeLessThan(1_000);
+		let folder: unknown;
+		const ceilingMs = 1_000;
+		expect(cpuMs(() => (folder = fleetCheckoutFolderName(hostile)), ceilingMs)).toBeLessThan(ceilingMs);
+		expect(folder).toBe(`a${'-'.repeat(79)}`);
 	});
 });
 

@@ -52,6 +52,8 @@ import { EverIdSessionService } from './services/ever-id-session.service';
 import { EverIdSignInService } from './services/ever-id-sign-in.service';
 import { EverIdTelemetryService } from './services/ever-id-telemetry.service';
 import { UsernameAllocatorService } from '../users/services/username-allocator.service';
+import { RelayTokenController } from './relay-token/relay-token.controller';
+import { RelayTokenService } from './relay-token/relay-token.service';
 
 @Module({
     // APW-12 (Ever ID) — `FacadesModule` is the one addition here: it provides the
@@ -87,6 +89,10 @@ import { UsernameAllocatorService } from '../users/services/username-allocator.s
         SocialAuthService,
         OAuthStateService,
         AuthSessionGuard,
+        // AI-relay credential (slice a) — the exchange's signer/verifier. The global
+        // `AuthSessionGuard` resolves it lazily, like `ApiKeyService`; off unless
+        // `AI_RELAY_TOKEN_EXCHANGE_ENABLED=true`.
+        RelayTokenService,
         ApiKeyRepository,
         UserRepository,
         AuthAccountRepository,
@@ -133,6 +139,8 @@ import { UsernameAllocatorService } from '../users/services/username-allocator.s
         OAuthClaimController,
         AuthController,
         ApiKeysController,
+        // AI-relay credential (slice a) — `POST /api/auth/relay-token`, 404 while off.
+        RelayTokenController,
         TermsController,
         // APW-12 (Ever ID) — `/api/auth/ever-id/*`.
         EverIdController,
@@ -147,6 +155,7 @@ import { UsernameAllocatorService } from '../users/services/username-allocator.s
         CaptchaVerifierService,
         OAuthStateService,
         AuthSessionGuard,
+        RelayTokenService,
         AUTH_PROVIDER,
         AUTH_RUNTIME_INSTANCE,
         AuthSyncService,

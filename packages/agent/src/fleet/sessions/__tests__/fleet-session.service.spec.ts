@@ -12,6 +12,7 @@ import {
     fleetSessionFolderTitle,
     FleetSessionService,
 } from '../fleet-session.service';
+import { cpuMs } from '../../../../test/cpu-time';
 
 /**
  * FL-04 — `FleetSessionService`, the one writer of `fleet_sessions`, against
@@ -277,9 +278,12 @@ describe('fleetSessionFolderTitle (CodeQL 276: no polynomial regex)', () => {
 
     it('stays linear on a long run of separators that does not end the path', () => {
         const hostile = `${'/'.repeat(200_000)}x`;
-        const started = Date.now();
-        expect(fleetSessionFolderTitle(hostile)).toBe('x');
-        expect(Date.now() - started).toBeLessThan(1000);
+        let title: unknown;
+        const ceilingMs = 1_000;
+        expect(cpuMs(() => (title = fleetSessionFolderTitle(hostile)), ceilingMs)).toBeLessThan(
+            ceilingMs,
+        );
+        expect(title).toBe('x');
     });
 
     it('titles an agent CLI session by its first message, redacted and shortened', () => {

@@ -302,6 +302,24 @@ describe('a fleet run never starts autonomous work', () => {
         );
     });
 
+    it.each([
+        ['naming an Agent', runToken],
+        ['naming no Agent (posts as the owner)', runTokenNoAgent],
+    ])(
+        'a fleet-run chat post %s never answers the parked question (T-3082)',
+        async (_label, token) => {
+            const { controller, chat } = build();
+            await controller.postChat(
+                session,
+                TASK_ID,
+                { body: 'Use the settings page.' } as never,
+                token,
+            );
+            const [, input] = chat.post.mock.calls[0];
+            expect(input.answersParkedQuestion).toBeUndefined();
+        },
+    );
+
     it('stamps a Task a fleet run creates as its Agent’s work', async () => {
         const { controller, service } = build();
         await controller.create(session, { title: 'follow-up' } as never, runToken);

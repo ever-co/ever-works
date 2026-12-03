@@ -75,6 +75,7 @@ import {
     normalizeMaxOpenInstances,
     recurrenceFireLockKey,
 } from './recurrence-overlap';
+import { freeFailedInstanceSlots } from './recurrence-failed-slots';
 import { RecordAccessPolicy } from '../record-visibility/record-access-policy.service';
 import {
     RecordVisibilityService,
@@ -1796,7 +1797,25 @@ export class TasksService {
         const maxOpenInstances = normalizeMaxOpenInstances(template.recurrenceMaxOpenInstances);
         let openAtFire: number | null = null;
         if (maxOpenInstances !== null) {
-            const open = await this.tasks.countOpenRecurrenceInstances(template, new Date());
+            const now = new Date();
+            let open = await this.tasks.countOpenRecurrenceInstances(template, now);
+            if (open.count >= maxOpenInstances) {
+                // About to refuse: first free the slots held by instances whose run failed on
+                // the node's side (dispatch failed, signed out) a day or more ago.
+                open = await freeFailedInstanceSlots(
+                    {
+                        tasks: this.tasks,
+                        agentRuns: this.agentRuns,
+                        transitions: this.transitions,
+                        activityLog: this.activityLog,
+                        warn: (message) => this.logger.warn(message),
+                    },
+                    template,
+                    maxOpenInstances,
+                    open,
+                    now,
+                );
+            }
             openAtFire = open.count;
             if (open.count >= maxOpenInstances && !force) {
                 throw new ConflictException({

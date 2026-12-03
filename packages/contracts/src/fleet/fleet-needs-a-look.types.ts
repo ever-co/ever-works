@@ -27,7 +27,8 @@ export const NEEDS_A_LOOK_KINDS = [
 	'schedule-failed',
 	'cloud-idle',
 	'helper-untrusted',
-	'consent-missing'
+	'consent-missing',
+	'agent-not-ready'
 ] as const;
 
 export type NeedsALookKind = (typeof NEEDS_A_LOOK_KINDS)[number];

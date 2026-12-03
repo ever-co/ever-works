@@ -10,6 +10,7 @@ import {
 	validatePlaybookEntry,
 	type PlaybookCatalogEntry
 } from '../playbook-catalog.types.js';
+import { cpuMs } from '../../__tests__/cpu-time.js';
 
 function entry(overrides: Record<string, unknown> = {}): PlaybookCatalogEntry {
 	return {
@@ -318,9 +319,9 @@ describe('sanitizePlaybookText / sanitizePlaybookEntry', () => {
 		expect(sanitizePlaybookText('<b>Hello</b> <script>x</script>world', 200)).toBe('Hello xworld');
 		expect(sanitizePlaybookText('<scr<b>ipt>alert(1)</script>', 200)).toBe('alert(1)');
 		expect(sanitizePlaybookText('Ship a -> b when x < y', 200)).toBe('Ship a -> b when x < y');
-		const started = Date.now();
-		sanitizePlaybookText('<'.repeat(50_000), 200);
-		expect(Date.now() - started).toBeLessThan(1_000);
+		const openers = '<'.repeat(50_000);
+		const ceilingMs = 1_000;
+		expect(cpuMs(() => sanitizePlaybookText(openers, 200), ceilingMs)).toBeLessThan(ceilingMs);
 		expect(sanitizePlaybookText('x'.repeat(300), PLAYBOOK_TEXT_LIMITS.title)).toHaveLength(120);
 	});
 

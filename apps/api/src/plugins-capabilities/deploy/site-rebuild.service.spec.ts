@@ -41,6 +41,7 @@ jest.mock('@ever-works/agent/generators', () => {
 });
 jest.mock('./deploy.service', () => ({ DeployService: class {} }));
 jest.mock('./tasks/deployment-verifier.service', () => ({ DeploymentVerifierService: class {} }));
+jest.mock('./site-image-wait.service', () => ({ SiteImageWaitService: class {} }));
 
 import { Logger } from '@nestjs/common';
 import { SiteRebuildService, SITE_REBUILD_ENV } from './site-rebuild.service';
@@ -111,6 +112,7 @@ describe('SiteRebuildService', () => {
             get: jest.fn(async (key: string) => store.get(key)),
             set: jest.fn(async (key: string, value: string) => void store.set(key, value)),
         };
+        const imageWait = { add: jest.fn().mockResolvedValue(undefined) };
         const service = new SiteRebuildService(
             workRepository as any,
             deploymentRepository as any,
@@ -120,9 +122,11 @@ describe('SiteRebuildService', () => {
             deploymentVerifier as any,
             taskLockService as any,
             cache as any,
+            imageWait as any,
         );
         return {
             service,
+            imageWait,
             work,
             workRepository,
             deploymentRepository,
@@ -303,25 +307,125 @@ describe('SiteRebuildService', () => {
         expect(deployService.deploy).not.toHaveBeenCalled();
     });
 
-    it('does not redeploy a managed (prebuilt image) site, which a redeploy cannot rebuild', async () => {
-        const { service, deployService, deploymentRepository } = build();
-        deployService.describeDeploy.mockResolvedValue({
-            pluginId: 'k8s',
-            prebuiltImage: true,
-            target: 'k8s:ever-works',
-        });
-        deploymentRepository.findLatestReadyForWorks.mockResolvedValue(
-            new Map([['work-1', { id: 'ready-1', state: 'READY', provider: 'k8s' }]]),
-        );
-        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    describe('a managed (prebuilt image) site, which a redeploy alone cannot rebuild', () => {
+        const managed = () => {
+            const built = build();
+            built.deployService.describeDeploy.mockResolvedValue({
+                pluginId: 'k8s',
+                prebuiltImage: true,
+                target: 'k8s:ever-works',
+            });
+            built.deploymentRepository.findLatestReadyForWorks.mockResolvedValue(
+                new Map([
+                    [
+                        'work-1',
+                        {
+                            id: 'ready-1',
+                            state: 'READY',
+                            provider: 'k8s',
+                            deployTarget: 'k8s:ever-works',
+                        },
+                    ],
+                ]),
+            );
+            return built;
+        };
 
-        await expect(service.requestRebuild('work-1', 'data-change')).resolves.toEqual({
-            status: 'skipped',
-            reason: 'prebuilt-image',
+        it('waits for its image to be rebuilt with the data instead of redeploying now', async () => {
+            const { service, deployService, imageWait, store } = managed();
+
+            await expect(service.requestRebuild('work-1', 'data-change')).resolves.toEqual({
+                status: 'awaiting-image',
+                dataSha: DATA_SHA,
+            });
+            expect(imageWait.add).toHaveBeenCalledWith({
+                workId: 'work-1',
+                ownerId: 'owner-1',
+                dataSha: DATA_SHA,
+                branch: 'main',
+                target: 'k8s:ever-works',
+            });
+            expect(deployService.deploy).not.toHaveBeenCalled();
+            expect(store.get('site-rebuild:data-sha:work-1')).toBe(DATA_SHA);
         });
-        expect(deployService.describeDeploy).toHaveBeenCalledWith('work-1', 'owner-1');
-        expect(deployService.deploy).not.toHaveBeenCalled();
-        expect(warn).toHaveBeenCalledWith(expect.stringContaining('prebuilt image'));
+
+        it('waits once per data commit: the repeats stop at the first cache read', async () => {
+            const { service, imageWait, workRepository, deployService } = managed();
+
+            for (let i = 0; i < 3; i++) {
+                await service.onDataRepositoryChanged({
+                    workId: 'work-1',
+                    headSha: DATA_SHA,
+                } as any);
+            }
+
+            expect(imageWait.add).toHaveBeenCalledTimes(1);
+            expect(workRepository.findById).toHaveBeenCalledTimes(1);
+            expect(deployService.describeDeploy).toHaveBeenCalledTimes(1);
+        });
+
+        it('waits again for the next data commit (replacing the older wait)', async () => {
+            const { service, imageWait, gitFacade } = managed();
+
+            await service.requestRebuild('work-1', 'data-change');
+            gitFacade.getLatestCommit.mockResolvedValue({
+                sha: 'b'.repeat(40),
+                date: '2026-12-01T00:00:00Z',
+            });
+            await service.requestRebuild('work-1', 'data-change');
+
+            expect(imageWait.add.mock.calls.map(([w]) => w.dataSha)).toEqual([
+                DATA_SHA,
+                'b'.repeat(40),
+            ]);
+        });
+
+        it('leaves the data commit unclaimed when the wait could not be stored (a repeat tries again)', async () => {
+            const { service, imageWait, store } = managed();
+            imageWait.add.mockRejectedValueOnce(
+                new Error('the managed site image waits stayed locked'),
+            );
+            jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+
+            await expect(
+                service.requestRebuild('work-1', 'data-change', DATA_SHA),
+            ).resolves.toEqual({
+                status: 'skipped',
+                reason: 'failed',
+            });
+            expect(store.has('site-rebuild:data-sha:work-1')).toBe(false);
+            await expect(
+                service.requestRebuild('work-1', 'data-change', DATA_SHA),
+            ).resolves.toMatchObject({
+                status: 'awaiting-image',
+            });
+        });
+
+        it('does not wait for a site that was moved off the managed tier it is live on', async () => {
+            const { service, deployService, imageWait } = managed();
+            deployService.describeDeploy.mockResolvedValue({
+                pluginId: 'k8s',
+                prebuiltImage: true,
+                target: 'k8s:k8s-works-shared',
+            });
+
+            await expect(service.requestRebuild('work-1', 'data-change')).resolves.toEqual({
+                status: 'skipped',
+                reason: 'target-changed',
+            });
+            expect(imageWait.add).not.toHaveBeenCalled();
+        });
+
+        it('never waits for a managed site that was never live', async () => {
+            const { service, deploymentRepository, imageWait } = managed();
+            deploymentRepository.findLatestReadyForWorks.mockResolvedValue(new Map());
+
+            await expect(service.requestRebuild('work-1', 'data-change')).resolves.toEqual({
+                status: 'skipped',
+                reason: 'never-deployed',
+            });
+            expect(imageWait.add).not.toHaveBeenCalled();
+        });
     });
 
     it('does not deploy with a provider the site was never live on (the member just switched)', async () => {
@@ -540,8 +644,8 @@ describe('SiteRebuildService', () => {
             expect(deployService.deploy).toHaveBeenCalledTimes(1);
         });
 
-        it('still settles a managed site once per commit when its live row predates targets', async () => {
-            const { service, deployService, deploymentRepository } = build({
+        it('treats a managed site whose live row predates targets like any other: it waits for the next deploy', async () => {
+            const { service, deployService, deploymentRepository, imageWait } = build({
                 kind: 'landing-page',
             });
             deploymentRepository.findLatestReadyForWorks.mockResolvedValue(liveOn('k8s', null));
@@ -550,43 +654,21 @@ describe('SiteRebuildService', () => {
                 prebuiltImage: true,
                 target: 'k8s:ever-works',
             });
-            jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+            const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
 
             for (let i = 0; i < 3; i++) {
                 await expect(
                     service.requestRebuild('work-1', 'data-change', DATA_SHA),
-                ).resolves.toEqual({
-                    status: 'skipped',
-                    reason: i === 0 ? 'prebuilt-image' : 'already-requested',
-                });
+                ).resolves.toEqual({ status: 'skipped', reason: 'target-unknown' });
             }
-            expect(deployService.describeDeploy).toHaveBeenCalledTimes(1);
+            expect(imageWait.add).not.toHaveBeenCalled();
             expect(deployService.deploy).not.toHaveBeenCalled();
+            expect(
+                log.mock.calls.filter(([m]) =>
+                    String(m).includes('predates recorded deploy targets'),
+                ),
+            ).toHaveLength(1);
         });
-    });
-
-    it('settles a skipped data commit once: a managed site is checked and warned about once per commit', async () => {
-        const { service, deployService, deploymentRepository, workRepository } = build({
-            kind: 'landing-page',
-        });
-        deployService.describeDeploy.mockResolvedValue({
-            pluginId: 'k8s',
-            prebuiltImage: true,
-            target: 'k8s:ever-works',
-        });
-        deploymentRepository.findLatestReadyForWorks.mockResolvedValue(
-            new Map([['work-1', { id: 'ready-1', state: 'READY', provider: 'k8s' }]]),
-        );
-        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
-
-        for (let i = 0; i < 3; i++) {
-            await service.onDataRepositoryChanged({ workId: 'work-1', headSha: DATA_SHA } as any);
-        }
-
-        expect(workRepository.findById).toHaveBeenCalledTimes(1);
-        expect(deployService.describeDeploy).toHaveBeenCalledTimes(1);
-        expect(warn).toHaveBeenCalledTimes(1);
-        expect(deployService.deploy).not.toHaveBeenCalled();
     });
 
     it('does not settle a never-deployed site (its first deploy may be building from older data)', async () => {

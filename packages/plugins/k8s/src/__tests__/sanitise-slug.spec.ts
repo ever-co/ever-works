@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { sanitiseSlug } from '../k8s.plugin';
+import { cpuMs } from './cpu-time';
 
 const SANITISE_SLUG_CASES = (
 	JSON.parse(readFileSync(resolve(__dirname, 'fixtures/sanitise-slug.cases.json'), 'utf-8')) as {
@@ -28,12 +29,10 @@ describe('sanitiseSlug', () => {
 	it('sanitises a name with a long inner run of "-" in linear time', () => {
 		const hostile = `a${'-'.repeat(200_000)}a`;
 
-		const started = performance.now();
-		const slug = sanitiseSlug(hostile);
-		const elapsedMs = performance.now() - started;
-
+		let slug: unknown;
+		const ceilingMs = 2_000;
+		expect(cpuMs(() => (slug = sanitiseSlug(hostile)), ceilingMs)).toBeLessThan(ceilingMs);
 		expect(slug).toBe('a-a');
-		expect(elapsedMs).toBeLessThan(2_000);
 	});
 
 	// The reordered steps must answer exactly what the original chain answered. Truncation

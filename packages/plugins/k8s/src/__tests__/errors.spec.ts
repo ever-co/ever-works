@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { K8sPluginError, buildSecretPattern, scrubError, scrubString } from '../errors';
+import { cpuMs } from './cpu-time';
 
 describe('scrubString', () => {
 	it('redacts an embedded kubeconfig blob', () => {
@@ -149,11 +150,8 @@ describe('scrubString on hostile input', () => {
 		],
 		['many PEM headers with no END line', '-----BEGIN ,-----'.repeat(50_000)]
 	])('scrubs %s in linear time', (_label, hostile) => {
-		const started = performance.now();
-		scrubString(hostile);
-		const elapsedMs = performance.now() - started;
-
-		expect(elapsedMs).toBeLessThan(2_000);
+		const ceilingMs = 2_000;
+		expect(cpuMs(() => scrubString(hostile), ceilingMs)).toBeLessThan(ceilingMs);
 	});
 
 	/** The four patterns `scrubString` applied before the scanners — the oracle for the rewrite. */

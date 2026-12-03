@@ -1,13 +1,29 @@
 import { Octokit, RequestError } from 'octokit';
 import _sodium from 'libsodium-wrappers';
-import type { GitHubWorkflow, GitHubPublicKey, GitHubActionSecret } from './types.js';
+import type { GitHubWorkflow, GitHubPublicKey, GitHubActionSecret, GitHubCommitStatus } from './types.js';
 import { ACTIVE_WORKFLOW_NAMES, ACTIVE_WORKFLOW_FILES } from './types.js';
+
+/** A commit status read that does not answer by then fails (the caller tries again later). */
+const COMMIT_STATUS_TIMEOUT_MS = 20_000;
 
 export class GitHubActionsService {
 	private createOctokit(token: string, baseUrl?: string): Octokit {
 		return new Octokit({
 			auth: token,
 			baseUrl: baseUrl || 'https://api.github.com'
+		});
+	}
+
+	/**
+	 * A client with no built-in waiting: on a rate limit the default client sleeps until the quota resets (up to
+	 * an hour) and retries; a caller polling a status would rather hear the 403/429 now and look again later.
+	 */
+	private createStatusOctokit(token: string, baseUrl?: string): Octokit {
+		return new Octokit({
+			auth: token,
+			baseUrl: baseUrl || 'https://api.github.com',
+			throttle: { enabled: false },
+			retry: { enabled: false }
 		});
 	}
 
@@ -38,6 +54,45 @@ export class GitHubActionsService {
 				secret_name: secretName
 			});
 			return data;
+		} catch (err) {
+			if (err instanceof RequestError && err.status === 404) {
+				return null;
+			}
+			throw err;
+		}
+	}
+
+	/**
+	 * The newest status of `context` on the commit `ref` names (a branch, a tag or a sha), from GitHub's combined
+	 * status: one REST read. `null` when the commit has no status of that context, or the ref does not exist (404).
+	 */
+	async getCommitStatus(
+		owner: string,
+		repo: string,
+		ref: string,
+		context: string,
+		token: string,
+		baseUrl?: string
+	): Promise<GitHubCommitStatus | null> {
+		const octokit = this.createStatusOctokit(token, baseUrl);
+
+		try {
+			const { data } = await octokit.rest.repos.getCombinedStatusForRef({
+				owner,
+				repo,
+				ref,
+				per_page: 100,
+				request: { signal: AbortSignal.timeout(COMMIT_STATUS_TIMEOUT_MS) }
+			});
+			const status = (data.statuses ?? []).find((s) => s.context === context);
+			if (!status) {
+				return null;
+			}
+			return {
+				state: status.state as GitHubCommitStatus['state'],
+				description: status.description ?? null,
+				updatedAt: status.updated_at ?? null
+			};
 		} catch (err) {
 			if (err instanceof RequestError && err.status === 404) {
 				return null;

@@ -18,6 +18,7 @@ import {
     killSwitchAdmission,
     orgConcurrencyAdmission,
     withWorkBudgetAdmission,
+    workPauseAdmission,
     workConcurrencyAdmission,
     type RunAdmissionContext,
     type RunAdmissionInput,
@@ -558,6 +559,7 @@ describe('every other Work kind — and a run with no Work — is admitted exact
         expect(DEFAULT_RUN_ADMISSION_CHAIN).toEqual([
             killSwitchAdmission,
             agentBrakeAdmission,
+            workPauseAdmission,
             workConcurrencyAdmission,
             orgConcurrencyAdmission,
             creditsAdmission,
@@ -615,12 +617,15 @@ describe('where the budget sits in the chain', () => {
         expect(counters.countInFlightForWork).not.toHaveBeenCalled();
     });
 
-    it('is inserted right after the Agent brake, and nowhere else moves', () => {
+    it('is inserted right after the Work pause, and nowhere else moves', () => {
+        // A paused Work parks `work-paused` (resumable) rather than
+        // `work-budget`, so the pause sits before the budget.
         const chain = withWorkBudgetAdmission(DEFAULT_RUN_ADMISSION_CHAIN, spentPort);
         expect(chain).toHaveLength(DEFAULT_RUN_ADMISSION_CHAIN.length + 1);
         expect(chain[0]).toBe(killSwitchAdmission);
         expect(chain[1]).toBe(agentBrakeAdmission);
-        expect(chain.slice(3)).toEqual(DEFAULT_RUN_ADMISSION_CHAIN.slice(2));
+        expect(chain[2]).toBe(workPauseAdmission);
+        expect(chain.slice(4)).toEqual(DEFAULT_RUN_ADMISSION_CHAIN.slice(3));
     });
 
     it('a budget that cannot be read fails OPEN — a broken billing check never stops work', async () => {

@@ -14,6 +14,7 @@ import {
     reviewBotCommentFixture,
     reviewBotCommentFixtures,
 } from './__fixtures__/review-bot-comments.helper-spec';
+import { cpuMs } from '../../../test/cpu-time';
 
 /**
  * Trusted review bots (self-build fleet, finding R16) — the pure policy.
@@ -333,10 +334,9 @@ describe('github-review-bots', () => {
                 '!['.repeat(40_000),
                 '![x]('.repeat(20_000),
             ];
+            const ceilingMs = 1_000;
             for (const body of hostile) {
-                const started = Date.now();
-                stripReviewBotMarkup(body);
-                expect(Date.now() - started).toBeLessThan(1_000);
+                expect(cpuMs(() => stripReviewBotMarkup(body), ceilingMs)).toBeLessThan(ceilingMs);
             }
         });
 
@@ -767,13 +767,15 @@ describe('github-review-bots', () => {
                 '```\n~~~\n'.repeat(Math.floor(CAP / 8)),
                 `<!-- greptile_summary -->\n${'<img '.repeat(Math.floor(CAP / 5) - 6)}`,
             ];
-            const started = Date.now();
-            for (const body of bodies) {
-                expect(['findings', 'ignore:empty', 'ignore:summary']).toContain(created(body));
-                expect(isReviewBotNoise(body)).toBe(false);
-            }
-            // Generous: the whole set takes well under a second today.
-            expect(Date.now() - started).toBeLessThan(10_000);
+            const classifyAll = () => {
+                for (const body of bodies) {
+                    expect(['findings', 'ignore:empty', 'ignore:summary']).toContain(created(body));
+                    expect(isReviewBotNoise(body)).toBe(false);
+                }
+            };
+            // Generous: the whole set takes well under a second of CPU today.
+            const ceilingMs = 10_000;
+            expect(cpuMs(classifyAll, ceilingMs)).toBeLessThan(ceilingMs);
         });
 
         it('keeps every real inline finding shape as a finding', () => {

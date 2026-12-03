@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { extractTitle } from './browser-check';
+import { cpuMs } from '../cpu-time-test-kit';
 
 describe('extractTitle', () => {
 	it('reads the first title, case-insensitively and with attributes, whitespace collapsed', () => {
@@ -18,9 +19,11 @@ describe('extractTitle', () => {
 	});
 
 	it('stays linear on a page of unclosed openers (CodeQL js/polynomial-redos)', () => {
-		const started = Date.now();
-		expect(extractTitle('<title'.repeat(50_000))).toBeNull();
-		expect(extractTitle('<title>'.repeat(50_000))).toBeNull();
-		expect(Date.now() - started).toBeLessThan(1_000);
+		const pages = ['<title'.repeat(50_000), '<title>'.repeat(50_000)];
+		let titles: unknown[] = [];
+		const ceilingMs = 1_000;
+		const extract = () => (titles = pages.map((page) => extractTitle(page)));
+		expect(cpuMs(extract, ceilingMs)).toBeLessThan(ceilingMs);
+		expect(titles).toEqual([null, null]);
 	});
 });

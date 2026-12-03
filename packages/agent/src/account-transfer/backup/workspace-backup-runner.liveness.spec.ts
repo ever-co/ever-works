@@ -489,8 +489,10 @@ describe('the Works content pass — one data repo per Work', () => {
         const started = Date.now();
         const result = await run(h, { workContentTimeoutMs: 100 });
 
-        // Not the hour's ceiling: the archive finished, honestly incomplete.
-        expect(Date.now() - started).toBeLessThan(10_000);
+        // Not the hour's ceiling: the archive finished, honestly incomplete. Wall clock on
+        // purpose (the 100 ms per-Work timeout really fires): 20 s is far over what a loaded
+        // runner adds to a run of about 0.3 s, and still under the test's own 30 s timeout.
+        expect(Date.now() - started).toBeLessThan(20_000);
         expect(result.status).toBe('ready_with_gaps');
         expect(content.calls).toEqual(['work-0', 'work-1', 'work-2']);
 
