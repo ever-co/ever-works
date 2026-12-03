@@ -5,13 +5,14 @@ import { cn } from '@/lib/utils/cn';
 import { getGenerationStatusConfig } from '@/lib/utils/generation-status';
 import { useTranslations } from 'next-intl';
 import { WorkMemberRole, WorkScheduleStatus } from '@/lib/api/enums';
-import { Link as IconLink, Users, Cog, Github, Clock, AlertTriangle } from 'lucide-react';
+import { Link as IconLink, Users, Cog, Github, Clock, AlertTriangle, Pause } from 'lucide-react';
 import { useWorkDetail, useWorkPermissions } from './WorkDetailContext';
 import { buildPublicComparisonUrl } from '@/lib/utils/comparison';
 import { Link, usePathname } from '@/i18n/navigation';
 import { ShinyText } from '@/components/ui/ShinyText';
 import { AnimatedClock } from '@/components/ui/AnimatedClock';
 import { WorkAgentsDropdown } from './WorkAgentsDropdown';
+import { WorkPauseControl } from './WorkPauseControl';
 import { WorkKindBadge } from '../shared/WorkKindBadge';
 import { AppSourceRelation } from '../app/AppSourceRelation';
 import type { AppSourceRelationSummary } from '@/lib/works/app-source-relation';
@@ -40,7 +41,9 @@ export function WorkHeader({
 }: WorkHeaderProps) {
     const t = useTranslations('dashboard.workDetail');
     const { repoLinks } = useWorkDetail();
-    const { role } = useWorkPermissions();
+    const { role, canEdit } = useWorkPermissions();
+    // Work pause — set while nothing new starts for this Work.
+    const isPaused = Boolean(work.pausedAt);
     const pathname = usePathname();
 
     const isShared = role && role !== WorkMemberRole.OWNER;
@@ -102,6 +105,17 @@ export function WorkHeader({
                                     {hasWarnings && <AlertTriangle className="w-3 h-3" />}
                                     {statusLabel}
                                     <AnimatedClock className="w-3 h-3" />
+                                </span>
+                            )}
+
+                            {isPaused && (
+                                <span
+                                    className="inline-flex items-center gap-1 rounded-full bg-black/5 px-2 py-0.5 text-[11px] font-normal shrink-0 text-text-secondary dark:bg-white/8 dark:text-text-secondary-dark"
+                                    title={work.pauseReason || t('pause.badgeTooltip')}
+                                    data-testid="work-paused-badge"
+                                >
+                                    <Pause className="w-3 h-3" />
+                                    {t('pause.badge')}
                                 </span>
                             )}
 
@@ -183,6 +197,15 @@ export function WorkHeader({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
+                        {/* Work pause — editors and above, the bar the API enforces. */}
+                        {canEdit && (
+                            <WorkPauseControl
+                                workId={work.id}
+                                workName={work.name}
+                                paused={isPaused}
+                            />
+                        )}
+
                         {/* Agents on this Work — list + the two on-ramps in
                             the dropdown footer: assign an existing Agent, or
                             create a new one (the FU-3 flow). */}

@@ -35,7 +35,7 @@ import {
     ItemsGeneratorResponseDto,
 } from '@src/items-generator/dto/items-generator-response.dto';
 import { ItemSubmissionService } from '@src/items-generator/item-submission.service';
-import { Work } from '@src/entities/work.entity';
+import { Work, isWorkPaused } from '@src/entities/work.entity';
 import { User } from '@src/entities/user.entity';
 import { WorkRepository } from '@src/database/repositories/work.repository';
 import { WorkGenerationHistoryRepository } from '@src/database/repositories/work-generation-history.repository';
@@ -1089,6 +1089,23 @@ Only include image URLs that are absolute URLs (starting with http).`;
                 throw new NotFoundException('User not found for scheduled update');
             }
 
+            const work =
+                (schedule.work as Work) || (await this.workRepository.findById(schedule.workId));
+
+            // Work pause — a paused Work starts nothing new. The slot is skipped
+            // (not failed): it moves on at its own cadence and counts no failure.
+            if (isWorkPaused(work)) {
+                await this.workScheduleService.finalizeScheduleRun(schedule.id, {
+                    status: 'skipped',
+                    reason: 'Work is paused',
+                });
+                return {
+                    slug: work?.slug ?? schedule.workId,
+                    status: 'skipped',
+                    message: 'Work is paused',
+                };
+            }
+
             // Enforce plan limits (e.g. if user downgraded)
             const allowed = await this.workScheduleService.validateRunEntitlement(schedule, user);
             if (!allowed) {
@@ -1104,9 +1121,6 @@ Only include image URLs that are absolute URLs (starting with http).`;
                     message: 'Entitlement check failed — schedule paused',
                 };
             }
-
-            const work =
-                (schedule.work as Work) || (await this.workRepository.findById(schedule.workId));
 
             // Handle sync for works imported from a separate source repository.
             if (work?.sourceRepository && supportsWorkSourceSync(work.sourceRepository.type)) {

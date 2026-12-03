@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { notInPausedWorkSql } from './work-pause.sql';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, EntityManager } from 'typeorm';
 import type { AppActionsState, AppRepositoryMode, AppUpstreamStatus } from '@ever-works/contracts';
@@ -257,7 +258,7 @@ export class WorkUpstreamStateRepository {
      * first, and stamp each one before returning it (`plan.md:266-267`).
      *
      * A NULL `nextSyncAt` is never claimed: that is the paused state and the
-     * `link` relation (§3.1). Rows inside `rateLimitedUntil` ARE claimed — the
+     * `link` relation (§3.1). Nor is the row of a paused Work (`works.pausedAt`). Rows inside `rateLimitedUntil` ARE claimed — the
      * dispatcher skips them after the claim (`plan.md:810`), which is what
      * keeps them from being re-selected on every tick.
      */
@@ -274,6 +275,9 @@ export class WorkUpstreamStateRepository {
                     .createQueryBuilder('state')
                     .where('state.nextSyncAt IS NOT NULL')
                     .andWhere('state.nextSyncAt <= :nowMs', { nowMs })
+                    // Work pause — a paused Work's row is never claimed (so it never
+                    // holds a batch slot); once resumed it is overdue and claimed next tick.
+                    .andWhere(notInPausedWorkSql('state.workId'))
                     .orderBy('state.nextSyncAt', 'ASC')
                     .addOrderBy('state.id', 'ASC')
                     .take(take)
