@@ -489,6 +489,16 @@ export function isHumanSession(auth: AuthenticatedUser | null | undefined): bool
     return auth?.authMethod === 'session';
 }
 
+/**
+ * True when an AI-relay token (`ew_rly_…`, `authMethod: 'mcp-relay' | 'assistant-relay'`)
+ * authenticated this request. Only possible while `AI_RELAY_TOKEN_EXCHANGE_ENABLED=true`.
+ * For a route that keeps a personal API key in but must keep an AI relay out: answering a
+ * fleet run's parked owner question in the Inbox is open to the CLI's key, never to a relay.
+ */
+export function isAiRelayPrincipal(auth: AuthenticatedUser | null | undefined): boolean {
+    return auth?.authMethod === 'mcp-relay' || auth?.authMethod === 'assistant-relay';
+}
+
 export function requireHumanSession(
     auth: AuthenticatedUser | null | undefined,
     decision: string,

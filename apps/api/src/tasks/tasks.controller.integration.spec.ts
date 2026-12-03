@@ -268,9 +268,14 @@ describe('TasksController — integration principal (EW-P1-2)', () => {
 
         it('does not answer even with no relay header marker on the request', async () => {
             const { controller, chat } = build();
-            await controller.postChat(relay, TASK, { body: 'answer' } as never, {
-                headers: {},
-            } as never);
+            await controller.postChat(
+                relay,
+                TASK,
+                { body: 'answer' } as never,
+                {
+                    headers: {},
+                } as never,
+            );
             expect(chat.post.mock.calls[0][1].answersParkedQuestion).toBeUndefined();
         });
 

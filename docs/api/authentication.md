@@ -98,11 +98,11 @@ curl -X POST http://localhost:3100/api/auth/relay-token \
 
 ```json
 {
-  "token": "ew_rly_…",
-  "tokenType": "Bearer",
-  "relay": "mcp",
-  "expiresAt": "2026-12-03T12:10:00.000Z",
-  "expiresIn": 600
+	"token": "ew_rly_…",
+	"tokenType": "Bearer",
+	"relay": "mcp",
+	"expiresAt": "2026-12-03T12:10:00.000Z",
+	"expiresIn": 600
 }
 ```
 

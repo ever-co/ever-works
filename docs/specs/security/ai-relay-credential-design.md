@@ -100,15 +100,21 @@ off, expired, tampered, wrong audience or secret, unknown or inactive user) is t
 bearer never falls through to the provider. No `machinePrincipalKind` was added: a relay call keeps
 the field permissions a session has (the product decision stays open).
 
-`isHumanSession` is `authMethod === 'session'`, so a relay token fails every human gate with no
-further change: answering a parked question (`postChat`), approve / reject, escalation resolve,
-Inbox replies, definition-of-done sign-off, App deploy attestations and the rest. Every comparison
+`isHumanSession` is `authMethod === 'session'`, so a relay token fails every human gate: answering
+a parked question (`postChat`), approve / reject, escalation resolve, definition-of-done sign-off,
+App deploy attestations and the rest. One route needed a line of its own: the Inbox reply
+(`POST /api/inbox/:id/reply`) lets a personal API key answer a question, and a question's answer
+resumes the run that parked it, so the route refuses a relay token (`isAiRelayPrincipal`) for every
+kind, question included. Every comparison
 of `authMethod` in `apps/api/src` was checked: `HumanActorGuard`, `SessionOnlyGuard`,
 `IntegrationForbiddenGuard` (`@SessionCredentialOnly`) and the Ever ID controller admit only
 `'session'` and so refuse it by design; the integration, delegated-read, throttler, record-visibility
 and domain-event comparisons test for `'integration'` or `'ever-id-delegated'` and treat a relay
 token as an ordinary user, as they treat a personal API key; the scope guards do not read
 `authMethod` at all. Nothing needed to be widened.
+
+While off, the 404 comes from a guard (`RelayTokenExchangeEnabledGuard`), so a malformed body or an
+integration key gets the same 404 as a well-formed session request, not a 400 or a 422.
 
 **Turning it on.** Both settings are read from the API's environment:
 

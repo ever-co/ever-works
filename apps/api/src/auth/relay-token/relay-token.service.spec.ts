@@ -60,9 +60,10 @@ describe('RelayTokenService', () => {
         process.env = { ...saved };
     });
 
-    function enable(secret: string | undefined = SECRET) {
+    // `null` = switch on with NO relay secret (an explicit `undefined` would take the default).
+    function enable(secret: string | null = SECRET) {
         process.env[AI_RELAY_TOKEN_EXCHANGE_ENABLED_ENV] = 'true';
-        if (secret !== undefined) process.env[AI_RELAY_TOKEN_SECRET_ENV] = secret;
+        if (secret !== null) process.env[AI_RELAY_TOKEN_SECRET_ENV] = secret;
     }
 
     describe('the switch', () => {
@@ -178,7 +179,7 @@ describe('RelayTokenService', () => {
 
     describe('the dedicated secret', () => {
         it('refuses to issue without one (503), and never falls back to another secret', () => {
-            enable(undefined);
+            enable(null);
             process.env.BETTER_AUTH_SECRET = SECRET;
             process.env.JWT_SECRET = SECRET;
             process.env.AUTH_SECRET = SECRET;
@@ -295,7 +296,9 @@ describe('RelayTokenService', () => {
             const payloadPart = Buffer.from(JSON.stringify(goodPayload()), 'utf8').toString(
                 'base64url',
             );
-            const bare = createHmac('sha256', SECRET).update(payloadPart, 'utf8').digest('base64url');
+            const bare = createHmac('sha256', SECRET)
+                .update(payloadPart, 'utf8')
+                .digest('base64url');
             expect(service.verify(`${RELAY_TOKEN_PREFIX}${payloadPart}.${bare}`, NOW)).toBeNull();
         });
     });
@@ -318,7 +321,9 @@ describe('RelayTokenService', () => {
         it('every relay stamps an authMethod that is not a human session', () => {
             for (const relay of RELAY_NAMES) {
                 const authMethod = RELAY_AUTH_METHODS[relay];
-                expect(isHumanSession({ userId: 'u1', authMethod } as AuthenticatedUser)).toBe(false);
+                expect(isHumanSession({ userId: 'u1', authMethod } as AuthenticatedUser)).toBe(
+                    false,
+                );
             }
             expect(RELAY_AUTH_METHODS).toEqual({ mcp: 'mcp-relay', assistant: 'assistant-relay' });
         });

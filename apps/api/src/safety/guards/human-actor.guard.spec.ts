@@ -56,7 +56,10 @@ describe('HumanActorGuard', () => {
                 guard.canActivate(createContext({ userId: 'u1', authMethod })),
             ).rejects.toThrow(ForbiddenException);
             expect(refusals.record).toHaveBeenCalledWith(
-                expect.objectContaining({ reasonCode: 'non-human-actor', requested: { authMethod } }),
+                expect.objectContaining({
+                    reasonCode: 'non-human-actor',
+                    requested: { authMethod },
+                }),
             );
         },
     );

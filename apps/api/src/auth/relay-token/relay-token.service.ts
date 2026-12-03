@@ -57,12 +57,11 @@ export const RELAY_NAMES = [MCP_RELAY_HEADER_VALUE, ASSISTANT_RELAY_HEADER_VALUE
 export type RelayName = (typeof RELAY_NAMES)[number];
 
 /** The `authMethod` stamped for each relay's token. */
-export const RELAY_AUTH_METHODS: Readonly<
-    Record<RelayName, 'mcp-relay' | 'assistant-relay'>
-> = Object.freeze({
-    mcp: 'mcp-relay',
-    assistant: 'assistant-relay',
-});
+export const RELAY_AUTH_METHODS: Readonly<Record<RelayName, 'mcp-relay' | 'assistant-relay'>> =
+    Object.freeze({
+        mcp: 'mcp-relay',
+        assistant: 'assistant-relay',
+    });
 
 export function isRelayName(value: unknown): value is RelayName {
     return typeof value === 'string' && (RELAY_NAMES as readonly string[]).includes(value);

@@ -99,20 +99,23 @@ describe('AuthSessionGuard — relay tokens (AI-relay credential, slice a)', () 
         it.each([
             ['mcp', 'mcp-relay'],
             ['assistant', 'assistant-relay'],
-        ] as const)('stamps the %s relay as %s, with the token’s user id', async (relay, method) => {
-            const { guard, authProvider, apiKeyService } = build();
-            const request = bearer(mint(relay));
+        ] as const)(
+            'stamps the %s relay as %s, with the token’s user id',
+            async (relay, method) => {
+                const { guard, authProvider, apiKeyService } = build();
+                const request = bearer(mint(relay));
 
-            await expect(guard.canActivate(context(request))).resolves.toBe(true);
+                await expect(guard.canActivate(context(request))).resolves.toBe(true);
 
-            expect(request.user).toMatchObject({
-                userId: 'user-1',
-                email: 'person@example.com',
-                authMethod: method,
-            });
-            expect(authProvider.authenticate).not.toHaveBeenCalled();
-            expect(apiKeyService.validateKey).not.toHaveBeenCalled();
-        });
+                expect(request.user).toMatchObject({
+                    userId: 'user-1',
+                    email: 'person@example.com',
+                    authMethod: method,
+                });
+                expect(authProvider.authenticate).not.toHaveBeenCalled();
+                expect(apiKeyService.validateKey).not.toHaveBeenCalled();
+            },
+        );
 
         it('is NOT a human session, and not a machine principal either (no new kind)', async () => {
             const { guard } = build();
@@ -180,7 +183,9 @@ describe('AuthSessionGuard — relay tokens (AI-relay credential, slice a)', () 
 
         it('when tampered with (user swapped, signature kept)', async () => {
             const { guard } = build();
-            const [payloadPart, signature] = mint('mcp').slice(RELAY_TOKEN_PREFIX.length).split('.');
+            const [payloadPart, signature] = mint('mcp')
+                .slice(RELAY_TOKEN_PREFIX.length)
+                .split('.');
             const payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8'));
             const edited = Buffer.from(JSON.stringify({ ...payload, sub: 'victim' })).toString(
                 'base64url',
@@ -209,13 +214,16 @@ describe('AuthSessionGuard — relay tokens (AI-relay credential, slice a)', () 
                 .digest('base64url');
             expect(RELAY_TOKEN_AUDIENCE).toBe('ever-works-relay');
             await expect(
-                guard.canActivate(context(bearer(`${RELAY_TOKEN_PREFIX}${payloadPart}.${signature}`))),
+                guard.canActivate(
+                    context(bearer(`${RELAY_TOKEN_PREFIX}${payloadPart}.${signature}`)),
+                ),
             ).rejects.toThrow(UnauthorizedException);
         });
 
         it('when signed under a different secret', async () => {
             const forged = mint('mcp');
-            process.env[AI_RELAY_TOKEN_SECRET_ENV] = 'rotated-relay-secret-of-at-least-32-characters';
+            process.env[AI_RELAY_TOKEN_SECRET_ENV] =
+                'rotated-relay-secret-of-at-least-32-characters';
             const { guard } = build();
             await expect(guard.canActivate(context(bearer(forged)))).rejects.toThrow(
                 UnauthorizedException,

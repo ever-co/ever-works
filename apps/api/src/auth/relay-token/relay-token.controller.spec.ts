@@ -8,15 +8,12 @@ jest.mock('@ever-works/agent/activity-log', () => ({
 }));
 
 import 'reflect-metadata';
-import {
-    ForbiddenException,
-    NotFoundException,
-    ServiceUnavailableException,
-} from '@nestjs/common';
+import { ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 import { RelayTokenController } from './relay-token.controller';
 import { CreateRelayTokenDto } from './relay-token.dto';
+import { RelayTokenExchangeEnabledGuard } from './relay-token-enabled.guard';
 import {
     AI_RELAY_TOKEN_EXCHANGE_ENABLED_ENV,
     AI_RELAY_TOKEN_SECRET_ENV,
@@ -105,6 +102,15 @@ describe('RelayTokenController — POST /api/auth/relay-token', () => {
                 controller.exchange(request(session), { relay: 'mcp' }),
             ).rejects.toBeInstanceOf(NotFoundException);
         });
+
+        it('answers 404 from a guard, before the body is validated and before the other guards', () => {
+            const guards = Reflect.getMetadata('__guards__', RelayTokenController) as unknown[];
+            expect(guards[0]).toBe(RelayTokenExchangeEnabledGuard);
+            const guard = new RelayTokenExchangeEnabledGuard(relayTokens);
+            expect(() => guard.canActivate()).toThrow(NotFoundException);
+            enable();
+            expect(guard.canActivate()).toBe(true);
+        });
     });
 
     describe('with the flag on', () => {
@@ -159,10 +165,12 @@ describe('RelayTokenController — POST /api/auth/relay-token', () => {
 
         it('the token it returns is not a human session once the guard classifies it', async () => {
             // `AuthSessionGuard` stamps these methods (see auth-session.guard.relay.spec.ts).
-            expect(isHumanSession({ userId: USER_ID, authMethod: 'mcp-relay' } as never)).toBe(false);
-            expect(isHumanSession({ userId: USER_ID, authMethod: 'assistant-relay' } as never)).toBe(
+            expect(isHumanSession({ userId: USER_ID, authMethod: 'mcp-relay' } as never)).toBe(
                 false,
             );
+            expect(
+                isHumanSession({ userId: USER_ID, authMethod: 'assistant-relay' } as never),
+            ).toBe(false);
         });
 
         describe('refuses every principal that is not a person’s own session', () => {
@@ -180,19 +188,21 @@ describe('RelayTokenController — POST /api/auth/relay-token', () => {
                     'an already-issued assistant relay token',
                     { userId: USER_ID, authMethod: 'assistant-relay' },
                 ],
-                [
-                    'a delegated Ever ID token',
-                    { userId: USER_ID, authMethod: 'ever-id-delegated' },
-                ],
+                ['a delegated Ever ID token', { userId: USER_ID, authMethod: 'ever-id-delegated' }],
                 ['no principal at all', undefined],
             ];
 
-            it.each(cases)('%s', async (_label, who, headers, extra) => {
-                await expect(
-                    controller.exchange(request(who, headers, extra), { relay: 'mcp' }),
-                ).rejects.toBeInstanceOf(ForbiddenException);
-                expect(activityLog.log).not.toHaveBeenCalled();
-            });
+            // One object per row: a 4-argument test fn over rows of 2 makes jest-each pass a
+            // `done` callback, and the case then times out instead of running.
+            it.each(cases.map(([label, who, headers, extra]) => ({ label, who, headers, extra })))(
+                '$label',
+                async ({ who, headers, extra }) => {
+                    await expect(
+                        controller.exchange(request(who, headers, extra), { relay: 'mcp' }),
+                    ).rejects.toBeInstanceOf(ForbiddenException);
+                    expect(activityLog.log).not.toHaveBeenCalled();
+                },
+            );
 
             it('an integration key (in its own 422 envelope)', async () => {
                 const error = await controller

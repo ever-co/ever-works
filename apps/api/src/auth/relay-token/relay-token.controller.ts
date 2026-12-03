@@ -24,6 +24,7 @@ import {
 import type { AuthenticatedUser } from '../types/auth.types';
 import { CreateRelayTokenDto } from './relay-token.dto';
 import { RelayTokenService } from './relay-token.service';
+import { RelayTokenExchangeEnabledGuard } from './relay-token-enabled.guard';
 
 /** What the handler reads of the request: the authenticated user, headers and the caller's address. */
 type RelayTokenRequest = MachinePrincipalRequest & {
@@ -44,8 +45,9 @@ type RelayTokenRequest = MachinePrincipalRequest & {
 @ApiTags('Auth')
 @ApiBearerAuth()
 @Controller('api/auth/relay-token')
+// The switch first, so while off every request (bad body, integration key) gets the same 404.
 // An integration key can never call an account route (defence in depth: the handler also refuses it).
-@UseGuards(IntegrationForbiddenGuard)
+@UseGuards(RelayTokenExchangeEnabledGuard, IntegrationForbiddenGuard)
 export class RelayTokenController {
     private readonly logger = new Logger(RelayTokenController.name);
 
@@ -75,10 +77,7 @@ export class RelayTokenController {
         status: 503,
         description: 'No signing secret is configured, or the audit row could not be written',
     })
-    async exchange(
-        @Request() req: RelayTokenRequest,
-        @Body() dto: CreateRelayTokenDto,
-    ) {
+    async exchange(@Request() req: RelayTokenRequest, @Body() dto: CreateRelayTokenDto) {
         if (!this.relayTokens.isEnabled()) {
             throw new NotFoundException('Cannot POST /api/auth/relay-token');
         }
