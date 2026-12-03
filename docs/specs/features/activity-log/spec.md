@@ -135,7 +135,7 @@ NULL`) so the audit trail is not lost.
   user).
 - **FR-6** `GET /api/activity-log/summary` MUST return `{counts}`
   grouped by `ActivityStatus` for the authenticated user.
-- **FR-7** `GET /api/activity-log/export` MUST stream a CSV with the
+- **FR-7** `GET /api/activity-log/export` MUST return a CSV with the
   six-column header
   `Date, Action Type, Action, Status, Work, Summary` and the
   `Content-Disposition: attachment; filename=activity-log.csv`
