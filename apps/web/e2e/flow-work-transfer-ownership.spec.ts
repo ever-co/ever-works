@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { API_BASE, authedHeaders, createWorkViaAPI, registerUserViaAPI } from './helpers/api';
+import { registerVerifiedUserViaAPI } from './helpers/verified-user';
 
 /**
  * Work ownership-transfer — cross-feature INTEGRATION flows (EW-617).
@@ -138,8 +139,8 @@ test.describe('Work ownership transfer (owner-claim) — deep integration', () =
         });
 
         // Seed a manager-tier and a viewer-tier member off fresh registered users.
-        const manager = await registerUserViaAPI(request);
-        const viewer = await registerUserViaAPI(request);
+        const manager = await registerVerifiedUserViaAPI(request);
+        const viewer = await registerVerifiedUserViaAPI(request);
         await addMember(request, owner.access_token, workId, manager.email, 'manager');
         await addMember(request, owner.access_token, workId, viewer.email, 'viewer');
         const stranger = await registerUserViaAPI(request);
@@ -531,7 +532,7 @@ test.describe('Work ownership transfer (owner-claim) — deep integration', () =
         });
         expect(failedAccept.status(), 'identity gate rejects the claimant').toBe(403);
 
-        const bystander = await registerUserViaAPI(request);
+        const bystander = await registerVerifiedUserViaAPI(request);
         await addMember(request, owner.access_token, workId, bystander.email, 'editor');
         const mid = await request.get(`${API_BASE}/api/works/${workId}/members`, {
             headers: authedHeaders(owner.access_token),

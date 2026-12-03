@@ -6,6 +6,7 @@ import {
     registerUserViaAPI,
     type RegisteredUser,
 } from './helpers/api';
+import { registerVerifiedUserViaAPI } from './helpers/verified-user';
 import { loadSeededTestUser } from './helpers/seeded-test-user';
 
 /**
@@ -253,7 +254,7 @@ test.describe('flow: work collaboration — concurrent edit + activity attributi
         const owner: RegisteredUser = await registerUserViaAPI(request, {
             name: `Collab Own ${suffix}`,
         });
-        const member: RegisteredUser = await registerUserViaAPI(request, {
+        const member: RegisteredUser = await registerVerifiedUserViaAPI(request, {
             name: `Collab Mem ${suffix}`,
         });
         const work = await createWorkViaAPI(request, owner.access_token, {
@@ -358,7 +359,7 @@ test.describe('flow: work collaboration — concurrent edit + activity attributi
         test.setTimeout(90_000);
         const suffix = uniqueSuffix();
         const owner = await registerUserViaAPI(request, { name: `Race Own ${suffix}` });
-        const member = await registerUserViaAPI(request, { name: `Race Mem ${suffix}` });
+        const member = await registerVerifiedUserViaAPI(request, { name: `Race Mem ${suffix}` });
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `race-${suffix}`,
         });
@@ -426,7 +427,7 @@ test.describe('flow: work collaboration — concurrent edit + activity attributi
         test.setTimeout(90_000);
         const suffix = uniqueSuffix();
         const owner = await registerUserViaAPI(request, { name: `Watch Own ${suffix}` });
-        const viewer = await registerUserViaAPI(request, { name: `Watch Vw ${suffix}` });
+        const viewer = await registerVerifiedUserViaAPI(request, { name: `Watch Vw ${suffix}` });
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `watch-${suffix}`,
         });
@@ -493,7 +494,9 @@ test.describe('flow: work collaboration — concurrent edit + activity attributi
         test.setTimeout(90_000);
         const suffix = uniqueSuffix();
         const owner = await registerUserViaAPI(request, { name: `Dg Own ${suffix}` });
-        const collaborator = await registerUserViaAPI(request, { name: `Dg Col ${suffix}` });
+        const collaborator = await registerVerifiedUserViaAPI(request, {
+            name: `Dg Col ${suffix}`,
+        });
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `downgrade-${suffix}`,
         });
@@ -569,7 +572,7 @@ test.describe('flow: work collaboration — concurrent edit + activity attributi
         test.setTimeout(90_000);
         const suffix = uniqueSuffix();
         const owner = await registerUserViaAPI(request, { name: `Cat Own ${suffix}` });
-        const member = await registerUserViaAPI(request, { name: `Cat Mem ${suffix}` });
+        const member = await registerVerifiedUserViaAPI(request, { name: `Cat Mem ${suffix}` });
         const stranger = await registerUserViaAPI(request, { name: `Cat Str ${suffix}` });
         const work = await createWorkViaAPI(request, owner.access_token, { name: `cat-${suffix}` });
         const row = await addMember(request, owner.access_token, work.id, member.email, 'editor');
@@ -647,7 +650,7 @@ test.describe('flow: work collaboration — concurrent edit + activity attributi
         test.setTimeout(90_000);
         const suffix = uniqueSuffix();
         const owner = await registerUserViaAPI(request, { name: `Dto Own ${suffix}` });
-        const member = await registerUserViaAPI(request, { name: `Dto Mem ${suffix}` });
+        const member = await registerVerifiedUserViaAPI(request, { name: `Dto Mem ${suffix}` });
         const work = await createWorkViaAPI(request, owner.access_token, { name: `dto-${suffix}` });
         await addMember(request, owner.access_token, work.id, member.email, 'editor');
 
