@@ -101,6 +101,7 @@ import {
     refuseMachinePrincipalReservedLabels,
     refuseRunTokenRefileOfBranchedTask,
     isHumanSession,
+    isMcpRelayedRequest,
     requireHumanSession,
     reservedLabelRestrictionOf,
     rethrowReservedLabelRefusal,
@@ -1900,11 +1901,14 @@ export class TasksController {
         // token or an integration key (act-as included), which cannot reach the Inbox reply
         // route, and not a personal API key: this route is exposed to MCP clients
         // (`post_task_chat_message`), which are kept away from every verb that answers a
-        // gate (apps/mcp whitelist) so an agent cannot answer its own question.
+        // gate (apps/mcp whitelist) so an agent cannot answer its own question. In per-user-JWT
+        // mode the MCP server relays the person's own session JWT (`authMethod: 'session'`), so
+        // a call the MCP server relays — marked by its API client — never answers either.
         const answersParkedQuestion =
             author.type === 'user' &&
             isHumanSession(auth) &&
-            machinePrincipalKind(auth, req) === null;
+            machinePrincipalKind(auth, req) === null &&
+            !isMcpRelayedRequest(req);
         return this.chat.post(
             auth.userId,
             {

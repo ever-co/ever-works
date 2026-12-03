@@ -851,7 +851,7 @@ export class InboxService implements InboxProducer {
     }): Promise<TaskQuestionAnswerOutcome> {
         const none: TaskQuestionAnswerOutcome = { answered: false, delivered: false };
         const text = (input.text ?? '').trim();
-        if (!text || text.length > INBOX_MAX_REPLY_CHARS) return none;
+        if (!text) return none;
 
         const latest = await this.runs.findLatestForTask(input.taskId);
         if (!latest || latest.userId !== input.userId) return none;
@@ -867,6 +867,13 @@ export class InboxService implements InboxProducer {
         const askedBy = item.agentId ?? latest.agentId ?? null;
         const mentioned = input.mentionedAgentIds ?? [];
         if (mentioned.length > 0 && (!askedBy || !mentioned.includes(askedBy))) return none;
+
+        // Only now is the message known to be FOR this question, so only now is the limit worth
+        // reporting: any other over-long message is just a chat message and says nothing. The
+        // limit is the Inbox reply's own (`reply` refuses past it); nothing is truncated.
+        if (text.length > INBOX_MAX_REPLY_CHARS) {
+            return { ...none, tooLong: true, limit: INBOX_MAX_REPLY_CHARS };
+        }
 
         let outcome: InboxReplyOutcome;
         try {

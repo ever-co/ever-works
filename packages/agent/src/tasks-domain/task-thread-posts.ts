@@ -41,6 +41,13 @@ export const TASK_THREAD_POST_ENGLISH = Object.freeze({
     deployFailed: 'Deployment failed: {outcome}.',
     followUpOpened: 'Opened follow-up {taskSlug}.',
     closedWithoutDeploy: 'Closed without deploying.',
+    // T-3086 — what became of a Task chat message that could answer the run's parked question.
+    answerSent: 'Sent to @{slug} as the answer to its question.',
+    answerSentUnnamed: 'Sent to the agent as the answer to its question.',
+    answerRecorded:
+        'Recorded as the answer to its question, but no run was started from it. Resume the run to continue.',
+    answerTooLong:
+        'Saved, but not sent as the answer to the question: it is longer than {limit} characters. Shorten it and send it again, or answer in the Inbox.',
 } as const);
 
 export type TaskThreadPostLeaf = keyof typeof TASK_THREAD_POST_ENGLISH;

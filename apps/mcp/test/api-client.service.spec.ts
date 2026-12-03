@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { ApiClientService } from '../src/api-client/api-client.service.js';
+import {
+	ApiClientService,
+	MCP_RELAY_HEADER,
+	MCP_RELAY_HEADER_VALUE
+} from '../src/api-client/api-client.service.js';
 import { ApiError } from '../src/api-client/api-error.js';
 import { McpConfigService } from '../src/config/mcp-config.service.js';
 import { CallerContextService } from '../src/context/caller-context.service.js';
@@ -47,10 +51,48 @@ describe('ApiClientService', () => {
 			expect.objectContaining({
 				headers: {
 					'Content-Type': 'application/json',
+					'x-ever-works-relay': 'mcp',
 					'x-api-key': 'ew_test_key'
 				}
 			})
 		);
+	});
+
+	describe('relay marker (an MCP client must not answer a parked owner question)', () => {
+		const headersOfLastCall = () =>
+			fetchSpy.mock.calls[fetchSpy.mock.calls.length - 1][1].headers as Record<string, string>;
+
+		function build(caller: CallerContextService, apiKey: string | null) {
+			return new ApiClientService(
+				{
+					apiUrl: 'http://localhost:3100/api',
+					apiKey,
+					httpPort: 3200,
+					transport: 'http'
+				} as unknown as McpConfigService,
+				caller
+			);
+		}
+
+		it('marks the shared-key path', async () => {
+			mockResponse({ id: '1' });
+			await service.request('GET', '/works');
+			expect(MCP_RELAY_HEADER).toBe('x-ever-works-relay');
+			expect(headersOfLastCall()[MCP_RELAY_HEADER]).toBe(MCP_RELAY_HEADER_VALUE);
+		});
+
+		it('marks the per-user-JWT path, which carries the person’s own session JWT', async () => {
+			const caller = new CallerContextService();
+			const jwtService = build(caller, null);
+			mockResponse({ id: '1' });
+			await caller.run(async () => {
+				caller.setCallerJwt('person-session-jwt');
+				await jwtService.request('POST', '/tasks/t1/chat', { body: 'answer' });
+			});
+			const headers = headersOfLastCall();
+			expect(headers['Authorization']).toBe('Bearer person-session-jwt');
+			expect(headers[MCP_RELAY_HEADER]).toBe(MCP_RELAY_HEADER_VALUE);
+		});
 	});
 
 	describe('Organization scope (EVER_WORKS_SCOPE_SLUG)', () => {
@@ -79,6 +121,7 @@ describe('ApiClientService', () => {
 				expect.objectContaining({
 					headers: {
 						'Content-Type': 'application/json',
+						'x-ever-works-relay': 'mcp',
 						'x-api-key': 'ew_test_key',
 						'x-scope-slug': 'ever'
 					}

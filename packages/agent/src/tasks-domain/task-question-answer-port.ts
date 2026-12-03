@@ -40,6 +40,14 @@ export interface TaskQuestionAnswerOutcome {
     agentId?: string | null;
     /** The run the answer started or steered (`delivered` only). */
     runId?: string;
+    /**
+     * The message WOULD have answered the open question (everything else checked out) but is
+     * longer than the reply limit, so it was not sent as the answer and the question is still
+     * open. Never set together with `answered`. The caller tells the person.
+     */
+    tooLong?: boolean;
+    /** The reply limit in characters (`tooLong` only). */
+    limit?: number;
 }
 
 export interface TaskQuestionAnswerPort {
