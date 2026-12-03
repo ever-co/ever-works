@@ -458,6 +458,11 @@ export const HELP_ARTICLES = [
                 level: 3,
             },
             {
+                id: 'linking-a-pull-request-you-opened-yourself',
+                text: 'Linking a pull request you opened yourself',
+                level: 2,
+            },
+            {
                 id: 'acceptance-checks-quality-gates',
                 text: 'Acceptance checks (quality gates)',
                 level: 2,
@@ -479,6 +484,11 @@ export const HELP_ARTICLES = [
             },
             { id: 'scheduled-one-shot', text: 'Scheduled (one-shot)', level: 3 },
             { id: 'recurring-tasks', text: 'Recurring Tasks', level: 2 },
+            {
+                id: 'what-an-instance-inherits',
+                text: 'What an instance inherits',
+                level: 3,
+            },
             { id: 'at-most-n-open-at-a-time', text: 'At most N open at a time', level: 3 },
             {
                 id: 'starting-unblocked-tasks-automatically',
