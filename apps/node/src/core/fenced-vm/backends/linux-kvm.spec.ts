@@ -214,6 +214,7 @@ function fakeHost(opts: { counters?: number[]; activeVms?: boolean; uid?: number
 		remove: async (p) => {
 			for (const k of [...files.keys()]) if (k === p || k.startsWith(`${p}/`)) files.delete(k);
 		},
+		removeEmptyDir: async () => undefined,
 		freeBytes: async () => 100 * 1024 ** 3,
 		canReadWrite: async () => true
 	};

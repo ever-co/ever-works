@@ -5,7 +5,7 @@
 
 **Feature ID**: `FL-21-fenced-vm`
 **Spec**: [`./spec.md`](./spec.md) · **Plan**: [`./plan.md`](./plan.md)
-**Status**: `Draft`
+**Status**: `P1 Linux shipped in #3504 (T-01–T-04, T-06; T-07 Linux e2e on EVERTECH3); T-05 Hyper-V, T-07 Windows e2e, T-08/T-09 open`
 **Last updated**: 2026-12-04
 
 ---
@@ -28,11 +28,11 @@
 
 ## Wave 1 — pure building blocks (parallel)
 
-- [ ] **T-01** Policy + state. `fenced-vm/policy.ts`, `fenced-vm/state.ts`, `fenced-vm/index.ts`, specs
+- [x] **T-01** Policy + state. `fenced-vm/policy.ts`, `fenced-vm/state.ts`, `fenced-vm/index.ts`, specs
       `policy.spec.ts`, `state.spec.ts`. Plan §4.1–4.2. Tests: every FR-7 range denied and a public
       address allowed (`isPublicIpv4`), `parseLlmGateway` refuses non-own / private-but-not-own / bad port,
       name and size bounds, state round trip and atomic write, `defaultVmRoot` per platform.
-- [ ] **T-02** Seed ISO + image. `fenced-vm/seed-iso.ts`, `fenced-vm/image.ts`, specs `seed-iso.spec.ts`,
+- [x] **T-02** Seed ISO + image. `fenced-vm/seed-iso.ts`, `fenced-vm/image.ts`, specs `seed-iso.spec.ts`,
       `image.spec.ts`. Plan §4.3–4.4. Tests: ISO round trip through a minimal reader in the spec (PVD,
       Joliet SVD, both directory trees, names `user-data` / `meta-data` / `network-config`, volume id
       `CIDATA`); qcow2 reader on a qcow2 built in the test (one plain cluster, one zlib-compressed
@@ -42,7 +42,7 @@
 
 ## Wave 2 — the guest (after T-01)
 
-- [ ] **T-03** Cloud-init + guest kit + channel. `fenced-vm/cloud-init.ts`, `fenced-vm/guest-kit.ts`,
+- [x] **T-03** Cloud-init + guest kit + channel. `fenced-vm/cloud-init.ts`, `fenced-vm/guest-kit.ts`,
       `fenced-vm/serial-channel.ts`, `fenced-vm/canary.ts`, `fenced-vm/fence-test.ts` + specs. Plan
       §4.5–4.7, spec FR-11–24 (`users: []`, getty masked and echo off before any `NEED-…`, the
       token file owned by `ewnode` in a 0700 `/run` directory, `FENCE` as `ip:port` items). Port the homelab guest scripts named in plan §10 (read them in the
@@ -57,7 +57,7 @@
 
 ## Wave 3 — backends and CLI (after T-02, T-03; parallel)
 
-- [ ] **T-04** Linux KVM backend. `fenced-vm/backend.ts` (interface + `backendFor`),
+- [x] **T-04** Linux KVM backend. `fenced-vm/backend.ts` (interface + `backendFor`),
       `fenced-vm/backends/linux-kvm.ts` + spec. Plan §4.8, §5.2. Tests (injected runner/fs): `check`
       names each missing tool with the distro's install command; the nft file text (positive `skuid`
       match + jump, no `skuid !=` anywhere, no drop outside `vm_egress`, counters, LLM rule before the
@@ -71,7 +71,7 @@
       extended weight 10 deny to the host; LLM exception order (11 deny, 20 allow TCP port, then basic
       `/32` allow); GSI/KVP/VSS off by GUID; COM1 pipe path; overlapping NetNat refused with its name;
       `verifyFence` reports a missing ACL.
-- [ ] **T-06** CLI. `apps/node/src/cli/vm-command.ts` + `vm-command.spec.ts`, registration in
+- [x] **T-06** CLI. `apps/node/src/cli/vm-command.ts` + `vm-command.spec.ts`, registration in
       `apps/node/src/cli/program.ts`, `apps/node/README.md` section "Fenced VM", user doc
       `docs/features/fenced-vm.md` (+ `apps/docs/sidebarsPlatform.ts` entry). Plan §1 flow, §6. Tests
       with a fake backend: resumable steps, `--dry-run` changes nothing, token only by file or prompt
@@ -80,7 +80,7 @@
 
 ## Wave 4 — prove it (lead, real hosts; not a fleet task)
 
-- [ ] **T-07** End to end on Windows Pro + Hyper-V and on Linux + KVM: ACC-FL21-02…07, recorded in
+- [ ] **T-07** (Linux: done on EVERTECH3, see `docs/internal/fleet/lanes/FL-21.md`; Windows: open) End to end on Windows Pro + Hyper-V and on Linux + KVM: ACC-FL21-02…07, recorded in
       `docs/internal/fleet/lanes/FL-21.md` (commands, fence output, node online in Fleet, rollback).
       Fixes found here go in as follow-up PRs.
 

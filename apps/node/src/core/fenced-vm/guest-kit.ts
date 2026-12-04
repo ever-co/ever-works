@@ -309,7 +309,7 @@ REPLY_LINE=
 # 6. start the node
 step start systemctl enable --now "ever-works-node@$U" || die "the node service did not start"
 sleep 45
-say "node: $(node_cmd status 2>&1 | tr -s ' \\n' ' ' | cut -c1-240)"
+say "node: $(node_cmd status 2>/dev/null | tr -s ' \\n' ' ' | cut -c1-240)"
 step console no_serial_console || say "kernel console left on the serial line"
 touch /etc/cloud/cloud-init.disabled
 install -d -m 0755 /var/lib/ever-works-vm
@@ -341,7 +341,7 @@ while IFS= read -r line <&3; do
   line=\${line%$'\\r'}
   case $line in
     STATUS)
-      say "STATUS $(node_cmd status 2>&1 | tr -s ' \\n' ' ' | cut -c1-300)" ;;
+      say "STATUS $(node_cmd status 2>/dev/null | tr -s ' \\n' ' ' | cut -c1-300)" ;;
     "FENCE host-only "*|"FENCE guest-firewall "*)
       rest=\${line#FENCE }; stage=\${rest%% *}; items=\${rest#* }
       set -f

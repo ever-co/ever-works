@@ -49,6 +49,8 @@ export interface LinuxFs {
 	remove(path: string): Promise<void>;
 	/** Free bytes on the filesystem that holds `path` (or its nearest existing parent). */
 	freeBytes(path: string): Promise<number | null>;
+	/** Remove a directory only if it is empty (never its contents). */
+	removeEmptyDir(path: string): Promise<void>;
 	/** R+W access check (for /dev/kvm). */
 	canReadWrite(path: string): Promise<boolean>;
 }
@@ -878,9 +880,9 @@ export function linuxKvmBackend(deps: LinuxKvmDeps): FencedVmBackend {
 					await deps.fs.remove(f);
 				}
 				await run('userdel', [VM_USER]);
-				log(
-					`last fenced VM gone: removed the fence (table, units, watchdog) and user ${VM_USER}; the image cache stays`
-				);
+				await deps.fs.removeEmptyDir(posix.dirname(NFTABLES_DROPIN));
+				await deps.fs.removeEmptyDir(posix.dirname(s.dir));
+				log(`last fenced VM gone: removed the fence (table, units, watchdog) and user ${VM_USER}`);
 			}
 			await run('systemctl', ['daemon-reload']);
 		}

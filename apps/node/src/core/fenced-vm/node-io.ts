@@ -125,6 +125,9 @@ export function nodeLinuxFs(runner: CommandRunner): LinuxFs {
 			}
 			return null;
 		},
+		removeEmptyDir: async (p) => {
+			await fsp.rmdir(p).catch(() => undefined);
+		},
 		canReadWrite: async (p) => {
 			try {
 				await fsp.access(p, fsConstants.R_OK | fsConstants.W_OK);
