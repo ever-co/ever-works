@@ -21,6 +21,7 @@ import {
     SiteImageWaitService,
     siteImageWaitKey,
 } from './site-image-wait.service';
+import { siteRebuildLastRequestedKey } from './site-rebuild.keys';
 
 const DATA = 'a'.repeat(40);
 const NEWER = 'b'.repeat(40);
@@ -363,7 +364,7 @@ describe('SiteImageWaitService', () => {
         });
         expect(deployService.deploy).toHaveBeenCalledTimes(1);
         // the data sync's announcement of NEWER is then "already requested"
-        expect(store.get(`site-rebuild:data-sha:${WORK_ID}`)).toBe(NEWER);
+        expect(store.get(siteRebuildLastRequestedKey(WORK_ID))).toBe(NEWER);
         expect(rows.size).toBe(0);
     });
 
