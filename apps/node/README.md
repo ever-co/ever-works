@@ -140,6 +140,9 @@ sudo ever-works-node vm doctor --fence-test
 sudo ever-works-node vm claude-token <name>           # sign Claude Code in inside the VM (setup-token, hidden)
 ```
 
+On Windows (Pro, Enterprise or Education, with Hyper-V on), run the same commands without `sudo` in a terminal
+opened with **Run as administrator**: `ever-works-node vm create --name office-vm`.
+
 The VM reaches the public internet only. The host enforces this: Linux uses nftables rules for the VM process's own
 user plus systemd's IP filter. Every private, Tailscale/CGNAT, link-local and loopback address, all IPv6, and every
 address of the host are denied. One optional exception is `--host-llm-gateway <ip>:<port>`, a model server on this
