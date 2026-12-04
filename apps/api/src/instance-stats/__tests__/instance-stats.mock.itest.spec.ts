@@ -52,8 +52,25 @@ interface MockEntry {
     method: string;
 }
 
+/**
+ * A request that lands on a kept-alive connection just as the mock closes it for
+ * being idle fails with `TypeError: fetch failed` ("other side closed"), and the
+ * request never reached the mock. That happens when a test's database setup runs
+ * as long as the mock's keep-alive timeout (seen on loaded CI pods: main
+ * 2026-12-03, stage 2026-12-04). One more attempt on a fresh connection is safe,
+ * because the mock saw nothing.
+ */
+async function fetchOnce(url: string, init: RequestInit): Promise<Response> {
+    try {
+        return await fetch(url, init);
+    } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        return fetch(url, init);
+    }
+}
+
 async function mock<T>(path: string, method = 'GET'): Promise<T> {
-    const response = await fetch(`${MOCK_URL}${path}`, { method });
+    const response = await fetchOnce(`${MOCK_URL}${path}`, { method });
     if (!response.ok) throw new Error(`mock ${method} ${path} answered ${response.status}`);
     return (await response.json()) as T;
 }
@@ -139,12 +156,19 @@ describeMock('instance statistics — against the SDK mock platform', () => {
             const want = expected[name];
             const body = readFileSync(join(FIXTURES, name));
             const before = (await mock<MockEntry[]>('/__mock/requests')).length;
-            const result = await plugin.send(await signed(body), {
+            const options = {
                 baseUrl: MOCK_URL!,
                 timeoutMs: 10_000,
                 userAgent: h.sender.userAgent(),
-            });
-            const after = (await mock<MockEntry[]>('/__mock/requests')).length;
+            };
+            let result = await plugin.send(await signed(body), options);
+            let after = (await mock<MockEntry[]>('/__mock/requests')).length;
+            if (result.errorCode === 'network' && after === before) {
+                // The dropped-connection race of `fetchOnce`, on the sender's own request:
+                // the mock saw nothing, so the same body goes once more.
+                result = await plugin.send(await signed(body), options);
+                after = (await mock<MockEntry[]>('/__mock/requests')).length;
+            }
 
             if (want.status === 413) {
                 // Never posted: the sender refuses a body above 16 KiB itself.
