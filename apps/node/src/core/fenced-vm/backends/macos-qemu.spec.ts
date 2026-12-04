@@ -98,7 +98,8 @@ describe('macOS pf fence (FL-21 plan §5.3)', () => {
 	it('the VM job starts QEMU only while the watchdog stamp is fresh (and not from the future)', () => {
 		const v = macVmStartScript();
 		expect(v).toContain(`S='${FENCE_STAMP}'`);
-		expect(FENCE_STAMP.startsWith('/var/run/')).toBe(true);
+		expect(FENCE_STAMP).toBe('/var/run/ever-works-vm/fence-ok');
+		expect(macWatchScript()).toContain("/bin/mkdir -m 755 '/var/run/ever-works-vm'");
 		expect(v).toContain('/usr/bin/stat -f %m "$S"');
 		expect(v).toContain('if [ "$age" -ge 0 ] && [ "$age" -le 10 ]; then exec "$@"; fi');
 		expect(v).toContain('exit 78');
@@ -137,7 +138,11 @@ describe('macOS QEMU and launchd', () => {
 	});
 
 	it('the VM job runs as the VM user, waits for the fence, restarts after a crash but not after a power-off', () => {
-		const p = macVmPlist(state('arm64'), { qemuPath: '/opt/homebrew/bin/qemu-system-aarch64', firmware: fw, withSeed: false });
+		const p = macVmPlist(state('arm64'), {
+			qemuPath: '/opt/homebrew/bin/qemu-system-aarch64',
+			firmware: fw,
+			withSeed: false
+		});
 		expect(p).toContain('<string>works.ever.vm.studio-vm</string>');
 		expect(p).toContain(`<key>UserName</key>\n\t<string>${MAC_VM_USER}</string>`);
 		expect(p).toContain(
@@ -231,7 +236,7 @@ function fakeHost(answers: Record<string, { code?: number; stdout?: string }> = 
 			const hit = Object.keys(answers)
 				.filter((k) => line.startsWith(k))
 				.sort((a, b) => b.length - a.length)[0];
-			const a = hit ? answers[hit] : {};
+			const a = hit ? answers[hit] : cmd === '/bin/sh' && args[0] === '-c' ? { stdout: `${args[3]}\n` } : {};
 			return { code: a.code ?? 0, stdout: a.stdout ?? '', stderr: '' };
 		}
 	};
@@ -291,14 +296,19 @@ describe('macosQemuBackend flows', () => {
 			[`/sbin/pfctl -a ${A} -t ewvm_deny -T test 8.8.8.8`]: { code: 1 },
 			[`/sbin/pfctl -a ${A} -t ewvm_self -T test 8.8.8.8`]: { code: 1 },
 			[`/sbin/pfctl -a ${A} -t ewvm_deny -T show -v`]: {
-				stdout:
-					'   10.0.0.0/8\n\tOut/Block:   [ Packets: 9   Bytes: 1 ]\n   10.0.0.1\n\tOut/Block:   [ Packets: 1   Bytes: 1 ]\n   192.168.1.1\n\tOut/Block:   [ Packets: 0   Bytes: 0 ]\n'
+				stdout: '   10.0.0.0/8\n\tOut/Block:   [ Packets: 9   Bytes: 1 ]\n   10.0.0.1\n\tOut/Block:   [ Packets: 1   Bytes: 1 ]\n   192.168.1.1\n\tOut/Block:   [ Packets: 0   Bytes: 0 ]\n'
 			},
 			[`/sbin/pfctl -a ${A} -t ewvm_self -T show -v`]: {
 				stdout: '   127.0.0.1\n\tOut/Block:   [ Packets: 2   Bytes: 1 ]\n   8.8.8.8\n\tOut/Block:   [ Packets: 5   Bytes: 1 ]\n'
 			}
 		});
-		await h.backend.resetDropRecord(['10.0.2.2:22', '10.0.0.1:80', '192.168.1.1:80', '8.8.8.8:53', '[2606:4700::1111]:443']);
+		await h.backend.resetDropRecord([
+			'10.0.2.2:22',
+			'10.0.0.1:80',
+			'192.168.1.1:80',
+			'8.8.8.8:53',
+			'[2606:4700::1111]:443'
+		]);
 		expect(h.calls).toContain(`/sbin/pfctl -a ${A} -t ewvm_deny -T add 10.0.0.1/32`);
 		expect(h.calls).toContain(`/sbin/pfctl -a ${A} -t ewvm_deny -T add 192.168.1.1/32`);
 		expect(h.calls.some((c) => c.includes('-T add 127.0.0.1') || c.includes('-T add 8.8.8.8'))).toBe(false);
@@ -310,7 +320,9 @@ describe('macosQemuBackend flows', () => {
 	});
 
 	it('start enables the job (a failed fence test disabled it), reloads a stale definition, then removes the seed', async () => {
-		const h = fakeHost({ '/bin/launchctl print system/works.ever.vm.studio-vm': { code: 0, stdout: '\tstate = not running\n' } });
+		const h = fakeHost({
+			'/bin/launchctl print system/works.ever.vm.studio-vm': { code: 0, stdout: '\tstate = not running\n' }
+		});
 		await h.backend.start({ ...state('arm64'), step: 'done' });
 		const launch = h.calls.filter((c) => c.startsWith('/bin/launchctl'));
 		expect(launch).toEqual([
@@ -319,7 +331,9 @@ describe('macosQemuBackend flows', () => {
 			'/bin/launchctl bootout system/works.ever.vm.studio-vm',
 			'/bin/launchctl bootstrap system /Library/LaunchDaemons/works.ever.vm.studio-vm.plist'
 		]);
-		const running = fakeHost({ '/bin/launchctl print system/works.ever.vm.studio-vm': { stdout: '\tstate = running\n' } });
+		const running = fakeHost({
+			'/bin/launchctl print system/works.ever.vm.studio-vm': { stdout: '\tstate = running\n' }
+		});
 		await running.backend.start(state('arm64'));
 		expect(running.calls.some((c) => c.includes('bootstrap'))).toBe(false);
 	});
@@ -335,7 +349,9 @@ describe('macosQemuBackend flows', () => {
 			}
 		});
 		h.files.set(`${MAC_ETC_DIR}/fence.pf`, 'OLD');
-		await expect(h.backend.applyFence(state('arm64'), [], () => undefined)).rejects.toMatchObject({ code: 'fence_failed' });
+		await expect(h.backend.applyFence(state('arm64'), [], () => undefined)).rejects.toMatchObject({
+			code: 'fence_failed'
+		});
 		const pf = h.calls.filter((c) => c.startsWith('/sbin/pfctl'));
 		expect(pf.indexOf(`/sbin/pfctl -n -a ${PF_ANCHOR} -f ${MAC_ETC_DIR}/fence.pf.new`)).toBe(0);
 		expect(pf).toContain(`/sbin/pfctl -a ${PF_ANCHOR} -f ${MAC_ETC_DIR}/fence.pf`);
@@ -346,7 +362,10 @@ describe('macosQemuBackend flows', () => {
 	});
 
 	it('refuses folders root does not own alone, and picks the first free hidden-user id', async () => {
-		const unsafe = fakeHost({ '/usr/bin/stat -f %u %Lp /Library': { stdout: '501 775\n' }, '/usr/bin/stat': { stdout: '0 755\n' } });
+		const unsafe = fakeHost({
+			'/usr/bin/stat -f %u %Lp /Library': { stdout: '501 775\n' },
+			'/usr/bin/stat': { stdout: '0 755\n' }
+		});
 		await expect(unsafe.backend.prepareRoot('/Library/Application Support/EverWorks/VMs')).rejects.toMatchObject({
 			code: 'unsafe_root'
 		});
@@ -390,6 +409,42 @@ describe('macosQemuBackend flows', () => {
 		expect(f).toContain("the fence's deny table lacks 192.168.0.0/16");
 		expect(f).not.toContain('lacks 10.0.0.0/8');
 		expect(f).toContain('watchdog works.ever.vm.fence is not running');
+	});
+
+	it('an intact fence verifies clean (pfctl prints a single address without /32)', async () => {
+		const deny = pfAnchor({ extraDeny4: [], llm: [] })
+			.match(/<ewvm_deny> persist counters \{ (.*) \}/)![1]
+			.split(', ')
+			.map((r) => `   ${r.replace(/\/32$/, '')}`)
+			.join('\n');
+		const rules = 'block drop out quick inet proto tcp from any to <ewvm_deny> user = 451';
+		const h = fakeHost({
+			'/sbin/pfctl -s info': { stdout: 'Status: Enabled\n' },
+			[`/sbin/pfctl -a ${PF_ANCHOR} -s rules`]: { stdout: `${rules}\n` },
+			'/sbin/pfctl -s rules': { stdout: 'scrub-anchor "com.apple/*" all\nanchor "com.apple/*" all\n' },
+			'/sbin/pfctl -s Interfaces -v': { stdout: 'lo0\nen0\n' },
+			[`/sbin/pfctl -a ${PF_ANCHOR} -t ewvm_deny -T show`]: { stdout: `${deny}\n` },
+			'/bin/launchctl print system/works.ever.vm.fence': { stdout: '\tstate = running\n' }
+		});
+		h.files.set(`${MAC_ETC_DIR}/fence.expected`, `${rules}\n`);
+		expect(deny).toMatch(/^ {3}168\.63\.129\.16$/m);
+		expect(await h.backend.verifyFence(state('arm64'), [])).toEqual([]);
+	});
+
+	it('applyFence stops the watchdog first and brings it back when it fails', async () => {
+		const h = fakeHost({
+			'/usr/bin/dscl . -read /Users/_everworksvm': { code: 0 },
+			'/bin/sh -c': { stdout: '/Library/Application Support/EverWorks/fence\n' },
+			'/usr/bin/stat': { stdout: '0 755\n' },
+			'/sbin/pfctl -n': { code: 1 }
+		});
+		h.files.set('/Library/LaunchDaemons/works.ever.vm.fence.plist', 'old');
+		await expect(h.backend.applyFence(state('arm64'), [], () => undefined)).rejects.toMatchObject({
+			code: 'command_failed'
+		});
+		const launch = h.calls.filter((c) => c.startsWith('/bin/launchctl'));
+		expect(launch[0]).toBe('/bin/launchctl bootout system/works.ever.vm.fence');
+		expect(launch.at(-1)).toBe('/bin/launchctl bootstrap system /Library/LaunchDaemons/works.ever.vm.fence.plist');
 	});
 
 	it('destroy removes the fence, the watchdog and the user only with the last VM', async () => {

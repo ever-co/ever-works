@@ -33,8 +33,12 @@ export const MAC_ETC_DIR = `${MAC_BASE}/fence`;
 export const MAC_LIB_DIR = `${MAC_BASE}/libexec`;
 export const LAUNCHD_DIR = '/Library/LaunchDaemons';
 export const WATCH_LABEL = 'works.ever.vm.fence';
-/** /var/run is cleared at boot: a stamp from before a reboot can never start a VM before the fence is back. */
-export const FENCE_STAMP = '/var/run/works.ever.vm.fence-ok';
+/**
+ * /var/run is cleared at boot, so a stamp from before a reboot can never start a VM before the fence is back. The stamp
+ * sits in a root-only folder of its own (the daemon group may write /var/run itself).
+ */
+export const FENCE_STAMP_DIR = '/var/run/ever-works-vm';
+export const FENCE_STAMP = `${FENCE_STAMP_DIR}/fence-ok`;
 /** macOS limits a unix socket path to 104 bytes. */
 const MAX_SOCKET_PATH = 103;
 const QEMU_VM_GATEWAY = '10.0.2.2';
@@ -123,6 +127,8 @@ last=''
 frozen=0
 # Hold a reference: another tool's "pfctl -X" then cannot switch pf off under the VMs.
 /sbin/pfctl -E >/dev/null 2>&1
+/bin/rm -rf '${FENCE_STAMP_DIR}'
+/bin/mkdir -m 755 '${FENCE_STAMP_DIR}'
 while :; do
   addrs=$(/sbin/ifconfig 2>/dev/null | /usr/bin/awk '$1=="inet" {print $2}' | /usr/bin/sort | /usr/bin/tr '\\n' ' ')
   ok=1
@@ -387,7 +393,12 @@ export function macosQemuBackend(deps: MacQemuDeps): FencedVmBackend {
 	};
 	/** Root acts on what is in `path`: it and every folder above it must be root's, writable by no one else. */
 	const assertRootOwned = async (path: string) => {
-		for (let p = path; ; p = posix.dirname(p)) {
+		// The real folder, not a link to it (macOS /var is itself a link to /private/var).
+		const real = await run('/bin/sh', ['-c', 'cd -P -- "$1" && pwd -P', 'sh', path]);
+		const resolved = real.stdout.trim();
+		if (real.code !== 0 || !resolved.startsWith('/'))
+			throw new FencedVmError('unsafe_root', `cannot resolve ${path}`);
+		for (let p = resolved; ; p = posix.dirname(p)) {
 			const r = await run('/usr/bin/stat', ['-f', '%u %Lp', p]);
 			const m = /^(\d+) ([0-7]+)/.exec(r.stdout.trim());
 			if (r.code !== 0 || !m) throw new FencedVmError('unsafe_root', `cannot check who owns ${p}`);
@@ -547,63 +558,80 @@ export function macosQemuBackend(deps: MacQemuDeps): FencedVmBackend {
 		},
 
 		async applyFence(s, others, log) {
-			await ensureUser(log);
-			await deps.fs.mkdir(MAC_ETC_DIR, 0o755);
-			await deps.fs.mkdir(MAC_LIB_DIR, 0o755);
-			await assertRootOwned(MAC_ETC_DIR);
-			await assertRootOwned(MAC_LIB_DIR);
-			const llmByKey = new Map<string, { ip: string; port: number }>();
-			for (const v of [...others, s])
-				if (v.llmGateway) llmByKey.set(`${v.llmGateway.ip}:${v.llmGateway.port}`, v.llmGateway);
-			const deny = await extraDeny4(s.publicEgress);
-			for (const o of others)
-				if (o.publicEgress && ipv4ToNumber(o.publicEgress) !== null) deny.push(o.publicEgress);
-			const text = pfAnchor({ extraDeny4: deny, llm: [...llmByKey.values()] });
-			const tmp = `${MAC_ETC_DIR}/fence.pf.new`;
-			await deps.fs.writeFile(tmp, text, 0o644);
-			await must('/sbin/pfctl', ['-n', '-a', PF_ANCHOR, '-f', tmp]);
-			const previous = await deps.fs.readFile(`${MAC_ETC_DIR}/fence.pf`);
-			await deps.fs.copyFile(tmp, `${MAC_ETC_DIR}/fence.pf`);
-			await deps.fs.remove(tmp);
-			await must('/sbin/pfctl', ['-a', PF_ANCHOR, '-f', `${MAC_ETC_DIR}/fence.pf`]);
-			await run('/sbin/pfctl', ['-E']); // takes a reference; the watchdog holds its own
-			const info = await run('/sbin/pfctl', ['-s', 'info']);
-			if (!/^Status: Enabled/m.test(info.stdout))
-				throw new FencedVmError('fence_failed', 'pf could not be switched on, so the fence would not apply');
-			if (!(await anyVmRunning())) {
-				log('fence loaded; checking for 45 s that it matches no traffic of this computer (no VM is running)');
-				await deps.sleep(SELF_CHECK_MS);
-				const r = await run('/sbin/pfctl', ['-a', PF_ANCHOR, '-v', '-s', 'rules']);
-				const seen = r.code === 0 ? sumPfBlockPackets(r.stdout) : null;
-				if (seen === null || seen > 0) {
-					await run('/sbin/pfctl', ['-a', PF_ANCHOR, '-F', 'all']);
-					if (previous !== null) await deps.fs.writeFile(`${MAC_ETC_DIR}/fence.pf`, previous, 0o644);
+			// The watchdog would reload the OLD anchor every 2 s (and reset the self-check's counters) while this runs.
+			const watchPlist = `${LAUNCHD_DIR}/${WATCH_LABEL}.plist`;
+			await run('/bin/launchctl', ['bootout', `system/${WATCH_LABEL}`]);
+			let done = false;
+			try {
+				await applyFenceInner();
+				done = true;
+			} finally {
+				// Never leave running VMs without the watchdog: on any failure, bring the previous one back.
+				if (!done && (await deps.fs.exists(watchPlist)))
+					await run('/bin/launchctl', ['bootstrap', 'system', watchPlist]);
+			}
+			async function applyFenceInner(): Promise<void> {
+				await ensureUser(log);
+				await deps.fs.mkdir(MAC_ETC_DIR, 0o755);
+				await deps.fs.mkdir(MAC_LIB_DIR, 0o755);
+				await assertRootOwned(MAC_ETC_DIR);
+				await assertRootOwned(MAC_LIB_DIR);
+				const llmByKey = new Map<string, { ip: string; port: number }>();
+				for (const v of [...others, s])
+					if (v.llmGateway) llmByKey.set(`${v.llmGateway.ip}:${v.llmGateway.port}`, v.llmGateway);
+				const deny = await extraDeny4(s.publicEgress);
+				for (const o of others)
+					if (o.publicEgress && ipv4ToNumber(o.publicEgress) !== null) deny.push(o.publicEgress);
+				const text = pfAnchor({ extraDeny4: deny, llm: [...llmByKey.values()] });
+				const tmp = `${MAC_ETC_DIR}/fence.pf.new`;
+				await deps.fs.writeFile(tmp, text, 0o644);
+				await must('/sbin/pfctl', ['-n', '-a', PF_ANCHOR, '-f', tmp]);
+				const previous = await deps.fs.readFile(`${MAC_ETC_DIR}/fence.pf`);
+				await deps.fs.copyFile(tmp, `${MAC_ETC_DIR}/fence.pf`);
+				await deps.fs.remove(tmp);
+				await must('/sbin/pfctl', ['-a', PF_ANCHOR, '-f', `${MAC_ETC_DIR}/fence.pf`]);
+				await run('/sbin/pfctl', ['-E']); // takes a reference; the watchdog holds its own
+				const info = await run('/sbin/pfctl', ['-s', 'info']);
+				if (!/^Status: Enabled/m.test(info.stdout))
 					throw new FencedVmError(
 						'fence_failed',
-						seen === null
-							? 'could not read the fence counters; the anchor was flushed'
-							: `the fence matched ${seen} packets of this computer with no VM running; the anchor was flushed`
+						'pf could not be switched on, so the fence would not apply'
+					);
+				if (!(await anyVmRunning())) {
+					log(
+						'fence loaded; checking for 45 s that it matches no traffic of this computer (no VM is running)'
+					);
+					await deps.sleep(SELF_CHECK_MS);
+					const r = await run('/sbin/pfctl', ['-a', PF_ANCHOR, '-v', '-s', 'rules']);
+					const seen = r.code === 0 ? sumPfBlockPackets(r.stdout) : null;
+					if (seen === null || seen > 0) {
+						await run('/sbin/pfctl', ['-a', PF_ANCHOR, '-F', 'all']);
+						if (previous !== null) await deps.fs.writeFile(`${MAC_ETC_DIR}/fence.pf`, previous, 0o644);
+						throw new FencedVmError(
+							'fence_failed',
+							seen === null
+								? 'could not read the fence counters; the anchor was flushed'
+								: `the fence matched ${seen} packets of this computer with no VM running; the anchor was flushed`
+						);
+					}
+					log('self-check passed: 0 packets matched in 45 s');
+				} else {
+					log(
+						'fenced VMs are running, so the 45 s zero-traffic self-check is skipped (their own traffic counts)'
 					);
 				}
-				log('self-check passed: 0 packets matched in 45 s');
-			} else {
-				log(
-					'fenced VMs are running, so the 45 s zero-traffic self-check is skipped (their own traffic counts)'
-				);
+				const expected = await liveRules();
+				if (expected === null)
+					throw new FencedVmError('fence_failed', 'the anchor is not loaded after applying it');
+				await deps.fs.writeFile(`${MAC_ETC_DIR}/fence.expected`, `${expected}\n`, 0o600);
+				await deps.fs.writeFile(`${MAC_LIB_DIR}/fence-watch.sh`, macWatchScript(), 0o755);
+				await deps.fs.writeFile(`${MAC_LIB_DIR}/vm-start.sh`, macVmStartScript(), 0o755);
+				await deps.fs.writeFile(`${MAC_LIB_DIR}/qmp-powerdown.mjs`, qmpPowerdownScript(), 0o644);
+				await deps.fs.writeFile(watchPlist, macWatchPlist(), 0o644);
+				await must('/bin/launchctl', ['enable', `system/${WATCH_LABEL}`]);
+				await must('/bin/launchctl', ['bootstrap', 'system', watchPlist]);
+				log(`fence active: pf anchor ${PF_ANCHOR}, watchdog ${WATCH_LABEL}`);
 			}
-			const expected = await liveRules();
-			if (expected === null)
-				throw new FencedVmError('fence_failed', 'the anchor is not loaded after applying it');
-			await deps.fs.writeFile(`${MAC_ETC_DIR}/fence.expected`, `${expected}\n`, 0o600);
-			await deps.fs.writeFile(`${MAC_LIB_DIR}/fence-watch.sh`, macWatchScript(), 0o755);
-			await deps.fs.writeFile(`${MAC_LIB_DIR}/vm-start.sh`, macVmStartScript(), 0o755);
-			await deps.fs.writeFile(`${MAC_LIB_DIR}/qmp-powerdown.mjs`, qmpPowerdownScript(), 0o644);
-			const watchPlist = `${LAUNCHD_DIR}/${WATCH_LABEL}.plist`;
-			await deps.fs.writeFile(watchPlist, macWatchPlist(), 0o644);
-			await run('/bin/launchctl', ['bootout', `system/${WATCH_LABEL}`]);
-			await must('/bin/launchctl', ['enable', `system/${WATCH_LABEL}`]);
-			await must('/bin/launchctl', ['bootstrap', 'system', watchPlist]);
-			log(`fence active: pf anchor ${PF_ANCHOR}, watchdog ${WATCH_LABEL}`);
 		},
 
 		async verifyFence(s) {
@@ -628,13 +656,11 @@ export function macosQemuBackend(deps: MacQemuDeps): FencedVmBackend {
 			for (const m of ifs.stdout.matchAll(/^(\S+)\s.*\(skip\)/gm))
 				findings.push(`pf skips ${m[1]}, so the fence does not apply to traffic on it`);
 			const table = await run('/sbin/pfctl', ['-a', PF_ANCHOR, '-t', 'ewvm_deny', '-T', 'show']);
-			const have = new Set(
-				table.stdout
-					.split(/\r?\n/)
-					.map((l) => l.trim())
-					.filter(Boolean)
-			);
-			for (const r of FENCED_VM_DENY_V4) if (!have.has(r)) findings.push(`the fence's deny table lacks ${r}`);
+			// pfctl prints a single address without its /32: compare both sides without it.
+			const bare = (x: string) => x.trim().replace(/\/32$/, '');
+			const have = new Set(table.stdout.split(/\r?\n/).map(bare).filter(Boolean));
+			for (const r of FENCED_VM_DENY_V4)
+				if (!have.has(bare(r))) findings.push(`the fence's deny table lacks ${r}`);
 			const watch = await run('/bin/launchctl', ['print', `system/${WATCH_LABEL}`]);
 			if (watch.code !== 0 || !/state = running/.test(watch.stdout))
 				findings.push(`the watchdog ${WATCH_LABEL} is not running`);
