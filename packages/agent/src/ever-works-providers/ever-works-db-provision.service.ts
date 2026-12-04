@@ -97,6 +97,86 @@ export function pgClientOptions(url: string): {
     return { connectionString: stripped, ssl: { rejectUnauthorized: false } };
 }
 
+/** The slice of a `pg` Client the shared-DB DDL uses (a fake one in unit tests). */
+export interface SharedDbDdlClient {
+    query(
+        text: string,
+        values?: unknown[],
+    ): Promise<{ rowCount: number | null; rows: Array<Record<string, unknown>> }>;
+}
+
+/**
+ * Idempotent per-Work DDL on the shared cluster, run as the provisioner role:
+ * create (or re-key) the Work role, then create the Work database owned by it
+ * if absent. Identifiers + password are controlled (hex / prefix / random hex),
+ * so literal interpolation is injection-safe here.
+ *
+ * PostgreSQL 16+: `CREATE DATABASE ... OWNER r` needs the provisioner to be able
+ * to `SET ROLE r`, and creating a role with CREATEROLE grants the creator only
+ * ADMIN on it, not SET (unless the server sets `createrole_self_grant`). Without
+ * SET the database is never made: "must be able to SET ROLE "ewr_<hex>"". So when
+ * SET is missing, the provisioner grants it to itself (allowed with its ADMIN
+ * option) just for the CREATE DATABASE and revokes that grant afterwards: its
+ * memberships end as they began, and no grant of its own is left that depends on
+ * its ADMIN option (an operator that later revokes that ADMIN option, such as a
+ * CloudNativePG managed role, would otherwise fail with "dependent privileges
+ * exist").
+ */
+export async function applySharedDbDdl(
+    client: SharedDbDdlClient,
+    dbName: string,
+    roleName: string,
+    password: string,
+): Promise<void> {
+    const role = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [roleName]);
+    if (role.rowCount && role.rowCount > 0) {
+        await client.query(`ALTER ROLE "${roleName}" WITH LOGIN PASSWORD '${password}'`);
+    } else {
+        await client.query(`CREATE ROLE "${roleName}" WITH LOGIN PASSWORD '${password}'`);
+    }
+    const db = await client.query('SELECT 1 FROM pg_database WHERE datname = $1', [dbName]);
+    if (db.rowCount) {
+        return;
+    }
+    const selfGranted = await grantSetRoleIfMissing(client, roleName);
+    try {
+        // CREATE DATABASE cannot run inside a transaction — the pg client
+        // autocommits each simple query, so this is fine (and is why the
+        // admin URL must be a direct, non-transaction-pooled endpoint).
+        await client.query(`CREATE DATABASE "${dbName}" OWNER "${roleName}"`);
+    } finally {
+        if (selfGranted) {
+            // Only the grant made above (grantor = the provisioner itself).
+            await client.query(`REVOKE "${roleName}" FROM CURRENT_USER`);
+        }
+    }
+}
+
+/**
+ * Make sure the session user can give a database to `roleName`: SET on
+ * PostgreSQL 16+, plain membership before 16. Returns true when it had to grant
+ * itself that right (the caller revokes it again).
+ */
+async function grantSetRoleIfMissing(client: SharedDbDdlClient, roleName: string): Promise<boolean> {
+    const res = await client.query(
+        `SELECT current_setting('server_version_num')::int >= 160000 AS has_set_option`,
+    );
+    const hasSetOption = res.rows[0]?.has_set_option === true;
+    const check = await client.query(
+        `SELECT pg_has_role(current_user, $1, '${hasSetOption ? 'SET' : 'MEMBER'}') AS ok`,
+        [roleName],
+    );
+    if (check.rows[0]?.ok === true) {
+        return false;
+    }
+    await client.query(
+        hasSetOption
+            ? `GRANT "${roleName}" TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`
+            : `GRANT "${roleName}" TO CURRENT_USER`,
+    );
+    return true;
+}
+
 @Injectable()
 export class EverWorksDbProvisionService {
     private readonly logger = new Logger(EverWorksDbProvisionService.name);
@@ -264,9 +344,7 @@ export class EverWorksDbProvisionService {
     }
 
     /**
-     * Idempotent DDL: create (or re-key) the role, then create the database
-     * owned by it if absent. Identifiers + password are controlled (hex / prefix
-     * / random hex) so literal interpolation is injection-safe here.
+     * Idempotent DDL on a direct admin connection: see `applySharedDbDdl`.
      */
     private async runDdl(
         adminUrl: string,
@@ -280,21 +358,7 @@ export class EverWorksDbProvisionService {
         });
         await client.connect();
         try {
-            const role = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [
-                roleName,
-            ]);
-            if (role.rowCount && role.rowCount > 0) {
-                await client.query(`ALTER ROLE "${roleName}" WITH LOGIN PASSWORD '${password}'`);
-            } else {
-                await client.query(`CREATE ROLE "${roleName}" WITH LOGIN PASSWORD '${password}'`);
-            }
-            const db = await client.query('SELECT 1 FROM pg_database WHERE datname = $1', [dbName]);
-            if (!db.rowCount) {
-                // CREATE DATABASE cannot run inside a transaction — the pg client
-                // autocommits each simple query, so this is fine (and is why the
-                // admin URL must be a direct, non-transaction-pooled endpoint).
-                await client.query(`CREATE DATABASE "${dbName}" OWNER "${roleName}"`);
-            }
+            await applySharedDbDdl(client, dbName, roleName, password);
         } finally {
             await client.end().catch(() => {});
         }
