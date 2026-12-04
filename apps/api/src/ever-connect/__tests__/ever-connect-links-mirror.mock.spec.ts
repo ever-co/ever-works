@@ -709,7 +709,14 @@ describeMock('Ever Connect — link codes, heartbeat, entitlements and the apps 
 
         // Nothing but identifiers and status left the installation.
         const sent = JSON.stringify(batches());
-        expect(sent).not.toMatch(/SECRET|secret-|4242|old\.acme/);
+        // Random UUIDs and version numbers can contain the digits 4242 by chance (main ci.yml
+        // 2026-12-03 failed on `defd8cc5-768e-4242-...`): drop UUIDs, then look for the PR
+        // number only as a number of its own.
+        const sentWithoutIds = sent.replace(
+            /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+            '<id>',
+        );
+        expect(sentWithoutIds).not.toMatch(/SECRET|secret-|\b4242\b|old\.acme/);
         expect(sent).not.toContain('stranger');
         expect((await links.view(acme)).appSync).toBe(true);
         expect(await mirror.status()).toMatchObject({ linksEnabled: 1, pending: 0, failed: 0 });

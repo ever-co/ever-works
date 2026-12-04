@@ -20,11 +20,14 @@ name: Screen Helper
 #     this one leg, status `ci-builds/screen-helper.yml:verify/os:ubuntu-latest`).
 #     By hand: scripts/ci-builds-run.py in the homelab repo with
 #     `--event workflow_dispatch --job verify --matrix os:ubuntu-latest`.
-#   - Windows and macOS: nowhere in ever-co. There is no Windows or macOS
-#     machine outside Actions (the cluster is Linux x64 only), so the job is
-#     gated off on GitHub below. Forks keep all three legs on their own
-#     Actions. To ask GitHub for the Windows (our own machines, see
-#     runs-on) and macOS legs again, both: `stay` for this file in k8s-gitops
+#   - Windows: in-cluster too, on the ci-builds Windows builder VM, reset to a
+#     clean checkpoint before every job (a second item in the same `prs` entry,
+#     status `ci-builds/screen-helper.yml:verify/os:windows-latest`). By hand:
+#     the same with `--matrix os:windows-latest --os windows`.
+#   - macOS: nowhere in ever-co. There is no macOS machine outside Actions,
+#     so that leg runs only in forks, which keep all three legs on their own
+#     Actions. To ask GitHub for the Windows (our own machines, see runs-on)
+#     and macOS legs again, both: `stay` for this file in k8s-gitops
 #     apps/ci-builds/tools/policy-overrides.json (else the Actions enforcer
 #     keeps it disabled there), and repo variable RUN_ON_ACTIONS = 'true'.
 on:

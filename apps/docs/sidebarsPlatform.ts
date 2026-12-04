@@ -224,6 +224,7 @@ const sidebars: SidebarsConfig = {
 				// Containers (and later Windows VMs) created on a computer of the Fleet (FL-16).
 				'features/fleet-virtual-computers',
 				'features/fleet-cloud-computers',
+				'features/fleet-fenced-vm',
 				// What the model work on those computers would cost at list price (FL-20).
 				'features/fleet-usage',
 				// GitHub Actions self-hosted runners installed on computers of the Fleet (FL-18).
