@@ -106,6 +106,17 @@ function largestAccepted(generate: Generator, accepts: (md: string) => boolean):
     return low;
 }
 
+/**
+ * Wall-clock allowance for one construct: the search above parses up to ~40
+ * texts as large as the size limit before the three timed renders. The budgets
+ * compare the machine with itself, but the web suite's `testTimeout` (30 s,
+ * `vitest.config.ts`) is wall clock: in `lint-and-test`, where turbo runs every
+ * package's tests at once in one pod, "prose paragraphs" and "paragraphs" ran
+ * past it (stage CI, round 31, a 1,283 s web run) with no assertion failing. A
+ * hang still fails.
+ */
+const SEARCH_TIMEOUT_MS = 120_000;
+
 beforeAll(() => {
     // The first render pays for loading the parser; time the inputs, not that.
     renderOnce('# warm up\n\n- a **b** `c` [d](https://x.test)\n\n| a | b |\n|---|---|\n| 1 | 2 |');
@@ -416,7 +427,7 @@ describe('each construct at, just under and just over its limit', () => {
         const over = renderBlock(generate(limit + 1));
         expect(over.fallback).toBe(true);
         expect(over.ms).toBeLessThan(over.budgetMs);
-    });
+    }, SEARCH_TIMEOUT_MS);
 
     it('a full 10,000-character Mission description renders as Markdown, under an absolute ceiling', () => {
         // Sections of prose, lists, code and a table: the Mission/Goal maximum
@@ -475,5 +486,5 @@ describe('a Goal page: 50 Definition-of-Done criteria at the inline limit', () =
         const over = render(<MarkdownInline content={generate(limit + 1)} />);
         expect(over.container.querySelector('[data-markdown-fallback]')).not.toBeNull();
         cleanup();
-    });
+    }, SEARCH_TIMEOUT_MS);
 });
