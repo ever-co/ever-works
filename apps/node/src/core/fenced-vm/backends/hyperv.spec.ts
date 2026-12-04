@@ -528,6 +528,23 @@ describe("secureHypervRoot: the root must be Administrators' alone; anything els
 		expect(x.ops.map((o) => o.op)).toEqual(['check-ancestors', 'inspect-root']);
 	});
 
+	it('a failure that is not a refusal keeps its own message (not "run elevated")', async () => {
+		const ops: string[] = [];
+		const deps = {
+			fs: { exists: async () => true },
+			runner: {
+				run: async (_c: string, _a: string[], o?: { input?: string }) => {
+					ops.push(JSON.parse(String(o?.input).split('\n')[0]).op);
+					return { code: 1, stdout: 'EWVM-ERROR Could not find a part of the path', stderr: '' };
+				}
+			}
+		};
+		await expect(secureHypervRoot(deps, root, false)).rejects.toMatchObject({
+			code: 'command_failed',
+			message: expect.not.stringContaining('Run as administrator')
+		});
+	});
+
 	it('cannot check without elevation, and says so', async () => {
 		const x = rootDeps(true, {}, true);
 		await expect(secureHypervRoot(x.deps, root, false)).rejects.toMatchObject({

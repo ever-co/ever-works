@@ -478,9 +478,9 @@ async function verifyOrRepair(
 export async function runVmCreate(deps: VmCliDeps, options: VmCreateOptions): Promise<void> {
 	const root = rootFor(deps, options.dir);
 	const store = deps.store(root);
-	const backend = await backendFor(deps, root, store, options.subnet);
 	const name = options.name ?? defaultVmName(deps.hostname);
 	assertVmName(name);
+	const backend = await backendFor(deps, root, store, options.subnet);
 	const size = parseVmSize(options);
 	const dns = parseGuestDns(options.dns);
 	const nodeName = options.nodeName ?? name;
@@ -742,6 +742,9 @@ export async function runVmStart(deps: VmCliDeps, name: string, options: VmNameO
 	if (findings.length > 0)
 		throw new FencedVmError('fence_missing', `not started, the fence is not intact: ${findings.join('; ')}`);
 	await backend.start(state);
+	// Only a VM that finished its setup starts with the host; a failed fence test switched that off, and a proven
+	// fence (above) is what switches it back on.
+	if (state.step === 'done') await backend.setAutostart(state, true);
 	deps.out(`${name} started`);
 }
 
@@ -828,7 +831,8 @@ export async function runVmDoctor(
 	options: VmNameOptions & { fenceTest?: boolean }
 ): Promise<void> {
 	const root = rootFor(deps, options.dir);
-	const backend = await backendFor(deps, root, deps.store(root));
+	const store = deps.store(root);
+	const backend = await backendFor(deps, root, store);
 	const check = await backend.check({ root, diskGb: 0 });
 	let problems = 0;
 	deps.out(`host (${backend.id}, ${backend.arch}):`);
@@ -846,7 +850,7 @@ export async function runVmDoctor(
 				: `  Hyper-V guest communication services (reachable over hv_sock, not fenced by port ACLs): ${gcs.join('; ')}`
 		);
 	}
-	const all = await deps.store(root).list();
+	const all = await store.list();
 	const vms = name ? all.filter((v) => v.name === name) : all;
 	if (name && vms.length === 0) throw new FencedVmError('vm_missing', `no fenced VM named ${name}`);
 	for (const v of vms) {
