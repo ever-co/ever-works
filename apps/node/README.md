@@ -128,6 +128,24 @@ ever-works-node local-ai test [--provider <id>] [--model <id>] [--api <api>] [--
 
 Exit codes: `0` ok, `1` failure, `3` not enrolled (so provisioning scripts can branch on it).
 
+## Fenced VM (`vm`)
+
+Run the node inside an isolated VM on this computer instead of on the computer itself (FL-21). As root:
+
+```bash
+sudo ever-works-node vm create --name office-vm      # creates, installs, proves the fence, enrolls
+sudo ever-works-node vm list | status <name> | start <name> | stop <name> | destroy <name>
+sudo ever-works-node vm fence-test <name>             # prove the fence from inside, now
+sudo ever-works-node vm doctor --fence-test
+```
+
+The VM reaches the public internet only. The host enforces this: Linux uses nftables rules for the VM process's own
+user plus systemd's IP filter. Every private, Tailscale/CGNAT, link-local and loopback address, all IPv6, and every
+address of the host are denied. One optional exception is `--host-llm-gateway <ip>:<port>`, a model server on this
+computer. The guest proves the fence twice, with a host canary, before it gets the one-time enrollment token. Linux
+(KVM) is supported now; Windows (Hyper-V) and macOS follow. Details:
+[`docs/features/fleet-fenced-vm.md`](../../docs/features/fleet-fenced-vm.md).
+
 ## Config file
 
 | Platform | Location                                                             |
