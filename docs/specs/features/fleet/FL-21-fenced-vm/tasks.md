@@ -48,7 +48,8 @@
       token file owned by `ewnode` in a 0700 `/run` directory, `FENCE` as `ip:port` items). Port the homelab guest scripts named in plan §10 (read them in the
       spec's references; behaviour must match: order of the gates, strict token regexes, CLIs off until
       signed in, `touch /etc/cloud/cloud-init.disabled`). Tests: YAML of all three documents parses,
-      `users` is an empty list, no `ssh_authorized_keys`/password, the getty mask is in `bootcmd`; the LLM set appears only with an exception;
+      `users` is an empty list, no `ssh_authorized_keys`/password, the getty mask is in `bootcmd`, every generated file has LF only, `networkConfig` matches the VM's
+      MAC and sets `eth0`; the LLM set appears only with an exception;
       `sanitizeGuestLine` strips controls; `parseFenceOutput` counts unexpected lines; `fenceTargets`
       includes every host address, loopback, the VM gateway, the public egress address and the canary
       port; the canary reports a real connection (loopback test); `judgeFence` fails Hyper-V on any
@@ -64,7 +65,9 @@
       drops, `fib daddr type local`); unit files (fail-closed `ExecStartPre`, `BindsTo=` fence,
       `IPAddressDeny=` layer, quoted `ExecStart`, `ExecStop` + `TimeoutStopSec`, caps, hardening), the
       nftables drop-in and the watchdog; QEMU argv has none of the forbidden options listed in plan §5.2
-      and has `ipv6=off`, `-no-user-config`; `destroy` keeps shared objects while another VM exists.
+      and has `ipv6=off`, `-no-user-config` and the two UEFI pflash drives (never SeaBIOS); the 45 s
+      zero-counter selector check runs before the first boot and deletes the table on any non-zero counter;
+      `destroy` keeps shared objects while another VM exists.
 - [ ] **T-05** Windows Hyper-V backend. `fenced-vm/backends/hyperv.ts` (+ generated script templates) +
       spec. Plan §5.1. Tests: Home edition detected by `EditionID` (not the localized caption);
       `::/0` denied; `-AutomaticStopAction ShutDown`; automatic start only after `verifyFence`; script text is ASCII; every deny ACL; gateway allow;
