@@ -64,7 +64,8 @@ export type FencedVmErrorCode =
 	| 'serial'
 	| 'enroll_failed'
 	| 'guest_failed'
-	| 'confirmation_required';
+	| 'confirmation_required'
+	| 'unsafe_root';
 
 export class FencedVmError extends Error {
 	readonly code: FencedVmErrorCode;

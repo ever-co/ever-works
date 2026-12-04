@@ -208,9 +208,12 @@ export function createCommandRunner(): CommandRunner {
 				);
 				// End-of-file on stdin at once: a command that would read a prompt
 				// or a confirmation gets nothing and cannot wait for it.
-				if (options?.closeStdin) {
+				// `input` is written first and closes stdin the same way.
+				if (options?.input !== undefined || options?.closeStdin) {
 					try {
-						child.stdin?.end();
+						// A child that exits early makes the pipe fail (EPIPE): its exit code says why.
+						child.stdin?.on('error', () => undefined);
+						child.stdin?.end(options?.input ?? undefined);
 					} catch {
 						// The child may already be gone; there is nothing to close.
 					}

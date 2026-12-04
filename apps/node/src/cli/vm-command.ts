@@ -50,8 +50,11 @@ export interface VmCliDeps {
 	/** The host CLI's own version: the default `ever-works-node` version in the guest. */
 	nodeVersion: string;
 	out(line: string): void;
-	/** Throws FencedVmError('unsupported_host' / 'backend_unavailable') where no backend exists. */
-	backend(): FencedVmBackend;
+	/**
+	 * The backend of this host for the VM root (Hyper-V: `subnet` is its NAT /24). Throws
+	 * FencedVmError('unsupported_host' / 'backend_unavailable') where no backend exists.
+	 */
+	backend(ctx: { root: string; subnet?: string }): FencedVmBackend;
 	store(root: string): VmStateStore;
 	fetchFn: FetchLike;
 	imageFs: ImageCacheFs;
@@ -87,6 +90,8 @@ export interface VmCreateOptions {
 	/** commander's `--no-codex` sets this to false. */
 	codex?: boolean;
 	dryRun?: boolean;
+	/** Hyper-V: the private /24 of the VM switch (default 192.168.250.0/24). */
+	subnet?: string;
 }
 
 export interface VmNameOptions {
@@ -114,11 +119,13 @@ function rootFor(deps: VmCliDeps, dir: string | undefined): string {
 
 async function loadVm(deps: VmCliDeps, name: string, dir: string | undefined) {
 	assertVmName(name);
-	const store = deps.store(rootFor(deps, dir));
+	const root = rootFor(deps, dir);
+	const store = deps.store(root);
 	const state = await store.get(name);
 	if (!state) throw new FencedVmError('vm_missing', `no fenced VM named ${name} on this computer (vm list)`);
 	const others = (await store.list()).filter((v) => v.name !== name);
-	return { store, state, others };
+	const backend = await backendFor(deps, root, store);
+	return { store, state, others, backend };
 }
 
 async function checkHost(deps: VmCliDeps, backend: FencedVmBackend, root: string, diskGb: number): Promise<void> {
@@ -289,7 +296,7 @@ async function superviseSetup(
 	/** The fence changed since the guest proved it (public address change): everything must be proven again. */
 	fenceStale = false
 ): Promise<void> {
-	const line = await openSerial(deps, backend.serialPath(state), 120_000);
+	const line = await openSerial(deps, await serialPathOf(backend, state), 120_000);
 	const started = Date.now();
 	let tokenAttempts = 0;
 	let tokenOutstanding = false;
@@ -425,10 +432,53 @@ async function superviseSetup(
 
 // ─── Commands ──────────────────────────────────────────────────────────────
 
+/** The backend for a root; Hyper-V's subnet comes from `--subnet`, else from a VM already there, else the default. */
+async function backendFor(
+	deps: VmCliDeps,
+	root: string,
+	store: VmStateStore,
+	subnet?: string
+): Promise<FencedVmBackend> {
+	if (subnet && deps.platform !== 'win32')
+		throw new FencedVmError('bad_name', '--subnet is for Windows (Hyper-V) only: the Linux fence needs no subnet');
+	const existing = (await store.list()).find((v) => v.network.guestIp);
+	const derived = existing ? `${existing.network.gateway.replace(/\.\d+$/, '.0')}/24` : undefined;
+	// All fenced VMs share one switch and one NAT, so one subnet.
+	if (subnet && derived && subnet !== derived)
+		throw new FencedVmError(
+			'bad_name',
+			`the fenced VMs here use ${derived}; --subnet ${subnet} would need a second switch: leave --subnet out`
+		);
+	const chosen = subnet ?? derived;
+	return deps.backend({ root, ...(chosen ? { subnet: chosen } : {}) });
+}
+
+/** The serial path of the VM as it runs now (see `FencedVmBackend.serialPathNow`). */
+async function serialPathOf(backend: FencedVmBackend, state: VmState): Promise<string> {
+	return backend.serialPathNow ? backend.serialPathNow(state) : backend.serialPath(state);
+}
+
+/**
+ * Verify the fence; when something is missing, put the VM's own part back once (`define` is idempotent: a host
+ * address that changed since, a rule someone removed) and verify again. Whatever is still missing is returned.
+ */
+async function verifyOrRepair(
+	deps: VmCliDeps,
+	backend: FencedVmBackend,
+	state: VmState,
+	others: readonly VmState[]
+): Promise<string[]> {
+	const findings = await backend.verifyFence(state, others);
+	if (findings.length === 0 || !isVmStepAtLeast(state, 'defined')) return findings;
+	deps.out(`  fence: repairing (${findings.join('; ')})`);
+	await backend.define(state, others);
+	return backend.verifyFence(state, others);
+}
+
 export async function runVmCreate(deps: VmCliDeps, options: VmCreateOptions): Promise<void> {
-	const backend = deps.backend();
 	const root = rootFor(deps, options.dir);
 	const store = deps.store(root);
+	const backend = await backendFor(deps, root, store, options.subnet);
 	const name = options.name ?? defaultVmName(deps.hostname);
 	assertVmName(name);
 	const size = parseVmSize(options);
@@ -471,10 +521,7 @@ export async function runVmCreate(deps: VmCliDeps, options: VmCreateOptions): Pr
 		arch: backend.arch,
 		size,
 		dir: store.dirFor(name),
-		diskPath: joinPath(store.dirFor(name), 'vm', 'disk.qcow2').replace(
-			/\\/g,
-			deps.platform === 'win32' ? '\\' : '/'
-		),
+		diskPath: backend.diskPathFor(store.dirFor(name)),
 		image: null,
 		network: backend.allocateNetwork(others, dns),
 		llmGateway: llm,
@@ -507,6 +554,9 @@ export async function runVmCreate(deps: VmCliDeps, options: VmCreateOptions): Pr
 		state.updatedAt = stamp(deps);
 		await store.put(state);
 	};
+	// Every run, a resumed one too: preparing the root is idempotent (Hyper-V: it also undoes NTFS compression,
+	// which a root made by an earlier version, or a drive compressed since, would otherwise keep).
+	await backend.prepareRoot(root);
 	if (!existing) await save('checked');
 
 	if (!isVmStepAtLeast(state, 'fence') || egressChanged) {
@@ -582,7 +632,7 @@ export async function runVmCreate(deps: VmCliDeps, options: VmCreateOptions): Pr
 		await save('booted');
 		deps.out(`Started ${name}; guest setup (packages, Node.js, ever-works-node, fence tests) takes 5-15 minutes:`);
 	} else if ((await backend.status(state)) !== 'running') {
-		const findings = await backend.verifyFence(state, others);
+		const findings = await verifyOrRepair(deps, backend, state, others);
 		if (findings.length > 0)
 			throw new FencedVmError('fence_missing', `the fence is not intact: ${findings.join('; ')}`);
 		await backend.start(state);
@@ -598,8 +648,10 @@ export async function runVmCreate(deps: VmCliDeps, options: VmCreateOptions): Pr
 }
 
 export async function runVmList(deps: VmCliDeps, options: VmNameOptions): Promise<void> {
-	const backend = deps.backend();
-	const vms = await deps.store(rootFor(deps, options.dir)).list();
+	const root = rootFor(deps, options.dir);
+	const store = deps.store(root);
+	const backend = await backendFor(deps, root, store);
+	const vms = await store.list();
 	const rows = [];
 	for (const v of vms) rows.push({ ...v, state: await backend.status(v).catch(() => 'unknown') });
 	if (options.json) {
@@ -629,13 +681,14 @@ export async function runVmList(deps: VmCliDeps, options: VmNameOptions): Promis
 }
 
 export async function runVmStatus(deps: VmCliDeps, name: string, options: VmNameOptions): Promise<void> {
-	const backend = deps.backend();
-	const { state, others } = await loadVm(deps, name, options.dir);
+	const { state, others, backend } = await loadVm(deps, name, options.dir);
 	const run = await backend.status(state);
 	const findings = await backend.verifyFence(state, others);
 	let guest: string | null = null;
 	if (run === 'running' && state.step === 'done') {
-		const line = await deps.connectSerial(backend.serialPath(state)).catch(() => null);
+		const line = await serialPathOf(backend, state)
+			.then((path) => deps.connectSerial(path))
+			.catch(() => null);
 		if (line) {
 			try {
 				await line.send('STATUS');
@@ -673,8 +726,7 @@ export async function runVmStatus(deps: VmCliDeps, name: string, options: VmName
 }
 
 export async function runVmStart(deps: VmCliDeps, name: string, options: VmNameOptions): Promise<void> {
-	const backend = deps.backend();
-	const { store, state, others } = await loadVm(deps, name, options.dir);
+	const { store, state, others, backend } = await loadVm(deps, name, options.dir);
 	const egress = await backend.publicEgress();
 	if (egress && egress !== state.publicEgress) {
 		deps.out(
@@ -686,7 +738,7 @@ export async function runVmStart(deps: VmCliDeps, name: string, options: VmNameO
 		state.updatedAt = stamp(deps);
 		await store.put(state);
 	}
-	const findings = await backend.verifyFence(state, others);
+	const findings = await verifyOrRepair(deps, backend, state, others);
 	if (findings.length > 0)
 		throw new FencedVmError('fence_missing', `not started, the fence is not intact: ${findings.join('; ')}`);
 	await backend.start(state);
@@ -698,10 +750,11 @@ export async function runVmStop(
 	name: string,
 	options: VmNameOptions & { force?: boolean }
 ): Promise<void> {
-	const backend = deps.backend();
-	const { state } = await loadVm(deps, name, options.dir);
+	const { state, backend } = await loadVm(deps, name, options.dir);
 	if (!options.force && state.step === 'done' && (await backend.status(state)) === 'running') {
-		const line = await deps.connectSerial(backend.serialPath(state)).catch(() => null);
+		const line = await serialPathOf(backend, state)
+			.then((path) => deps.connectSerial(path))
+			.catch(() => null);
 		if (line) {
 			await line.send('POWEROFF').catch(() => undefined);
 			line.close();
@@ -717,8 +770,7 @@ export async function runVmDestroy(
 	name: string,
 	options: VmNameOptions & { confirm?: string; purgeImages?: boolean }
 ): Promise<void> {
-	const backend = deps.backend();
-	const { state, others } = await loadVm(deps, name, options.dir);
+	const { state, others, backend } = await loadVm(deps, name, options.dir);
 	let confirmed = options.confirm === name;
 	if (!confirmed && options.confirm === undefined && deps.readLine) {
 		deps.out(`This deletes the VM ${name}, its disk and its state. It cannot be undone.`);
@@ -748,14 +800,13 @@ export async function runVmDestroy(
 }
 
 export async function runVmFenceTest(deps: VmCliDeps, name: string, options: VmNameOptions): Promise<void> {
-	const backend = deps.backend();
-	const { state } = await loadVm(deps, name, options.dir);
+	const { state, backend } = await loadVm(deps, name, options.dir);
 	if (state.step !== 'done')
 		throw new FencedVmError('guest_failed', `${name} has not finished its setup (vm create ${name} resumes it)`);
 	if ((await backend.status(state)) !== 'running')
 		throw new FencedVmError('guest_failed', `${name} is not running (vm start ${name})`);
 	const net = await backend.hostNetwork();
-	const line = await deps.connectSerial(backend.serialPath(state));
+	const line = await deps.connectSerial(await serialPathOf(backend, state));
 	const verdicts: FenceVerdict[] = [];
 	try {
 		for (const stage of ['host-only', 'guest-firewall'] as const)
@@ -776,8 +827,8 @@ export async function runVmDoctor(
 	name: string | undefined,
 	options: VmNameOptions & { fenceTest?: boolean }
 ): Promise<void> {
-	const backend = deps.backend();
 	const root = rootFor(deps, options.dir);
+	const backend = await backendFor(deps, root, deps.store(root));
 	const check = await backend.check({ root, diskGb: 0 });
 	let problems = 0;
 	deps.out(`host (${backend.id}, ${backend.arch}):`);
@@ -785,6 +836,15 @@ export async function runVmDoctor(
 	for (const p of check.problems) {
 		problems += 1;
 		deps.out(`  ✗ ${p.message}${p.fix ? ` (fix: ${p.fix})` : ''}`);
+	}
+	if (backend.guestCommunicationServices) {
+		// hv_sock reaches these host services without IP, so port ACLs never see it (spec §6).
+		const gcs = await backend.guestCommunicationServices();
+		deps.out(
+			gcs.length === 0
+				? '  Hyper-V guest communication services: none registered'
+				: `  Hyper-V guest communication services (reachable over hv_sock, not fenced by port ACLs): ${gcs.join('; ')}`
+		);
 	}
 	const all = await deps.store(root).list();
 	const vms = name ? all.filter((v) => v.name === name) : all;

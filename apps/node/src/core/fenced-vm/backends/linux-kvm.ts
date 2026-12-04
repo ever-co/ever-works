@@ -599,6 +599,12 @@ export function linuxKvmBackend(deps: LinuxKvmDeps): FencedVmBackend {
 		id: 'linux-kvm',
 		arch,
 
+		async prepareRoot(root) {
+			await deps.fs.mkdir(root, 0o711);
+		},
+
+		diskPathFor: (dir) => posix.join(dir, 'vm', 'disk.qcow2'),
+
 		async check({ root, diskGb }): Promise<HostCheck> {
 			const problems: HostProblem[] = [];
 			const facts: string[] = [];

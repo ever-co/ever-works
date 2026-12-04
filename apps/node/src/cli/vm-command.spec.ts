@@ -3,7 +3,7 @@ import type { FencedVmBackend } from '../core/fenced-vm/backend';
 import { FencedVmError } from '../core/fenced-vm/policy';
 import type { SerialLine } from '../core/fenced-vm/serial-channel';
 import type { VmState, VmStateStore } from '../core/fenced-vm/state';
-import { runVmCreate, runVmDestroy, runVmList, vmExitCode, type VmCliDeps } from './vm-command';
+import { runVmCreate, runVmDestroy, runVmList, runVmStart, vmExitCode, type VmCliDeps } from './vm-command';
 import { buildProgram, type CliDeps } from './program';
 
 type GuestMode = 'ok' | 'hole' | 'refuse-token' | 'early-token' | 'chatty' | 'agent' | 'stage-two-first';
@@ -107,6 +107,8 @@ function fakeBackend(calls: string[], sent: string[]): FencedVmBackend {
 	return {
 		id: 'linux-kvm',
 		arch: 'amd64',
+		prepareRoot: rec('prepareRoot'),
+		diskPathFor: (dir) => `${dir}/vm/disk.qcow2`,
 		check: async () => ({ ok: true, problems: [], facts: [] }),
 		hostNetwork: async () => ({ addresses: ['192.168.1.40'], gateways: ['192.168.1.1'], dns: ['192.168.1.1'] }),
 		publicEgress: async () => '203.0.113.7',
@@ -238,6 +240,8 @@ describe('vm create (FL-21)', () => {
 			'done'
 		]);
 		expect(x.calls).toEqual([
+			// The root is locked down before anything is written there.
+			'prepareRoot',
 			'applyFence',
 			'prepareDisk',
 			'writeSeed',
@@ -267,6 +271,22 @@ describe('vm create (FL-21)', () => {
 		expect(x.sent.some((s) => s.startsWith('TOKEN'))).toBe(false);
 		expect(x.calls).toContain('stop:true');
 		expect(x.calls).toContain('autostart:false');
+		expect(x.secretsRead).toEqual([]);
+	});
+
+	it('a missing fence rule stops the run before the VM is started or set to start with the host', async () => {
+		const x = withImage(deps('ok'));
+		x.d.backend = () => ({
+			...fakeBackend(x.calls, x.sent),
+			verifyFence: async () => ['port ACL deny ::/0 is missing']
+		});
+		await expect(runVmCreate(x.d, { name: 'office-vm', tokenFile: '/tmp/t' })).rejects.toMatchObject({
+			code: 'fence_missing',
+			message: expect.stringContaining('port ACL deny ::/0 is missing')
+		});
+		expect(x.calls).toContain('define');
+		expect(x.calls).not.toContain('start');
+		expect(x.calls).not.toContain('autostart:true');
 		expect(x.secretsRead).toEqual([]);
 	});
 
@@ -319,7 +339,8 @@ describe('vm create (FL-21)', () => {
 		});
 		x.store.saved.length = 0;
 		await runVmCreate(x.d, { name: 'office-vm', tokenFile: '/tmp/t' });
-		expect(x.calls.slice(0, 2)).toEqual(['writeSeed', 'define']);
+		// Preparing the root is idempotent and runs on every run (it is not a step); then the next step.
+		expect(x.calls.slice(0, 3)).toEqual(['prepareRoot', 'writeSeed', 'define']);
 		expect(x.calls).not.toContain('applyFence');
 		expect(x.calls).not.toContain('prepareDisk');
 	});
@@ -419,6 +440,51 @@ describe('vm destroy / list', () => {
 		const x = deps('ok');
 		await runVmList(x.d, {});
 		expect(x.out.join()).toContain('No fenced VMs');
+	});
+});
+
+describe('vm start / --subnet', () => {
+	async function created() {
+		const x = withImage(deps('ok'));
+		await runVmCreate(x.d, { name: 'office-vm', tokenFile: '/tmp/t' });
+		x.calls.length = 0;
+		return x;
+	}
+
+	it('a missing rule is put back once (define), proven again, and only then is the VM started', async () => {
+		const x = await created();
+		const answers = [['port ACL deny 85.10.198.35/32 (both directions) is missing'], []];
+		x.d.backend = () => ({ ...fakeBackend(x.calls, x.sent), verifyFence: async () => answers.shift() ?? [] });
+		await runVmStart(x.d, 'office-vm', {});
+		expect(x.calls).toEqual(['define', 'start']);
+		expect(x.out.join('\n')).toContain('fence: repairing (port ACL deny 85.10.198.35/32');
+	});
+
+	it('what the repair cannot fix keeps the VM off', async () => {
+		const x = await created();
+		x.d.backend = () => ({
+			...fakeBackend(x.calls, x.sent),
+			verifyFence: async () => ['vSwitch EverWorks-VM is missing']
+		});
+		await expect(runVmStart(x.d, 'office-vm', {})).rejects.toMatchObject({ code: 'fence_missing' });
+		expect(x.calls).not.toContain('start');
+	});
+
+	it('--subnet is refused off Windows, and when it differs from the subnet the VMs here already use', async () => {
+		const linux = deps('ok');
+		await expect(runVmCreate(linux.d, { name: 'a', subnet: '192.168.251.0/24' })).rejects.toMatchObject({
+			code: 'bad_name',
+			message: expect.stringContaining('Windows (Hyper-V) only')
+		});
+		const x = await created();
+		const s = (await x.store.get('office-vm')) as NonNullable<Awaited<ReturnType<typeof x.store.get>>>;
+		s.network = { ...s.network, guestIp: '192.168.250.10', gateway: '192.168.250.1' };
+		await x.store.put(s);
+		x.d.platform = 'win32';
+		await expect(runVmCreate(x.d, { name: 'second', subnet: '192.168.251.0/24' })).rejects.toMatchObject({
+			code: 'bad_name',
+			message: expect.stringContaining('use 192.168.250.0/24')
+		});
 	});
 });
 
