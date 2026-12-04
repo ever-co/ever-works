@@ -1,0 +1,143 @@
+import { constants as fsConstants, createWriteStream, promises as fsp } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { replaceFileAtomically } from '../atomic-state-file';
+import { createNodeAtomicFileOps } from '../node-atomic-file-ops';
+import type { CommandRunner } from '../capabilities';
+import type { LinuxFs } from './backends/linux-kvm';
+import type { ImageCacheFs } from './image';
+import type { VmStateFs } from './state';
+
+/**
+ * Fenced VM (FL-21) — the real filesystem behind the injected seams. Only the
+ * `vm` command wires these; specs use fakes.
+ */
+
+export function nodeVmStateFs(platform: string = process.platform): VmStateFs {
+	const ops = createNodeAtomicFileOps(platform);
+	return {
+		readFile: async (p) => {
+			try {
+				return await fsp.readFile(p, 'utf8');
+			} catch {
+				return null;
+			}
+		},
+		writeFile: (p, content) => replaceFileAtomically(ops, p, content),
+		listDirs: async (p) => {
+			try {
+				return (await fsp.readdir(p, { withFileTypes: true }))
+					.filter((d) => d.isDirectory())
+					.map((d) => d.name);
+			} catch {
+				return [];
+			}
+		},
+		mkdirp: async (p) => {
+			await fsp.mkdir(p, { recursive: true, mode: 0o711 });
+		}
+	};
+}
+
+export function nodeImageCacheFs(): ImageCacheFs {
+	return {
+		exists: async (p) => {
+			try {
+				await fsp.access(p);
+				return true;
+			} catch {
+				return false;
+			}
+		},
+		writeStream: (p) => {
+			const s = createWriteStream(p, { mode: 0o644 });
+			return {
+				write: (chunk) =>
+					new Promise((res, rej) => {
+						if (s.write(chunk)) res();
+						else s.once('drain', res).once('error', rej);
+					}),
+				close: () => new Promise((res, rej) => s.end((err?: Error | null) => (err ? rej(err) : res())))
+			};
+		},
+		rename: (a, b) => fsp.rename(a, b),
+		remove: (p) => fsp.rm(p, { force: true }),
+		join: (...parts) => join(...parts)
+	};
+}
+
+export function nodeLinuxFs(runner: CommandRunner): LinuxFs {
+	return {
+		readFile: async (p) => {
+			try {
+				return await fsp.readFile(p, 'utf8');
+			} catch {
+				return null;
+			}
+		},
+		writeFile: async (p, content, mode) => {
+			await fsp.mkdir(dirname(p), { recursive: true });
+			const tmp = `${p}.ewvm-tmp`;
+			await fsp.writeFile(tmp, content, { mode });
+			await fsp.chmod(tmp, mode);
+			await fsp.rename(tmp, p);
+		},
+		mkdir: async (p, mode) => {
+			await fsp.mkdir(p, { recursive: true, mode });
+			await fsp.chmod(p, mode);
+		},
+		chown: async (p, user) => {
+			const r = await runner.run('chown', [`${user}:${user}`, p], { timeoutMs: 10_000, closeStdin: true });
+			if (r.code !== 0) throw new Error(`chown ${user} ${p}: ${r.stderr.trim()}`);
+		},
+		exists: async (p) => {
+			try {
+				await fsp.access(p);
+				return true;
+			} catch {
+				return false;
+			}
+		},
+		copyFile: (a, b) => fsp.copyFile(a, b),
+		remove: (p) => fsp.rm(p, { recursive: true, force: true }),
+		freeBytes: async (p) => {
+			let dir = p;
+			for (let i = 0; i < 32; i++) {
+				try {
+					const s = await fsp.statfs(dir);
+					return Number(s.bavail) * Number(s.bsize);
+				} catch {
+					const up = dirname(dir);
+					if (up === dir) return null;
+					dir = up;
+				}
+			}
+			return null;
+		},
+		canReadWrite: async (p) => {
+			try {
+				await fsp.access(p, fsConstants.R_OK | fsConstants.W_OK);
+				return true;
+			} catch {
+				return false;
+			}
+		}
+	};
+}
+
+/** PATH lookup for an absolute tool path (units need absolute paths). */
+export async function whichOnPath(
+	command: string,
+	env: Readonly<Record<string, string | undefined>> = process.env
+): Promise<string | null> {
+	const dirs = (env.PATH ?? '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin').split(':');
+	for (const d of [...dirs, '/usr/sbin', '/sbin']) {
+		const p = join(d, command);
+		try {
+			await fsp.access(p, fsConstants.X_OK);
+			return p;
+		} catch {
+			/* next */
+		}
+	}
+	return null;
+}

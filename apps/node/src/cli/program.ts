@@ -122,6 +122,22 @@ import {
 	type LocalAiCommandOptions,
 	type LocalAiTestCommandOptions
 } from './local-ai-command';
+import {
+	runVmCreate,
+	runVmDestroy,
+	runVmDoctor,
+	runVmFenceTest,
+	runVmList,
+	runVmStart,
+	runVmStatus,
+	runVmStop,
+	vmExitCode,
+	type VmCliDeps,
+	type VmCreateOptions,
+	type VmNameOptions
+} from './vm-command';
+import { defaultVmCliDeps } from './vm-deps';
+import { FencedVmError } from '../core/fenced-vm/policy';
 
 /**
  * `ever-works-node` CLI.
@@ -254,6 +270,10 @@ export interface CliDeps {
 	env?: Readonly<Record<string, string | undefined>>;
 	/** Local AI — test seam for the provider key-file reader. */
 	readLocalAiKeyFile?: (path: string) => Promise<string | null>;
+	/** Fenced VM (FL-21) — the `vm` commands' IO (tests inject fakes; the real one is built from these deps). */
+	vm?: VmCliDeps;
+	/** Fenced VM (FL-21) — a line typed without echo (the enrollment token); set only when stdin is a terminal. */
+	readHidden?: (prompt: string) => Promise<string | null>;
 }
 
 /**
@@ -2630,6 +2650,99 @@ export function buildProgram(deps: CliDeps): Command {
 		.action(async (options: GcCommandOptions) => {
 			await runGc(deps, options);
 		});
+
+	// Fenced VM (FL-21): an isolated VM on this computer, with the node inside and a host-enforced network fence.
+	const vmDeps = (): VmCliDeps =>
+		deps.vm ??
+		defaultVmCliDeps({
+			platform: deps.platform,
+			env: deps.env ?? process.env,
+			runner: deps.io.runner,
+			fetchFn: (url, init) => fetch(url, init),
+			out: deps.out,
+			nodeVersion: deps.io.version,
+			...(deps.readLine ? { readLine: deps.readLine } : {}),
+			...(deps.readHidden ? { readHidden: deps.readHidden } : {})
+		});
+	const vmAction = async (fn: () => Promise<void>) => {
+		try {
+			await fn();
+		} catch (error) {
+			if (error instanceof FencedVmError) throw new CliError(error.message, vmExitCode(error));
+			throw error;
+		}
+	};
+	const vm = program
+		.command('vm')
+		.description(
+			'Fenced VMs: run this node inside an isolated VM on this computer that reaches the internet only (run elevated)'
+		);
+	vm.command('create')
+		.description(
+			'Create a fenced VM, install the node inside, prove the fence, and enroll it (asks for the one-time token)'
+		)
+		.option('--name <name>', 'VM name (default <hostname>-vm)')
+		.option('--cpus <n>', 'virtual CPUs (default 2)')
+		.option('--memory <mb>', 'memory in MB (default 4096)')
+		.option('--disk <gb>', 'disk cap in GB; grows as used (default 20)')
+		.option('--dir <path>', 'where the VMs, their state and the image cache live')
+		.option('--host-llm-gateway <ip:port>', "the ONE extra target: this computer's own LLM gateway (one TCP port)")
+		.option('--dns <ips>', 'public DNS resolvers for the guest, comma-separated (default 1.1.1.1,9.9.9.9)')
+		.option('--api-url <url>', 'platform API (default https://api.ever.works)')
+		.option('--node-name <name>', 'the name the node enrolls with (default: the VM name)')
+		.option('--node-version <version>', 'ever-works-node version in the guest (default: this one)')
+		.option(
+			'--token-file <file>',
+			'one-time enrollment token from a file (0600; deleted after reading); else typed when asked'
+		)
+		.option(
+			'--claude-token-file <file>',
+			'Claude Code setup-token from a file (0600; deleted after reading); else Claude Code stays off'
+		)
+		.option('--no-codex', 'do not install Codex in the guest')
+		.option('--dry-run', 'print every change and make none')
+		.action((options: VmCreateOptions) => vmAction(() => runVmCreate(vmDeps(), options)));
+	vm.command('list')
+		.description('List the fenced VMs on this computer')
+		.option('--dir <path>', 'the VM root (as given to create)')
+		.option('--json', 'one JSON array')
+		.action((options: VmNameOptions) => vmAction(() => runVmList(vmDeps(), options)));
+	vm.command('status <name>')
+		.description("A fenced VM's state, fence and node")
+		.option('--dir <path>', 'the VM root (as given to create)')
+		.option('--json', 'one JSON object')
+		.action((name: string, options: VmNameOptions) => vmAction(() => runVmStatus(vmDeps(), name, options)));
+	vm.command('start <name>')
+		.description('Start a fenced VM (refused while its fence is not intact)')
+		.option('--dir <path>', 'the VM root (as given to create)')
+		.action((name: string, options: VmNameOptions) => vmAction(() => runVmStart(vmDeps(), name, options)));
+	vm.command('stop <name>')
+		.description('Shut a fenced VM down (the guest gets up to 2 minutes)')
+		.option('--dir <path>', 'the VM root (as given to create)')
+		.option('--force', 'power it off at once')
+		.action((name: string, options: VmNameOptions & { force?: boolean }) =>
+			vmAction(() => runVmStop(vmDeps(), name, options))
+		);
+	vm.command('destroy <name>')
+		.description('Delete a fenced VM, its disk and its state (asks for the name; cannot be undone)')
+		.option('--dir <path>', 'the VM root (as given to create)')
+		.option('--confirm <name>', 'the VM name, for scripts (instead of typing it)')
+		.option('--purge-images', 'also delete the image cache when no other fenced VM is left')
+		.action((name: string, options: VmNameOptions & { confirm?: string; purgeImages?: boolean }) =>
+			vmAction(() => runVmDestroy(vmDeps(), name, options))
+		);
+	vm.command('fence-test <name>')
+		.description('Prove the fence from inside the VM now (host fence alone, then with the guest firewall)')
+		.option('--dir <path>', 'the VM root (as given to create)')
+		.option('--json', 'one JSON object')
+		.action((name: string, options: VmNameOptions) => vmAction(() => runVmFenceTest(vmDeps(), name, options)));
+	vm.command('doctor [name]')
+		.description('Check this host and every fenced VM fence (read-only)')
+		.option('--dir <path>', 'the VM root (as given to create)')
+		.option('--fence-test', 'also run the in-guest fence test on each running VM')
+		.action((name: string | undefined, options: VmNameOptions & { fenceTest?: boolean }) =>
+			vmAction(() => runVmDoctor(vmDeps(), name, options))
+		);
 
 	// Desktop view & control (FL-07): the native screen helper's admission — on
 	// this machine, by the person at its keyboard, never from the web (FR-15).

@@ -1,0 +1,359 @@
+import { describe, expect, it } from 'vitest';
+import type { FencedVmBackend } from '../core/fenced-vm/backend';
+import { FencedVmError } from '../core/fenced-vm/policy';
+import type { SerialLine } from '../core/fenced-vm/serial-channel';
+import type { VmState, VmStateStore } from '../core/fenced-vm/state';
+import { runVmCreate, runVmDestroy, runVmList, vmExitCode, type VmCliDeps } from './vm-command';
+import { buildProgram, type CliDeps } from './program';
+
+type GuestMode = 'ok' | 'hole' | 'refuse-token';
+
+/** A scripted guest on the serial line: the order firstboot.sh follows. */
+function fakeGuest(mode: GuestMode, sent: string[]): SerialLine {
+	const queue: string[] = [];
+	const waiters: Array<{ m: (l: string) => boolean; d: (l: string | null) => void }> = [];
+	let closed = false;
+	let stage = 0;
+	let tokens = 0;
+	const emit = (l: string) => {
+		const i = waiters.findIndex((w) => w.m(l));
+		if (i >= 0) waiters.splice(i, 1)[0].d(l);
+		else queue.push(l);
+	};
+	setTimeout(() => {
+		emit('START office-vm');
+		emit('NEED-FENCE host-only');
+	}, 0);
+	return {
+		get closed() {
+			return closed;
+		},
+		async send(line) {
+			sent.push(line);
+			setTimeout(() => {
+				if (line.startsWith('FENCE host-only') || line.startsWith('FENCE guest-firewall')) {
+					const items = line.split(' ').slice(2);
+					for (const it of items) {
+						const must = it.startsWith('+');
+						const hole = mode === 'hole' && it.startsWith('192.168.1.1:');
+						emit(`FENCE ${it} ${must || hole ? 'CONNECTED' : 'TIMEOUT'} rc=${must || hole ? 0 : 28}`);
+					}
+					emit('FENCE-NET https://api.ever.works/ http=200 rc=0');
+					emit('FENCE-END unexpected=0');
+				} else if (line === 'FENCE-OK') {
+					stage += 1;
+					if (stage === 1) emit('NEED-FENCE guest-firewall');
+					else emit('NEED-TOKEN');
+				} else if (line.startsWith('TOKEN ')) {
+					tokens += 1;
+					if (mode === 'refuse-token') {
+						emit(`FAIL enroll (try ${tokens})`);
+						emit('NEED-TOKEN');
+					} else {
+						emit('OK enroll office-vm');
+						emit('NEED-CLAUDE');
+					}
+				} else if (line.startsWith('CLAUDE')) {
+					emit('DONE office-vm');
+				}
+			}, 0);
+		},
+		waitFor(m, t) {
+			const i = queue.findIndex(m);
+			if (i >= 0) return Promise.resolve(queue.splice(i, 1)[0]);
+			return new Promise((res) => {
+				const w = { m, d: (l: string | null) => res(l) };
+				waiters.push(w);
+				setTimeout(
+					() => {
+						const k = waiters.indexOf(w);
+						if (k >= 0) {
+							waiters.splice(k, 1);
+							res(null);
+						}
+					},
+					Math.min(t, 2000)
+				);
+			});
+		},
+		onLine: () => undefined,
+		close() {
+			closed = true;
+		}
+	};
+}
+
+function fakeBackend(calls: string[]): FencedVmBackend {
+	let counter = 0;
+	const rec = (name: string) => async () => {
+		calls.push(name);
+	};
+	return {
+		id: 'linux-kvm',
+		arch: 'amd64',
+		check: async () => ({ ok: true, problems: [], facts: [] }),
+		hostNetwork: async () => ({ addresses: ['192.168.1.40'], gateways: ['192.168.1.1'], dns: ['192.168.1.1'] }),
+		publicEgress: async () => '203.0.113.7',
+		allocateNetwork: (_o, dns) => ({
+			guestIp: null,
+			prefix: null,
+			gateway: '10.0.2.2',
+			dns: [...dns],
+			mac: '52:54:00:00:00:01'
+		}),
+		vmNetworkCidr: () => '10.0.2.0/24',
+		planChanges: () => ['a change'],
+		applyFence: rec('applyFence'),
+		verifyFence: async () => [],
+		dropCounters: async () => (counter += 500),
+		prepareBaseImage: async (p) => p,
+		prepareDisk: rec('prepareDisk'),
+		writeSeed: rec('writeSeed'),
+		define: rec('define'),
+		start: rec('start'),
+		setAutostart: async (_s, on) => {
+			calls.push(`autostart:${on}`);
+		},
+		stop: async (_s, force) => {
+			calls.push(`stop:${force}`);
+		},
+		status: async () => 'running',
+		serialPath: () => '/serial',
+		detachSeed: rec('detachSeed'),
+		destroy: rec('destroy')
+	};
+}
+
+function memStore(): VmStateStore & { saved: string[] } {
+	const m = new Map<string, VmState>();
+	const saved: string[] = [];
+	return {
+		root: '/r',
+		saved,
+		dirFor: (n) => `/r/${n}`,
+		list: async () => [...m.values()],
+		get: async (n) => (m.has(n) ? structuredClone(m.get(n) as VmState) : null),
+		put: async (s) => {
+			saved.push(s.step);
+			m.set(s.name, structuredClone(s));
+		}
+	};
+}
+
+function deps(mode: GuestMode, extra: Partial<VmCliDeps> = {}) {
+	const out: string[] = [];
+	const calls: string[] = [];
+	const sent: string[] = [];
+	const secretsRead: string[] = [];
+	const store = memStore();
+	const d: VmCliDeps = {
+		platform: 'linux',
+		env: {},
+		hostname: 'office',
+		nodeVersion: '0.2.14',
+		out: (l) => out.push(l),
+		backend: () => fakeBackend(calls),
+		store: () => store,
+		fetchFn: async (url: string) => {
+			if (url.endsWith('/trixie/')) return new Response('<a href="20251117-2299/">');
+			return new Response('nope', { status: 404 });
+		},
+		imageFs: {
+			exists: async () => true,
+			writeStream: () => ({ write: async () => undefined, close: async () => undefined }),
+			rename: async () => undefined,
+			remove: async () => undefined,
+			join: (...p) => p.join('/')
+		},
+		connectSerial: async () => fakeGuest(mode, sent),
+		startCanary: async () => ({ port: 47000, hits: () => [], close: async () => undefined }),
+		readSecretFile: async (p) => {
+			secretsRead.push(p);
+			return 'tok_0123456789abcdefABCDEF';
+		},
+		removeTree: async () => undefined,
+		now: () => new Date('2026-12-04T03:00:00Z'),
+		sleep: async () => undefined,
+		...extra
+	};
+	return { d, out, calls, sent, store, secretsRead };
+}
+
+/** The image download is faked through the cache: SHA512SUMS lists the file, the cache "has" it. */
+function withImage(x: ReturnType<typeof deps>) {
+	const sha = 'a'.repeat(128);
+	x.d.fetchFn = async (url: string) => {
+		if (url.endsWith('/trixie/')) return new Response('<a href="20251117-2299/">');
+		if (url.endsWith('SHA512SUMS')) return new Response(`${sha}  debian-13-genericcloud-amd64.qcow2\n`);
+		return new Response('nope', { status: 404 });
+	};
+	return x;
+}
+
+describe('vm create (FL-21)', () => {
+	it('walks every step, proves the fence twice, then sends the token, and finishes', async () => {
+		const x = withImage(deps('ok'));
+		await runVmCreate(x.d, { name: 'office-vm', tokenFile: '/tmp/t' });
+		expect(x.store.saved).toEqual([
+			'checked',
+			'fence',
+			'image',
+			'disk',
+			'seed',
+			'defined',
+			'booted',
+			'fenced',
+			'enrolled',
+			'done'
+		]);
+		expect(x.calls).toEqual([
+			'applyFence',
+			'prepareDisk',
+			'writeSeed',
+			'define',
+			'start',
+			'autostart:true',
+			'detachSeed'
+		]);
+		const fences = x.sent.filter((s) => s.startsWith('FENCE '));
+		expect(fences.map((f) => f.split(' ')[1])).toEqual(['host-only', 'guest-firewall']);
+		const tokenAt = x.sent.findIndex((s) => s.startsWith('TOKEN '));
+		expect(tokenAt).toBeGreaterThan(x.sent.lastIndexOf('FENCE-OK'));
+		expect(x.sent).toContain('CLAUDE SKIP');
+		expect(x.secretsRead).toEqual(['/tmp/t']);
+		const printed = x.out.join('\n');
+		expect(printed).not.toContain('tok_0123456789abcdefABCDEF');
+		expect(printed).toContain('host canary: not reached');
+		expect(JSON.stringify(await x.store.get('office-vm'))).not.toContain('tok_');
+	});
+
+	it('a hole stops the VM before any token is sent', async () => {
+		const x = withImage(deps('hole'));
+		await expect(runVmCreate(x.d, { name: 'office-vm', tokenFile: '/tmp/t' })).rejects.toMatchObject({
+			code: 'fence_failed'
+		});
+		expect(x.sent).toContain('FENCE-FAIL');
+		expect(x.sent.some((s) => s.startsWith('TOKEN'))).toBe(false);
+		expect(x.calls).toContain('stop:true');
+		expect(x.calls).toContain('autostart:false');
+		expect(x.secretsRead).toEqual([]);
+	});
+
+	it('--dry-run changes nothing', async () => {
+		const x = deps('ok');
+		await runVmCreate(x.d, { name: 'office-vm', dryRun: true });
+		expect(x.calls).toEqual([]);
+		expect(x.store.saved).toEqual([]);
+		expect(x.out.join('\n')).toContain('nothing is changed');
+	});
+
+	it('resumes after the last finished step and never repeats one', async () => {
+		const x = withImage(deps('ok'));
+		await x.store.put({
+			version: 1,
+			name: 'office-vm',
+			backend: 'linux-kvm',
+			arch: 'amd64',
+			size: { cpus: 2, memoryMb: 4096, diskGb: 20 },
+			dir: '/r/office-vm',
+			diskPath: '/r/office-vm/vm/disk.qcow2',
+			image: { url: 'u', sha512: 'a'.repeat(128) },
+			network: { guestIp: null, prefix: null, gateway: '10.0.2.2', dns: ['1.1.1.1'], mac: '52:54:00:00:00:01' },
+			llmGateway: null,
+			publicEgress: '203.0.113.7',
+			nodeName: 'office-vm',
+			apiUrl: 'https://api.ever.works',
+			nodeVersion: '0.2.14',
+			withCodex: true,
+			step: 'disk',
+			createdAt: 'x',
+			updatedAt: 'x'
+		});
+		x.store.saved.length = 0;
+		await runVmCreate(x.d, { name: 'office-vm', tokenFile: '/tmp/t' });
+		expect(x.calls.slice(0, 2)).toEqual(['writeSeed', 'define']);
+		expect(x.calls).not.toContain('applyFence');
+		expect(x.calls).not.toContain('prepareDisk');
+	});
+
+	it('refuses an existing finished VM', async () => {
+		const x = withImage(deps('ok'));
+		await runVmCreate(x.d, { name: 'office-vm', tokenFile: '/tmp/t' });
+		await expect(runVmCreate(x.d, { name: 'office-vm' })).rejects.toMatchObject({ code: 'vm_exists' });
+	});
+
+	it('asks for the token again when the platform refuses it, three times at most', async () => {
+		const x = withImage(deps('refuse-token', { readHidden: async () => 'tok_typedtyped0123456789' }));
+		await expect(runVmCreate(x.d, { name: 'office-vm', tokenFile: '/tmp/t' })).rejects.toMatchObject({
+			code: 'enroll_failed'
+		});
+		expect(x.sent.filter((s) => s.startsWith('TOKEN ')).length).toBe(3);
+	});
+
+	it('without a token file or a terminal it says how to pass one', async () => {
+		const x = withImage(deps('ok'));
+		await expect(runVmCreate(x.d, { name: 'office-vm' })).rejects.toThrow(/--token-file/);
+	});
+
+	it('validates options before touching anything', async () => {
+		const x = deps('ok');
+		await expect(runVmCreate(x.d, { name: 'Bad Name' })).rejects.toMatchObject({ code: 'bad_name' });
+		await expect(runVmCreate(x.d, { name: 'ok-vm', apiUrl: 'http://api.ever.works' })).rejects.toThrow(/https/);
+		await expect(runVmCreate(x.d, { name: 'ok-vm', hostLlmGateway: '192.168.1.71:8000' })).rejects.toMatchObject({
+			code: 'llm_gateway_not_own'
+		});
+		expect(x.calls).toEqual([]);
+	});
+});
+
+describe('vm destroy / list', () => {
+	it('destroy needs the typed name or --confirm', async () => {
+		const x = withImage(deps('ok'));
+		await runVmCreate(x.d, { name: 'office-vm', tokenFile: '/tmp/t' });
+		await expect(runVmDestroy(x.d, 'office-vm', {})).rejects.toMatchObject({ code: 'confirmation_required' });
+		await expect(runVmDestroy(x.d, 'office-vm', { confirm: 'other' })).rejects.toMatchObject({
+			code: 'confirmation_required'
+		});
+		expect(x.calls).not.toContain('destroy');
+		const typed = withImage(deps('ok', { readLine: async () => 'office-vm' }));
+		typed.d.store = x.d.store;
+		await runVmDestroy(typed.d, 'office-vm', {});
+		expect(typed.calls).toContain('destroy');
+	});
+
+	it('lists nothing politely', async () => {
+		const x = deps('ok');
+		await runVmList(x.d, {});
+		expect(x.out.join()).toContain('No fenced VMs');
+	});
+});
+
+describe('vm wiring', () => {
+	it('maps errors to exit codes (2 usage, 3 host, 1 other)', () => {
+		expect(vmExitCode(new FencedVmError('bad_name', ''))).toBe(2);
+		expect(vmExitCode(new FencedVmError('not_elevated', ''))).toBe(3);
+		expect(vmExitCode(new FencedVmError('fence_failed', ''))).toBe(1);
+	});
+
+	it('registers the commands and has no --token option (a token never goes on a command line)', () => {
+		const program = buildProgram({
+			out: () => undefined,
+			io: { version: '0.0.0', logger: { error: () => undefined } }
+		} as unknown as CliDeps);
+		const vm = program.commands.find((c) => c.name() === 'vm');
+		expect(vm?.commands.map((c) => c.name()).sort()).toEqual([
+			'create',
+			'destroy',
+			'doctor',
+			'fence-test',
+			'list',
+			'start',
+			'status',
+			'stop'
+		]);
+		const create = vm?.commands.find((c) => c.name() === 'create');
+		const flags = create?.options.map((o) => o.long) ?? [];
+		expect(flags).toContain('--token-file');
+		expect(flags).not.toContain('--token');
+	});
+});
