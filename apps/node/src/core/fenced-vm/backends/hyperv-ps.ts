@@ -75,18 +75,14 @@ $TrustedSids = @('S-1-5-32-544', 'S-1-5-18') + @($P.extraTrusted | Where-Object 
 $TrustedOwners = $TrustedSids + @('S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
 
 function Op-MakeRoot {
-  # Folders above the root that do not exist yet are made here too, owned by Administrators whatever this computer's
-  # default owner for an administrator's objects is (check-ancestors would refuse them otherwise).
-  $missing = @(); $p = Split-Path -Parent $P.root
-  while ($p -and -not (Test-Path -LiteralPath $p)) { $missing = @($p) + $missing; $p = Split-Path -Parent $p }
-  foreach ($m in $missing) {
-    [void][System.IO.Directory]::CreateDirectory($m)
-    $o = New-Object System.Security.AccessControl.DirectorySecurity
-    $o.SetOwner([System.Security.Principal.SecurityIdentifier]'S-1-5-32-544')
-    [System.IO.Directory]::SetAccessControl($m, $o)
-  }
+  # Folders above the root that do not exist yet get the root's own permissions, set as each is created: owned by
+  # Administrators and nothing inherited, so no CREATOR OWNER entry can turn into an entry for the user, whatever
+  # this computer's default owner for an administrator's objects is (check-ancestors would refuse them otherwise).
   $sd = New-Object System.Security.AccessControl.DirectorySecurity
   $sd.SetSecurityDescriptorSddlForm($RootSddl)
+  $missing = @(); $p = Split-Path -Parent $P.root
+  while ($p -and -not (Test-Path -LiteralPath $p)) { $missing = @($p) + $missing; $p = Split-Path -Parent $p }
+  foreach ($m in $missing) { [void][System.IO.Directory]::CreateDirectory($m, $sd) }
   [void][System.IO.Directory]::CreateDirectory($P.root, $sd)
   Out-Result @{ ok = $true }
 }
