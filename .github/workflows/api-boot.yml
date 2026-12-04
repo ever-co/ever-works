@@ -250,7 +250,7 @@ jobs:
           decide connect '^apps/api/(src/ever-connect/|jest\.config\.js$|package\.json$)'
           decide sites '^apps/api/(src/plugins-capabilities/deploy/|src/data-sync/|jest\.config\.js$|package\.json$)'
           decide import '^packages/agent/(src/import/|src/(services/(__tests__/)?|tasks/)work-import|src/dto/import-work\.dto\.ts$|src/works-config/|jest\.config\.js$|package\.json$)'
-          decide everid '^packages/plugins/oidc-identity/|^packages/plugin/src/contracts/capabilities/identity-provider|^apps/api/src/(auth/(services/ever-id-delegation|guards/auth-session\.guard|__tests__/ever-id-harness)|app-launcher/launcher-delegated-read)'
+          decide everid '^packages/plugins/oidc-identity/|^packages/plugin/src/contracts/capabilities/identity-provider|^apps/api/src/(auth/(services/ever-id-delegation|guards/auth-session\.guard|__tests__/ever-id-harness)|app-launcher/launcher-delegated-read|ever-connect/apps-write/)'
 
       - name: 'Unit suites: agent App spec and App runtime (Jest)'
         if: steps.suites.outputs.agent == 'true'
