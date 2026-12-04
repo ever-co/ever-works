@@ -30,8 +30,9 @@ const STATS_ROUTES = [
  * outbound call (the sniffer proves the second). The harness runs `loaded_off` with
  * `EVER_CONNECT_ENABLED=true` (the module loaded but not connected, as on an installation whose
  * operator turned it on and never entered a connect code): there each route must refuse a caller
- * without a session, 401, or 404 for the routes behind a switch of their own (the link), and still
- * make no outbound call.
+ * without a session with 401, which also proves the module is loaded, and still make no outbound
+ * call. A route behind a switch of its own (the third value: the link routes need
+ * `EVER_CONNECT_LINK_CODES_ENABLED` as well) answers 404 while that switch is off.
  */
 const EVER_CONNECT_INSTALL_ROUTES = [
 	['GET', '/api/ever-connect/install-requests'],
@@ -39,9 +40,21 @@ const EVER_CONNECT_INSTALL_ROUTES = [
 	['POST', '/api/ever-connect/install-requests/01JZ8Q3M4N5P6R7S8T9V0W1X2Y/decline'],
 	['GET', '/api/ever-connect/status'],
 	['POST', '/api/ever-connect/connect'],
-	['GET', '/api/ever-connect/organizations/11111111-1111-4111-8111-111111111111/link'],
-	['POST', '/api/ever-connect/organizations/11111111-1111-4111-8111-111111111111/link'],
-	['DELETE', '/api/ever-connect/organizations/11111111-1111-4111-8111-111111111111/link']
+	[
+		'GET',
+		'/api/ever-connect/organizations/11111111-1111-4111-8111-111111111111/link',
+		'EVER_CONNECT_LINK_CODES_ENABLED'
+	],
+	[
+		'POST',
+		'/api/ever-connect/organizations/11111111-1111-4111-8111-111111111111/link',
+		'EVER_CONNECT_LINK_CODES_ENABLED'
+	],
+	[
+		'DELETE',
+		'/api/ever-connect/organizations/11111111-1111-4111-8111-111111111111/link',
+		'EVER_CONNECT_LINK_CODES_ENABLED'
+	]
 ];
 
 /**
@@ -50,14 +63,18 @@ const EVER_CONNECT_INSTALL_ROUTES = [
  */
 const OFF_MODES = new Set(['off', 'off_env_file', 'default_off']);
 
-/** What a route of a loaded, unconnected Ever Connect module may answer a caller without a session. */
-const CONNECT_LOADED_REFUSALS = new Set([401, 404]);
-
-/** Whether the mode's environment switches the Ever Connect module on (`EVER_CONNECT_ENABLED=true`). */
-const isConnectOn = (env) =>
-	String(env?.EVER_CONNECT_ENABLED ?? '')
+/** Whether the mode's environment sets a switch (`<NAME>=true`, as the API reads it). */
+const isOn = (env, name) =>
+	String(env?.[name] ?? '')
 		.trim()
 		.toLowerCase() === 'true';
+
+/**
+ * What an Ever Connect route must answer a caller without a session: 404 with the module off (or
+ * the route's own switch off), 401 with it loaded.
+ */
+const expectedConnectStatus = (env, ownSwitch) =>
+	isOn(env, 'EVER_CONNECT_ENABLED') && (!ownSwitch || isOn(env, ownSwitch)) ? 401 : 404;
 
 /** The web app's sign-in page, the first page uiLogin opens. */
 const SIGN_IN_ROUTE = '/en/login';
@@ -262,16 +279,16 @@ export default {
 
 	/**
 	 * Every mode: the Ever Connect routes, called without a session. With the module off they must
-	 * answer 404; with it loaded but not connected (`loaded_off`) they must refuse (401, or 404 for
-	 * the routes behind a switch of their own), never serve the call. Off modes only: what the
+	 * answer 404; with it loaded but not connected (`loaded_off`) they must refuse with 401 (404 for
+	 * the routes behind a switch of their own that is off), never serve the call. Off modes only: what the
 	 * settings page would call, with each route's own method. The harness's route probe sends GET
 	 * only, so the POST and PUT routes are checked here: every one must answer 404 (a refusal here
 	 * fails the run). Never in the other modes, where these calls would switch statistics on or send.
 	 */
 	async openSettings({ baseUrl, mode, env, fetch, log }) {
-		const connectOn = isConnectOn(env);
+		const connectOn = isOn(env, 'EVER_CONNECT_ENABLED');
 		const connect = [];
-		for (const [method, path] of EVER_CONNECT_INSTALL_ROUTES) {
+		for (const [method, path, ownSwitch] of EVER_CONNECT_INSTALL_ROUTES) {
 			const response = await fetch(`${baseUrl}${path}`, {
 				method,
 				redirect: 'manual',
@@ -280,17 +297,19 @@ export default {
 				body:
 					method === 'GET' ? undefined : JSON.stringify({ addToAllowlist: true, code: 'EVL-0000-0000-0000' })
 			});
-			connect.push({ route: `${method} ${path}`, status: response.status });
+			connect.push({
+				route: `${method} ${path}`,
+				status: response.status,
+				expected: expectedConnectStatus(env, ownSwitch)
+			});
 		}
 		log(
 			`adapter: Ever Connect ${connectOn ? 'loaded, not connected' : 'off'}: ${connect.map((a) => `${a.route} ${a.status}`).join('; ')}`
 		);
-		const served = connect.filter((a) => (connectOn ? !CONNECT_LOADED_REFUSALS.has(a.status) : a.status !== 404));
-		if (served.length > 0) {
+		const wrong = connect.filter((a) => a.status !== a.expected);
+		if (wrong.length > 0) {
 			throw new Error(
-				connectOn
-					? `with Ever Connect loaded but not connected every route must refuse a caller without a session (401, or 404 behind its own switch): ${served.map((a) => `${a.route} ${a.status}`).join('; ')}`
-					: `with Ever Connect off every install-request route must answer 404: ${served.map((a) => `${a.route} ${a.status}`).join('; ')}`
+				`${connectOn ? 'with Ever Connect loaded but not connected every route must refuse a caller without a session (401; 404 behind its own switch while that is off)' : 'with Ever Connect off every route must answer 404'}: ${wrong.map((a) => `${a.route} ${a.status} (want ${a.expected})`).join('; ')}`
 			);
 		}
 		if (!OFF_MODES.has(mode)) return;

@@ -54,7 +54,8 @@ This directory holds only Works' inputs:
   `/api/ever-connect/organizations/:orgId/link`, read, link and remove) without a session and require 404 from
   each where the mode leaves `EVER_CONNECT_ENABLED` unset (every mode but `loaded_off`); in `loaded_off` the
   harness sets `EVER_CONNECT_ENABLED=true` (the module loaded, never connected), so each must refuse instead
-  (401, or 404 for the link routes behind their own switch); sign in through the web app's sign-in
+  with 401, which also proves the module is loaded (404 for the link routes while their own switch,
+  `EVER_CONNECT_LINK_CODES_ENABLED`, is off); sign in through the web app's sign-in
   page and prove the session holds (in `positive_stats`, the operator's statistics section on Settings → Ever Platform must render, not its "unavailable" notice); per
   mode, `CI=true` so the module honours the modes' short send interval (otherwise raised to one
   hour);
