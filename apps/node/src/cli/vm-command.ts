@@ -253,8 +253,13 @@ async function waitForSecretFile(deps: VmCliDeps, path: string, what: string): P
 }
 
 async function enrollmentToken(deps: VmCliDeps, options: VmCreateOptions, attempt: number): Promise<string> {
-	if (attempt === 1 && options.tokenFile) {
-		const fromFile = await waitForSecretFile(deps, options.tokenFile, 'enrollment token');
+	if (options.tokenFile) {
+		// Every attempt waits for a FRESH file: the previous one was read and deleted.
+		const fromFile = await waitForSecretFile(
+			deps,
+			options.tokenFile,
+			attempt === 1 ? 'enrollment token' : 'next enrollment token'
+		);
 		if (!ENROLL_TOKEN.test(fromFile))
 			throw new FencedVmError('enroll_failed', `${options.tokenFile} does not hold an enrollment token`);
 		return fromFile;
@@ -565,6 +570,7 @@ export async function runVmCreate(deps: VmCliDeps, options: VmCreateOptions): Pr
 		if (findings.length > 0)
 			throw new FencedVmError('fence_missing', `the fence is not intact: ${findings.join('; ')}`);
 		await backend.start(state);
+		await backend.setAutostart(state, true);
 		deps.out(`Started ${name} again to finish its setup:`);
 	}
 	await superviseSetup(deps, backend, store, state, options, net, resumedAfterBoot);

@@ -165,7 +165,10 @@ LOG=/var/log/ever-works-vm-setup.log
 U=ewnode
 ST=/var/lib/ever-works-node
 DEF=/etc/default/ever-works-node
-umask 077
+# 022, not 077: Node.js and the global npm packages must be readable and runnable by ewnode (a 077 install made
+# them root-only: "env: ever-works-node: Permission denied", EVERTECH3 2026-12-04). Secrets get explicit modes.
+umask 022
+[ -e "$LOG" ] || install -m 0600 /dev/null "$LOG"
 # Kernel and systemd console messages on the setup line would break into its lines: keep them off it.
 dmesg -n 1 2>/dev/null || true
 kill -s RTMIN+21 1 2>/dev/null || true
@@ -278,10 +281,15 @@ for try in 1 2 3; do
   d=$(mktemp -d /run/ewvm-enroll.XXXXXX) && chown "$U:$U" "$d" && chmod 0700 "$d"
   install -o "$U" -g "$U" -m 0600 /dev/null "$d/token"
   printf '%s' "$tok" > "$d/token"; unset tok
-  if node_cmd enroll --api-url "$API_URL" --name "$NODE_NAME" --token-file "$d/token" >> "$LOG" 2>&1; then
+  out=$(mktemp); chmod 0600 "$out"
+  if node_cmd enroll --api-url "$API_URL" --name "$NODE_NAME" --token-file "$d/token" > "$out" 2>&1; then
+    cat "$out" >> "$LOG"; rm -f "$out"
     enrolled=1; rm -rf "$d"; say "OK enroll $NODE_NAME"; break
   fi
-  rm -rf "$d"; say "FAIL enroll (try $try): the platform refused the token; make a new one"
+  cat "$out" >> "$LOG"
+  why=$(grep -v '^[[:space:]]*$' "$out" | tail -n 1 | tr -cd '[:print:]' | cut -c1-200)
+  rm -f "$out"; rm -rf "$d"
+  say "FAIL enroll (try $try): \${why:-no reason given}"
 done
 [ $enrolled = 1 ] || die "enrollment failed 3 times"
 # 5. Claude Code only with a sign-in (else it stays off)

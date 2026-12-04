@@ -35,6 +35,7 @@ describe('fence targets (FL-21 FR-21, FR-22)', () => {
 		expect(t).toContain('[2a01:4f8::1]:47123');
 		expect(t).not.toContain('85.10.198.1:80');
 		expect(t).not.toContain('1.1.1.1:53');
+		expect(t).not.toContain('127.0.0.53:53');
 		expect(t.length).toBeLessThanOrEqual(64);
 		for (const x of t) expect(isValidFenceItem(x)).toBe(true);
 	});

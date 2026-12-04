@@ -133,6 +133,10 @@ describe('guest kit (FL-21 FR-11, FR-13, FR-17)', () => {
 		expect(fw).toBeLessThan(on);
 		expect(on).toBeLessThan(tok);
 		expect(s).toContain('stty raw -echo -ixon -ixoff');
+		// A 077 umask made Node.js root-only, so the node user could not run it (EVERTECH3 2026-12-04).
+		expect(s).toContain('umask 022');
+		expect(s).not.toContain('umask 077');
+		expect(s).toContain('FAIL enroll (try $try): ');
 		expect(s.indexOf('stty raw -echo')).toBeLessThan(off);
 		expect(s).not.toMatch(/set -x|echo "?\$tok|say "?\$tok/);
 		expect(s).toContain('--token-file "$d/token"');

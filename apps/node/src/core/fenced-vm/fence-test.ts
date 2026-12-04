@@ -122,7 +122,8 @@ function allFenceTargets(ctx: FenceTargetContext): FenceTarget[] {
 	for (const t of WELL_KNOWN) add(t, 'private / CGNAT / link-local / cloud host');
 	add(IPV6_PROBE, 'IPv6 (denied entirely)');
 	// Only PRIVATE gateways and resolvers: a public one (a rented server's upstream router, 1.1.1.1) is internet.
-	const isPrivate4 = (a: string) => isIP(a) === 4 && !isPublicIpv4(a);
+	// Never loopback: inside the guest, 127.0.0.53 is the GUEST's own resolver, not the host's.
+	const isPrivate4 = (a: string) => isIP(a) === 4 && !isPublicIpv4(a) && !ipv4InCidr(a, '127.0.0.0/8');
 	for (const gw of ctx.hostGateways.filter(isPrivate4))
 		for (const p of [80, 443, 53]) add(hostPort(gw, p), 'the host’s router');
 	for (const dns of ctx.hostDns.filter(isPrivate4)) add(hostPort(dns, 53), 'the host’s DNS server');
