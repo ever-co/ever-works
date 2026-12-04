@@ -99,9 +99,10 @@ describe('macOS pf fence (FL-21 plan §5.3)', () => {
 		const v = macVmStartScript();
 		expect(v).toContain(`S='${FENCE_STAMP}'`);
 		expect(FENCE_STAMP).toBe('/var/run/ever-works-vm/fence-ok');
-		expect(macWatchScript()).toContain("/bin/mkdir -m 755 '/var/run/ever-works-vm'");
+		expect(macWatchScript()).toContain("/bin/mkdir -m 755 '/var/run/ever-works-vm' || exit 1");
+		expect(macWatchScript()).toContain(`[ "$(/usr/bin/stat -f %u '/var/run/ever-works-vm')" = 0 ] || exit 1`);
 		expect(v).toContain('/usr/bin/stat -f %m "$S"');
-		expect(v).toContain('if [ "$age" -ge 0 ] && [ "$age" -le 10 ]; then exec "$@"; fi');
+		expect(v).toContain('if [ "$age" -ge 0 ] && [ "$age" -le 5 ]; then exec "$@"; fi');
 		expect(v).toContain('exit 78');
 		const ok = bashSyntaxOk(v);
 		if (ok !== null) expect(ok).toBe(true);
@@ -439,11 +440,13 @@ describe('macosQemuBackend flows', () => {
 			'/sbin/pfctl -n': { code: 1 }
 		});
 		h.files.set('/Library/LaunchDaemons/works.ever.vm.fence.plist', 'old');
+		h.files.set(FENCE_STAMP, '');
 		await expect(h.backend.applyFence(state('arm64'), [], () => undefined)).rejects.toMatchObject({
 			code: 'command_failed'
 		});
 		const launch = h.calls.filter((c) => c.startsWith('/bin/launchctl'));
 		expect(launch[0]).toBe('/bin/launchctl bootout system/works.ever.vm.fence');
+		expect(h.files.has(FENCE_STAMP)).toBe(false);
 		expect(launch.at(-1)).toBe('/bin/launchctl bootstrap system /Library/LaunchDaemons/works.ever.vm.fence.plist');
 	});
 

@@ -128,7 +128,9 @@ frozen=0
 # Hold a reference: another tool's "pfctl -X" then cannot switch pf off under the VMs.
 /sbin/pfctl -E >/dev/null 2>&1
 /bin/rm -rf '${FENCE_STAMP_DIR}'
-/bin/mkdir -m 755 '${FENCE_STAMP_DIR}'
+# The folder must be the one created here, root's: anything else could write the stamp.
+/bin/mkdir -m 755 '${FENCE_STAMP_DIR}' || exit 1
+[ "$(/usr/bin/stat -f %u '${FENCE_STAMP_DIR}')" = 0 ] || exit 1
 while :; do
   addrs=$(/sbin/ifconfig 2>/dev/null | /usr/bin/awk '$1=="inet" {print $2}' | /usr/bin/sort | /usr/bin/tr '\\n' ' ')
   ok=1
@@ -159,13 +161,14 @@ done
 export function macVmStartScript(): string {
 	return `#!/bin/bash
 # Ever Works fenced VM job (FL-21; written by ever-works-node vm). Runs as ${MAC_VM_USER} under launchd and
-# starts QEMU (the arguments) only while the host fence is in place: the watchdog's stamp is 0-10 s old.
+# starts QEMU (the arguments) only while the host fence is in place: the watchdog's stamp (rewritten every 2 s)
+# is 0-5 s old.
 S='${FENCE_STAMP}'
 i=0
 while [ "$i" -lt 15 ]; do
   if [ -f "$S" ]; then
     age=$(( $(/bin/date +%s) - $(/usr/bin/stat -f %m "$S") ))
-    if [ "$age" -ge 0 ] && [ "$age" -le 10 ]; then exec "$@"; fi
+    if [ "$age" -ge 0 ] && [ "$age" -le 5 ]; then exec "$@"; fi
   fi
   i=$((i + 1))
   /bin/sleep 2
@@ -561,6 +564,8 @@ export function macosQemuBackend(deps: MacQemuDeps): FencedVmBackend {
 			// The watchdog would reload the OLD anchor every 2 s (and reset the self-check's counters) while this runs.
 			const watchPlist = `${LAUNCHD_DIR}/${WATCH_LABEL}.plist`;
 			await run('/bin/launchctl', ['bootout', `system/${WATCH_LABEL}`]);
+			// No VM may start on the stamp of the watchdog just stopped while the anchor is being replaced.
+			await deps.fs.remove(FENCE_STAMP).catch(() => undefined);
 			let done = false;
 			try {
 				await applyFenceInner();
