@@ -51,8 +51,10 @@ This directory holds only Works' inputs:
   harness's probe sends GET only) and require 404 from each; in every mode, call the routes
   of the Ever Connect module (install requests from apps.ever.co, `/api/ever-connect/install-requests`,
   its approve and decline; the connection's status and connect; an Organization's link,
-  `/api/ever-connect/organizations/:orgId/link`, read, link and remove) and require 404 from each, since the
-  audit never sets `EVER_CONNECT_ENABLED` nor any switch that needs it; sign in through the web app's sign-in
+  `/api/ever-connect/organizations/:orgId/link`, read, link and remove) without a session and require 404 from
+  each where the mode leaves `EVER_CONNECT_ENABLED` unset (every mode but `loaded_off`); in `loaded_off` the
+  harness sets `EVER_CONNECT_ENABLED=true` (the module loaded, never connected), so each must refuse instead
+  (401, or 404 for the link routes behind their own switch); sign in through the web app's sign-in
   page and prove the session holds (in `positive_stats`, the operator's statistics section on Settings → Ever Platform must render, not its "unavailable" notice); per
   mode, `CI=true` so the module honours the modes' short send interval (otherwise raised to one
   hour);
@@ -84,6 +86,13 @@ The send interval is a few seconds in every mode but `loaded_off`, where it is 6
 first send is due a minute after first boot, after the operator's switch-off), so a module that
 should be silent but is not would try to send inside the watched window (two minutes after the
 scenario).
+
+In `loaded_off` the harness also loads the Ever Connect module (`EVER_CONNECT_ENABLED=true`, no
+connect code): it must make no request before an operator connects it. The harness runs the
+adapter's hooks in the order `login`, `createFixtures`, `openSettings`, `prepareLoadedOff`, so a
+fault in an earlier hook leaves statistics switched on: the report then shows the module's first
+send as a lookup of `api.ever.co` (rule `dns_ever_host`) next to the hook's fault. Read the fault
+first.
 
 ## The route list
 

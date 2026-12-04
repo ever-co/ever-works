@@ -25,9 +25,13 @@ const STATS_ROUTES = [
 
 /**
  * Routes of the Ever Connect module: install requests from apps.ever.co, the connection itself and
- * an Organization's link to its organization on Ever Platform. The audit never sets
- * `EVER_CONNECT_ENABLED` (nor any of the switches that need it), so the module is not loaded in any
- * mode and each must answer 404: no route, no outbound call (the sniffer proves the second).
+ * an Organization's link to its organization on Ever Platform. Every mode but `loaded_off` leaves
+ * `EVER_CONNECT_ENABLED` unset, so the module is not loaded and each must answer 404: no route, no
+ * outbound call (the sniffer proves the second). The harness runs `loaded_off` with
+ * `EVER_CONNECT_ENABLED=true` (the module loaded but not connected, as on an installation whose
+ * operator turned it on and never entered a connect code): there each route must refuse a caller
+ * without a session, 401, or 404 for the routes behind a switch of their own (the link), and still
+ * make no outbound call.
  */
 const EVER_CONNECT_INSTALL_ROUTES = [
 	['GET', '/api/ever-connect/install-requests'],
@@ -45,6 +49,15 @@ const EVER_CONNECT_INSTALL_ROUTES = [
  * `off_env_file`) or by the default, with nothing configured (`default_off`).
  */
 const OFF_MODES = new Set(['off', 'off_env_file', 'default_off']);
+
+/** What a route of a loaded, unconnected Ever Connect module may answer a caller without a session. */
+const CONNECT_LOADED_REFUSALS = new Set([401, 404]);
+
+/** Whether the mode's environment switches the Ever Connect module on (`EVER_CONNECT_ENABLED=true`). */
+const isConnectOn = (env) =>
+	String(env?.EVER_CONNECT_ENABLED ?? '')
+		.trim()
+		.toLowerCase() === 'true';
 
 /** The web app's sign-in page, the first page uiLogin opens. */
 const SIGN_IN_ROUTE = '/en/login';
@@ -248,13 +261,15 @@ export default {
 	},
 
 	/**
-	 * Every mode: the Ever Connect install-request routes must answer 404 (the module is never
-	 * loaded in the audit). Off modes only: what the settings page would call, with each route's
-	 * own method. The harness's route probe sends GET only, so the POST and PUT routes are checked
-	 * here: every one must answer 404 (a refusal here fails the run). Never in the other modes,
-	 * where these calls would switch statistics on or send.
+	 * Every mode: the Ever Connect routes, called without a session. With the module off they must
+	 * answer 404; with it loaded but not connected (`loaded_off`) they must refuse (401, or 404 for
+	 * the routes behind a switch of their own), never serve the call. Off modes only: what the
+	 * settings page would call, with each route's own method. The harness's route probe sends GET
+	 * only, so the POST and PUT routes are checked here: every one must answer 404 (a refusal here
+	 * fails the run). Never in the other modes, where these calls would switch statistics on or send.
 	 */
-	async openSettings({ baseUrl, mode, fetch, log }) {
+	async openSettings({ baseUrl, mode, env, fetch, log }) {
+		const connectOn = isConnectOn(env);
 		const connect = [];
 		for (const [method, path] of EVER_CONNECT_INSTALL_ROUTES) {
 			const response = await fetch(`${baseUrl}${path}`, {
@@ -267,11 +282,15 @@ export default {
 			});
 			connect.push({ route: `${method} ${path}`, status: response.status });
 		}
-		log(`adapter: ${connect.map((a) => `${a.route} ${a.status}`).join('; ')}`);
-		const served = connect.filter((a) => a.status !== 404);
+		log(
+			`adapter: Ever Connect ${connectOn ? 'loaded, not connected' : 'off'}: ${connect.map((a) => `${a.route} ${a.status}`).join('; ')}`
+		);
+		const served = connect.filter((a) => (connectOn ? !CONNECT_LOADED_REFUSALS.has(a.status) : a.status !== 404));
 		if (served.length > 0) {
 			throw new Error(
-				`with Ever Connect off every install-request route must answer 404: ${served.map((a) => `${a.route} ${a.status}`).join('; ')}`
+				connectOn
+					? `with Ever Connect loaded but not connected every route must refuse a caller without a session (401, or 404 behind its own switch): ${served.map((a) => `${a.route} ${a.status}`).join('; ')}`
+					: `with Ever Connect off every install-request route must answer 404: ${served.map((a) => `${a.route} ${a.status}`).join('; ')}`
 			);
 		}
 		if (!OFF_MODES.has(mode)) return;
