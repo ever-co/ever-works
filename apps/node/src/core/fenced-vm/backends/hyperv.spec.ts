@@ -7,11 +7,19 @@ import {
 	hypervDenyList,
 	hypervPipe,
 	randomHypervMac,
+	secureHypervRoot,
 	subnetParts,
 	type HypervDeps,
 	type HypervFs
 } from './hyperv';
-import { hypervScript, INTEGRATION_SERVICES_OFF, isAscii } from './hyperv-ps';
+import {
+	HYPERV_BOOTSTRAP,
+	hypervEncodedBootstrap,
+	hypervInput,
+	hypervScript,
+	INTEGRATION_SERVICES_OFF,
+	isAscii
+} from './hyperv-ps';
 
 const state: VmState = {
 	version: 1,
@@ -43,11 +51,26 @@ const state: VmState = {
 describe('Hyper-V script (FL-21 plan §5.1, NFR-5)', () => {
 	const ps = hypervScript();
 
-	it('is ASCII-only PowerShell that takes its values from a JSON file', () => {
+	it('is ASCII-only PowerShell that takes its values from the JSON first line of stdin', () => {
 		expect(isAscii(ps)).toBe(true);
-		expect(ps).toContain('[System.IO.File]::ReadAllText($ParamsFile) | ConvertFrom-Json');
+		expect(ps).toContain('$In = $global:EwvmIn | ConvertFrom-Json');
+		expect(ps).not.toContain('ParamsFile');
+		expect(ps).not.toMatch(/^param\(/m);
 		expect(ps).not.toMatch(/\$\{/);
 		expect(ps).not.toContain('`');
+	});
+
+	it('reaches PowerShell on stdin: a fixed bootstrap, the parameters as one ASCII JSON line, then the script', () => {
+		expect(Buffer.from(hypervEncodedBootstrap(), 'base64').toString('utf16le')).toBe(HYPERV_BOOTSTRAP);
+		expect(HYPERV_BOOTSTRAP).toContain('[Console]::In.ReadToEnd()');
+		const input = hypervInput('define', { name: "ewvm-x'; Remove-VM *", path: 'C:\\Users\\Ren\u00e9e' });
+		expect(isAscii(input)).toBe(true);
+		const [first, ...rest] = input.split('\n');
+		expect(JSON.parse(first)).toEqual({
+			op: 'define',
+			p: { name: "ewvm-x'; Remove-VM *", path: 'C:\\Users\\Ren\u00e9e' }
+		});
+		expect(rest.join('\n')).toBe(ps);
 	});
 
 	it('detects Windows Home by EditionID, never by the localized caption', () => {
@@ -78,19 +101,53 @@ describe('Hyper-V script (FL-21 plan §5.1, NFR-5)', () => {
 		expect(define).toContain(
 			'Add-VMNetworkAdapterAcl -VMName $P.name -RemoteIPAddress $P.gateway -Direction Both -Action Allow'
 		);
-		expect(define).toContain("Set-ExtAcl $P.name 10 'Deny' $P.gateway $null $null");
+		expect(ps).toContain("$w = @(@{ w = 10; a = 'Deny'; ip = (Norm-Ip $P.gateway); port = 'ANY'; proto = 'ANY' })");
+		// The extended deny goes in BEFORE the allow it limits.
+		expect(define.indexOf('if ($x.w -eq 10) { [void](Set-ExtAcl $x) }')).toBeLessThan(
+			define.indexOf('-RemoteIPAddress $P.gateway -Direction Both -Action Allow')
+		);
 		// A refused deny fails the whole define: fail closed, never a partial fence.
 		expect(define).toContain('throw ("port ACL deny refused: "');
+		// Extended rules the fence does not use are removed.
+		expect(define).toContain('if (-not (Test-ExtWanted $r $wanted)) { $r | Remove-VMNetworkAdapterExtendedAcl');
+	});
+
+	it('replaces an extended rule only with the VM off, and leaves it off on any error (never fails open)', () => {
+		const set = ps.slice(ps.indexOf('function Set-ExtAcl'), ps.indexOf('function Has-Acl'));
+		expect(set.indexOf('Stop-VM -Name $P.name -TurnOff -Force')).toBeLessThan(
+			set.indexOf('$cur | Remove-VMNetworkAdapterExtendedAcl')
+		);
+		expect(set).toMatch(/catch \{[\s\S]*Stop-VM -Name \$P\.name -TurnOff -Force[\s\S]*throw/);
 	});
 
 	it('opens the LLM gateway in the proven order: deny IP (11), allow TCP port (20), THEN the /32', () => {
-		const define = ps.slice(ps.indexOf('if ($P.llmIp) {'), ps.indexOf('$log += ("switch port ACLs'));
-		const d11 = define.indexOf("Set-ExtAcl $P.name 11 'Deny' $P.llmIp");
-		const a20 = define.indexOf("Set-ExtAcl $P.name 20 'Allow' $P.llmIp ([string]$P.llmPort) 'TCP'");
-		const basic = define.indexOf('-RemoteIPAddress $P.llmIp -Direction Both -Action Allow');
+		const wanted = ps.slice(ps.indexOf('function Get-ExtWanted'), ps.indexOf('function Test-ExtMatch'));
+		const d11 = wanted.indexOf("w = 11; a = 'Deny'; ip = (Norm-Ip $P.llmIp); port = 'ANY'");
+		const a20 = wanted.indexOf(
+			"w = 20; a = 'Allow'; ip = (Norm-Ip $P.llmIp); port = [string]$P.llmPort; proto = 'TCP'"
+		);
 		expect(d11).toBeGreaterThanOrEqual(0);
 		expect(d11).toBeLessThan(a20);
-		expect(a20).toBeLessThan(basic);
+		const define = ps.slice(ps.indexOf('function Op-Define'), ps.indexOf('function Op-Verify'));
+		expect(define.indexOf('if ($x.w -ne 10) { [void](Set-ExtAcl $x) }')).toBeLessThan(
+			define.indexOf('-RemoteIPAddress $P.llmIp -Direction Both -Action Allow')
+		);
+	});
+
+	it('refuses a switch another --dir uses, a NAT for another subnet, and a subnet this computer already uses', () => {
+		const shared = ps.slice(ps.indexOf('function Op-SharedFence'), ps.indexOf('function Norm-Ip'));
+		expect(shared).toContain('every fenced VM on this computer must use the same --dir');
+		expect(shared).toContain('use the same --subnet as the other fenced VMs');
+		expect(shared).toContain("this computer's network");
+		expect(shared).toContain('this computer routes');
+	});
+
+	it('writes disks under a temporary name and renames them when complete', () => {
+		for (const fn of ['function Op-ConvertVhd', 'function Op-CopyResize']) {
+			const body = ps.slice(ps.indexOf(fn), ps.indexOf('}\n', ps.indexOf('Move-Item', ps.indexOf(fn))));
+			expect(body).toContain('$P.tmp');
+			expect(body).toContain('Move-Item -LiteralPath $P.tmp -Destination $P.dest -Force');
+		}
 	});
 
 	it('refuses an overlapping NAT by name, and says when Windows allows only one', () => {
@@ -122,14 +179,15 @@ describe('Hyper-V parameters', () => {
 		expect(subnetParts(DEFAULT_SUBNET)).toMatchObject({ gateway: '192.168.250.1', prefix: 24 });
 		expect(() => subnetParts('8.8.8.0/24')).toThrow(/RFC 1918/);
 		expect(() => subnetParts('192.168.0.0/16')).toThrow();
+		expect(() => subnetParts('192.168.250.128/24')).toThrow(/192\.168\.250\.0\/24/);
 	});
 
 	it('names the VM, the pipe and the MAC as Hyper-V wants them', () => {
 		const p = defineParams({ state, extraDeny4: ['203.0.113.7'], subnet: DEFAULT_SUBNET }, 'C:\\x\\seed.iso');
 		expect(p.name).toBe('ewvm-office-vm');
 		expect(p.mac).toBe('00155D010203');
-		expect(p.pipe).toBe(hypervPipe('office-vm'));
-		expect(p.pipe).toBe('\\\\.\\pipe\\everworks-vm-office-vm');
+		expect(p.subnet).toBe(DEFAULT_SUBNET);
+		expect(hypervPipe('office-vm', 'ab12')).toBe('\\\\.\\pipe\\everworks-vm-office-vm-ab12');
 		expect(p.llmIp).toBeNull();
 		expect(randomHypervMac(Buffer.from([1, 2, 255]))).toBe('00:15:5d:01:02:ff');
 	});
@@ -145,7 +203,8 @@ function fakeDeps(results: Record<string, unknown>, opts: { failOp?: string } = 
 		exists: async (p) => files.has(p),
 		remove: async (p) => void files.delete(p),
 		writeStream: () => ({ write: async () => undefined, close: async () => undefined }),
-		openRead: async () => ({ read: async () => Buffer.alloc(0), close: async () => undefined })
+		openRead: async () => ({ read: async () => Buffer.alloc(0), close: async () => undefined }),
+		list: async (dir) => [...files.keys()].filter((k) => k.startsWith(`${dir}\\`))
 	};
 	const deps: HypervDeps = {
 		root: 'C:\\ProgramData\\EverWorks\\VMs',
@@ -153,10 +212,19 @@ function fakeDeps(results: Record<string, unknown>, opts: { failOp?: string } = 
 		fetchFn: async () => new Response('ip=203.0.113.7\n'),
 		convertQcow2: async () => undefined,
 		runner: {
-			run: async (cmd, args) => {
+			run: async (cmd, args, o) => {
 				if (cmd === 'icacls') return { code: 0, stdout: 'processed', stderr: '' };
-				const op = args[args.indexOf('-Op') + 1];
-				const params = JSON.parse(String(files.get(args[args.indexOf('-ParamsFile') + 1])));
+				expect(args).toEqual([
+					'-NoProfile',
+					'-NonInteractive',
+					'-ExecutionPolicy',
+					'Bypass',
+					'-EncodedCommand',
+					hypervEncodedBootstrap()
+				]);
+				const first = JSON.parse(String(o?.input).split('\n')[0]) as { op: string; p: Record<string, unknown> };
+				const op = first.op;
+				const params = first.p;
 				calls.push({ op, params });
 				if (op === opts.failOp)
 					return { code: 1, stdout: 'EWVM-ERROR port ACL deny refused: ::/0 (bad)', stderr: '' };
@@ -222,27 +290,10 @@ describe('hypervBackend flows', () => {
 		await expect(hypervBackend(deps).define(state, [])).rejects.toThrow(/port ACL deny refused: ::\/0/);
 	});
 
-	it('the parameter files are removed after each operation; the root is locked to Administrators + SYSTEM', async () => {
+	it('writes nothing to disk to run an operation', async () => {
 		const { deps, files } = fakeDeps({});
-		const b = hypervBackend(deps);
-		await b.start(state);
-		expect([...files.keys()].filter((k) => k.endsWith('.json'))).toEqual([]);
-		expect(files.has('C:\\ProgramData\\EverWorks\\VMs\\ps\\ewvm.ps1')).toBe(true);
-		const run = deps.runner.run;
-		const seen: string[][] = [];
-		deps.runner.run = async (cmd, args, o) => {
-			seen.push([cmd, ...args]);
-			return run(cmd, args, o);
-		};
-		await b.prepareRoot(deps.root);
-		expect(seen[0]).toEqual([
-			'icacls',
-			deps.root,
-			'/inheritance:r',
-			'/grant:r',
-			'*S-1-5-32-544:(OI)(CI)F',
-			'*S-1-5-18:(OI)(CI)F'
-		]);
+		await hypervBackend(deps).start(state);
+		expect([...files.keys()]).toEqual([]);
 	});
 
 	it('verifyFence reports what the script found missing, and asks for the full deny list', async () => {
@@ -261,18 +312,42 @@ describe('hypervBackend flows', () => {
 		expect(p.gateway).toBe('192.168.250.1');
 	});
 
+	it('start gives COM1 a new random pipe each time, and the serial line follows it', async () => {
+		const { deps, calls } = fakeDeps({ start: { pipe: '\\\\.\\pipe\\everworks-vm-office-vm-x' } });
+		const b = hypervBackend(deps);
+		await b.start(state);
+		await b.start(state);
+		const pipes = calls.filter((c) => c.op === 'start').map((c) => String(c.params.pipe));
+		expect(pipes[0]).toMatch(/^\\\\\.\\pipe\\everworks-vm-office-vm-[0-9a-f]{32}$/);
+		expect(pipes[0]).not.toBe(pipes[1]);
+		expect(await b.serialPathNow?.(state)).toBe('\\\\.\\pipe\\everworks-vm-office-vm-x');
+		const fresh = fakeDeps({ 'com-path': { pipe: 'P' } });
+		expect(await hypervBackend(fresh.deps).serialPathNow?.(state)).toBe('P');
+		expect(fresh.calls.map((c) => c.op)).toEqual(['com-path']);
+	});
+
+	it("the shared fence knows this folder's VMs", async () => {
+		const { deps, calls } = fakeDeps({ 'shared-fence': { log: [] } });
+		await hypervBackend(deps).applyFence(state, [{ ...state, name: 'other' }], () => undefined);
+		expect(calls[0].params).toMatchObject({ known: ['ewvm-office-vm', 'ewvm-other'], root: deps.root });
+	});
+
 	it('the script checks every rule it creates', () => {
 		const verify = hypervScript().slice(
 			hypervScript().indexOf('function Op-Verify'),
 			hypervScript().indexOf('function Op-ConvertVhd')
 		);
 		for (const finding of [
-			'port ACL deny $cidr is missing',
+			'port ACL deny $cidr (both directions) is missing',
 			'port ACL allow $($P.gateway)/32 is missing',
-			'extended ACL weight 10',
-			'extended ACL weight 11',
-			'extended ACL weight 20',
 			'unexpected port ACL allow',
+			'("extended ACL weight " + $x.w',
+			'unexpected extended ACL weight',
+			'network adapters; a fenced VM has exactly one',
+			'not Internal',
+			'IPv6 is bound to vEthernet',
+			'host firewall rule EverWorksVM-Block-Guest-To-Host-',
+			'NAT $($P.switch) is for',
 			'integration service $($svc.Name) is on',
 			'automatic stop action is',
 			'MAC spoofing / DHCP guard / router guard'
@@ -314,9 +389,62 @@ describe('hypervBackend flows', () => {
 		const out = await b.prepareBaseImage('C:\\img.qcow2', sha);
 		expect(out).toBe(`C:\\ProgramData\\EverWorks\\VMs\\images\\${sha}.vhdx`);
 		expect(calls.map((c) => c.op)).toEqual(['convert-vhd']);
+		expect(calls[0].params.tmp).toBe(`C:\\ProgramData\\EverWorks\\VMs\\images\\${sha}.partial.vhdx`);
 		expect(files.has(`C:\\ProgramData\\EverWorks\\VMs\\images\\${sha}.vhd`)).toBe(false);
 		files.set(out, 'vhdx');
 		await b.prepareBaseImage('C:\\img.qcow2', sha);
 		expect(converted).toBe(1);
+	});
+});
+
+describe('secureHypervRoot: the root belongs to Administrators, and only they and SYSTEM may use it', () => {
+	function rootDeps(existing: string[], code = 0) {
+		const made: string[] = [];
+		const seen: string[][] = [];
+		const deps = {
+			fs: {
+				exists: async (p: string) => existing.includes(p) || made.includes(p),
+				mkdir: async (p: string) => void made.push(p),
+				list: async (p: string) => existing.filter((e) => e.startsWith(`${p}\\`))
+			},
+			runner: {
+				run: async (cmd: string, args: string[]) => {
+					seen.push([cmd, ...args]);
+					return { code, stdout: code ? 'Access is denied.' : '', stderr: '' };
+				}
+			}
+		};
+		return { deps, made, seen };
+	}
+	const root = 'C:\\ProgramData\\EverWorks\\VMs';
+
+	it('takes ownership and locks the root FIRST, then fixes what is inside', async () => {
+		const { deps, seen } = rootDeps([root, `${root}\\office-vm`]);
+		await secureHypervRoot(deps, root, false);
+		expect(seen).toEqual([
+			['icacls', root, '/setowner', '*S-1-5-32-544', '/Q'],
+			['icacls', root, '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', '/Q'],
+			['icacls', `${root}\\*`, '/setowner', '*S-1-5-32-544', '/T', '/C', '/Q'],
+			['icacls', `${root}\\*`, '/reset', '/T', '/C', '/Q']
+		]);
+	});
+
+	it('creates a missing root only when asked (a dry run creates nothing)', async () => {
+		const a = rootDeps([]);
+		await secureHypervRoot(a.deps, root, false);
+		expect(a.seen).toEqual([]);
+		expect(a.made).toEqual([]);
+		const b = rootDeps([]);
+		await secureHypervRoot(b.deps, root, true);
+		expect(b.made).toEqual([root]);
+		expect(b.seen).toHaveLength(2);
+	});
+
+	it('refuses to go on when the root cannot be made ours (not elevated)', async () => {
+		const { deps } = rootDeps([root], 5);
+		await expect(secureHypervRoot(deps, root, false)).rejects.toMatchObject({
+			code: 'not_elevated',
+			message: expect.stringContaining('Run as administrator')
+		});
 	});
 });

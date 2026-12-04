@@ -93,8 +93,9 @@ Hyper-V on, run `Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hy
 restart; `vm create` prints that command but never runs it.
 
 How it works: the VM is a Generation 2 Hyper-V VM (Secure Boot with the Microsoft UEFI CA template) on an internal
-switch, `EverWorks-VM`, with a NAT for `192.168.250.0/24` (`--subnet` picks another private /24 when that one is
-taken). The fence lives in the VM's **switch port**, outside the VM:
+switch, `EverWorks-VM`, with a NAT for `192.168.250.0/24`. `--subnet` picks another private /24 when that one is
+taken (by this computer's own network, or by another NAT); every fenced VM on a computer shares the switch, so they
+all use the first VM's subnet and the same `--dir`. The fence lives in the VM's **switch port**, outside the VM:
 
 1. port ACLs deny every private, carrier-grade NAT, link-local and IPv6 range, every address of this computer and its
    public internet address, in both directions;
@@ -104,8 +105,18 @@ taken). The fence lives in the VM's **switch port**, outside the VM:
 
 A host firewall rule that blocks inbound traffic from the VM subnet stays as a second layer. Nothing is shared with
 the VM: no folders, and the Guest Service Interface (file copy), Key-Value Pair Exchange and VSS integration services
-are off. Checkpoints are off, and when Windows shuts down it shuts the VM down (it never saves the VM's memory to disk).
-The serial line is the VM's COM1, a named pipe on this computer (`\\.\pipe\everworks-vm-<name>`).
+are off. The VM has exactly one network adapter. Checkpoints are off, and when Windows shuts down it shuts the VM down
+(it never saves the VM's memory to disk). `vm start` and `vm status` check all of this; `vm start` puts back a rule
+that is missing (a new address of this computer, say), checks again, and starts the VM only when nothing is missing.
 
-Files: `C:\ProgramData\EverWorks\VMs` (administrators and SYSTEM only): the Debian image, converted once to VHDX, and
-one folder per VM with its state, its seed and a dynamic VHDX disk that grows as it is used.
+The serial line is the VM's COM1, a named pipe that gets a new random name on every start, so no other program on
+this computer can create it first and pose as the VM.
+
+Files: `C:\ProgramData\EverWorks\VMs`: the Debian image, converted once to VHDX, and one folder per VM with its state,
+its seed and a dynamic VHDX disk that grows as it is used. Every `vm` command first makes this folder belong to
+Administrators, with access for Administrators and SYSTEM only, everything in it included: any user can create
+folders under `C:\ProgramData`, and one created first by someone else must not keep their access. The PowerShell that
+`vm` runs never touches the disk: it goes to PowerShell on its standard input.
+
+Not yet: a VM set to start with Windows starts through Hyper-V, without the checks `vm start` runs (a changed public
+address of this computer is denied only after the next `vm start`).

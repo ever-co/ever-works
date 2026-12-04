@@ -53,26 +53,7 @@ export function nodeImageCacheFs(): ImageCacheFs {
 		mkdirp: async (p) => {
 			await fsp.mkdir(p, { recursive: true, mode: 0o755 });
 		},
-		writeStream: (p) => {
-			const s = createWriteStream(p, { mode: 0o644 });
-			let failure: Error | null = null;
-			s.on('error', (e) => {
-				failure = e;
-			});
-			return {
-				write: (chunk) =>
-					new Promise((res, rej) => {
-						if (failure) return rej(failure);
-						if (s.write(chunk)) res();
-						else s.once('drain', () => (failure ? rej(failure) : res()));
-					}),
-				close: () =>
-					new Promise((res, rej) => {
-						if (failure) return rej(failure);
-						s.end((err?: Error | null) => (err ? rej(err) : res()));
-					})
-			};
-		},
+		writeStream: (p) => fileWriter(p, 0o644),
 		rename: (a, b) => fsp.rename(a, b),
 		remove: (p) => fsp.rm(p, { force: true }),
 		join: (...parts) => join(...parts)
@@ -141,27 +122,45 @@ export function nodeLinuxFs(runner: CommandRunner): LinuxFs {
 	};
 }
 
-export function nodeHypervFs(): HypervFs {
-	const streamTo = (p: string) => {
-		const s = createWriteStream(p);
-		let failure: Error | null = null;
-		s.on('error', (e) => {
-			failure = e;
-		});
-		return {
-			write: (chunk: Buffer) =>
-				new Promise<void>((res, rej) => {
-					if (failure) return rej(failure);
-					if (s.write(chunk)) res();
-					else s.once('drain', () => (failure ? rej(failure) : res()));
-				}),
-			close: () =>
-				new Promise<void>((res, rej) => {
-					if (failure) return rej(failure);
-					s.end((err?: Error | null) => (err ? rej(err) : res()));
-				})
-		};
+/**
+ * A file written chunk by chunk with backpressure. A write that waits for `drain` also settles on an error (a full
+ * disk), so it can never hang; any error is reported by the next write or by `close`.
+ */
+export function fileWriter(
+	path: string,
+	mode?: number
+): { write(chunk: Buffer): Promise<void>; close(): Promise<void> } {
+	const s = createWriteStream(path, mode === undefined ? {} : { mode });
+	let failure: Error | null = null;
+	s.on('error', (e) => {
+		failure = e;
+	});
+	return {
+		write: (chunk) =>
+			new Promise<void>((res, rej) => {
+				if (failure) return rej(failure);
+				if (s.write(chunk)) return res();
+				const onDrain = () => {
+					s.off('error', onError);
+					res();
+				};
+				const onError = (e: Error) => {
+					s.off('drain', onDrain);
+					rej(e);
+				};
+				s.once('drain', onDrain);
+				s.once('error', onError);
+			}),
+		close: () =>
+			new Promise<void>((res, rej) => {
+				if (failure) return rej(failure);
+				s.end((err?: Error | null) => (err ? rej(err) : res()));
+			})
 	};
+}
+
+export function nodeHypervFs(): HypervFs {
+	const streamTo = (p: string) => fileWriter(p);
 	return {
 		readFile: async (p) => {
 			try {
@@ -197,7 +196,8 @@ export function nodeHypervFs(): HypervFs {
 				},
 				close: () => fh.close()
 			};
-		}
+		},
+		list: (p) => fsp.readdir(p)
 	};
 }
 

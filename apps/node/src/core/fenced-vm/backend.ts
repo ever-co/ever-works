@@ -71,6 +71,11 @@ export interface FencedVmBackend {
 	stop(s: VmState, force: boolean): Promise<void>;
 	status(s: VmState): Promise<VmRunState>;
 	serialPath(s: VmState): string;
+	/**
+	 * The serial path of a VM as it runs now, for a backend whose path changes per start (Hyper-V: a new random pipe
+	 * name each start, so no other process can have created it first). Without it, `serialPath` is used.
+	 */
+	serialPathNow?(s: VmState): Promise<string>;
 	/** Never attach the seed again (it is only needed on the first boot). */
 	detachSeed(s: VmState, others: readonly VmState[]): Promise<void>;
 	/** FR-28: this VM; the shared objects too only when `others` is empty. */

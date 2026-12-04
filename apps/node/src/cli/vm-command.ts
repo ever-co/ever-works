@@ -296,7 +296,7 @@ async function superviseSetup(
 	/** The fence changed since the guest proved it (public address change): everything must be proven again. */
 	fenceStale = false
 ): Promise<void> {
-	const line = await openSerial(deps, backend.serialPath(state), 120_000);
+	const line = await openSerial(deps, await serialPathOf(backend, state), 120_000);
 	const started = Date.now();
 	let tokenAttempts = 0;
 	let tokenOutstanding = false;
@@ -439,10 +439,40 @@ async function backendFor(
 	store: VmStateStore,
 	subnet?: string
 ): Promise<FencedVmBackend> {
-	if (subnet) return deps.backend({ root, subnet });
+	if (subnet && deps.platform !== 'win32')
+		throw new FencedVmError('bad_name', '--subnet is for Windows (Hyper-V) only: the Linux fence needs no subnet');
 	const existing = (await store.list()).find((v) => v.network.guestIp);
 	const derived = existing ? `${existing.network.gateway.replace(/\.\d+$/, '.0')}/24` : undefined;
-	return deps.backend({ root, ...(derived ? { subnet: derived } : {}) });
+	// All fenced VMs share one switch and one NAT, so one subnet.
+	if (subnet && derived && subnet !== derived)
+		throw new FencedVmError(
+			'bad_name',
+			`the fenced VMs here use ${derived}; --subnet ${subnet} would need a second switch: leave --subnet out`
+		);
+	const chosen = subnet ?? derived;
+	return deps.backend({ root, ...(chosen ? { subnet: chosen } : {}) });
+}
+
+/** The serial path of the VM as it runs now (see `FencedVmBackend.serialPathNow`). */
+async function serialPathOf(backend: FencedVmBackend, state: VmState): Promise<string> {
+	return backend.serialPathNow ? backend.serialPathNow(state) : backend.serialPath(state);
+}
+
+/**
+ * Verify the fence; when something is missing, put the VM's own part back once (`define` is idempotent: a host
+ * address that changed since, a rule someone removed) and verify again. Whatever is still missing is returned.
+ */
+async function verifyOrRepair(
+	deps: VmCliDeps,
+	backend: FencedVmBackend,
+	state: VmState,
+	others: readonly VmState[]
+): Promise<string[]> {
+	const findings = await backend.verifyFence(state, others);
+	if (findings.length === 0 || !isVmStepAtLeast(state, 'defined')) return findings;
+	deps.out(`  fence: repairing (${findings.join('; ')})`);
+	await backend.define(state, others);
+	return backend.verifyFence(state, others);
 }
 
 export async function runVmCreate(deps: VmCliDeps, options: VmCreateOptions): Promise<void> {
@@ -602,7 +632,7 @@ export async function runVmCreate(deps: VmCliDeps, options: VmCreateOptions): Pr
 		await save('booted');
 		deps.out(`Started ${name}; guest setup (packages, Node.js, ever-works-node, fence tests) takes 5-15 minutes:`);
 	} else if ((await backend.status(state)) !== 'running') {
-		const findings = await backend.verifyFence(state, others);
+		const findings = await verifyOrRepair(deps, backend, state, others);
 		if (findings.length > 0)
 			throw new FencedVmError('fence_missing', `the fence is not intact: ${findings.join('; ')}`);
 		await backend.start(state);
@@ -656,7 +686,9 @@ export async function runVmStatus(deps: VmCliDeps, name: string, options: VmName
 	const findings = await backend.verifyFence(state, others);
 	let guest: string | null = null;
 	if (run === 'running' && state.step === 'done') {
-		const line = await deps.connectSerial(backend.serialPath(state)).catch(() => null);
+		const line = await serialPathOf(backend, state)
+			.then((path) => deps.connectSerial(path))
+			.catch(() => null);
 		if (line) {
 			try {
 				await line.send('STATUS');
@@ -706,7 +738,7 @@ export async function runVmStart(deps: VmCliDeps, name: string, options: VmNameO
 		state.updatedAt = stamp(deps);
 		await store.put(state);
 	}
-	const findings = await backend.verifyFence(state, others);
+	const findings = await verifyOrRepair(deps, backend, state, others);
 	if (findings.length > 0)
 		throw new FencedVmError('fence_missing', `not started, the fence is not intact: ${findings.join('; ')}`);
 	await backend.start(state);
@@ -720,7 +752,9 @@ export async function runVmStop(
 ): Promise<void> {
 	const { state, backend } = await loadVm(deps, name, options.dir);
 	if (!options.force && state.step === 'done' && (await backend.status(state)) === 'running') {
-		const line = await deps.connectSerial(backend.serialPath(state)).catch(() => null);
+		const line = await serialPathOf(backend, state)
+			.then((path) => deps.connectSerial(path))
+			.catch(() => null);
 		if (line) {
 			await line.send('POWEROFF').catch(() => undefined);
 			line.close();
@@ -772,7 +806,7 @@ export async function runVmFenceTest(deps: VmCliDeps, name: string, options: VmN
 	if ((await backend.status(state)) !== 'running')
 		throw new FencedVmError('guest_failed', `${name} is not running (vm start ${name})`);
 	const net = await backend.hostNetwork();
-	const line = await deps.connectSerial(backend.serialPath(state));
+	const line = await deps.connectSerial(await serialPathOf(backend, state));
 	const verdicts: FenceVerdict[] = [];
 	try {
 		for (const stage of ['host-only', 'guest-firewall'] as const)

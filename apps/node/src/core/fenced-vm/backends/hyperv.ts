@@ -12,16 +12,17 @@ import {
 	numberToIpv4
 } from '../policy';
 import type { VmNetwork, VmState } from '../state';
-import { hypervScript, isAscii } from './hyperv-ps';
+import { hypervEncodedBootstrap, hypervInput, isAscii } from './hyperv-ps';
 
 /**
  * Fenced VM (FL-21) — the Windows backend: a Gen2 Hyper-V VM on an Internal switch with WinNAT, fenced by the switch
  * PORT ACLs of the VM (plan §5.1; the PowerShell lives in `hyperv-ps.ts`). Everything runs elevated; Windows Home has
  * no Hyper-V and is told so.
  *
- * Layout: `<root>` (ACL: Administrators + SYSTEM only, so nothing else can plant a script this process runs
- * elevated) holds `ps\` (the operations script and its parameter files), `images\` (the base VHDX per image checksum)
- * and one folder per VM: `state.json`, `seed.iso`, `vm\` (the disk and the VM's configuration).
+ * Layout: `<root>` holds `images\` (the base VHDX per image checksum) and one folder per VM: `state.json`,
+ * `seed.iso`, `vm\` (the disk and the VM's configuration). The root belongs to Administrators and only Administrators
+ * and SYSTEM may use it (`secureHypervRoot`): any user may create a folder under `C:\ProgramData`, so a root someone
+ * else made first must not keep that someone's access. The PowerShell itself never touches disk: it runs from stdin.
  */
 
 export const HYPERV_SWITCH = 'EverWorks-VM';
@@ -40,6 +41,44 @@ export interface HypervFs {
 	openRead(
 		path: string
 	): Promise<{ read(position: number, length: number): Promise<Buffer>; close(): Promise<void> }>;
+	/** The names in a folder. */
+	list(path: string): Promise<string[]>;
+}
+
+const ADMINISTRATORS = '*S-1-5-32-544';
+const SYSTEM = '*S-1-5-18';
+
+/**
+ * Make `root` belong to Administrators, usable by Administrators and SYSTEM only, everything inside it included.
+ * SIDs, not names: names are localized. Order matters: the root is locked BEFORE its contents are touched, so nobody
+ * can add anything while they are fixed. `create` makes a missing root; without it a missing root stays missing (a
+ * dry run creates nothing). Any failure is an error: commands do not run on a root that may not be ours.
+ */
+export async function secureHypervRoot(
+	deps: { runner: CommandRunner; fs: Pick<HypervFs, 'exists' | 'mkdir' | 'list'> },
+	root: string,
+	create: boolean
+): Promise<void> {
+	if (!(await deps.fs.exists(root))) {
+		if (!create) return;
+		await deps.fs.mkdir(root);
+	}
+	const icacls = async (args: string[]) => {
+		const r = await deps.runner.run('icacls', args, { timeoutMs: 300_000, closeStdin: true });
+		if (r.code !== 0)
+			throw new FencedVmError(
+				'not_elevated',
+				`could not make ${root} belong to Administrators (icacls ${args.slice(1).join(' ')}: ${(r.stderr || r.stdout).trim().split(/\r?\n/)[0] || `exit ${r.code}`}). vm commands on Windows run elevated: open the terminal with "Run as administrator".`
+			);
+	};
+	await icacls([root, '/setowner', ADMINISTRATORS, '/Q']);
+	await icacls([root, '/inheritance:r', '/grant:r', `${ADMINISTRATORS}:(OI)(CI)F`, `${SYSTEM}:(OI)(CI)F`, '/Q']);
+	if ((await deps.fs.list(root)).length > 0) {
+		const inside = win32.join(root, '*');
+		await icacls([inside, '/setowner', ADMINISTRATORS, '/T', '/C', '/Q']);
+		// Explicit entries go; everything inside inherits the root's two entries only.
+		await icacls([inside, '/reset', '/T', '/C', '/Q']);
+	}
 }
 
 export interface HypervDeps {
@@ -72,6 +111,8 @@ export function subnetParts(subnet: string): { network: string; gateway: string;
 	if (!m || !isRfc1918(m[1]))
 		throw new FencedVmError('bad_name', `--subnet must be a private (RFC 1918) /24, e.g. ${DEFAULT_SUBNET}`);
 	const { first } = ipv4CidrRange(subnet);
+	if (numberToIpv4(first) !== m[1])
+		throw new FencedVmError('bad_name', `--subnet must name the network itself: ${numberToIpv4(first)}/24`);
 	return { network: numberToIpv4(first), gateway: numberToIpv4(first + 1), prefix: 24, first };
 }
 
@@ -80,8 +121,8 @@ export function randomHypervMac(bytes: Buffer = randomBytes(3)): string {
 	return ['00', '15', '5d', ...[...bytes.subarray(0, 3)].map((b) => b.toString(16).padStart(2, '0'))].join(':');
 }
 
-export function hypervPipe(name: string): string {
-	return `\\\\.\\pipe\\everworks-vm-${name}`;
+export function hypervPipe(name: string, nonce = ''): string {
+	return `\\\\.\\pipe\\everworks-vm-${name}${nonce ? `-${nonce}` : ''}`;
 }
 
 /** The parameters of the `define` / `verify` operations. */
@@ -95,10 +136,10 @@ export function defineParams(input: HypervPlanInput, seedPath: string | null) {
 		vmPath: win32.join(s.dir, 'vm'),
 		switch: HYPERV_SWITCH,
 		mac: s.network.mac.replace(/:/g, '').toUpperCase(),
-		pipe: hypervPipe(s.name),
 		seedPath,
 		deny: hypervDenyList(input.extraDeny4),
 		gateway: s.network.gateway,
+		subnet: input.subnet,
 		llmIp: s.llmGateway?.ip ?? null,
 		llmPort: s.llmGateway?.port ?? null
 	};
@@ -107,44 +148,27 @@ export function defineParams(input: HypervPlanInput, seedPath: string | null) {
 export function hypervBackend(deps: HypervDeps): FencedVmBackend {
 	const subnet = deps.subnet ?? DEFAULT_SUBNET;
 	const net = subnetParts(subnet);
-	const psDir = win32.join(deps.root, 'ps');
-	const scriptPath = win32.join(psDir, 'ewvm.ps1');
+	const bootstrap = hypervEncodedBootstrap();
+	/** COM1's pipe per VM, as the last start set it. */
+	const pipes = new Map<string, string>();
 
+	/** One operation: the script and its parameters go to PowerShell on stdin (see `hyperv-ps.ts`). */
 	async function op<T>(name: string, params: Record<string, unknown>, timeoutMs = 120_000): Promise<T> {
-		await deps.fs.mkdir(psDir);
-		const script = hypervScript();
-		if (!isAscii(script)) throw new FencedVmError('command_failed', 'internal: the Hyper-V script is not ASCII');
-		if ((await deps.fs.readFile(scriptPath)) !== script) await deps.fs.writeFile(scriptPath, script);
-		const paramsFile = win32.join(psDir, `${name}-${randomBytes(6).toString('hex')}.json`);
-		await deps.fs.writeFile(paramsFile, JSON.stringify(params));
-		try {
-			const r = await deps.runner.run(
-				POWERSHELL,
-				[
-					'-NoProfile',
-					'-NonInteractive',
-					'-ExecutionPolicy',
-					'Bypass',
-					'-File',
-					scriptPath,
-					'-Op',
-					name,
-					'-ParamsFile',
-					paramsFile
-				],
-				{ timeoutMs, closeStdin: true }
-			);
-			const lines = `${r.stdout}\n${r.stderr}`.split(/\r?\n/);
-			const result = [...lines].reverse().find((l) => l.startsWith('EWVM-RESULT '));
-			if (r.code === 0 && result) return JSON.parse(result.slice(12)) as T;
-			const err = lines.find((l) => l.startsWith('EWVM-ERROR '));
-			throw new FencedVmError(
-				'command_failed',
-				`Hyper-V ${name}: ${err ? err.slice(11) : (r.stderr || r.stdout).trim().split('\n').slice(-3).join(' | ') || `exit ${r.code}`}`
-			);
-		} finally {
-			await deps.fs.remove(paramsFile).catch(() => undefined);
-		}
+		const input = hypervInput(name, params);
+		if (!isAscii(input)) throw new FencedVmError('command_failed', 'internal: the Hyper-V input is not ASCII');
+		const r = await deps.runner.run(
+			POWERSHELL,
+			['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', bootstrap],
+			{ timeoutMs, input }
+		);
+		const lines = `${r.stdout}\n${r.stderr}`.split(/\r?\n/);
+		const result = [...lines].reverse().find((l) => l.startsWith('EWVM-RESULT '));
+		if (r.code === 0 && result) return JSON.parse(result.slice(12)) as T;
+		const err = lines.find((l) => l.startsWith('EWVM-ERROR '));
+		throw new FencedVmError(
+			'command_failed',
+			`Hyper-V ${name}: ${err ? err.slice(11) : (r.stderr || r.stdout).trim().split('\n').slice(-3).join(' | ') || `exit ${r.code}`}`
+		);
 	}
 
 	let networkCache: HostNetworkFacts | null = null;
@@ -164,18 +188,7 @@ export function hypervBackend(deps: HypervDeps): FencedVmBackend {
 		arch: 'amd64',
 
 		async prepareRoot(root) {
-			await deps.fs.mkdir(root);
-			// Administrators + SYSTEM only (SIDs: names are localized): this folder holds scripts run elevated.
-			const r = await deps.runner.run(
-				'icacls',
-				[root, '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F'],
-				{
-					timeoutMs: 30_000,
-					closeStdin: true
-				}
-			);
-			if (r.code !== 0)
-				throw new FencedVmError('command_failed', `icacls ${root}: ${r.stderr.trim() || r.stdout.trim()}`);
+			await secureHypervRoot(deps, root, true);
 		},
 
 		diskPathFor: (dir) => win32.join(dir, 'vm', 'disk.vhdx'),
@@ -204,10 +217,15 @@ export function hypervBackend(deps: HypervDeps): FencedVmBackend {
 					message:
 						'Hyper-V is not available on Windows Home. Use Windows Pro, Enterprise or Education, or run the VM on a Linux or macOS computer.'
 				});
-			} else if (!r.cmdlets || r.feature === 'Disabled') {
+			} else if (r.feature === 'EnablePending') {
 				problems.push({
 					code: 'unsupported_host',
-					message: 'Hyper-V is off on this computer (a restart is needed after switching it on)',
+					message: 'Hyper-V was switched on but Windows has not restarted since: restart this computer'
+				});
+			} else if (!r.cmdlets || (r.feature !== null && r.feature !== 'Enabled')) {
+				problems.push({
+					code: 'unsupported_host',
+					message: `Hyper-V is off on this computer${r.feature ? ` (${r.feature})` : ''}; a restart is needed after switching it on`,
 					fix: 'Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All'
 				});
 			} else if (r.vmms !== 'Running') {
@@ -277,10 +295,17 @@ export function hypervBackend(deps: HypervDeps): FencedVmBackend {
 			];
 		},
 
-		async applyFence(_s, _others, log) {
+		async applyFence(s, others, log) {
 			const r = await op<{ log: string[] }>(
 				'shared-fence',
-				{ switch: HYPERV_SWITCH, subnet, hostIp: net.gateway, prefix: net.prefix },
+				{
+					switch: HYPERV_SWITCH,
+					subnet,
+					hostIp: net.gateway,
+					prefix: net.prefix,
+					root: deps.root,
+					known: [vmName(s), ...others.map(vmName)]
+				},
 				180_000
 			);
 			for (const l of r.log ?? []) log(l);
@@ -311,7 +336,11 @@ export function hypervBackend(deps: HypervDeps): FencedVmBackend {
 			deps.log?.('converting the image to a Hyper-V disk (once per image)');
 			await deps.convertQcow2(qcow2Path, vhd);
 			try {
-				await op('convert-vhd', { src: vhd, dest: vhdx }, 15 * 60_000);
+				await op(
+					'convert-vhd',
+					{ src: vhd, dest: vhdx, tmp: win32.join(images, `${sha512}.partial.vhdx`) },
+					15 * 60_000
+				);
 			} finally {
 				await deps.fs.remove(vhd).catch(() => undefined);
 			}
@@ -328,7 +357,12 @@ export function hypervBackend(deps: HypervDeps): FencedVmBackend {
 			await deps.fs.mkdir(win32.join(s.dir, 'vm'));
 			await op(
 				'copy-resize',
-				{ base: baseImage, dest: s.diskPath, sizeBytes: s.size.diskGb * 1024 ** 3 },
+				{
+					base: baseImage,
+					dest: s.diskPath,
+					tmp: win32.join(s.dir, 'vm', 'disk.partial.vhdx'),
+					sizeBytes: s.size.diskGb * 1024 ** 3
+				},
 				15 * 60_000
 			);
 		},
@@ -348,7 +382,12 @@ export function hypervBackend(deps: HypervDeps): FencedVmBackend {
 		},
 
 		async start(s) {
-			await op('start', { name: vmName(s) }, 120_000);
+			const r = await op<{ pipe: string }>(
+				'start',
+				{ name: vmName(s), pipe: hypervPipe(s.name, randomBytes(16).toString('hex')) },
+				120_000
+			);
+			if (r.pipe) pipes.set(s.name, r.pipe);
 		},
 
 		async setAutostart(s, on) {
@@ -367,7 +406,16 @@ export function hypervBackend(deps: HypervDeps): FencedVmBackend {
 			return 'unknown';
 		},
 
-		serialPath: (s) => hypervPipe(s.name),
+		serialPath: (s) => pipes.get(s.name) ?? hypervPipe(s.name),
+
+		async serialPathNow(s) {
+			const known = pipes.get(s.name);
+			if (known) return known;
+			const r = await op<{ pipe: string }>('com-path', { name: vmName(s) });
+			if (!r.pipe) throw new FencedVmError('vm_missing', `${vmName(s)} has no serial pipe (COM1)`);
+			pipes.set(s.name, r.pipe);
+			return r.pipe;
+		},
 
 		async detachSeed(s) {
 			await op('detach-seed', { name: vmName(s) });

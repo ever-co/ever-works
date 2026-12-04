@@ -82,6 +82,63 @@ describe('qcow2 → fixed VHD (FL-21 Hyper-V)', () => {
 	it('refuses what is not a qcow2', () => {
 		expect(() => parseQcow2Header(Buffer.alloc(112))).toThrow(FencedVmError);
 	});
+
+	it('reads a version 2 image', async () => {
+		const { file, expected, virtualSize } = buildQcow2({ version: 2 });
+		file.writeBigUInt64BE(0n, 2 * (1 << 16) + 24); // v2 has no zero flag: the 4th cluster is unallocated
+		const x = io(file);
+		await qcow2ToFixedVhd(x.reader, x.writer);
+		expect(Buffer.concat(x.chunks).subarray(0, virtualSize).equals(expected)).toBe(true);
+	});
+
+	it('walks several L1 entries, an empty one, and a size that ends inside a cluster', async () => {
+		// cluster_bits 10: 1 KiB clusters, 128 entries per L2 table = 128 KiB per L1 entry.
+		const cs = 1024;
+		const per = 128 * cs;
+		const virtualSize = 2 * per + 1536; // three L1 entries; the last cluster is half used
+		const file = Buffer.alloc(16 * cs);
+		file.writeUInt32BE(0x514649fb, 0);
+		file.writeUInt32BE(3, 4);
+		file.writeUInt32BE(10, 20);
+		file.writeBigUInt64BE(BigInt(virtualSize), 24);
+		file.writeUInt32BE(3, 36);
+		file.writeBigUInt64BE(BigInt(cs), 40);
+		file.writeUInt32BE(112, 100);
+		const [l2a, l2c, d0, d1, d2] = [2, 3, 4, 5, 6].map((c) => c * cs);
+		file.writeBigUInt64BE(BigInt(l2a) | (1n << 63n), cs);
+		file.writeBigUInt64BE(0n, cs + 8); // L1[1] empty: 128 KiB of zeros
+		file.writeBigUInt64BE(BigInt(l2c) | (1n << 63n), cs + 16);
+		file.writeBigUInt64BE(BigInt(d0) | (1n << 63n), l2a + 5 * 8);
+		file.writeBigUInt64BE(BigInt(d1) | (1n << 63n), l2c);
+		file.writeBigUInt64BE(BigInt(d2) | (1n << 63n), l2c + 8);
+		file.fill(0x11, d0, d0 + cs);
+		file.fill(0x22, d1, d1 + cs);
+		file.fill(0x33, d2, d2 + cs);
+		const expected = Buffer.alloc(virtualSize);
+		expected.fill(0x11, 5 * cs, 6 * cs);
+		expected.fill(0x22, 2 * per, 2 * per + cs);
+		expected.fill(0x33, 2 * per + cs, 2 * per + 1536);
+		const x = io(file);
+		await qcow2ToFixedVhd(x.reader, x.writer);
+		const out = Buffer.concat(x.chunks);
+		expect(out.length).toBe(virtualSize + 512);
+		expect(out.subarray(0, virtualSize).equals(expected)).toBe(true);
+	});
+
+	it('refuses a truncated image and a compressed cluster that does not fill its cluster', async () => {
+		const cut = buildQcow2().file.subarray(0, 3 * (1 << 16) + 100);
+		await expect(qcow2ToFixedVhd(io(cut).reader, io(cut).writer)).rejects.toThrow(/truncated/);
+		const { file } = buildQcow2();
+		const half = deflateRawSync(Buffer.alloc((1 << 16) / 2, 5));
+		half.copy(file, 4 * (1 << 16) + 100);
+		await expect(qcow2ToFixedVhd(io(file).reader, io(file).writer)).rejects.toThrow(/is short|inflate/);
+	});
+
+	it('refuses a size no VHD can hold', () => {
+		const h = buildQcow2().file.subarray(0, 112);
+		h.writeBigUInt64BE(2041n * 1024n ** 3n, 24);
+		expect(() => parseQcow2Header(h)).toThrow(/larger than a VHD can hold/);
+	});
 });
 
 describe('VHD footer', () => {

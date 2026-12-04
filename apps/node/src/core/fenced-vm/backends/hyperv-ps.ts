@@ -1,8 +1,10 @@
 /**
  * Fenced VM (FL-21, plan §5.1) — the PowerShell side of the Hyper-V backend, as one script with one function per
- * operation. ASCII only and Windows PowerShell 5.1 syntax (NFR-5). Parameters arrive in a JSON file (no value is ever
- * pasted into script text); the result is the last stdout line, `EWVM-RESULT <json>`; a failure exits 1 with
- * `EWVM-ERROR <message>`.
+ * operation. ASCII only and Windows PowerShell 5.1 syntax (NFR-5). The script and its parameters reach PowerShell
+ * on STDIN, never through a file: a fixed bootstrap (`-EncodedCommand`) reads the first line as JSON
+ * (`{"op": ..., "p": {...}}`, no value is ever pasted into script text) and runs the rest as the script. Nothing
+ * executed elevated is read from disk, so no other user can plant or swap it. The result is the last stdout line,
+ * `EWVM-RESULT <json>`; a failure exits 1 with `EWVM-ERROR <message>`.
  *
  * The fence is a port of Ever's proven homelab builder (`build-ewfleet-vm.ps1`, 2026-11-21):
  *  - NAT alone does not fence: WinNAT forwards guest traffic anywhere, the host's own addresses included, and a
@@ -19,7 +21,7 @@
  *    exception fails CLOSED and the fence test reports the gateway as unreachable.
  */
 
-export const HYPERV_SCRIPT_VERSION = 1;
+export const HYPERV_SCRIPT_VERSION = 2;
 
 export const INTEGRATION_SERVICES_OFF: Readonly<Record<string, string>> = Object.freeze({
 	'6C09BB55-D683-4DA0-8931-C9BF705F6480': 'Guest Service Interface',
@@ -27,16 +29,40 @@ export const INTEGRATION_SERVICES_OFF: Readonly<Record<string, string>> = Object
 	'5CED1297-4598-4915-A5FC-AD21BB4D02A4': 'VSS'
 });
 
+/**
+ * The only command line PowerShell gets. It reads all of stdin, keeps the first line (the JSON parameters) in a
+ * global, and runs the rest as a script block. UTF-8 output, no progress records on stderr.
+ */
+export const HYPERV_BOOTSTRAP =
+	"$ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; " +
+	"$t = [Console]::In.ReadToEnd(); $i = $t.IndexOf([char]10); if ($i -lt 1) { Write-Output 'EWVM-ERROR no input'; exit 1 }; " +
+	'$global:EwvmIn = $t.Substring(0, $i); & ([scriptblock]::Create($t.Substring($i + 1)))';
+
+/** `-EncodedCommand` takes base64 of UTF-16LE. */
+export function hypervEncodedBootstrap(): string {
+	return Buffer.from(HYPERV_BOOTSTRAP, 'utf16le').toString('base64');
+}
+
+/** The stdin of one operation: its parameters as one ASCII JSON line (non-ASCII escaped), then the script. */
+export function hypervInput(op: string, params: Record<string, unknown>): string {
+	const json = JSON.stringify({ op, p: params }).replace(
+		/[\u007f-\uffff]/g,
+		(c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`
+	);
+	return `${json}\n${hypervScript()}`;
+}
+
 export function hypervScript(): string {
 	const guids = Object.keys(INTEGRATION_SERVICES_OFF)
 		.map((g) => `'${g}'`)
 		.join(', ');
-	return `# Ever Works fenced VM (FL-21): Hyper-V operations, written and run by ever-works-node vm (elevated).
+	return `# Ever Works fenced VM (FL-21): Hyper-V operations, sent on stdin and run by ever-works-node vm (elevated).
 # ASCII only, Windows PowerShell 5.1. Version ${HYPERV_SCRIPT_VERSION}.
-param([Parameter(Mandatory = $true)][string]$Op, [Parameter(Mandatory = $true)][string]$ParamsFile)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$P = [System.IO.File]::ReadAllText($ParamsFile) | ConvertFrom-Json
+$In = $global:EwvmIn | ConvertFrom-Json
+$Op = [string]$In.op
+$P = $In.p
 $OffIds = @(${guids})
 
 function Out-Result($obj) { Write-Output ('EWVM-RESULT ' + ($obj | ConvertTo-Json -Compress -Depth 6)) }
@@ -68,21 +94,43 @@ function Get-PrefixRange([string]$cidr) {
   return @([uint32]$first, [uint32]$last)
 }
 
+function Test-Overlap([string]$a, [string]$b) {
+  $x = Get-PrefixRange $a; $y = Get-PrefixRange $b
+  return ($x[0] -le $y[1] -and $y[0] -le $x[1])
+}
+
+# The VMs connected to the switch, by name (the host's own vEthernet adapter is not one).
+function Get-SwitchVMs {
+  return @(Get-VMNetworkAdapter -All -ErrorAction SilentlyContinue | Where-Object { $_.SwitchName -eq $P.switch -and $_.VMName -and -not $_.IsManagementOs } | ForEach-Object { [string]$_.VMName } | Sort-Object -Unique)
+}
+
 function Op-SharedFence {
   $log = @()
+  $known = @($P.known)
+  $foreign = @(Get-SwitchVMs | Where-Object { $known -notcontains $_ })
+  if ($foreign.Count -gt 0) { throw ("the switch " + $P.switch + " is used by " + ($foreign -join ', ') + ", which " + $P.root + " does not know: every fenced VM on this computer must use the same --dir") }
+  $nat = Get-NetNat -Name $P.switch -ErrorAction SilentlyContinue
+  if ($nat -and [string]$nat.InternalIPInterfaceAddressPrefix -ne $P.subnet) { throw "the NAT $($P.switch) is for $($nat.InternalIPInterfaceAddressPrefix), not $($P.subnet): use the same --subnet as the other fenced VMs (or none)" }
   $sw = Get-VMSwitch -Name $P.switch -ErrorAction SilentlyContinue
+  if ($sw -and [string]$sw.SwitchType -ne 'Internal') { throw "the switch $($P.switch) is $($sw.SwitchType), not Internal" }
   if (-not $sw) { New-VMSwitch -SwitchName $P.switch -SwitchType Internal | Out-Null; $log += "created Internal vSwitch $($P.switch)" }
   $ad = Get-NetAdapter -Name ("vEthernet (" + $P.switch + ")")
   if (-not (Get-NetIPAddress -InterfaceIndex $ad.ifIndex -IPAddress $P.hostIp -ErrorAction SilentlyContinue)) {
+    # A subnet this computer already uses would cut it off from that network.
+    foreach ($a in @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceIndex -ne $ad.ifIndex -and $_.IPAddress -notlike '169.254.*' })) {
+      if (Test-Overlap ($a.IPAddress + '/' + $a.PrefixLength) $P.subnet) { throw "this computer's network $($a.IPAddress)/$($a.PrefixLength) ($($a.InterfaceAlias)) overlaps $($P.subnet): pass --subnet with a free private /24" }
+    }
+    foreach ($rt in @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceIndex -ne $ad.ifIndex })) {
+      $len = [int]($rt.DestinationPrefix.Split('/')[1])
+      if ($len -lt 24 -or $len -eq 32) { continue }
+      if (Test-Overlap $rt.DestinationPrefix $P.subnet) { throw "this computer routes $($rt.DestinationPrefix) through $($rt.InterfaceAlias), which overlaps $($P.subnet): pass --subnet with a free private /24" }
+    }
     New-NetIPAddress -IPAddress $P.hostIp -PrefixLength $P.prefix -InterfaceIndex $ad.ifIndex | Out-Null
     $log += "host address $($P.hostIp)/$($P.prefix) on vEthernet ($($P.switch))"
   }
-  $nat = Get-NetNat -Name $P.switch -ErrorAction SilentlyContinue
   if (-not $nat) {
-    $mine = Get-PrefixRange $P.subnet
     foreach ($other in @(Get-NetNat -ErrorAction SilentlyContinue)) {
-      $r = Get-PrefixRange $other.InternalIPInterfaceAddressPrefix
-      if ($r[0] -le $mine[1] -and $mine[0] -le $r[1]) { throw "the NAT network $($other.Name) ($($other.InternalIPInterfaceAddressPrefix)) overlaps $($P.subnet): pass --subnet with a free private /24" }
+      if (Test-Overlap $other.InternalIPInterfaceAddressPrefix $P.subnet) { throw "the NAT network $($other.Name) ($($other.InternalIPInterfaceAddressPrefix)) overlaps $($P.subnet): pass --subnet with a free private /24" }
     }
     try { New-NetNat -Name $P.switch -InternalIPInterfaceAddressPrefix $P.subnet | Out-Null }
     catch {
@@ -100,20 +148,56 @@ function Op-SharedFence {
   Out-Result @{ log = $log }
 }
 
-function Set-ExtAcl([string]$vm, [int]$weight, [string]$action, [string]$ip, [string]$port, [string]$proto) {
-  $cur = @(Get-VMNetworkAdapterExtendedAcl -VMName $vm | Where-Object { $_.Weight -eq $weight -and [string]$_.Direction -eq 'Outbound' })
-  $want = if ($port) { $port } else { 'ANY' }; $wantProto = if ($proto) { $proto } else { 'ANY' }
-  $same = $cur | Where-Object { [string]$_.Action -eq $action -and [string]$_.RemoteIPAddress -eq $ip -and [string]$_.RemotePort -eq $want -and [string]$_.Protocol -eq $wantProto }
-  if ($same) { return }
-  $cur | Remove-VMNetworkAdapterExtendedAcl
-  $a = @{ VMName = $vm; Weight = $weight; Action = $action; Direction = 'Outbound'; RemoteIPAddress = $ip }
-  if ($port) { $a.RemotePort = $port; $a.Protocol = $proto }
-  Add-VMNetworkAdapterExtendedAcl @a
+# Hyper-V prints an address with or without /32, a port or protocol as ANY, empty, a name or a number.
+function Norm-Ip([string]$a) { if (-not $a) { return '' }; return ($a.Trim() -replace '/32$', '' -replace '/128$', '') }
+function Norm-Any([string]$v) {
+  if (-not $v) { return 'ANY' }
+  $t = $v.Trim().ToUpper()
+  if ($t -eq 'ANY' -or $t -eq '*' -or $t -eq '0.0.0.0/0' -or $t -eq '::/0') { return 'ANY' }
+  return $t
+}
+function Norm-Proto([string]$v) { $n = Norm-Any $v; if ($n -eq '6') { return 'TCP' }; if ($n -eq '17') { return 'UDP' }; return $n }
+
+# The extended ACLs a fenced VM has, and nothing else: weight 10 drops every IP packet to the host's NAT address;
+# with the LLM gateway, weight 11 drops every IP packet to it and weight 20 allows its one TCP port.
+function Get-ExtWanted {
+  $w = @(@{ w = 10; a = 'Deny'; ip = (Norm-Ip $P.gateway); port = 'ANY'; proto = 'ANY' })
+  if ($P.llmIp) {
+    $w += @{ w = 11; a = 'Deny'; ip = (Norm-Ip $P.llmIp); port = 'ANY'; proto = 'ANY' }
+    $w += @{ w = 20; a = 'Allow'; ip = (Norm-Ip $P.llmIp); port = [string]$P.llmPort; proto = 'TCP' }
+  }
+  return ,$w
+}
+function Test-ExtMatch($r, $want) {
+  return ([int]$r.Weight -eq $want.w -and [string]$r.Action -eq $want.a -and [string]$r.Direction -eq 'Outbound' -and (Norm-Ip ([string]$r.RemoteIPAddress)) -eq $want.ip -and (Norm-Any ([string]$r.RemotePort)) -eq $want.port -and (Norm-Proto ([string]$r.Protocol)) -eq $want.proto -and (Norm-Any ([string]$r.LocalIPAddress)) -eq 'ANY' -and (Norm-Any ([string]$r.LocalPort)) -eq 'ANY')
+}
+function Test-ExtWanted($r, $wanted) { foreach ($x in $wanted) { if (Test-ExtMatch $r $x) { return $true } }; return $false }
+
+# Put one wanted extended ACL in place. Never fail open: a rule that must be REPLACED is replaced with the VM off,
+# and any error leaves the VM off.
+function Set-ExtAcl($want) {
+  $cur = @(Get-VMNetworkAdapterExtendedAcl -VMName $P.name | Where-Object { [int]$_.Weight -eq $want.w -and [string]$_.Direction -eq 'Outbound' })
+  if ($cur.Count -eq 1 -and (Test-ExtMatch $cur[0] $want)) { return $false }
+  try {
+    if ($cur.Count -gt 0 -and (Get-VM -Name $P.name).State -ne 'Off') { Stop-VM -Name $P.name -TurnOff -Force }
+    $cur | Remove-VMNetworkAdapterExtendedAcl
+    $a = @{ VMName = $P.name; Weight = $want.w; Action = $want.a; Direction = 'Outbound'; RemoteIPAddress = $want.ip }
+    if ($want.port -ne 'ANY') { $a.RemotePort = $want.port; $a.Protocol = $want.proto }
+    Add-VMNetworkAdapterExtendedAcl @a
+  } catch {
+    $v = Get-VM -Name $P.name -ErrorAction SilentlyContinue
+    if ($v -and $v.State -ne 'Off') { Stop-VM -Name $P.name -TurnOff -Force -ErrorAction SilentlyContinue }
+    throw ("extended ACL weight " + $want.w + " could not be set (" + $_.Exception.Message + "); the VM is off")
+  }
+  return $true
 }
 
+# A basic port ACL holds only when BOTH directions are covered (one rule for Both, or one per direction).
 function Has-Acl([string]$vm, [string]$action, [string]$cidr) {
-  $bare = $cidr -replace '/32$', '' -replace '/128$', ''
-  return [bool](Get-VMNetworkAdapterAcl -VMName $vm | Where-Object { [string]$_.Action -eq $action -and ([string]$_.RemoteAddress -eq $cidr -or [string]$_.RemoteAddress -eq $bare) })
+  $bare = Norm-Ip $cidr
+  $rules = @(Get-VMNetworkAdapterAcl -VMName $vm | Where-Object { [string]$_.Action -eq $action -and (Norm-Ip ([string]$_.RemoteAddress)) -eq $bare })
+  foreach ($d in @('Inbound', 'Outbound')) { if (-not ($rules | Where-Object { [string]$_.Direction -eq $d -or [string]$_.Direction -eq 'Both' })) { return $false } }
+  return $true
 }
 
 function Op-Define {
@@ -123,11 +207,13 @@ function Op-Define {
     New-VM -Name $P.name -Generation 2 -MemoryStartupBytes ([int64]$P.memoryMb * 1MB) -VHDPath $P.diskPath -SwitchName $P.switch -Path $P.vmPath | Out-Null
     $log += "created Gen2 VM $($P.name)"
   }
+  $nas = @(Get-VMNetworkAdapter -VMName $P.name)
+  if ($nas.Count -ne 1) { throw "VM $($P.name) has $($nas.Count) network adapters; a fenced VM has exactly one" }
+  if ($nas[0].SwitchName -ne $P.switch) { Connect-VMNetworkAdapter -VMName $P.name -SwitchName $P.switch; $log += "network adapter moved to $($P.switch)" }
   if ((Get-VM -Name $P.name).State -eq 'Off') {
     Set-VM -Name $P.name -StaticMemory -MemoryStartupBytes ([int64]$P.memoryMb * 1MB) -ProcessorCount $P.cpus -CheckpointType Disabled -AutomaticCheckpointsEnabled $false -AutomaticStartAction Nothing -AutomaticStopAction ShutDown
     Set-VMFirmware -VMName $P.name -EnableSecureBoot On -SecureBootTemplate MicrosoftUEFICertificateAuthority
     Set-VMNetworkAdapter -VMName $P.name -StaticMacAddress $P.mac
-    Set-VMComPort -VMName $P.name -Number 1 -Path $P.pipe
     $dvd = @(Get-VMDvdDrive -VMName $P.name)
     if ($P.seedPath) {
       if ($dvd.Count -eq 0) { Add-VMDvdDrive -VMName $P.name -Path $P.seedPath } else { Set-VMDvdDrive -VMName $P.name -ControllerNumber $dvd[0].ControllerNumber -ControllerLocation $dvd[0].ControllerLocation -Path $P.seedPath }
@@ -147,12 +233,16 @@ function Op-Define {
     catch { $failed += "$cidr ($($_.Exception.Message))" }
   }
   if ($failed.Count -gt 0) { throw ("port ACL deny refused: " + ($failed -join '; ')) }
+  # Every allow comes AFTER the extended deny that limits it: never a moment with the address open.
+  $wanted = Get-ExtWanted
+  foreach ($x in $wanted) { if ($x.w -eq 10) { [void](Set-ExtAcl $x) } }
   if (-not (Has-Acl $P.name 'Allow' ($P.gateway + '/32'))) { Add-VMNetworkAdapterAcl -VMName $P.name -RemoteIPAddress $P.gateway -Direction Both -Action Allow }
-  Set-ExtAcl $P.name 10 'Deny' $P.gateway $null $null
   if ($P.llmIp) {
-    Set-ExtAcl $P.name 11 'Deny' $P.llmIp $null $null
-    Set-ExtAcl $P.name 20 'Allow' $P.llmIp ([string]$P.llmPort) 'TCP'
+    foreach ($x in $wanted) { if ($x.w -ne 10) { [void](Set-ExtAcl $x) } }
     if (-not (Has-Acl $P.name 'Allow' ($P.llmIp + '/32'))) { Add-VMNetworkAdapterAcl -VMName $P.name -RemoteIPAddress $P.llmIp -Direction Both -Action Allow }
+  }
+  foreach ($r in @(Get-VMNetworkAdapterExtendedAcl -VMName $P.name)) {
+    if (-not (Test-ExtWanted $r $wanted)) { $r | Remove-VMNetworkAdapterExtendedAcl; $log += "removed an extended ACL the fence does not use (weight $($r.Weight), $($r.Action) $($r.RemoteIPAddress))" }
   }
   $log += ("switch port ACLs: deny " + ($P.deny -join ', ') + "; allow $($P.gateway)/32 (ARP), extended deny of every IP packet to it")
   Out-Result @{ log = $log }
@@ -160,40 +250,67 @@ function Op-Define {
 
 function Op-Verify {
   $f = @()
-  if (-not (Get-VMSwitch -Name $P.switch -ErrorAction SilentlyContinue)) { $f += "vSwitch $($P.switch) is missing" }
-  if (-not (Get-NetNat -Name $P.switch -ErrorAction SilentlyContinue)) { $f += "NAT $($P.switch) is missing" }
+  $sw = Get-VMSwitch -Name $P.switch -ErrorAction SilentlyContinue
+  if (-not $sw) { $f += "vSwitch $($P.switch) is missing" } elseif ([string]$sw.SwitchType -ne 'Internal') { $f += "vSwitch $($P.switch) is $($sw.SwitchType), not Internal" }
+  $nat = Get-NetNat -Name $P.switch -ErrorAction SilentlyContinue
+  if (-not $nat) { $f += "NAT $($P.switch) is missing" } elseif ([string]$nat.InternalIPInterfaceAddressPrefix -ne $P.subnet) { $f += "NAT $($P.switch) is for $($nat.InternalIPInterfaceAddressPrefix), not $($P.subnet)" }
+  $bind = Get-NetAdapterBinding -Name ("vEthernet (" + $P.switch + ")") -ComponentID ms_tcpip6 -ErrorAction SilentlyContinue
+  if ($bind -and $bind.Enabled) { $f += "IPv6 is bound to vEthernet ($($P.switch))" }
+  if (-not (Get-NetFirewallRule -Name ('EverWorksVM-Block-Guest-To-Host-' + $P.switch) -ErrorAction SilentlyContinue)) { $f += "host firewall rule EverWorksVM-Block-Guest-To-Host-$($P.switch) is missing" }
   $vm = Get-VM -Name $P.name -ErrorAction SilentlyContinue
   if (-not $vm) { $f += "VM $($P.name) is missing"; Out-Result @{ findings = $f }; return }
-  foreach ($cidr in $P.deny) { if (-not (Has-Acl $P.name 'Deny' $cidr)) { $f += "port ACL deny $cidr is missing" } }
-  if (-not (Has-Acl $P.name 'Allow' ($P.gateway + '/32'))) { $f += "port ACL allow $($P.gateway)/32 is missing" }
-  $ext = @(Get-VMNetworkAdapterExtendedAcl -VMName $P.name)
-  if (-not ($ext | Where-Object { $_.Weight -eq 10 -and [string]$_.Action -eq 'Deny' -and [string]$_.RemoteIPAddress -eq $P.gateway })) { $f += "extended ACL weight 10 (deny every IP to $($P.gateway)) is missing" }
-  $allowIps = @(Get-VMNetworkAdapterAcl -VMName $P.name | Where-Object { [string]$_.Action -eq 'Allow' } | ForEach-Object { ([string]$_.RemoteAddress) -replace '/32$', '' })
-  foreach ($ip in $allowIps) { if ($ip -ne $P.gateway -and $ip -ne $P.llmIp) { $f += "unexpected port ACL allow $ip" } }
-  if ($P.llmIp) {
-    if (-not ($ext | Where-Object { $_.Weight -eq 11 -and [string]$_.Action -eq 'Deny' -and [string]$_.RemoteIPAddress -eq $P.llmIp })) { $f += "extended ACL weight 11 (deny $($P.llmIp)) is missing" }
-    if (-not ($ext | Where-Object { $_.Weight -eq 20 -and [string]$_.Action -eq 'Allow' -and [string]$_.RemotePort -eq [string]$P.llmPort })) { $f += "extended ACL weight 20 (allow TCP $($P.llmPort)) is missing" }
+  $nas = @(Get-VMNetworkAdapter -VMName $P.name)
+  if ($nas.Count -ne 1) { $f += "the VM has $($nas.Count) network adapters; a fenced VM has exactly one" }
+  foreach ($na in $nas) {
+    if ($na.SwitchName -ne $P.switch) { $f += "a network adapter is on $($na.SwitchName), not $($P.switch)" }
+    if ([string]$na.MacAddressSpoofing -ne 'Off' -or [string]$na.DhcpGuard -ne 'On' -or [string]$na.RouterGuard -ne 'On') { $f += 'MAC spoofing / DHCP guard / router guard not as required' }
   }
+  foreach ($cidr in $P.deny) { if (-not (Has-Acl $P.name 'Deny' $cidr)) { $f += "port ACL deny $cidr (both directions) is missing" } }
+  if (-not (Has-Acl $P.name 'Allow' ($P.gateway + '/32'))) { $f += "port ACL allow $($P.gateway)/32 is missing" }
+  $allowIps = @(Get-VMNetworkAdapterAcl -VMName $P.name | Where-Object { [string]$_.Action -eq 'Allow' } | ForEach-Object { Norm-Ip ([string]$_.RemoteAddress) })
+  foreach ($ip in $allowIps) { if ($ip -ne (Norm-Ip $P.gateway) -and $ip -ne (Norm-Ip $P.llmIp)) { $f += "unexpected port ACL allow $ip" } }
+  $wanted = Get-ExtWanted
+  $ext = @(Get-VMNetworkAdapterExtendedAcl -VMName $P.name)
+  foreach ($x in $wanted) {
+    if (-not ($ext | Where-Object { Test-ExtMatch $_ $x })) { $f += ("extended ACL weight " + $x.w + " (" + $x.a + " " + $x.ip + " port " + $x.port + " " + $x.proto + ", outbound) is missing") }
+  }
+  foreach ($r in $ext) { if (-not (Test-ExtWanted $r $wanted)) { $f += "unexpected extended ACL weight $($r.Weight) ($($r.Action) $($r.Direction) $($r.RemoteIPAddress) port $($r.RemotePort))" } }
   foreach ($svc in Get-VMIntegrationService -VMName $P.name) {
     $guid = ($svc.Id -split '\\\\')[-1].ToUpper()
     if ($OffIds -contains $guid -and $svc.Enabled) { $f += "integration service $($svc.Name) is on" }
   }
   if ([string]$vm.AutomaticStopAction -ne 'ShutDown') { $f += "automatic stop action is $($vm.AutomaticStopAction) (Save writes guest memory to disk)" }
-  $na = Get-VMNetworkAdapter -VMName $P.name | Select-Object -First 1
-  if ($na.SwitchName -ne $P.switch) { $f += "the network adapter is on $($na.SwitchName), not $($P.switch)" }
-  if ([string]$na.MacAddressSpoofing -ne 'Off' -or [string]$na.DhcpGuard -ne 'On' -or [string]$na.RouterGuard -ne 'On') { $f += 'MAC spoofing / DHCP guard / router guard not as required' }
   Out-Result @{ findings = $f }
 }
 
-function Op-ConvertVhd { Convert-VHD -Path $P.src -DestinationPath $P.dest -VHDType Dynamic; Out-Result @{ ok = $true } }
-
-function Op-CopyResize {
-  Copy-Item -LiteralPath $P.base -Destination $P.dest
-  if ((Get-VHD -Path $P.dest).Size -lt [int64]$P.sizeBytes) { Resize-VHD -Path $P.dest -SizeBytes ([int64]$P.sizeBytes) }
+# Written under a temporary name and renamed when complete: a run that is killed never leaves a disk that looks done.
+function Op-ConvertVhd {
+  if (Test-Path -LiteralPath $P.tmp) { Remove-Item -LiteralPath $P.tmp -Force }
+  Convert-VHD -Path $P.src -DestinationPath $P.tmp -VHDType Dynamic
+  if (-not (Test-VHD -Path $P.tmp)) { throw "Convert-VHD wrote an unusable disk" }
+  Move-Item -LiteralPath $P.tmp -Destination $P.dest -Force
   Out-Result @{ ok = $true }
 }
 
-function Op-Start { Start-VM -Name $P.name; Out-Result @{ ok = $true } }
+function Op-CopyResize {
+  if (Test-Path -LiteralPath $P.tmp) { Remove-Item -LiteralPath $P.tmp -Force }
+  Copy-Item -LiteralPath $P.base -Destination $P.tmp
+  if ((Get-VHD -Path $P.tmp).Size -lt [int64]$P.sizeBytes) { Resize-VHD -Path $P.tmp -SizeBytes ([int64]$P.sizeBytes) }
+  Move-Item -LiteralPath $P.tmp -Destination $P.dest -Force
+  Out-Result @{ ok = $true }
+}
+
+# COM1 gets a new random pipe name on every start, before the VM (and so Hyper-V's pipe) exists: a name nobody knew
+# in advance cannot have been created first by another process to pose as the guest.
+function Op-Start {
+  $vm = Get-VM -Name $P.name
+  if ($vm.State -eq 'Off') {
+    Set-VMComPort -VMName $P.name -Number 1 -Path $P.pipe
+    Start-VM -Name $P.name
+  } elseif ($vm.State -ne 'Running') { Start-VM -Name $P.name }
+  Out-Result @{ pipe = [string](Get-VMComPort -VMName $P.name -Number 1).Path }
+}
+function Op-ComPath { Out-Result @{ pipe = [string](Get-VMComPort -VMName $P.name -Number 1).Path } }
 function Op-Autostart { if ($P.on) { Set-VM -Name $P.name -AutomaticStartAction Start -AutomaticStartDelay 0 } else { Set-VM -Name $P.name -AutomaticStartAction Nothing }; Out-Result @{ ok = $true } }
 function Op-Stop {
   $vm = Get-VM -Name $P.name -ErrorAction SilentlyContinue
@@ -206,12 +323,14 @@ function Op-Destroy {
   $log = @()
   $vm = Get-VM -Name $P.name -ErrorAction SilentlyContinue
   if ($vm) { if ($vm.State -ne 'Off') { Stop-VM -Name $P.name -TurnOff -Force }; Remove-VM -Name $P.name -Force; $log += "removed VM $($P.name)" }
-  if ($P.last) {
+  # The switch, NAT and firewall rule are shared: they go only with the last VM that uses them, whatever its --dir.
+  $users = @(Get-SwitchVMs | Where-Object { $_ -ne $P.name })
+  if ($P.last -and $users.Count -eq 0) {
     if (Get-NetNat -Name $P.switch -ErrorAction SilentlyContinue) { Remove-NetNat -Name $P.switch -Confirm:$false; $log += "removed NAT $($P.switch)" }
     if (Get-VMSwitch -Name $P.switch -ErrorAction SilentlyContinue) { Remove-VMSwitch -Name $P.switch -Force; $log += "removed vSwitch $($P.switch)" }
     $fw = 'EverWorksVM-Block-Guest-To-Host-' + $P.switch
     if (Get-NetFirewallRule -Name $fw -ErrorAction SilentlyContinue) { Remove-NetFirewallRule -Name $fw; $log += "removed firewall rule $fw" }
-  }
+  } elseif ($users.Count -gt 0) { $log += ("kept " + $P.switch + ": " + ($users -join ', ') + " still use it") }
   Out-Result @{ log = $log }
 }
 function Op-GuestCommunicationServices {
@@ -225,7 +344,7 @@ try {
     'check' { Op-Check } 'host-network' { Op-HostNetwork } 'shared-fence' { Op-SharedFence } 'define' { Op-Define }
     'verify' { Op-Verify } 'convert-vhd' { Op-ConvertVhd } 'copy-resize' { Op-CopyResize } 'start' { Op-Start }
     'autostart' { Op-Autostart } 'stop' { Op-Stop } 'status' { Op-Status } 'detach-seed' { Op-DetachSeed }
-    'destroy' { Op-Destroy } 'gcs' { Op-GuestCommunicationServices }
+    'destroy' { Op-Destroy } 'gcs' { Op-GuestCommunicationServices } 'com-path' { Op-ComPath }
     default { throw "unknown operation $Op" }
   }
 } catch {

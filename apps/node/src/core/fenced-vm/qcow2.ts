@@ -67,6 +67,10 @@ export function parseQcow2Header(h: Buffer): Qcow2Header {
 	if (!Number.isSafeInteger(virtualSize) || virtualSize <= 0 || virtualSize % 512 !== 0) {
 		throw new FencedVmError('image_unavailable', `bad qcow2 virtual size ${virtualSize}`);
 	}
+	// A VHD holds at most 2040 GiB (and a cloud image is a few GiB).
+	if (virtualSize > VHD_MAX_BYTES) {
+		throw new FencedVmError('image_unavailable', `qcow2 virtual size ${virtualSize} is larger than a VHD can hold`);
+	}
 	return {
 		version,
 		clusterBits,
@@ -75,6 +79,8 @@ export function parseQcow2Header(h: Buffer): Qcow2Header {
 		l1TableOffset: Number(h.readBigUInt64BE(40))
 	};
 }
+
+const VHD_MAX_BYTES = 2040 * 1024 ** 3;
 
 /** The cluster contents for one L2 entry. */
 async function readCluster(entry: bigint, header: Qcow2Header, reader: Qcow2Reader): Promise<Buffer | null> {
@@ -85,15 +91,35 @@ async function readCluster(entry: bigint, header: Qcow2Header, reader: Qcow2Read
 		const sectors = Number((entry >> x) & ((1n << BigInt(header.clusterBits - 8)) - 1n));
 		const length = (sectors + 1) * 512 - (offset & 511);
 		const data = await reader.read(offset, length);
-		const out = inflateRawSync(data, { finishFlush: zlibConstants.Z_SYNC_FLUSH });
-		if (out.length < clusterSize) return Buffer.concat([out, Buffer.alloc(clusterSize - out.length)]);
-		return out.subarray(0, clusterSize);
+		let out: Buffer;
+		try {
+			// Never more than one cluster: a corrupt stream cannot inflate without bound.
+			out = inflateRawSync(data, { finishFlush: zlibConstants.Z_SYNC_FLUSH, maxOutputLength: clusterSize });
+		} catch (error) {
+			throw new FencedVmError(
+				'image_unavailable',
+				`qcow2 compressed cluster at ${offset} does not inflate: ${(error as Error).message}`
+			);
+		}
+		// As qemu: a compressed cluster must fill the whole cluster.
+		if (out.length !== clusterSize)
+			throw new FencedVmError('image_unavailable', `qcow2 compressed cluster at ${offset} is short`);
+		return out;
 	}
 	if (header.version === 3 && entry & ZERO_FLAG) return null;
 	const offset = Number(entry & OFFSET_MASK);
 	if (offset === 0) return null;
-	const data = await reader.read(offset, clusterSize);
-	if (data.length < clusterSize) return Buffer.concat([data, Buffer.alloc(clusterSize - data.length)]);
+	return readExactly(reader, offset, clusterSize, 'data cluster');
+}
+
+/** A read that must return every byte asked for: a short one means the file is truncated. */
+async function readExactly(reader: Qcow2Reader, position: number, length: number, what: string): Promise<Buffer> {
+	const data = await reader.read(position, length);
+	if (data.length !== length)
+		throw new FencedVmError(
+			'image_unavailable',
+			`qcow2 ${what} at ${position} is cut short: the image is truncated`
+		);
 	return data;
 }
 
@@ -106,19 +132,19 @@ export async function qcow2ToFixedVhd(
 	writer: Qcow2Writer,
 	options: { now?: Date; uuid?: Buffer; onProgress?: (done: number, total: number) => void } = {}
 ): Promise<{ virtualSize: number }> {
-	const header = parseQcow2Header(await reader.read(0, 112));
+	const header = parseQcow2Header(await readExactly(reader, 0, 112, 'header'));
 	const clusterSize = 1 << header.clusterBits;
 	const l2Entries = clusterSize / 8;
 	const totalClusters = Math.ceil(header.virtualSize / clusterSize);
 	const neededL1 = Math.ceil(totalClusters / l2Entries);
 	if (header.l1Size < neededL1)
 		throw new FencedVmError('image_unavailable', 'qcow2 L1 table is too small for its size');
-	const l1 = await reader.read(header.l1TableOffset, neededL1 * 8);
+	const l1 = await readExactly(reader, header.l1TableOffset, neededL1 * 8, 'L1 table');
 	const zero = Buffer.alloc(clusterSize);
 	let written = 0;
 	for (let i = 0; i < neededL1; i++) {
 		const l2Offset = Number(l1.readBigUInt64BE(i * 8) & OFFSET_MASK);
-		const l2 = l2Offset === 0 ? null : await reader.read(l2Offset, clusterSize);
+		const l2 = l2Offset === 0 ? null : await readExactly(reader, l2Offset, clusterSize, 'L2 table');
 		for (let j = 0; j < l2Entries && written < header.virtualSize; j++) {
 			const entry = l2 ? l2.readBigUInt64BE(j * 8) : 0n;
 			const cluster = entry === 0n ? null : await readCluster(entry, header, reader);

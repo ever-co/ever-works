@@ -80,6 +80,32 @@ export interface VmStateStore {
 	dirFor(name: string): string;
 }
 
+/**
+ * A store that runs `guard` once, before its first read or write. Windows uses it to make the root belong to
+ * Administrators before a state file in it is trusted (`secureHypervRoot`): a state file decides the fence's
+ * exceptions, so one written by another user must never be read.
+ */
+export function guardedVmStateStore(store: VmStateStore, guard: () => Promise<void>): VmStateStore {
+	let ready: Promise<void> | null = null;
+	const once = () => (ready ??= guard());
+	return {
+		root: store.root,
+		dirFor: (name) => store.dirFor(name),
+		list: async () => {
+			await once();
+			return store.list();
+		},
+		get: async (name) => {
+			await once();
+			return store.get(name);
+		},
+		put: async (state) => {
+			await once();
+			return store.put(state);
+		}
+	};
+}
+
 const SECRET_KEY = /token|password|passwd|secret|credential|(?:^|_)key$/i;
 
 /** NFR-4: refuse to persist anything that looks like a secret (defence against a future field). */

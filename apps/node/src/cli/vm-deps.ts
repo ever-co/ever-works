@@ -2,7 +2,7 @@ import { constants as fsConstants, promises as fsp } from 'node:fs';
 import { hostname } from 'node:os';
 import type { CommandRunner } from '../core/capabilities';
 import { linuxKvmBackend } from '../core/fenced-vm/backends/linux-kvm';
-import { hypervBackend } from '../core/fenced-vm/backends/hyperv';
+import { hypervBackend, secureHypervRoot } from '../core/fenced-vm/backends/hyperv';
 import { startCanary } from '../core/fenced-vm/canary';
 import type { FetchLike } from '../core/fenced-vm/image';
 import {
@@ -15,7 +15,7 @@ import {
 } from '../core/fenced-vm/node-io';
 import { FencedVmError } from '../core/fenced-vm/policy';
 import { connectSerial } from '../core/fenced-vm/serial-channel';
-import { fileVmStateStore } from '../core/fenced-vm/state';
+import { fileVmStateStore, guardedVmStateStore } from '../core/fenced-vm/state';
 import type { VmCliDeps } from './vm-command';
 
 /**
@@ -114,7 +114,15 @@ export function defaultVmCliDeps(input: DefaultVmCliDepsInput): VmCliDeps {
 			}
 			throw new FencedVmError('unsupported_host', `fenced VMs are not supported on ${input.platform}`);
 		},
-		store: (root) => fileVmStateStore(root, nodeVmStateFs(input.platform), input.platform),
+		store: (root) => {
+			const store = fileVmStateStore(root, nodeVmStateFs(input.platform), input.platform);
+			if (input.platform !== 'win32') return store;
+			// Anyone may create a folder under C:\ProgramData: before a state file there is read, the root (if it
+			// exists) is made to belong to Administrators, and to them and SYSTEM only.
+			return guardedVmStateStore(store, () =>
+				secureHypervRoot({ runner: input.runner, fs: nodeHypervFs() }, root, false)
+			);
+		},
 		fetchFn: input.fetchFn,
 		imageFs: nodeImageCacheFs(),
 		connectSerial: (path) => connectSerial(path),

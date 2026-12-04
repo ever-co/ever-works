@@ -3,7 +3,7 @@ import type { FencedVmBackend } from '../core/fenced-vm/backend';
 import { FencedVmError } from '../core/fenced-vm/policy';
 import type { SerialLine } from '../core/fenced-vm/serial-channel';
 import type { VmState, VmStateStore } from '../core/fenced-vm/state';
-import { runVmCreate, runVmDestroy, runVmList, vmExitCode, type VmCliDeps } from './vm-command';
+import { runVmCreate, runVmDestroy, runVmList, runVmStart, vmExitCode, type VmCliDeps } from './vm-command';
 import { buildProgram, type CliDeps } from './program';
 
 type GuestMode = 'ok' | 'hole' | 'refuse-token' | 'early-token' | 'chatty' | 'agent' | 'stage-two-first';
@@ -439,6 +439,51 @@ describe('vm destroy / list', () => {
 		const x = deps('ok');
 		await runVmList(x.d, {});
 		expect(x.out.join()).toContain('No fenced VMs');
+	});
+});
+
+describe('vm start / --subnet', () => {
+	async function created() {
+		const x = withImage(deps('ok'));
+		await runVmCreate(x.d, { name: 'office-vm', tokenFile: '/tmp/t' });
+		x.calls.length = 0;
+		return x;
+	}
+
+	it('a missing rule is put back once (define), proven again, and only then is the VM started', async () => {
+		const x = await created();
+		const answers = [['port ACL deny 85.10.198.35/32 (both directions) is missing'], []];
+		x.d.backend = () => ({ ...fakeBackend(x.calls, x.sent), verifyFence: async () => answers.shift() ?? [] });
+		await runVmStart(x.d, 'office-vm', {});
+		expect(x.calls).toEqual(['define', 'start']);
+		expect(x.out.join('\n')).toContain('fence: repairing (port ACL deny 85.10.198.35/32');
+	});
+
+	it('what the repair cannot fix keeps the VM off', async () => {
+		const x = await created();
+		x.d.backend = () => ({
+			...fakeBackend(x.calls, x.sent),
+			verifyFence: async () => ['vSwitch EverWorks-VM is missing']
+		});
+		await expect(runVmStart(x.d, 'office-vm', {})).rejects.toMatchObject({ code: 'fence_missing' });
+		expect(x.calls).not.toContain('start');
+	});
+
+	it('--subnet is refused off Windows, and when it differs from the subnet the VMs here already use', async () => {
+		const linux = deps('ok');
+		await expect(runVmCreate(linux.d, { name: 'a', subnet: '192.168.251.0/24' })).rejects.toMatchObject({
+			code: 'bad_name',
+			message: expect.stringContaining('Windows (Hyper-V) only')
+		});
+		const x = await created();
+		const s = (await x.store.get('office-vm')) as NonNullable<Awaited<ReturnType<typeof x.store.get>>>;
+		s.network = { ...s.network, guestIp: '192.168.250.10', gateway: '192.168.250.1' };
+		await x.store.put(s);
+		x.d.platform = 'win32';
+		await expect(runVmCreate(x.d, { name: 'second', subnet: '192.168.251.0/24' })).rejects.toMatchObject({
+			code: 'bad_name',
+			message: expect.stringContaining('use 192.168.250.0/24')
+		});
 	});
 });
 
