@@ -242,7 +242,12 @@ export function hypervBackend(deps: HypervDeps): FencedVmBackend {
 		async prepareRoot(root) {
 			await secureHypervRoot(deps, root, true);
 			// A root made before compression was handled, or on a computer that compresses its whole drive.
-			await op('uncompress', { root }, 15 * 60_000);
+			const u = await op<{ compressed?: boolean }>('uncompress', { root }, 15 * 60_000);
+			if (u.compressed)
+				throw new FencedVmError(
+					'command_failed',
+					`${root} is still NTFS-compressed, and Hyper-V refuses a compressed virtual disk (0xC03A001A). As administrator: compact /u /s:"${root}" /i`
+				);
 		},
 
 		diskPathFor: (dir) => win32.join(dir, 'vm', 'disk.vhdx'),

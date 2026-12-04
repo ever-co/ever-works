@@ -89,6 +89,13 @@ function Clear-Compression([string]$path) {
   }
 }
 
+# Hyper-V would only say 0xC03A001A: say what is wrong and how to fix it instead.
+function Assert-Uncompressed([string]$path) {
+  if (((Get-Item -LiteralPath $path -Force).Attributes -band [System.IO.FileAttributes]::Compressed) -ne 0) {
+    throw ($path + ' is still NTFS-compressed, and Hyper-V refuses a compressed virtual disk. As administrator: compact /u "' + $path + '"')
+  }
+}
+
 function Op-Uncompress { Clear-Compression $P.root; Out-Result @{ compressed = [bool]((Get-Item -LiteralPath $P.root -Force).Attributes -band [System.IO.FileAttributes]::Compressed) } }
 
 function Op-MakeRoot {
@@ -399,6 +406,7 @@ function Op-ConvertVhd {
   if (Test-Path -LiteralPath $P.tmp) { Remove-Item -LiteralPath $P.tmp -Force }
   Clear-Compression (Split-Path -Parent $P.dest)
   Clear-Compression $P.src
+  Assert-Uncompressed $P.src
   Convert-VHD -Path $P.src -DestinationPath $P.tmp -VHDType Dynamic
   if (-not (Test-VHD -Path $P.tmp)) { throw "Convert-VHD wrote an unusable disk" }
   Move-Item -LiteralPath $P.tmp -Destination $P.dest -Force
@@ -410,6 +418,7 @@ function Op-CopyResize {
   Clear-Compression (Split-Path -Parent $P.dest)
   Copy-Item -LiteralPath $P.base -Destination $P.tmp
   Clear-Compression $P.tmp
+  Assert-Uncompressed $P.tmp
   if ((Get-VHD -Path $P.tmp).Size -lt [int64]$P.sizeBytes) { Resize-VHD -Path $P.tmp -SizeBytes ([int64]$P.sizeBytes) }
   Move-Item -LiteralPath $P.tmp -Destination $P.dest -Force
   Out-Result @{ ok = $true }

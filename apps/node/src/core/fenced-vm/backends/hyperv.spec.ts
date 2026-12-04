@@ -316,6 +316,20 @@ describe('hypervBackend flows', () => {
 		}
 	});
 
+	it('a root that stays compressed is a clear error, not a later 0xC03A001A', async () => {
+		const { deps } = fakeDeps({
+			'check-ancestors': { findings: [] },
+			'inspect-root': { findings: [] },
+			uncompress: { compressed: true }
+		});
+		await expect(hypervBackend(deps).prepareRoot(deps.root)).rejects.toThrow(/still NTFS-compressed.*compact \/u/);
+		const ps = hypervScript();
+		for (const fn of ['function Op-ConvertVhd', 'function Op-CopyResize'])
+			expect(ps.slice(ps.indexOf(fn), ps.indexOf('\nfunction ', ps.indexOf(fn) + 1)), fn).toContain(
+				'Assert-Uncompressed'
+			);
+	});
+
 	it('writes nothing to disk to run an operation', async () => {
 		const { deps, files } = fakeDeps({});
 		await hypervBackend(deps).start(state);
