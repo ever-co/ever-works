@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { EverInstallRequestView, EverInstallRequestsView } from '@ever-works/contracts';
+import { isEverOwnedUrl } from '@/lib/about-info';
 import { InstallRequestsPanel } from './InstallRequestsPanel';
 
 /**
@@ -129,7 +130,22 @@ describe('InstallRequestsPanel', () => {
         expect(screen.queryByTestId('install-request-allowlist')).toBeNull();
     });
 
-    it('installer_disabled_disables_approve, with the sentence and a docs link; Decline stays', async () => {
+    it('a self-hosted install links to no Ever host (the docs links are for the hosted app)', () => {
+        // jsdom serves this suite from a non-Ever origin, like a self-hosted install
+        // (EverHostLink.hosted.unit.spec.tsx is the Ever-hosted case).
+        const { container } = render(
+            <InstallRequestsPanel state="loaded" initial={view({ installerEnabled: false })} />,
+        );
+        expect(screen.getByTestId('install-requests-installer-disabled').textContent).toContain(
+            'installerDisabled',
+        );
+        const hrefs = Array.from(container.querySelectorAll('[href]')).map(
+            (el) => el.getAttribute('href') ?? '',
+        );
+        expect(hrefs.filter((href) => isEverOwnedUrl(href))).toEqual([]);
+    });
+
+    it('installer_disabled_disables_approve, with the sentence; Decline stays', async () => {
         decline.mockResolvedValue({
             success: true,
             data: request({ state: 'declined', detail: 'installer_disabled' }),

@@ -270,6 +270,12 @@ export interface IIdentityProviderPlugin extends IPlugin {
 			maxLifetimeSeconds: number;
 			maxAgeSeconds?: number;
 			allowedAuthorizedParties?: string[];
+			/**
+			 * Hold a token that carries no `scope` claim at all to
+			 * `allowedAuthorizedParties` instead of `requiredScopes` (a provider such as
+			 * ZITADEL writes none). Without a non-empty list it changes nothing.
+			 */
+			scopeClaimOptional?: boolean;
 		}
 	): Promise<VerifiedAccessTokenClaims>;
 	verifyLogoutToken(token: string): Promise<VerifiedLogoutTokenClaims>;

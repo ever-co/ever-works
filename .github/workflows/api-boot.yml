@@ -206,6 +206,8 @@ jobs:
       #   import:  the agent's Work import suites (Jest): importing a Work from a data repository,
       #            a works.yml or an awesome README, linking existing repositories, and syncing a
       #            Work from its source again; also run when the works.yml reader changes
+      #   everid:  the Ever ID access-token rules (oidc-identity plugin: type-check, Vitest) and the
+      #            API's delegated read/write suites (Jest) that rest on them
       # The change is the diff from the pull request's base (a push: the commit before it, or
       # the first parent). Fails SAFE: an event without a base (workflow_dispatch), a base that
       # cannot be fetched, or a diff that fails or comes back empty runs every suite. Changing
@@ -219,7 +221,7 @@ jobs:
           set -u
           all() {
             echo "-> $1: running every suite."
-            { echo "agent=true"; echo "appworks=true"; echo "generators=true"; echo "k8s=true"; echo "connect=true"; echo "sites=true"; echo "import=true"; } >> "$GITHUB_OUTPUT"
+            { echo "agent=true"; echo "appworks=true"; echo "generators=true"; echo "k8s=true"; echo "connect=true"; echo "sites=true"; echo "import=true"; echo "everid=true"; } >> "$GITHUB_OUTPUT"
             exit 0
           }
           [ "$EVENT_NAME" = "workflow_dispatch" ] && all "manual run"
@@ -248,6 +250,7 @@ jobs:
           decide connect '^apps/api/(src/ever-connect/|jest\.config\.js$|package\.json$)'
           decide sites '^apps/api/(src/plugins-capabilities/deploy/|src/data-sync/|jest\.config\.js$|package\.json$)'
           decide import '^packages/agent/(src/import/|src/(services/(__tests__/)?|tasks/)work-import|src/dto/import-work\.dto\.ts$|src/works-config/|jest\.config\.js$|package\.json$)'
+          decide everid '^packages/plugins/oidc-identity/|^packages/plugin/src/contracts/capabilities/identity-provider|^apps/api/src/(auth/(services/ever-id-delegation|guards/auth-session\.guard|__tests__/ever-id-harness)|app-launcher/launcher-delegated-read|ever-connect/apps-write/)'
 
       - name: 'Unit suites: agent App spec and App runtime (Jest)'
         if: steps.suites.outputs.agent == 'true'
@@ -287,3 +290,9 @@ jobs:
         if: steps.suites.outputs.import == 'true'
         working-directory: packages/agent
         run: npx jest --ci --maxWorkers=2 src/import/ src/services/__tests__/work-import
+
+      - name: 'Unit suites: Ever ID access tokens and the delegated read/write (type-check, Vitest, Jest)'
+        if: steps.suites.outputs.everid == 'true'
+        run: |
+          (cd packages/plugins/oidc-identity && npx tsc --noEmit -p tsconfig.json && npx vitest run)
+          cd apps/api && node node_modules/jest/bin/jest.js --ci --maxWorkers=2 src/auth/services/ever-id-delegation src/auth/guards/auth-session.guard.delegated src/app-launcher/launcher-delegated-read src/ever-connect/apps-write/
