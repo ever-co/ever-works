@@ -5,7 +5,7 @@
 
 **Feature ID**: `FL-21-fenced-vm`
 **Spec**: [`./spec.md`](./spec.md) · **Plan**: [`./plan.md`](./plan.md)
-**Status**: `P1 Linux shipped in #3504 (T-01–T-04, T-06; T-07 Linux e2e on EVERTECH3); T-05 Hyper-V built (feat/fl-21-hyperv); T-07 Windows e2e, T-08/T-09 open`
+**Status**: `P1 Linux shipped in #3504 (T-01–T-04, T-06; T-07 Linux e2e on EVERTECH3); T-05 Hyper-V + T-07 Windows e2e (EVERDESK4) in #3505; T-08/T-09 open`
 **Last updated**: 2026-12-04
 
 ---
@@ -83,7 +83,7 @@
 
 ## Wave 4 — prove it (lead, real hosts; not a fleet task)
 
-- [ ] **T-07** (Linux: done on EVERTECH3, see `docs/internal/fleet/lanes/FL-21.md`; Windows: open) End to end on Windows Pro + Hyper-V and on Linux + KVM: ACC-FL21-02…07, recorded in
+- [x] **T-07** (Linux: done on EVERTECH3; Windows: done on EVERDESK4; see `docs/internal/fleet/lanes/FL-21.md`) End to end on Windows Pro + Hyper-V and on Linux + KVM: ACC-FL21-02…07, recorded in
       `docs/internal/fleet/lanes/FL-21.md` (commands, fence output, node online in Fleet, rollback).
       Fixes found here go in as follow-up PRs.
 
