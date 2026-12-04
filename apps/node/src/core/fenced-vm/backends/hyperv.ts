@@ -45,40 +45,77 @@ export interface HypervFs {
 	list(path: string): Promise<string[]>;
 }
 
-const ADMINISTRATORS = '*S-1-5-32-544';
-const SYSTEM = '*S-1-5-18';
+/** Run one operation of the script (see `hyperv-ps.ts`): script and parameters go to PowerShell on stdin. */
+export async function runHypervOp<T>(
+	runner: CommandRunner,
+	name: string,
+	params: Record<string, unknown>,
+	timeoutMs = 120_000
+): Promise<T> {
+	const input = hypervInput(name, params);
+	if (!isAscii(input)) throw new FencedVmError('command_failed', 'internal: the Hyper-V input is not ASCII');
+	const r = await runner.run(
+		POWERSHELL,
+		['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', hypervEncodedBootstrap()],
+		{ timeoutMs, input }
+	);
+	const lines = `${r.stdout}\n${r.stderr}`.split(/\r?\n/);
+	const result = [...lines].reverse().find((l) => l.startsWith('EWVM-RESULT '));
+	if (r.code === 0 && result) return JSON.parse(result.slice(12)) as T;
+	const err = lines.find((l) => l.startsWith('EWVM-ERROR '));
+	throw new FencedVmError(
+		'command_failed',
+		`Hyper-V ${name}: ${err ? err.slice(11) : (r.stderr || r.stdout).trim().split('\n').slice(-3).join(' | ') || `exit ${r.code}`}`
+	);
+}
+
+/** The folders above `root`, nearest first, the drive itself left out (`C:\a\b\c` → `C:\a\b`, `C:\a`). */
+export function ancestorsOf(root: string): string[] {
+	const out: string[] = [];
+	let p = win32.dirname(root);
+	while (p !== win32.dirname(p)) {
+		out.push(p);
+		p = win32.dirname(p);
+	}
+	return out;
+}
 
 /**
- * Make `root` belong to Administrators, usable by Administrators and SYSTEM only, everything inside it included.
- * SIDs, not names: names are localized. Order matters: the root is locked BEFORE its contents are touched, so nobody
- * can add anything while they are fixed. `create` makes a missing root; without it a missing root stays missing (a
- * dry run creates nothing). Any failure is an error: commands do not run on a root that may not be ours.
+ * The VM root must be Administrators' alone: it holds the state files that decide the fence's exceptions. Any user
+ * can create folders under `C:\ProgramData`, so a root (or a folder above it) that someone else made first is
+ * REFUSED, not repaired: they may still hold open handles in it. `create` makes a missing root, atomically with its
+ * permissions (`make-root`); without it (a dry run) a missing root stays missing. Checked on every `vm` command,
+ * before any state file is read.
  */
 export async function secureHypervRoot(
-	deps: { runner: CommandRunner; fs: Pick<HypervFs, 'exists' | 'mkdir' | 'list'> },
+	deps: { runner: CommandRunner; fs: Pick<HypervFs, 'exists'> },
 	root: string,
 	create: boolean
 ): Promise<void> {
-	if (!(await deps.fs.exists(root))) {
-		if (!create) return;
-		await deps.fs.mkdir(root);
-	}
-	const icacls = async (args: string[]) => {
-		const r = await deps.runner.run('icacls', args, { timeoutMs: 300_000, closeStdin: true });
-		if (r.code !== 0)
+	const run = async <T>(op: string, params: Record<string, unknown>): Promise<T> => {
+		try {
+			return await runHypervOp<T>(deps.runner, op, params, 300_000);
+		} catch (error) {
 			throw new FencedVmError(
 				'not_elevated',
-				`could not make ${root} belong to Administrators (icacls ${args.slice(1).join(' ')}: ${(r.stderr || r.stdout).trim().split(/\r?\n/)[0] || `exit ${r.code}`}). vm commands on Windows run elevated: open the terminal with "Run as administrator".`
+				`cannot check ${root} (${(error as Error).message}). vm commands on Windows run elevated: open the terminal with "Run as administrator".`
 			);
+		}
 	};
-	await icacls([root, '/setowner', ADMINISTRATORS, '/Q']);
-	await icacls([root, '/inheritance:r', '/grant:r', `${ADMINISTRATORS}:(OI)(CI)F`, `${SYSTEM}:(OI)(CI)F`, '/Q']);
-	if ((await deps.fs.list(root)).length > 0) {
-		const inside = win32.join(root, '*');
-		await icacls([inside, '/setowner', ADMINISTRATORS, '/T', '/C', '/Q']);
-		// Explicit entries go; everything inside inherits the root's two entries only.
-		await icacls([inside, '/reset', '/T', '/C', '/Q']);
+	if (!(await deps.fs.exists(root))) {
+		if (!create) return;
+		await run('make-root', { root });
 	}
+	const findings = [
+		...(await run<{ findings: string[] }>('check-ancestors', { paths: ancestorsOf(root) })).findings,
+		...(await run<{ findings: string[] }>('inspect-root', { root })).findings
+	];
+	if (findings.length > 0)
+		throw new FencedVmError(
+			'unsafe_root',
+			`${root} is not Administrators' alone, so its state files cannot be trusted: ${findings.join('; ')}. ` +
+				'Something other than `vm` made or changed it: check what is there, remove it if it is not yours, and run the command again (or pass --dir).'
+		);
 }
 
 export interface HypervDeps {
@@ -121,6 +158,19 @@ export function randomHypervMac(bytes: Buffer = randomBytes(3)): string {
 	return ['00', '15', '5d', ...[...bytes.subarray(0, 3)].map((b) => b.toString(16).padStart(2, '0'))].join(':');
 }
 
+/**
+ * What `serialPathNow` hands to `connectSerial` on Windows: the pipe AND the Id of the VM that must serve it, so the
+ * relay can refuse a pipe served by any other process. `parseHypervSerialTarget` reads it back.
+ */
+export function hypervSerialTarget(vmId: string, pipe: string): string {
+	return `hyperv-serial:${vmId}:${pipe}`;
+}
+
+export function parseHypervSerialTarget(target: string): { vmId: string; pipeName: string } | null {
+	const m = /^hyperv-serial:([0-9A-Fa-f-]{36}):\\\\\.\\pipe\\([A-Za-z0-9._-]+)$/.exec(target);
+	return m ? { vmId: m[1], pipeName: m[2] } : null;
+}
+
 export function hypervPipe(name: string, nonce = ''): string {
 	return `\\\\.\\pipe\\everworks-vm-${name}${nonce ? `-${nonce}` : ''}`;
 }
@@ -148,27 +198,11 @@ export function defineParams(input: HypervPlanInput, seedPath: string | null) {
 export function hypervBackend(deps: HypervDeps): FencedVmBackend {
 	const subnet = deps.subnet ?? DEFAULT_SUBNET;
 	const net = subnetParts(subnet);
-	const bootstrap = hypervEncodedBootstrap();
-	/** COM1's pipe per VM, as the last start set it. */
-	const pipes = new Map<string, string>();
+	/** COM1 per VM as the last start set it: the serial target (`hypervSerialTarget`). */
+	const targets = new Map<string, string>();
 
-	/** One operation: the script and its parameters go to PowerShell on stdin (see `hyperv-ps.ts`). */
-	async function op<T>(name: string, params: Record<string, unknown>, timeoutMs = 120_000): Promise<T> {
-		const input = hypervInput(name, params);
-		if (!isAscii(input)) throw new FencedVmError('command_failed', 'internal: the Hyper-V input is not ASCII');
-		const r = await deps.runner.run(
-			POWERSHELL,
-			['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', bootstrap],
-			{ timeoutMs, input }
-		);
-		const lines = `${r.stdout}\n${r.stderr}`.split(/\r?\n/);
-		const result = [...lines].reverse().find((l) => l.startsWith('EWVM-RESULT '));
-		if (r.code === 0 && result) return JSON.parse(result.slice(12)) as T;
-		const err = lines.find((l) => l.startsWith('EWVM-ERROR '));
-		throw new FencedVmError(
-			'command_failed',
-			`Hyper-V ${name}: ${err ? err.slice(11) : (r.stderr || r.stdout).trim().split('\n').slice(-3).join(' | ') || `exit ${r.code}`}`
-		);
+	function op<T>(name: string, params: Record<string, unknown>, timeoutMs = 120_000): Promise<T> {
+		return runHypervOp<T>(deps.runner, name, params, timeoutMs);
 	}
 
 	let networkCache: HostNetworkFacts | null = null;
@@ -372,6 +406,22 @@ export function hypervBackend(deps: HypervDeps): FencedVmBackend {
 		},
 
 		async define(s) {
+			// Defence in depth: the state file decides the exceptions, so check them again here.
+			if (s.llmGateway) {
+				const own = (networkCache ?? (await hostNetwork())).addresses;
+				if (!own.includes(s.llmGateway.ip))
+					throw new FencedVmError(
+						'llm_gateway_not_own',
+						`the LLM gateway ${s.llmGateway.ip} is not an address of this computer`
+					);
+			}
+			const inRoot = (p: string) =>
+				win32
+					.resolve(p)
+					.toLowerCase()
+					.startsWith(`${win32.resolve(deps.root).toLowerCase()}\\`);
+			if (!inRoot(s.dir) || !inRoot(s.diskPath))
+				throw new FencedVmError('bad_name', `${s.name}: its folder and disk must be under ${deps.root}`);
 			const seed = s.step === 'done' ? null : win32.join(s.dir, 'seed.iso');
 			const r = await op<{ log: string[] }>(
 				'define',
@@ -382,12 +432,12 @@ export function hypervBackend(deps: HypervDeps): FencedVmBackend {
 		},
 
 		async start(s) {
-			const r = await op<{ pipe: string }>(
+			const r = await op<{ pipe: string; vmId: string }>(
 				'start',
 				{ name: vmName(s), pipe: hypervPipe(s.name, randomBytes(16).toString('hex')) },
 				120_000
 			);
-			if (r.pipe) pipes.set(s.name, r.pipe);
+			if (r.pipe && r.vmId) targets.set(s.name, hypervSerialTarget(r.vmId, r.pipe));
 		},
 
 		async setAutostart(s, on) {
@@ -406,15 +456,16 @@ export function hypervBackend(deps: HypervDeps): FencedVmBackend {
 			return 'unknown';
 		},
 
-		serialPath: (s) => pipes.get(s.name) ?? hypervPipe(s.name),
+		serialPath: (s) => targets.get(s.name) ?? hypervPipe(s.name),
 
 		async serialPathNow(s) {
-			const known = pipes.get(s.name);
+			const known = targets.get(s.name);
 			if (known) return known;
-			const r = await op<{ pipe: string }>('com-path', { name: vmName(s) });
-			if (!r.pipe) throw new FencedVmError('vm_missing', `${vmName(s)} has no serial pipe (COM1)`);
-			pipes.set(s.name, r.pipe);
-			return r.pipe;
+			const r = await op<{ pipe: string; vmId: string }>('com-path', { name: vmName(s) });
+			if (!r.pipe || !r.vmId) throw new FencedVmError('vm_missing', `${vmName(s)} has no serial pipe (COM1)`);
+			const target = hypervSerialTarget(r.vmId, r.pipe);
+			targets.set(s.name, target);
+			return target;
 		},
 
 		async detachSeed(s) {

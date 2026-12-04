@@ -7,6 +7,9 @@ import {
 	hypervDenyList,
 	hypervPipe,
 	randomHypervMac,
+	ancestorsOf,
+	hypervSerialTarget,
+	parseHypervSerialTarget,
 	secureHypervRoot,
 	subnetParts,
 	type HypervDeps,
@@ -109,7 +112,9 @@ describe('Hyper-V script (FL-21 plan §5.1, NFR-5)', () => {
 		// A refused deny fails the whole define: fail closed, never a partial fence.
 		expect(define).toContain('throw ("port ACL deny refused: "');
 		// Extended rules the fence does not use are removed.
-		expect(define).toContain('if (-not (Test-ExtWanted $r $wanted)) { $r | Remove-VMNetworkAdapterExtendedAcl');
+		expect(define).toContain('if (-not $slot) { $r | Remove-VMNetworkAdapterExtendedAcl');
+		// ...but never a wanted slot, and every wanted rule must read back, or the VM goes off.
+		expect(define).toContain('does not read back as it was set; the VM is off');
 	});
 
 	it('replaces an extended rule only with the VM off, and leaves it off on any error (never fails open)', () => {
@@ -312,18 +317,41 @@ describe('hypervBackend flows', () => {
 		expect(p.gateway).toBe('192.168.250.1');
 	});
 
-	it('start gives COM1 a new random pipe each time, and the serial line follows it', async () => {
-		const { deps, calls } = fakeDeps({ start: { pipe: '\\\\.\\pipe\\everworks-vm-office-vm-x' } });
+	it('start gives COM1 a new random pipe each time; the serial target names the pipe AND the VM that must serve it', async () => {
+		const id = '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0';
+		const pipe = '\\\\.\\pipe\\everworks-vm-office-vm-x';
+		const { deps, calls } = fakeDeps({ start: { pipe, vmId: id } });
 		const b = hypervBackend(deps);
 		await b.start(state);
 		await b.start(state);
 		const pipes = calls.filter((c) => c.op === 'start').map((c) => String(c.params.pipe));
 		expect(pipes[0]).toMatch(/^\\\\\.\\pipe\\everworks-vm-office-vm-[0-9a-f]{32}$/);
 		expect(pipes[0]).not.toBe(pipes[1]);
-		expect(await b.serialPathNow?.(state)).toBe('\\\\.\\pipe\\everworks-vm-office-vm-x');
-		const fresh = fakeDeps({ 'com-path': { pipe: 'P' } });
-		expect(await hypervBackend(fresh.deps).serialPathNow?.(state)).toBe('P');
+		expect(await b.serialPathNow?.(state)).toBe(hypervSerialTarget(id, pipe));
+		const fresh = fakeDeps({ 'com-path': { pipe, vmId: id } });
+		expect(await hypervBackend(fresh.deps).serialPathNow?.(state)).toBe(`hyperv-serial:${id}:${pipe}`);
 		expect(fresh.calls.map((c) => c.op)).toEqual(['com-path']);
+		expect(parseHypervSerialTarget(hypervSerialTarget(id, pipe))).toEqual({
+			vmId: id,
+			pipeName: 'everworks-vm-office-vm-x'
+		});
+		// A bare pipe path (or anything else) is not a target: the relay would have no VM to check against.
+		expect(parseHypervSerialTarget(pipe)).toBeNull();
+		expect(parseHypervSerialTarget(`hyperv-serial:${id}:\\\\server\\pipe\\x`)).toBeNull();
+	});
+
+	it('define checks the state file again: the LLM gateway must be this computer, the disk under the root', async () => {
+		const { deps } = fakeDeps({ 'host-network': { addresses: ['192.168.1.40'], gateways: [], dns: [] } });
+		const b = hypervBackend(deps);
+		await expect(b.define({ ...state, llmGateway: { ip: '192.168.1.1', port: 22 } }, [])).rejects.toMatchObject({
+			code: 'llm_gateway_not_own'
+		});
+		await expect(b.define({ ...state, diskPath: 'D:\\elsewhere\\disk.vhdx' }, [])).rejects.toMatchObject({
+			code: 'bad_name'
+		});
+		await expect(
+			b.define({ ...state, llmGateway: { ip: '192.168.1.40', port: 8080 } }, [])
+		).resolves.toBeUndefined();
 	});
 
 	it("the shared fence knows this folder's VMs", async () => {
@@ -397,52 +425,65 @@ describe('hypervBackend flows', () => {
 	});
 });
 
-describe('secureHypervRoot: the root belongs to Administrators, and only they and SYSTEM may use it', () => {
-	function rootDeps(existing: string[], code = 0) {
-		const made: string[] = [];
-		const seen: string[][] = [];
+describe("secureHypervRoot: the root must be Administrators' alone; anything else is refused, never repaired", () => {
+	const root = 'C:\\ProgramData\\EverWorks\\VMs';
+	function rootDeps(exists: boolean, findings: Record<string, string[]> = {}, fail = false) {
+		const ops: Array<{ op: string; p: Record<string, unknown> }> = [];
 		const deps = {
-			fs: {
-				exists: async (p: string) => existing.includes(p) || made.includes(p),
-				mkdir: async (p: string) => void made.push(p),
-				list: async (p: string) => existing.filter((e) => e.startsWith(`${p}\\`))
-			},
+			fs: { exists: async () => exists },
 			runner: {
-				run: async (cmd: string, args: string[]) => {
-					seen.push([cmd, ...args]);
-					return { code, stdout: code ? 'Access is denied.' : '', stderr: '' };
+				run: async (_cmd: string, _args: string[], o?: { input?: string }) => {
+					const first = JSON.parse(String(o?.input).split('\n')[0]) as {
+						op: string;
+						p: Record<string, unknown>;
+					};
+					ops.push(first);
+					if (fail)
+						return {
+							code: 1,
+							stdout: 'EWVM-ERROR Attempted to perform an unauthorized operation.',
+							stderr: ''
+						};
+					const result = first.op === 'make-root' ? { ok: true } : { findings: findings[first.op] ?? [] };
+					return { code: 0, stdout: `EWVM-RESULT ${JSON.stringify(result)}`, stderr: '' };
 				}
 			}
 		};
-		return { deps, made, seen };
+		return { deps, ops };
 	}
-	const root = 'C:\\ProgramData\\EverWorks\\VMs';
 
-	it('takes ownership and locks the root FIRST, then fixes what is inside', async () => {
-		const { deps, seen } = rootDeps([root, `${root}\\office-vm`]);
-		await secureHypervRoot(deps, root, false);
-		expect(seen).toEqual([
-			['icacls', root, '/setowner', '*S-1-5-32-544', '/Q'],
-			['icacls', root, '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', '/Q'],
-			['icacls', `${root}\\*`, '/setowner', '*S-1-5-32-544', '/T', '/C', '/Q'],
-			['icacls', `${root}\\*`, '/reset', '/T', '/C', '/Q']
-		]);
+	it('names every folder above the root, the drive left out', () => {
+		expect(ancestorsOf(root)).toEqual(['C:\\ProgramData\\EverWorks', 'C:\\ProgramData']);
+		expect(ancestorsOf('D:\\vms')).toEqual([]);
 	});
 
-	it('creates a missing root only when asked (a dry run creates nothing)', async () => {
-		const a = rootDeps([]);
-		await secureHypervRoot(a.deps, root, false);
-		expect(a.seen).toEqual([]);
-		expect(a.made).toEqual([]);
-		const b = rootDeps([]);
-		await secureHypervRoot(b.deps, root, true);
-		expect(b.made).toEqual([root]);
-		expect(b.seen).toHaveLength(2);
+	it('a missing root is made only when asked (a dry run makes nothing), and is checked right after', async () => {
+		const dry = rootDeps(false);
+		await secureHypervRoot(dry.deps, root, false);
+		expect(dry.ops).toEqual([]);
+		const made = rootDeps(false);
+		await secureHypervRoot(made.deps, root, true);
+		expect(made.ops.map((o) => o.op)).toEqual(['make-root', 'check-ancestors', 'inspect-root']);
+		expect(made.ops[1].p).toEqual({ paths: ['C:\\ProgramData\\EverWorks', 'C:\\ProgramData'] });
+		// Production never widens the trusted set (the specs' extraTrusted seam).
+		expect(made.ops.every((o) => !('extraTrusted' in o.p))).toBe(true);
 	});
 
-	it('refuses to go on when the root cannot be made ours (not elevated)', async () => {
-		const { deps } = rootDeps([root], 5);
-		await expect(secureHypervRoot(deps, root, false)).rejects.toMatchObject({
+	it("refuses a root (or a folder above it) that is not Administrators' alone, without touching it", async () => {
+		const x = rootDeps(true, {
+			'check-ancestors': ['C:\\ProgramData\\EverWorks belongs to EVERDESK4\\bob'],
+			'inspect-root': ['C:\\ProgramData\\EverWorks\\VMs gives access to S-1-5-32-545']
+		});
+		await expect(secureHypervRoot(x.deps, root, true)).rejects.toMatchObject({
+			code: 'unsafe_root',
+			message: expect.stringContaining('belongs to EVERDESK4\\bob')
+		});
+		expect(x.ops.map((o) => o.op)).toEqual(['check-ancestors', 'inspect-root']);
+	});
+
+	it('cannot check without elevation, and says so', async () => {
+		const x = rootDeps(true, {}, true);
+		await expect(secureHypervRoot(x.deps, root, false)).rejects.toMatchObject({
 			code: 'not_elevated',
 			message: expect.stringContaining('Run as administrator')
 		});

@@ -2,11 +2,12 @@ import { constants as fsConstants, promises as fsp } from 'node:fs';
 import { hostname } from 'node:os';
 import type { CommandRunner } from '../core/capabilities';
 import { linuxKvmBackend } from '../core/fenced-vm/backends/linux-kvm';
-import { hypervBackend, secureHypervRoot } from '../core/fenced-vm/backends/hyperv';
+import { hypervBackend, parseHypervSerialTarget, secureHypervRoot } from '../core/fenced-vm/backends/hyperv';
 import { startCanary } from '../core/fenced-vm/canary';
 import type { FetchLike } from '../core/fenced-vm/image';
 import {
 	convertQcow2File,
+	hypervSerialSocket,
 	nodeHypervFs,
 	nodeImageCacheFs,
 	nodeLinuxFs,
@@ -125,7 +126,13 @@ export function defaultVmCliDeps(input: DefaultVmCliDepsInput): VmCliDeps {
 		},
 		fetchFn: input.fetchFn,
 		imageFs: nodeImageCacheFs(),
-		connectSerial: (path) => connectSerial(path),
+		connectSerial: (path) => {
+			if (input.platform !== 'win32') return connectSerial(path);
+			// Windows: only through the relay that checks the VM's own worker serves the pipe (see hypervSerialSocket).
+			const target = parseHypervSerialTarget(path);
+			if (!target) return Promise.reject(new FencedVmError('serial', `not a Hyper-V serial target: ${path}`));
+			return connectSerial(path, () => hypervSerialSocket(target.pipeName, target.vmId));
+		},
 		startCanary: () => startCanary(),
 		readSecretFile: (path) => readSecretFile(input.platform, path),
 		...(input.readHidden ? { readHidden: input.readHidden } : {}),

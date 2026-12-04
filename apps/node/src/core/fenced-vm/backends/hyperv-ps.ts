@@ -67,6 +67,74 @@ $OffIds = @(${guids})
 
 function Out-Result($obj) { Write-Output ('EWVM-RESULT ' + ($obj | ConvertTo-Json -Compress -Depth 6)) }
 
+# The VM root: Administrators own it, and only Administrators and SYSTEM may use it. OWNER RIGHTS (OW) gets read
+# permissions only, so an owner who is not an Administrator (a file written by an elevated user whose default owner
+# is that user) cannot change the permissions of what it owns.
+$RootSddl = 'O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;RC;;;OW)'
+$TrustedSids = @('S-1-5-32-544', 'S-1-5-18') + @($P.extraTrusted | Where-Object { $_ })
+$TrustedOwners = $TrustedSids + @('S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+
+function Op-MakeRoot {
+  $parent = Split-Path -Parent $P.root
+  if ($parent -and -not (Test-Path -LiteralPath $parent)) { [void][System.IO.Directory]::CreateDirectory($parent) }
+  $sd = New-Object System.Security.AccessControl.DirectorySecurity
+  $sd.SetSecurityDescriptorSddlForm($RootSddl)
+  [void][System.IO.Directory]::CreateDirectory($P.root, $sd)
+  Out-Result @{ ok = $true }
+}
+
+# Folders above the root: whoever owns one, or may delete, rename or re-permission it, could swap the root.
+function Op-CheckAncestors {
+  $f = @()
+  $danger = [int64]0x100D0040
+  foreach ($p in @($P.paths)) {
+    if (-not (Test-Path -LiteralPath $p)) { continue }
+    $it = Get-Item -LiteralPath $p -Force
+    if (($it.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { $f += "$p is a link"; continue }
+    $acl = Get-Acl -LiteralPath $p
+    $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    if ($TrustedOwners -notcontains $owner) { $f += "$p belongs to $($acl.Owner)" }
+    foreach ($r in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+      if ([string]$r.AccessControlType -ne 'Allow') { continue }
+      if (([int]$r.PropagationFlags -band 2) -ne 0) { continue }
+      $sid = $r.IdentityReference.Value
+      if ($TrustedOwners -contains $sid) { continue }
+      if (([int64]$r.FileSystemRights -band $danger) -ne 0) { $f += "$p lets $sid delete, rename or re-permission it" }
+    }
+  }
+  Out-Result @{ findings = @($f) }
+}
+
+# Everything in the root, the root included: no links, no access for anyone else, Administrators or SYSTEM as owner
+# (or an owner whose rights OWNER RIGHTS cuts to reading the permissions).
+function Op-InspectRoot {
+  $f = @()
+  $stack = New-Object System.Collections.Stack
+  $stack.Push((Get-Item -LiteralPath $P.root -Force))
+  $n = 0
+  while ($stack.Count -gt 0) {
+    $it = $stack.Pop(); $n++
+    if ($n -gt 20000) { $f += "more than 20000 items in $($P.root)"; break }
+    if (($it.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { $f += "$($it.FullName) is a link"; continue }
+    $acl = Get-Acl -LiteralPath $it.FullName
+    $limited = $false
+    foreach ($r in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+      if ([string]$r.AccessControlType -ne 'Allow') { continue }
+      $sid = $r.IdentityReference.Value
+      if ($sid -eq 'S-1-3-4') {
+        if (([int64]$r.FileSystemRights -band (-bnot [int64]0x20000)) -eq 0) { $limited = $true } else { $f += "$($it.FullName) gives its owner more than reading its permissions" }
+        continue
+      }
+      if ($TrustedSids -notcontains $sid) { $f += "$($it.FullName) gives access to $sid" }
+    }
+    $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    if ($TrustedSids -notcontains $owner -and -not ($limited -and $n -gt 1)) { $f += "$($it.FullName) belongs to $($acl.Owner)" }
+    if ($n -eq 1 -and -not $acl.AreAccessRulesProtected) { $f += "$($P.root) takes access from the folder above it" }
+    if ($it.PSIsContainer) { foreach ($c in @(Get-ChildItem -LiteralPath $it.FullName -Force)) { $stack.Push($c) } }
+  }
+  Out-Result @{ findings = @($f | Select-Object -First 20) }
+}
+
 function Op-Check {
   $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
   $edition = (Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion' -ErrorAction SilentlyContinue).EditionID
@@ -242,7 +310,18 @@ function Op-Define {
     if (-not (Has-Acl $P.name 'Allow' ($P.llmIp + '/32'))) { Add-VMNetworkAdapterAcl -VMName $P.name -RemoteIPAddress $P.llmIp -Direction Both -Action Allow }
   }
   foreach ($r in @(Get-VMNetworkAdapterExtendedAcl -VMName $P.name)) {
-    if (-not (Test-ExtWanted $r $wanted)) { $r | Remove-VMNetworkAdapterExtendedAcl; $log += "removed an extended ACL the fence does not use (weight $($r.Weight), $($r.Action) $($r.RemoteIPAddress))" }
+    $slot = $false
+    foreach ($x in $wanted) { if ([int]$r.Weight -eq $x.w -and [string]$r.Direction -eq 'Outbound') { $slot = $true } }
+    if (-not $slot) { $r | Remove-VMNetworkAdapterExtendedAcl; $log += "removed an extended ACL the fence does not use (weight $($r.Weight), $($r.Direction) $($r.Action) $($r.RemoteIPAddress))" }
+  }
+  # Every wanted rule must read back exactly as set; if Hyper-V shows one differently, the VM must not run.
+  $now = @(Get-VMNetworkAdapterExtendedAcl -VMName $P.name)
+  foreach ($x in $wanted) {
+    if (-not ($now | Where-Object { Test-ExtMatch $_ $x })) {
+      $v = Get-VM -Name $P.name
+      if ($v.State -ne 'Off') { Stop-VM -Name $P.name -TurnOff -Force }
+      throw ("extended ACL weight " + $x.w + " does not read back as it was set; the VM is off")
+    }
   }
   $log += ("switch port ACLs: deny " + ($P.deny -join ', ') + "; allow $($P.gateway)/32 (ARP), extended deny of every IP packet to it")
   Out-Result @{ log = $log }
@@ -308,9 +387,9 @@ function Op-Start {
     Set-VMComPort -VMName $P.name -Number 1 -Path $P.pipe
     Start-VM -Name $P.name
   } elseif ($vm.State -ne 'Running') { Start-VM -Name $P.name }
-  Out-Result @{ pipe = [string](Get-VMComPort -VMName $P.name -Number 1).Path }
+  Out-Result @{ pipe = [string](Get-VMComPort -VMName $P.name -Number 1).Path; vmId = [string](Get-VM -Name $P.name).Id }
 }
-function Op-ComPath { Out-Result @{ pipe = [string](Get-VMComPort -VMName $P.name -Number 1).Path } }
+function Op-ComPath { Out-Result @{ pipe = [string](Get-VMComPort -VMName $P.name -Number 1).Path; vmId = [string](Get-VM -Name $P.name).Id } }
 function Op-Autostart { if ($P.on) { Set-VM -Name $P.name -AutomaticStartAction Start -AutomaticStartDelay 0 } else { Set-VM -Name $P.name -AutomaticStartAction Nothing }; Out-Result @{ ok = $true } }
 function Op-Stop {
   $vm = Get-VM -Name $P.name -ErrorAction SilentlyContinue
@@ -345,6 +424,7 @@ try {
     'verify' { Op-Verify } 'convert-vhd' { Op-ConvertVhd } 'copy-resize' { Op-CopyResize } 'start' { Op-Start }
     'autostart' { Op-Autostart } 'stop' { Op-Stop } 'status' { Op-Status } 'detach-seed' { Op-DetachSeed }
     'destroy' { Op-Destroy } 'gcs' { Op-GuestCommunicationServices } 'com-path' { Op-ComPath }
+    'make-root' { Op-MakeRoot } 'check-ancestors' { Op-CheckAncestors } 'inspect-root' { Op-InspectRoot }
     default { throw "unknown operation $Op" }
   }
 } catch {
@@ -352,6 +432,41 @@ try {
   exit 1
 }
 `;
+}
+
+/**
+ * The host end of a Hyper-V VM's serial line. Node cannot ask Windows who serves a named pipe, so this relay does:
+ * it connects to the pipe, refuses unless `GetNamedPipeServerProcessId` names the VM's own worker process
+ * (`vmwp.exe` whose command line carries the VM's Id), prints `EWVM-SERIAL-OK`, then copies bytes both ways
+ * between its stdin/stdout and the pipe. A process that created the pipe first to pose as the guest is refused
+ * before anything (the enrollment token above all) is sent. Parameters come in the environment: `EWVM_PIPE_NAME`,
+ * `EWVM_VMID`, `EWVM_SERVER` (`vmwp.exe`; specs use their own server).
+ */
+export const HYPERV_SERIAL_RELAY = [
+	"$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'",
+	'$out = [Console]::OpenStandardOutput()',
+	'function Say([string]$t) { $b = [Text.Encoding]::ASCII.GetBytes($t + [char]10); $out.Write($b, 0, $b.Length); $out.Flush() }',
+	'try {',
+	'  Add-Type -TypeDefinition \'using System; using System.Runtime.InteropServices; public static class EwvmPipe { [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GetNamedPipeServerProcessId(IntPtr pipe, out uint pid); }\'',
+	"  $c = New-Object System.IO.Pipes.NamedPipeClientStream('.', $env:EWVM_PIPE_NAME, [System.IO.Pipes.PipeDirection]::InOut, [System.IO.Pipes.PipeOptions]::Asynchronous)",
+	'  $c.Connect(10000)',
+	'  [uint32]$spid = 0',
+	"  if (-not [EwvmPipe]::GetNamedPipeServerProcessId($c.SafePipeHandle.DangerousGetHandle(), [ref]$spid)) { throw 'GetNamedPipeServerProcessId failed' }",
+	"  $proc = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $spid)",
+	"  if (-not $proc -or [string]$proc.Name -ne $env:EWVM_SERVER -or -not $env:EWVM_VMID -or [string]$proc.CommandLine -notlike ('*' + $env:EWVM_VMID + '*')) { throw ('the serial pipe is served by ' + [string]$proc.Name + ' (pid ' + $spid + '), not the worker process of this VM') }",
+	"  Say 'EWVM-SERIAL-OK'",
+	'  $in = [Console]::OpenStandardInput()',
+	'  $t1 = $c.CopyToAsync($out); $t2 = $in.CopyToAsync($c)',
+	'  [void][System.Threading.Tasks.Task]::WaitAny(@($t1, $t2))',
+	'  $c.Dispose()',
+	'} catch {',
+	"  Say ('EWVM-SERIAL-ERROR ' + ($_.Exception.Message -replace '[\\r\\n]+', ' '))",
+	'  exit 1',
+	'}'
+].join('\n');
+
+export function hypervSerialRelayEncoded(): string {
+	return Buffer.from(HYPERV_SERIAL_RELAY, 'utf16le').toString('base64');
 }
 
 /** NFR-5: a Windows PowerShell 5.1 script must be pure ASCII. */

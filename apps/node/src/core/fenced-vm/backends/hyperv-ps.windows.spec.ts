@@ -19,6 +19,8 @@ interface Fake {
 	acls?: string[];
 	ext?: string[];
 	otherSwitchVms?: string[];
+	/** How the Add-Ext stub stores an unset remote port (Hyper-V's spelling, as far as the script can tell). */
+	extPort?: string;
 }
 
 const adapter = (vm = 'ewvm-t') =>
@@ -42,7 +44,7 @@ $global:Adapters = ${list(f.adapters ?? [adapter()])}
 $global:Others = ${list((f.otherSwitchVms ?? []).map((n) => adapter(n)))}
 $global:Acls = ${list(f.acls ?? goodAcls())}
 $global:Ext = ${list(f.ext ?? [ext(10, 'Deny', `${GW}/32`)])}
-function L { $global:Log += ($args -join ' ') }
+function L { [Console]::Out.WriteLine('EWVM-LOG1 ' + ($args -join ' ')) }
 function Get-VM { $global:FakeVM }
 function Get-VMSwitch { [pscustomobject]@{ Name = 'EverWorks-VM'; SwitchType = 'Internal' } }
 function Get-NetNat { [pscustomobject]@{ Name = 'EverWorks-VM'; InternalIPInterfaceAddressPrefix = '${SUBNET}' } }
@@ -63,7 +65,7 @@ function Remove-VMNetworkAdapterExtendedAcl { process { $w = $_.Weight; $global:
 function Add-VMNetworkAdapterExtendedAcl {
   L 'Add-Ext' @args
   $port = ArgVal $args 'RemotePort'; $proto = ArgVal $args 'Protocol'
-  if (-not $port) { $port = 'ANY' }; if (-not $proto) { $proto = 'ANY' }
+  if (-not $port) { $port = '${f.extPort ?? 'ANY'}' }; if (-not $proto) { $proto = 'ANY' }
   $global:Ext = @($global:Ext) + @([pscustomobject]@{ Weight = [int](ArgVal $args 'Weight'); Action = [string](ArgVal $args 'Action'); Direction = 'Outbound'; RemoteIPAddress = [string](ArgVal $args 'RemoteIPAddress'); RemotePort = $port; Protocol = $proto; LocalIPAddress = 'ANY'; LocalPort = 'ANY' })
 }
 function Add-VMNetworkAdapterAcl {
@@ -89,8 +91,8 @@ async function run(
 	f: Fake
 ): Promise<{ result: Record<string, unknown> | null; error: string | null; log: string[] }> {
 	const [json, ...script] = hypervInput(op, params).split('\n');
-	// The stubs go in before the script, and the log is printed after it (the script ends in its dispatch).
-	const input = `${json}\n${stubs(f)}\n${script.join('\n')}\nWrite-Output ('EWVM-LOG ' + ($global:Log | ConvertTo-Json -Compress))\n`;
+	// The stubs go in before the script (a function shadows the cmdlet of the same name).
+	const input = `${json}\n${stubs(f)}\n${script.join('\n')}\n`;
 	const out = await new Promise<string>((resolve) => {
 		const child = execFile(
 			'powershell.exe',
@@ -110,12 +112,11 @@ async function run(
 	const lines = out.split(/\r?\n/);
 	const res = lines.find((l) => l.startsWith('EWVM-RESULT '));
 	const err = lines.find((l) => l.startsWith('EWVM-ERROR '));
-	const logLine = lines.find((l) => l.startsWith('EWVM-LOG '));
-	const parsed = logLine ? (JSON.parse(logLine.slice(9) || 'null') as string | string[] | null) : null;
 	return {
 		result: res ? (JSON.parse(res.slice(12)) as Record<string, unknown>) : null,
 		error: err ? err.slice(11) : null,
-		log: parsed === null ? [] : Array.isArray(parsed) ? parsed : [parsed]
+		// Printed as each change happens (the stubs write straight to stdout), so an error path keeps its log.
+		log: lines.filter((l) => l.startsWith('EWVM-LOG1 ')).map((l) => l.slice(10).trimEnd())
 	};
 }
 
@@ -210,11 +211,23 @@ describe.skipIf(process.platform !== 'win32')('Hyper-V script against stubbed cm
 		expect(ext10).toBeLessThan(allow);
 	});
 
+	it('define: a rule that does not read back as set turns a RUNNING VM off and fails', async () => {
+		const r = await run(
+			'define',
+			{ ...base, memoryMb: 4096, cpus: 2, mac: '00155D000001', seedPath: null, diskPath: 'd', vmPath: 'v' },
+			{ vmState: 'Running', ext: [], extPort: 'some new spelling' }
+		);
+		expect(r.error).toContain('extended ACL weight 10 does not read back as it was set; the VM is off');
+		expect(r.log.some((l) => l.startsWith('Stop-VM'))).toBe(true);
+		// The rule it just set was NOT removed by the clean-up.
+		expect(r.log.filter((l) => l.startsWith('Remove-Ext'))).toEqual([]);
+	});
+
 	it('start: COM1 gets the new pipe name before the VM starts', async () => {
 		const pipe = '\\\\.\\pipe\\everworks-vm-t-0123456789abcdef';
 		const r = await run('start', { name: 'ewvm-t', pipe }, {});
 		expect(r.log).toEqual([`Set-VMComPort ${pipe}`, 'Start-VM']);
-		expect(r.result).toEqual({ pipe });
+		expect(r.result).toMatchObject({ pipe });
 	});
 
 	it('destroy: the shared switch stays while another VM uses it', async () => {

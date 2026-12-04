@@ -109,14 +109,17 @@ are off. The VM has exactly one network adapter. Checkpoints are off, and when W
 (it never saves the VM's memory to disk). `vm start` and `vm status` check all of this; `vm start` puts back a rule
 that is missing (a new address of this computer, say), checks again, and starts the VM only when nothing is missing.
 
-The serial line is the VM's COM1, a named pipe that gets a new random name on every start, so no other program on
-this computer can create it first and pose as the VM.
+The serial line is the VM's COM1, a named pipe that gets a new random name on every start. Before anything is sent
+on it (the enrollment token above all), `vm` asks Windows which process serves the pipe and goes on only when it is
+this VM's own Hyper-V worker process: a program that created the pipe first to pose as the VM is refused.
 
 Files: `C:\ProgramData\EverWorks\VMs`: the Debian image, converted once to VHDX, and one folder per VM with its state,
-its seed and a dynamic VHDX disk that grows as it is used. Every `vm` command first makes this folder belong to
-Administrators, with access for Administrators and SYSTEM only, everything in it included: any user can create
-folders under `C:\ProgramData`, and one created first by someone else must not keep their access. The PowerShell that
-`vm` runs never touches the disk: it goes to PowerShell on its standard input.
+its seed and a dynamic VHDX disk that grows as it is used. `vm` creates the folder with its permissions already set:
+it belongs to Administrators, and only Administrators and SYSTEM may use it. Every `vm` command checks that this is
+still so, for the folder, everything in it and the folders above it, before it reads a state file. Any user can create
+folders under `C:\ProgramData`, so a folder that someone else made or changed is refused, not repaired: check what is
+in it, remove it if it is not yours, and run the command again (or use `--dir`). The PowerShell that `vm` runs never
+touches the disk: it goes to PowerShell on its standard input.
 
 Not yet: a VM set to start with Windows starts through Hyper-V, without the checks `vm start` runs (a changed public
 address of this computer is denied only after the next `vm start`).

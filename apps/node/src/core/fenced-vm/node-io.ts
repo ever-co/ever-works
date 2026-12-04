@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { constants as fsConstants, createWriteStream, promises as fsp } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { replaceFileAtomically } from '../atomic-state-file';
@@ -5,6 +7,8 @@ import { createNodeAtomicFileOps } from '../node-atomic-file-ops';
 import type { CommandRunner } from '../capabilities';
 import type { LinuxFs } from './backends/linux-kvm';
 import type { HypervFs } from './backends/hyperv';
+import { hypervSerialRelayEncoded } from './backends/hyperv-ps';
+import type { SerialSocket } from './serial-channel';
 import { qcow2ToFixedVhd } from './qcow2';
 import type { ImageCacheFs } from './image';
 import type { VmStateFs } from './state';
@@ -233,4 +237,73 @@ export async function whichOnPath(
 		}
 	}
 	return null;
+}
+
+/**
+ * The serial line of a Hyper-V VM, through the relay in `hyperv-ps.ts` (`HYPERV_SERIAL_RELAY`): a PowerShell child
+ * that connects to the pipe, checks that THIS VM's worker process serves it, and then copies bytes both ways. It looks
+ * like a socket to `connectSerial`: `connect` once the relay says `EWVM-SERIAL-OK`, an `error` with the relay's
+ * reason otherwise.
+ */
+export function hypervSerialSocket(pipeName: string, vmId: string, server = 'vmwp.exe'): SerialSocket {
+	const ee = new EventEmitter();
+	const child = spawn(
+		'powershell.exe',
+		['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', hypervSerialRelayEncoded()],
+		{
+			windowsHide: true,
+			stdio: ['pipe', 'pipe', 'pipe'],
+			env: { ...process.env, EWVM_PIPE_NAME: pipeName, EWVM_VMID: vmId, EWVM_SERVER: server }
+		}
+	);
+	let ready = false;
+	let failed = false;
+	let encoding: BufferEncoding | null = null;
+	let pending = Buffer.alloc(0);
+	const emitData = (b: Buffer) => {
+		if (b.length > 0) ee.emit('data', encoding ? b.toString(encoding) : b);
+	};
+	const fail = (why: string) => {
+		if (ready || failed) return;
+		failed = true;
+		ee.emit('error', new Error(why));
+		child.kill();
+	};
+	child.stderr.resume();
+	child.stdin.on('error', () => undefined);
+	child.stdout.on('data', (b: Buffer) => {
+		if (ready) return emitData(b);
+		pending = Buffer.concat([pending, b]);
+		const nl = pending.indexOf(10);
+		if (nl < 0) {
+			if (pending.length > 8192) fail('the serial relay printed no status line');
+			return;
+		}
+		const first = pending.subarray(0, nl).toString('ascii').trim();
+		const rest = pending.subarray(nl + 1);
+		pending = Buffer.alloc(0);
+		if (first === 'EWVM-SERIAL-OK') {
+			ready = true;
+			ee.emit('connect');
+			emitData(rest);
+		} else fail(first.startsWith('EWVM-SERIAL-ERROR ') ? first.slice(18) : `serial relay: ${first}`);
+	});
+	child.on('error', (e) => fail(e.message));
+	child.on('close', () => {
+		fail('the serial relay ended');
+		ee.emit('close');
+	});
+	return Object.assign(ee, {
+		setEncoding(e: BufferEncoding) {
+			encoding = e;
+			return ee;
+		},
+		write(data: string, cb: (err?: Error | null) => void) {
+			return child.stdin.write(data, cb);
+		},
+		destroy() {
+			child.stdin.end();
+			child.kill();
+		}
+	}) as unknown as SerialSocket;
 }
