@@ -77,6 +77,15 @@ describe('Hyper-V script (FL-21 plan §5.1, NFR-5)', () => {
 		expect(rest.join('\n')).toBe(ps);
 	});
 
+	it('never reuses a script-level variable name in another case (PowerShell names ignore case: $p hides $P)', () => {
+		const scriptVars = [...ps.matchAll(/^\$([A-Za-z]+) = /gm)].map((m) => m[1]);
+		expect(scriptVars).toEqual(expect.arrayContaining(['In', 'Op', 'P']));
+		for (const name of scriptVars) {
+			const spellings = new Set([...ps.matchAll(new RegExp(`\\$${name}\\b`, 'gi'))].map((m) => m[0]));
+			expect([...spellings], `$${name}`).toEqual([`$${name}`]);
+		}
+	});
+
 	it('detects Windows Home by EditionID, never by the localized caption', () => {
 		expect(ps).toContain("Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion'");
 		expect(ps).toContain('.EditionID');

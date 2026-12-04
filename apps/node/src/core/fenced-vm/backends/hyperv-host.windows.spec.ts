@@ -152,6 +152,14 @@ describe.skipIf(process.platform !== 'win32')('Hyper-V host protections (real Wi
 			}
 		}, 60_000);
 
+		it('make-root reads its own parameters (unelevated it can only fail at setting Administrators as owner)', async () => {
+			const fresh = join(base, 'new-parent', 'VMs');
+			const r = runHypervOp(runner, 'make-root', { root: fresh }, 60_000);
+			// Elevated, the root is made; here the owner is refused. What must never happen is a missing path.
+			await expect(r).rejects.toThrow(/owner|security identifier|unauthorized|denied/i);
+			await expect(r).rejects.not.toThrow(/empty string/);
+		}, 60_000);
+
 		it('a folder above the root that a user owns is a finding; C:\\ProgramData is not', async () => {
 			const mine = await runHypervOp<{ findings: string[] }>(
 				runner,

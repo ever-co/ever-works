@@ -80,8 +80,9 @@ function Op-MakeRoot {
   # this computer's default owner for an administrator's objects is (check-ancestors would refuse them otherwise).
   $sd = New-Object System.Security.AccessControl.DirectorySecurity
   $sd.SetSecurityDescriptorSddlForm($RootSddl)
-  $missing = @(); $p = Split-Path -Parent $P.root
-  while ($p -and -not (Test-Path -LiteralPath $p)) { $missing = @($p) + $missing; $p = Split-Path -Parent $p }
+  # (Never a one-letter p here: PowerShell names ignore case, so it would hide the parameters, $P.)
+  $missing = @(); $dir = Split-Path -Parent $P.root
+  while ($dir -and -not (Test-Path -LiteralPath $dir)) { $missing = @($dir) + $missing; $dir = Split-Path -Parent $dir }
   foreach ($m in $missing) { [void][System.IO.Directory]::CreateDirectory($m, $sd) }
   [void][System.IO.Directory]::CreateDirectory($P.root, $sd)
   Out-Result @{ ok = $true }
@@ -90,21 +91,21 @@ function Op-MakeRoot {
 # Folders above the root: whoever owns one, or may delete, rename or re-permission it, could swap the root.
 function Op-CheckAncestors {
   $f = @()
-  foreach ($p in @($P.paths)) {
-    if (-not (Test-Path -LiteralPath $p)) { continue }
+  foreach ($dir in @($P.paths)) {
+    if (-not (Test-Path -LiteralPath $dir)) { continue }
     # GENERIC_ALL, WRITE_OWNER, WRITE_DAC, DELETE_CHILD, and DELETE except on a drive root (which cannot be renamed).
-    $danger = if ([System.IO.Path]::GetPathRoot($p) -eq $p) { [int64]0x100C0040 } else { [int64]0x100D0040 }
-    $it = Get-Item -LiteralPath $p -Force
-    if (($it.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { $f += "$p is a link"; continue }
-    $acl = Get-Acl -LiteralPath $p
+    $danger = if ([System.IO.Path]::GetPathRoot($dir) -eq $dir) { [int64]0x100C0040 } else { [int64]0x100D0040 }
+    $it = Get-Item -LiteralPath $dir -Force
+    if (($it.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { $f += "$dir is a link"; continue }
+    $acl = Get-Acl -LiteralPath $dir
     $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
-    if ($TrustedOwners -notcontains $owner) { $f += "$p belongs to $($acl.Owner)" }
+    if ($TrustedOwners -notcontains $owner) { $f += "$dir belongs to $($acl.Owner)" }
     foreach ($r in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
       if ([string]$r.AccessControlType -ne 'Allow') { continue }
       if (([int]$r.PropagationFlags -band 2) -ne 0) { continue }
       $sid = $r.IdentityReference.Value
       if ($TrustedOwners -contains $sid) { continue }
-      if (([int64]$r.FileSystemRights -band $danger) -ne 0) { $f += "$p lets $sid delete, rename or re-permission it" }
+      if (([int64]$r.FileSystemRights -band $danger) -ne 0) { $f += "$dir lets $sid delete, rename or re-permission it" }
     }
   }
   Out-Result @{ findings = @($f) }
