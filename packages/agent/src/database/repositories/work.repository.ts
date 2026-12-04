@@ -775,6 +775,12 @@ export class WorkRepository {
      * acceptable because `syncIntervalMinutes` varies per Work — a
      * portable SQL predicate `(lastPolledAt + interval*60000) <= now`
      * would require dialect-specific date arithmetic.
+     *
+     * Never-polled Works (`lastPolledAt` NULL) come first: Postgres sorts
+     * NULLs LAST in an ASC order, so once more than `limit` polled Works
+     * qualify, a new Work would never reach the in-memory filter and its
+     * data repository would never be synced (seen live on prod, 2026-12-04:
+     * 28 candidates, batch of 25, three new Works never polled).
      */
     async findPollerDueWorks(limit = 100): Promise<Work[]> {
         const candidates = await this.repository
@@ -784,7 +790,7 @@ export class WorkRepository {
             // Work pause — a paused Work is not polled.
             .andWhere('work.pausedAt IS NULL')
             .andWhere('work.syncIntervalMinutes > 0')
-            .orderBy('work.lastPolledAt', 'ASC')
+            .orderBy('work.lastPolledAt', 'ASC', 'NULLS FIRST')
             .take(limit)
             .getMany();
 
