@@ -114,9 +114,14 @@ export async function secureHypervRoot(
 		try {
 			return await runHypervOp<T>(deps.runner, op, params, 300_000);
 		} catch (error) {
+			// Only a refusal is about elevation; anything else (a path, a broken folder) keeps its own message.
+			const message = (error as Error).message;
+			const refused = /denied|unauthori[sz]ed|privilege|not allowed to be the owner/i.test(message);
 			throw new FencedVmError(
-				'not_elevated',
-				`cannot check ${root} (${(error as Error).message}). vm commands on Windows run elevated: open the terminal with "Run as administrator".`
+				refused ? 'not_elevated' : 'command_failed',
+				refused
+					? `cannot check ${root} (${message}). vm commands on Windows run elevated: open the terminal with "Run as administrator".`
+					: `cannot check ${root}: ${message}`
 			);
 		}
 	};
