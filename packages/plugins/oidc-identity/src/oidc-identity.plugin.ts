@@ -674,7 +674,15 @@ export class OidcIdentityPlugin implements IPlugin, IIdentityProviderPlugin {
 	 *   5. **the audience** — `aud` contains the configured API audience, or plan
 	 *      §4.2's `ever-works` default (`badAudience`);
 	 *   6. **the scopes** — every entry of `requiredScopes` is present (`missingScope`,
-	 *      FR-46's code: a valid token that lacks the scope its caller needs);
+	 *      FR-46's code: a valid token that lacks the scope its caller needs). One
+	 *      exception, on the caller's request only: with `scopeClaimOptional` and a
+	 *      non-empty `allowedAuthorizedParties`, a token that carries **no** `scope`
+	 *      claim at all is held to that list (rule 9) instead. ZITADEL, Ever ID's
+	 *      provider, never writes a `scope` claim into its access tokens and drops
+	 *      custom scopes such as `apps:write` (refusing them on a token exchange), so
+	 *      for its tokens the authorised party is the only thing that can say which
+	 *      app asked. A token that does carry a `scope` claim is always held to
+	 *      `requiredScopes`;
 	 *   7. **the times** — a readable `exp` that has not passed (with the skew), an
 	 *      `iat` no later than now plus the skew, and an `iat` no older than
 	 *      `maxAgeSeconds` when the caller gives one (`expired`, `notYetValid`,
@@ -684,7 +692,9 @@ export class OidcIdentityPlugin implements IPlugin, IIdentityProviderPlugin {
 	 *   9. **the authorised party** — when `allowedAuthorizedParties` is given (the
 	 *      exchange path, FR-40), `azp` must be one of them
 	 *      (`badAuthorizedParty`); absent, the claim is not read at all, which is
-	 *      FR-45's rule set exactly.
+	 *      FR-45's rule set exactly. A token with no `azp` names its client in
+	 *      `client_id` (RFC 9068 §2.2, the claim ZITADEL writes into access tokens),
+	 *      which is read in its place.
 	 *
 	 * ## The two arguments that make one method serve both token families
 	 *
@@ -718,6 +728,7 @@ export class OidcIdentityPlugin implements IPlugin, IIdentityProviderPlugin {
 			maxLifetimeSeconds: number;
 			maxAgeSeconds?: number;
 			allowedAuthorizedParties?: string[];
+			scopeClaimOptional?: boolean;
 		}
 	): Promise<VerifiedAccessTokenClaims> {
 		const resolved = await this.resolveSettings();
@@ -740,6 +751,7 @@ export class OidcIdentityPlugin implements IPlugin, IIdentityProviderPlugin {
 			maxLifetimeSeconds: input.maxLifetimeSeconds,
 			maxAgeSeconds: input.maxAgeSeconds,
 			allowedAuthorizedParties: input.allowedAuthorizedParties,
+			scopeClaimOptional: input.scopeClaimOptional,
 			skewSeconds: settings.clockSkewSeconds ?? OIDC_DEFAULT_CLOCK_SKEW_SECONDS,
 			nowSeconds: Math.floor(this.now() / 1_000)
 		});
@@ -1720,6 +1732,12 @@ interface AccessTokenRules extends SharedTokenRules {
 	readonly maxAgeSeconds?: number | undefined;
 	/** FR-40's local-client allow-list. Absent means the claim is not read at all (FR-45). */
 	readonly allowedAuthorizedParties?: readonly string[] | undefined;
+	/**
+	 * A token with **no** `scope` claim is held to `allowedAuthorizedParties` instead of
+	 * `requiredScopes` (ZITADEL's access tokens carry none). Ignored, so fail-closed,
+	 * without a non-empty allow-list; a token that has a `scope` claim is never excused.
+	 */
+	readonly scopeClaimOptional?: boolean | undefined;
 }
 
 /**
@@ -1754,9 +1772,15 @@ function accessTokenClaims(payload: Record<string, unknown>, rules: AccessTokenR
 		throw new IdentityTokenRejectedError('badAudience');
 	}
 
-	// FR-44 / FR-46: every scope the caller's endpoint requires must be present.
+	// FR-44 / FR-46: every scope the caller's endpoint requires must be present, unless
+	// the caller asked for a scopeless token to be held to its client list instead (and
+	// gave one): then rule 9 below is the check, and it refuses an unlisted client.
 	const scopes = scopesOf(payload.scope);
-	if (rules.requiredScopes.some((scope) => !scopes.includes(scope))) {
+	const heldToClientList =
+		rules.scopeClaimOptional === true &&
+		payload.scope === undefined &&
+		(rules.allowedAuthorizedParties?.length ?? 0) > 0;
+	if (!heldToClientList && rules.requiredScopes.some((scope) => !scopes.includes(scope))) {
 		throw new IdentityTokenRejectedError('missingScope');
 	}
 
@@ -1769,7 +1793,9 @@ function accessTokenClaims(payload: Record<string, unknown>, rules: AccessTokenR
 		throw new IdentityTokenRejectedError('lifetimeTooLong');
 	}
 
-	const authorizedParty = nonEmpty(payload.azp) ?? null;
+	// `azp`, else RFC 9068's `client_id`: ZITADEL names the client of an access token
+	// (and of a token-exchange result) in `client_id` and writes no `azp`.
+	const authorizedParty = nonEmpty(payload.azp) ?? nonEmpty(payload.client_id) ?? null;
 	if (
 		rules.allowedAuthorizedParties !== undefined &&
 		(authorizedParty === null || !rules.allowedAuthorizedParties.includes(authorizedParty))
