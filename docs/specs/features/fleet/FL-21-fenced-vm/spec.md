@@ -169,7 +169,9 @@ in practice, gets the fence wrong: NAT alone does **not** stop a guest from reac
   there is no exception.
 - **FR-9.** The guest uses public DNS resolvers (1.1.1.1 and 9.9.9.9 by default, `--dns` to change, public
   addresses only); a private resolver would be denied by FR-7.
-- **FR-10.** A fence that cannot be installed or verified stops `vm create` before the VM first boots, and
+- **FR-10.** A fence that cannot be installed or verified stops `vm create` before the VM first boots (on
+  Linux this includes a 45-second check, with no VM running, that the fence rules matched no traffic at all:
+  a rule that matches the host's own traffic is removed at once and `create` stops), and
   `vm start` refuses to start a VM whose fence is missing (fail closed). On Linux the fence has two
   host layers so that one tool flushing the ruleset cannot open it: nftables rules **and** the VM
   service's own IP filter (systemd `IPAddressDeny=`, which a ruleset flush does not touch). The

@@ -177,8 +177,14 @@ export interface GuestConfig {
 }
 export function userData(cfg: GuestConfig): string; // #cloud-config; see the list below
 export function metaData(cfg): string; // instance-id: ewvm-<name>-<random>, local-hostname
-export function networkConfig(cfg): string; // v2, match name "e*", static address, default route, DNS
+export function networkConfig(cfg): string; // v2, match macaddress + set-name eth0, address (static on Hyper-V, DHCP on QEMU), DNS
 ```
+
+Every file the guest gets is written with **LF** line endings (generated in code, never read from a
+checkout: `nft` rejects a CRLF `nftables.conf`, and Windows checkouts have CRLF). `networkConfig` pins the NIC
+name: `match: { macaddress: <the VM's fixed MAC> }` + `set-name: eth0` (the backend chooses a fixed,
+locally administered MAC per VM, `52:54:00:xx:xx:xx` for QEMU, `00:15:5d:…` from Hyper-V's pool set statically),
+because the guest firewall's Docker rules name `eth0` and the default name is `enp0s1`.
 
 `userData` must contain: `users: []` (without it cloud-init creates the default `debian` user with
 passwordless sudo), `disable_root: true`, `ssh_pwauth: false`; `bootcmd` that masks and stops
@@ -357,6 +363,8 @@ Port of homelab `build-ewfleet-vm.ps1` (2026-11-21 version), everything it learn
   and the layer-2 `IPAddressDeny=`/`IPAddressAllow=` lines.
 - QEMU argv (amd64): `-name ewvm-<name> -no-user-config -nodefaults -display none
 -machine q35,accel=kvm -cpu host -smp <n> -m <mb> -device virtio-rng-pci
+-drive if=pflash,format=raw,readonly=on,file=<OVMF_CODE_4M.fd>
+-drive if=pflash,format=raw,file=<dir>/efivars.fd
 -drive file=<dir>/disk.qcow2,if=virtio,format=qcow2,discard=unmap
 -drive file=<dir>/seed.iso,if=virtio,format=raw,readonly=on` (removed by `detachSeed`; `if=virtio`
   also works on the arm64 `virt` machine, which has no IDE bus for `media=cdrom`)
@@ -366,8 +374,20 @@ Port of homelab `build-ewfleet-vm.ps1` (2026-11-21 version), everything it learn
 -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny`.
   A unit test asserts the absence of `hostfwd`, `guestfwd`, `smb`, `9p`, `virtfs`, `virtiofs`,
   `vhost-vsock`, `vsock` and `virtio-serial`.
-- Guest network: `10.0.2.15/24` via `10.0.2.2`, DNS from FR-9. QEMU's own `10.0.2.3` resolver is not
-  used; it forwards to the host's resolver, which the fence blocks when that resolver is local or private.
+- **Firmware: UEFI, never SeaBIOS.** On EVERTECH3 (Ubuntu 26.04, kernel 7.0, QEMU 10.2.1, SeaBIOS 1.17) the
+  Debian 13 genericcloud GRUB reset the guest about twice a second, forever, before the kernel printed
+  anything; the same kernel booted with `-kernel`, and booted normally under UEFI (Ever's WSL prototype saw
+  the same hang). So: `OVMF_CODE_4M.fd` (package `ovmf`; Fedora `edk2-ovmf`; Arch `edk2-ovmf`) read-only,
+  plus a per-VM copy of `OVMF_VARS_4M.fd` as `<dir>/efivars.fd` owned by the vm user; arm64 uses
+  `AAVMF_CODE.fd` / `AAVMF_VARS.fd`. `check()` names the firmware package when the files are missing.
+- Guest network: slirp DHCP (`10.0.2.15`, gateway `10.0.2.2`) with `use-dns: false` and the FR-9 resolvers.
+  QEMU's own `10.0.2.3` resolver is not used; it forwards to the host's resolver, which the fence blocks
+  when that resolver is local or private. `10.0.2.2` answers ping itself (QEMU's virtual gateway, not the
+  host), so the fence test never counts an answered ping to the VM gateway as a hole; only TCP to it does.
+- **Selector self-check (before the first boot):** after loading the table, and with no VM running, wait
+  45 s and read every counter in `vm_egress`: all must be 0. Any non-zero counter means the selector
+  matches traffic that is not the VM's: delete the table at once and stop (`create` fails closed). This is
+  how EVERTECH3's lesson is enforced in the product rather than in a runbook.
 - Disk: `qemu-img create -f qcow2 -F qcow2 -b <cache>/<sha>.qcow2 <dir>/disk.qcow2 <cap>G`; the cache file
   is read-only to the vm user.
 - Homelab `scripts/owner/build-ewfleet-vm-linux.sh` (owner-run on Ever's Linux hosts, 2026-12-04) uses the
