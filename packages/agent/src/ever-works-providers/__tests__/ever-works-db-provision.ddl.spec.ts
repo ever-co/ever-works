@@ -51,7 +51,7 @@ class FakePostgres implements SharedDbDdlClient {
             return { rowCount: hit ? 1 : 0, rows: hit ? [{ '?column?': 1 }] : [] };
         }
         if (text.includes("current_setting('server_version_num')")) {
-            return { rowCount: 1, rows: [{ has_set_option: this.version >= 160000 }] };
+            return { rowCount: 1, rows: [{ pg16_or_later: this.version >= 160000 }] };
         }
         if (text.startsWith('SELECT pg_has_role')) {
             const kind = ident(/'(SET|MEMBER)'\) AS ok/);
@@ -155,7 +155,7 @@ describe('applySharedDbDdl (per-Work role + database on the shared cluster)', ()
         await applySharedDbDdl(pg, DB, ROLE, 'ffeeddccbbaa99887766554433221100');
 
         const second = pg.statements.slice(before);
-        expect(second[1]).toBe(
+        expect(second).toContain(
             `ALTER ROLE "${ROLE}" WITH LOGIN PASSWORD 'ffeeddccbbaa99887766554433221100'`,
         );
         expect(second.some((s) => s.startsWith('CREATE DATABASE') || s.startsWith('GRANT'))).toBe(

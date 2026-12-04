@@ -159,18 +159,18 @@ export async function applySharedDbDdl(
  */
 async function grantSetRoleIfMissing(client: SharedDbDdlClient, roleName: string): Promise<boolean> {
     const res = await client.query(
-        `SELECT current_setting('server_version_num')::int >= 160000 AS has_set_option`,
+        `SELECT current_setting('server_version_num')::int >= 160000 AS pg16_or_later`,
     );
-    const hasSetOption = res.rows[0]?.has_set_option === true;
+    const isPg16OrLater = res.rows[0]?.pg16_or_later === true;
     const check = await client.query(
-        `SELECT pg_has_role(current_user, $1, '${hasSetOption ? 'SET' : 'MEMBER'}') AS ok`,
+        `SELECT pg_has_role(current_user, $1, '${isPg16OrLater ? 'SET' : 'MEMBER'}') AS ok`,
         [roleName],
     );
     if (check.rows[0]?.ok === true) {
         return false;
     }
     await client.query(
-        hasSetOption
+        isPg16OrLater
             ? `GRANT "${roleName}" TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`
             : `GRANT "${roleName}" TO CURRENT_USER`,
     );
