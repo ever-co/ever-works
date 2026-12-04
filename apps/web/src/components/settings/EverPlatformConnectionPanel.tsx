@@ -3,7 +3,7 @@
 import { useId, useState, useTransition } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { ExternalLink, Link2 } from 'lucide-react';
+import { Link2 } from 'lucide-react';
 import {
     normalizeEverPlatformCode,
     type EverPlatformConnectionState,
@@ -16,6 +16,7 @@ import {
     type EverPlatformActionCode,
 } from '@/app/actions/settings/ever-platform-connection';
 import { Button } from '@/components/ui/button';
+import { EverHostLink } from './EverHostLink';
 
 /** The public page about connecting an installation to Ever Platform. */
 export const EVER_PLATFORM_CONNECTION_DOCS_URL = 'https://docs.ever.works/ever-platform/connection';
@@ -142,15 +143,9 @@ export function EverPlatformConnectionPanel({ state, initial }: EverPlatformConn
                 </h2>
                 <p className="text-sm text-text-muted dark:text-text-muted-dark mt-1 max-w-3xl">
                     {t('description')}{' '}
-                    <a
-                        href={EVER_PLATFORM_CONNECTION_DOCS_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 underline"
-                    >
+                    <EverHostLink href={EVER_PLATFORM_CONNECTION_DOCS_URL}>
                         {t('docsLink')}
-                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                    </a>
+                    </EverHostLink>
                 </p>
             </div>
 
@@ -241,15 +236,9 @@ export function EverPlatformConnectionPanel({ state, initial }: EverPlatformConn
                             </label>
                             <p className="text-sm text-text-muted dark:text-text-muted-dark max-w-3xl">
                                 {t('codeHelp')}{' '}
-                                <a
-                                    href={EVER_PLATFORM_APP_URL}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 underline"
-                                >
+                                <EverHostLink href={EVER_PLATFORM_APP_URL} fallback="app.ever.co">
                                     app.ever.co
-                                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                                </a>
+                                </EverHostLink>
                             </p>
                             <div className="flex flex-wrap items-center gap-2">
                                 <input
