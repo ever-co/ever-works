@@ -314,6 +314,7 @@ export class TestIdentityProviderPlugin implements IIdentityProviderPlugin {
         const heldToClientList =
             input.scopeClaimOptional === true &&
             payload.scope === undefined &&
+            audiences.length === 1 &&
             (input.allowedAuthorizedParties?.length ?? 0) > 0;
         if (!heldToClientList && input.requiredScopes.some((scope) => !scopes.includes(scope)))
             throw rejection('missingScope');

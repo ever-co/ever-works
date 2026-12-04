@@ -662,6 +662,20 @@ describe('ZITADEL-shaped access tokens — `client_id`, and no `scope` claim', (
 
 		await expectRefusal(run(), 'missingScope');
 	});
+
+	it("refuses the listed app's own sign-in token (several audiences), with missingScope", async () => {
+		const { run } = await tokenCase(zitadelClaims({ aud: ['app-ever-co-project', API_AUDIENCE, TRUSTED_APP] }), {
+			input: trustedWrite()
+		});
+
+		await expectRefusal(run(), 'missingScope');
+	});
+
+	it('accepts the exchanged token whose only audience is this API, given as a one-entry array', async () => {
+		const { run } = await tokenCase(zitadelClaims({ aud: [API_AUDIENCE] }), { input: trustedWrite() });
+
+		await expect(run()).resolves.toMatchObject({ authorizedParty: TRUSTED_APP, audience: [API_AUDIENCE] });
+	});
 });
 
 describe('the rules FR-45 adopts from FR-11 and FR-13 — issuer, signature, algorithm', () => {

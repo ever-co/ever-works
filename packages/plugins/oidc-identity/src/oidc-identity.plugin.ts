@@ -677,12 +677,15 @@ export class OidcIdentityPlugin implements IPlugin, IIdentityProviderPlugin {
 	 *      FR-46's code: a valid token that lacks the scope its caller needs). One
 	 *      exception, on the caller's request only: with `scopeClaimOptional` and a
 	 *      non-empty `allowedAuthorizedParties`, a token that carries **no** `scope`
-	 *      claim at all is held to that list (rule 9) instead. ZITADEL, Ever ID's
+	 *      claim at all and names **this API as its only audience** is held to that
+	 *      list (rule 9) instead. ZITADEL, Ever ID's
 	 *      provider, never writes a `scope` claim into its access tokens and drops
 	 *      custom scopes such as `apps:write` (refusing them on a token exchange), so
 	 *      for its tokens the authorised party is the only thing that can say which
-	 *      app asked. A token that does carry a `scope` claim is always held to
-	 *      `requiredScopes`;
+	 *      app asked. The single audience is what a token exchange narrows to: the
+	 *      listed app's own sign-in token names several audiences (its own project
+	 *      among them) and is refused, so only a token minted for Works alone passes.
+	 *      A token that does carry a `scope` claim is always held to `requiredScopes`;
 	 *   7. **the times** — a readable `exp` that has not passed (with the skew), an
 	 *      `iat` no later than now plus the skew, and an `iat` no older than
 	 *      `maxAgeSeconds` when the caller gives one (`expired`, `notYetValid`,
@@ -1733,9 +1736,11 @@ interface AccessTokenRules extends SharedTokenRules {
 	/** FR-40's local-client allow-list. Absent means the claim is not read at all (FR-45). */
 	readonly allowedAuthorizedParties?: readonly string[] | undefined;
 	/**
-	 * A token with **no** `scope` claim is held to `allowedAuthorizedParties` instead of
+	 * A token with **no** `scope` claim whose only audience is `apiAudience` (what a
+	 * token exchange narrows to) is held to `allowedAuthorizedParties` instead of
 	 * `requiredScopes` (ZITADEL's access tokens carry none). Ignored, so fail-closed,
-	 * without a non-empty allow-list; a token that has a `scope` claim is never excused.
+	 * without a non-empty allow-list; a token that has a `scope` claim, or names
+	 * another audience too, is never excused.
 	 */
 	readonly scopeClaimOptional?: boolean | undefined;
 }
@@ -1774,11 +1779,14 @@ function accessTokenClaims(payload: Record<string, unknown>, rules: AccessTokenR
 
 	// FR-44 / FR-46: every scope the caller's endpoint requires must be present, unless
 	// the caller asked for a scopeless token to be held to its client list instead (and
-	// gave one): then rule 9 below is the check, and it refuses an unlisted client.
+	// gave one): then rule 9 below is the check, and it refuses an unlisted client. Only
+	// a token minted for this API alone is excused: a listed app's own sign-in token
+	// (several audiences) is not one handed to Works.
 	const scopes = scopesOf(payload.scope);
 	const heldToClientList =
 		rules.scopeClaimOptional === true &&
 		payload.scope === undefined &&
+		audiences.length === 1 &&
 		(rules.allowedAuthorizedParties?.length ?? 0) > 0;
 	if (!heldToClientList && rules.requiredScopes.some((scope) => !scopes.includes(scope))) {
 		throw new IdentityTokenRejectedError('missingScope');
