@@ -1,4 +1,4 @@
-import { promises as fsp } from 'node:fs';
+import { constants as fsConstants, promises as fsp } from 'node:fs';
 import { hostname } from 'node:os';
 import type { CommandRunner } from '../core/capabilities';
 import { linuxKvmBackend } from '../core/fenced-vm/backends/linux-kvm';
@@ -25,31 +25,47 @@ export interface DefaultVmCliDepsInput {
 	readHidden?: (prompt: string) => Promise<string | null>;
 }
 
-/** `enroll --token-file` rules: owned by this user, not readable by others (POSIX), read once, then deleted. */
-async function readSecretFile(platform: string, path: string): Promise<string> {
-	let info;
+/**
+ * `enroll --token-file` rules, hardened for a root process: no symlink is followed (O_NOFOLLOW), the owner and
+ * mode are checked on the OPEN file (no stat-then-open race), the file must belong to this user and be closed to
+ * others (POSIX), and it is deleted only after it was read. Null while the file does not exist yet.
+ */
+async function readSecretFile(platform: string, path: string): Promise<string | null> {
+	const flags = platform === 'win32' ? fsConstants.O_RDONLY : fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW;
+	let handle;
 	try {
-		info = await fsp.stat(path);
-	} catch {
-		throw new FencedVmError('enroll_failed', `the file ${path} does not exist`);
+		handle = await fsp.open(path, flags);
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === 'ENOENT') return null;
+		if (code === 'ELOOP')
+			throw new FencedVmError('enroll_failed', `${path} is a symbolic link; refusing to read it`);
+		throw new FencedVmError('enroll_failed', `cannot open ${path}: ${code ?? 'error'}`);
 	}
+	let value: string;
 	try {
+		const info = await handle.stat();
+		if (!info.isFile()) throw new FencedVmError('enroll_failed', `${path} is not a regular file`);
 		if (platform !== 'win32') {
 			const uid = typeof process.getuid === 'function' ? process.getuid() : null;
-			if (uid !== null && info.uid !== uid)
+			if (uid !== null && info.uid !== uid) {
 				throw new FencedVmError('enroll_failed', `${path} belongs to another user; refusing to read it`);
-			if ((info.mode & 0o077) !== 0)
+			}
+			if ((info.mode & 0o077) !== 0) {
 				throw new FencedVmError(
 					'enroll_failed',
 					`${path} is readable by other users (it must be 0600); refusing to read it`
 				);
+			}
 		}
-		const value = (await fsp.readFile(path, 'utf8')).trim();
-		if (!value) throw new FencedVmError('enroll_failed', `${path} is empty`);
-		return value;
+		value = (await handle.readFile('utf8')).trim();
 	} finally {
-		await fsp.rm(path, { force: true }).catch(() => undefined);
+		await handle.close();
 	}
+	// Read: the file is spent, whatever it held.
+	await fsp.rm(path, { force: true }).catch(() => undefined);
+	if (!value) throw new FencedVmError('enroll_failed', `${path} is empty`);
+	return value;
 }
 
 export function defaultVmCliDeps(input: DefaultVmCliDepsInput): VmCliDeps {

@@ -136,6 +136,7 @@ ${llm}  }
     type filter hook output priority 0; policy drop;
     oif lo accept
     ct state established,related accept
+    udp sport 68 udp dport 67 accept
     oifname "docker0" accept
     oifname "br-*" accept
     ip daddr . tcp dport @llm_gateway accept
@@ -165,6 +166,9 @@ U=ewnode
 ST=/var/lib/ever-works-node
 DEF=/etc/default/ever-works-node
 umask 077
+# Kernel and systemd console messages on the setup line would break into its lines: keep them off it.
+dmesg -n 1 2>/dev/null || true
+kill -s RTMIN+21 1 2>/dev/null || true
 exec 3<>"/dev/$SERIAL" || exit 1
 stty raw -echo -ixon -ixoff 115200 <&3
 say() { printf 'EWF %s\\n' "$*" >&3; printf '%s %s\\n' "$(date -u +%H:%M:%SZ)" "$*" >> "$LOG"; }
@@ -196,9 +200,11 @@ valid_items() {
 fence() {
   local stage=$1 items
   await FENCE "NEED-FENCE $stage" 60 1800 || die "fence $stage: the host sent no targets"
-  items=\${REPLY_LINE#FENCE }; items=\${items#"$stage"}
-  # shellcheck disable=SC2086
-  set -- $items
+	items=\${REPLY_LINE#FENCE }; items=\${items#"$stage"}
+	set -f
+	# shellcheck disable=SC2086
+	set -- $items
+	set +f
   valid_items "$@" || die "fence $stage: refused a malformed target list"
   "$K/fence-test.sh" "$@" 2>>"$LOG" | while IFS= read -r l; do say "$l"; done
   await "FENCE-OK FENCE-FAIL" "" 300 300 || die "fence $stage: no verdict from the host"
@@ -282,7 +288,8 @@ done
 if await CLAUDE NEED-CLAUDE 120 900 && [ "$REPLY_LINE" != "CLAUDE SKIP" ]; then
   c=\${REPLY_LINE#CLAUDE }; REPLY_LINE=
   if [[ $c =~ ^sk-ant-oat[0-9]{2}-[A-Za-z0-9_-]{40,}$ ]]; then
-    sed -i '/^EVER_WORKS_NODE_CLAUDE_PATH=/d' "$DEF"; setdef CLAUDE_CODE_OAUTH_TOKEN "$c"; say "OK claude signed in"
+    sed -i '/^EVER_WORKS_NODE_CLAUDE_PATH=/d; /^CLAUDE_CODE_OAUTH_TOKEN=/d' "$DEF"
+    printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\\n' "$c" >> "$DEF"; chmod 600 "$DEF"; say "OK claude signed in"
   else
     say "claude: not a setup-token, Claude Code stays off"
   fi
@@ -329,8 +336,10 @@ while IFS= read -r line <&3; do
       say "STATUS $(node_cmd status 2>&1 | tr -s ' \\n' ' ' | cut -c1-300)" ;;
     "FENCE host-only "*|"FENCE guest-firewall "*)
       rest=\${line#FENCE }; stage=\${rest%% *}; items=\${rest#* }
+      set -f
       # shellcheck disable=SC2086
       set -- $items
+      set +f
       ok=1; [ $# -ge 1 ] && [ $# -le 64 ] || ok=0
       for t in "$@"; do [[ $t =~ ^\\+?(\\[[0-9a-fA-F:]+\\]|[0-9]{1,3}(\\.[0-9]{1,3}){3}):[0-9]{1,5}$ ]] || ok=0; done
       if [ $ok = 0 ]; then say "FENCE-END unexpected=refused-malformed"; continue; fi

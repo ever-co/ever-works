@@ -48,15 +48,27 @@ export function nodeImageCacheFs(): ImageCacheFs {
 				return false;
 			}
 		},
+		mkdirp: async (p) => {
+			await fsp.mkdir(p, { recursive: true, mode: 0o755 });
+		},
 		writeStream: (p) => {
 			const s = createWriteStream(p, { mode: 0o644 });
+			let failure: Error | null = null;
+			s.on('error', (e) => {
+				failure = e;
+			});
 			return {
 				write: (chunk) =>
 					new Promise((res, rej) => {
+						if (failure) return rej(failure);
 						if (s.write(chunk)) res();
-						else s.once('drain', res).once('error', rej);
+						else s.once('drain', () => (failure ? rej(failure) : res()));
 					}),
-				close: () => new Promise((res, rej) => s.end((err?: Error | null) => (err ? rej(err) : res())))
+				close: () =>
+					new Promise((res, rej) => {
+						if (failure) return rej(failure);
+						s.end((err?: Error | null) => (err ? rej(err) : res()));
+					})
 			};
 		},
 		rename: (a, b) => fsp.rename(a, b),

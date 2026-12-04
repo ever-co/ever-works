@@ -50,8 +50,10 @@ export interface FencedVmBackend {
 	applyFence(s: VmState, others: readonly VmState[], log: (line: string) => void): Promise<void>;
 	/** Differences between the live fence and what it must be; [] = intact. */
 	verifyFence(s: VmState, others: readonly VmState[]): Promise<string[]>;
-	/** QEMU backends: total packets the fence dropped; null where the host keeps no counters. */
-	dropCounters(): Promise<number | null>;
+	/** QEMU backends: forget the fence's record of dropped targets (before a fence test). */
+	resetDropRecord(): Promise<void>;
+	/** QEMU backends: `ip:port` of every TCP target the fence dropped since the reset; null where none is kept. */
+	droppedTargets(): Promise<Set<string> | null>;
 	/** The base image as this backend needs it (QEMU: the qcow2 itself). */
 	prepareBaseImage(qcow2Path: string, sha512: string): Promise<string>;
 	prepareDisk(s: VmState, baseImage: string): Promise<void>;

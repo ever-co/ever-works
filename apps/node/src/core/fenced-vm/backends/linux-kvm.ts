@@ -128,15 +128,20 @@ table inet ${NFT_TABLE} {
   set llm {
     type ipv4_addr . inet_service${llm}
   }
+  # Every TCP target this fence dropped (the fence test proves each blocked probe against it; 30 min memory).
+  set probe_seen {
+    type ipv4_addr . inet_service; flags dynamic,timeout; timeout 30m; size 65535
+  }
   chain output {
     type filter hook output priority filter - 5; policy accept;
     meta skuid "${VM_USER}" jump vm_egress
   }
   chain vm_egress {
-    ct state established,related accept
     meta l4proto tcp ip daddr . tcp dport @llm counter accept
     meta nfproto ipv6 counter drop
+    meta l4proto tcp fib daddr type local add @probe_seen { ip daddr . tcp dport } counter drop
     fib daddr type local counter drop
+    meta l4proto tcp ip daddr @deny4 add @probe_seen { ip daddr . tcp dport } counter drop
     ip daddr @deny4 counter drop
     counter accept
   }
@@ -166,25 +171,54 @@ export function nftablesDropIn(nftPath: string): string {
 	return `[Service]
 # Ever Works fenced VMs (FL-21): re-load the VM fence after this service flushed the ruleset.
 ExecStartPost=-${nftPath} -f ${ETC_DIR}/fence.nft
-ExecReloadPost=-${nftPath} -f ${ETC_DIR}/fence.nft
 `;
+}
+
+/**
+ * The table as compared by the watchdog and `verifyFence`: counters and the `probe_seen` record (which the
+ * fence itself fills) left out, so only a change to the RULES or the deny/exception sets counts.
+ */
+export const NORMALIZE_SED =
+	"sed -E -e 's/counter packets [0-9]+ bytes [0-9]+/counter/' -e '/^[[:space:]]*set probe_seen [{]/,/^[[:space:]]*[}]$/d'";
+
+export function normalizeFenceListing(listing: string): string {
+	const out: string[] = [];
+	let skipping = false;
+	for (const raw of listing.split('\n')) {
+		const line = raw.replace(/counter packets [0-9]+ bytes [0-9]+/g, 'counter');
+		if (!skipping && /^\s*set probe_seen \{/.test(line)) {
+			skipping = true;
+			continue;
+		}
+		if (skipping) {
+			if (/^\s*\}$/.test(line)) skipping = false;
+			continue;
+		}
+		out.push(line);
+	}
+	return out.join('\n').replace(/\n+$/, '');
 }
 
 export function watchScript(nftPath: string): string {
 	return `#!/bin/sh
-# Ever Works fenced VMs (FL-21): fence watchdog. Every 2 s compare the live table (counters left out) with the one
-# that was applied; on any difference freeze every fenced VM, re-apply, and thaw them only once it matches again.
+# Ever Works fenced VMs (FL-21): fence watchdog. Every 2 s compare the live table (counters and the probe record left
+# out) with the one that was applied; on any difference freeze every running fenced VM, re-apply, and thaw them only
+# once it matches again. vm create / start stop this unit while they change the fence, and start it again after.
 E=${ETC_DIR}
-norm() { ${nftPath} list table inet ${NFT_TABLE} 2>/dev/null | sed -E 's/counter packets [0-9]+ bytes [0-9]+/counter/'; }
+norm() { ${nftPath} list table inet ${NFT_TABLE} 2>/dev/null | ${NORMALIZE_SED}; }
+frozen=""
 while :; do
   if [ "$(norm)" != "$(cat "$E/fence.expected" 2>/dev/null)" ]; then
     units=$(systemctl list-units 'ewvm-*.service' --state=active --plain --no-legend 2>/dev/null | awk '{print $1}')
-    for u in $units; do systemctl freeze "$u" 2>/dev/null; done
+    for u in $units; do systemctl freeze "$u" 2>/dev/null && frozen="$frozen $u"; done
     logger -t ever-works-vm-fence "fence missing or changed: fenced VMs frozen, re-applying"
     ${nftPath} -f "$E/fence.nft"
-    if [ "$(norm)" = "$(cat "$E/fence.expected")" ]; then
-      for u in $units; do systemctl thaw "$u" 2>/dev/null; done
-      logger -t ever-works-vm-fence "fence re-applied, fenced VMs thawed"
+  fi
+  if [ -n "$frozen" ]; then
+    if [ "$(norm)" = "$(cat "$E/fence.expected" 2>/dev/null)" ]; then
+      for u in $frozen; do systemctl thaw "$u" 2>/dev/null; done
+      frozen=""
+      logger -t ever-works-vm-fence "fence intact again, fenced VMs thawed"
     else
       logger -t ever-works-vm-fence "fence could not be re-applied: fenced VMs stay frozen"
     fi
@@ -215,7 +249,11 @@ export function qmpPowerdownScript(): string {
 	return `// Ever Works fenced VMs (FL-21): ask QEMU over QMP to power the guest down, then wait for it to exit.
 // usage: node qmp-powerdown.mjs <qmp socket> [seconds]
 import { connect } from 'node:net';
-const [sock, secs = '120'] = process.argv.slice(2);
+import { lstatSync } from 'node:fs';
+const [sock, secs = '120', uid] = process.argv.slice(2);
+// Runs as root on a socket in the VM user's folder: only a real socket owned by that user, never a link.
+const st = lstatSync(sock, { throwIfNoEntry: false });
+if (!st || !st.isSocket() || (uid !== undefined && String(st.uid) !== uid)) process.exit(0);
 const c = connect(sock);
 let buf = '';
 let sent = false;
@@ -240,6 +278,8 @@ export interface VmUnitOptions {
 	/** Public IPv4 addresses of this host + public egress (denied as /32 in the unit's IP filter too). */
 	extraDeny4: readonly string[];
 	withSeed: boolean;
+	/** The VM user's uid: the power-down helper only talks to a socket that user owns. */
+	vmUid?: string | null;
 }
 
 export function qemuArgv(s: VmState, opts: Pick<VmUnitOptions, 'qemuPath' | 'firmware' | 'withSeed'>): string[] {
@@ -312,7 +352,15 @@ export function vmUnit(s: VmState, opts: VmUnitOptions): string {
 	const run = vmRuntimeDir(s);
 	const underHome = /^\/(home|root)(\/|$)/.test(s.dir);
 	const exec = qemuArgv(s, opts).map(systemdQuote).join(' ');
-	const stop = [opts.nodePath, `${LIB_DIR}/qmp-powerdown.mjs`, `${run}/qmp.sock`, '120'].map(systemdQuote).join(' ');
+	const stop = [
+		opts.nodePath,
+		`${LIB_DIR}/qmp-powerdown.mjs`,
+		`${run}/qmp.sock`,
+		'120',
+		...(opts.vmUid ? [opts.vmUid] : [])
+	]
+		.map(systemdQuote)
+		.join(' ');
 	const llm = s.llmGateway ? `IPAddressAllow=${s.llmGateway.ip}/32\n` : '';
 	return `[Unit]
 Description=Ever Works fenced VM ${s.name} (FL-21)
@@ -348,6 +396,9 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
 IPAddressDeny=${ipAddressDeny(opts.extraDeny4)}
 ${llm}
 [Install]
@@ -371,6 +422,24 @@ export function sumDropCounters(json: string, dropsOnly = true): number | null {
 			}
 		}
 		return total;
+	} catch {
+		return null;
+	}
+}
+
+/** `nft -j list set … probe_seen` → `ip:port` of every TCP target the fence dropped. */
+export function parseProbeSeen(json: string): Set<string> | null {
+	try {
+		const doc = JSON.parse(json) as { nftables?: Array<{ set?: { elem?: unknown[] } }> };
+		const out = new Set<string>();
+		for (const item of doc.nftables ?? []) {
+			for (const e of item.set?.elem ?? []) {
+				const val = (e as { elem?: { val?: unknown } }).elem?.val ?? e;
+				const concat = (val as { concat?: unknown[] }).concat;
+				if (Array.isArray(concat) && concat.length === 2) out.add(`${String(concat[0])}:${String(concat[1])}`);
+			}
+		}
+		return out;
 	} catch {
 		return null;
 	}
@@ -471,6 +540,10 @@ export function linuxKvmBackend(deps: LinuxKvmDeps): FencedVmBackend {
 		const own = (await hostNetwork()).addresses.filter((a) => isPublicIpv4(a));
 		return [...new Set([...own, ...(publicEgress && ipv4ToNumber(publicEgress) !== null ? [publicEgress] : [])])];
 	};
+	const vmUid = async (): Promise<string | null> => {
+		const r = await run('id', ['-u', VM_USER]);
+		return r.code === 0 ? r.stdout.trim() : null;
+	};
 	const unitOptions = async (s: VmState, withSeed: boolean): Promise<VmUnitOptions> => {
 		const fw = await firmware();
 		if (!fw) throw new FencedVmError('missing_tool', 'UEFI firmware (OVMF/AAVMF) not found');
@@ -480,7 +553,8 @@ export function linuxKvmBackend(deps: LinuxKvmDeps): FencedVmBackend {
 			nodePath: deps.nodePath,
 			firmware: fw,
 			extraDeny4: await extraDeny4(s.publicEgress),
-			withSeed
+			withSeed,
+			vmUid: await vmUid()
 		};
 	};
 	const anyVmActive = async (): Promise<boolean> => {
@@ -490,7 +564,7 @@ export function linuxKvmBackend(deps: LinuxKvmDeps): FencedVmBackend {
 	const normalizedTable = async (nft: string): Promise<string | null> => {
 		const r = await run(nft, ['list', 'table', 'inet', NFT_TABLE]);
 		if (r.code !== 0) return null;
-		return r.stdout.replace(/counter packets [0-9]+ bytes [0-9]+/g, 'counter').replace(/\n$/, '');
+		return normalizeFenceListing(r.stdout);
 	};
 	const counters = async (dropsOnly: boolean): Promise<number | null> => {
 		const nft = await deps.which('nft');
@@ -572,7 +646,7 @@ export function linuxKvmBackend(deps: LinuxKvmDeps): FencedVmBackend {
 				const res = await deps.fetchFn('https://1.1.1.1/cdn-cgi/trace', { signal: ctl.signal });
 				clearTimeout(t);
 				const ip = /^ip=(\S+)$/m.exec(await res.text())?.[1] ?? null;
-				return ip && ipv4ToNumber(ip) !== null ? ip : null;
+				return ip && isPublicIpv4(ip) ? ip : null;
 			} catch {
 				return null;
 			}
@@ -600,6 +674,8 @@ export function linuxKvmBackend(deps: LinuxKvmDeps): FencedVmBackend {
 
 		async applyFence(s, others, log) {
 			const nft = await tool('nft');
+			// The watchdog would re-apply the OLD file mid-change (and reset the self-check's counters).
+			await run('systemctl', ['stop', WATCH_UNIT]);
 			if ((await run('id', ['-u', VM_USER])).code !== 0) {
 				await must('useradd', [
 					'--system',
@@ -673,13 +749,15 @@ export function linuxKvmBackend(deps: LinuxKvmDeps): FencedVmBackend {
 			const live = await normalizedTable(nft);
 			if (live === null) findings.push(`nftables table inet ${NFT_TABLE} is not loaded`);
 			else {
-				if (!new RegExp(`meta skuid "?${VM_USER}"? jump vm_egress`).test(live)) {
-					findings.push('the output hook does not send the VM user to the fence chain');
-				}
+				const uid = await vmUid();
+				const selector = new RegExp(`meta skuid (?:"?${VM_USER}"?${uid ? `|${uid}` : ''}) jump vm_egress`);
+				if (!selector.test(live)) findings.push('the output hook does not send the VM user to the fence chain');
 				if (/skuid\s*!=/.test(live))
 					findings.push('a negative skuid rule is present (it would drop host traffic)');
 				const expected = await deps.fs.readFile(`${ETC_DIR}/fence.expected`);
-				if (expected !== null && expected.replace(/\n$/, '') !== live)
+				if (expected === null)
+					findings.push(`${ETC_DIR}/fence.expected is missing (the fence was never applied by vm)`);
+				else if (expected.replace(/\n+$/, '') !== live)
 					findings.push('the live fence differs from the one applied');
 			}
 			for (const u of [FENCE_UNIT, WATCH_UNIT]) {
@@ -698,7 +776,17 @@ export function linuxKvmBackend(deps: LinuxKvmDeps): FencedVmBackend {
 			return findings;
 		},
 
-		dropCounters: () => counters(true),
+		async resetDropRecord() {
+			const nft = await deps.which('nft');
+			if (nft) await run(nft, ['flush', 'set', 'inet', NFT_TABLE, 'probe_seen']);
+		},
+
+		async droppedTargets() {
+			const nft = await deps.which('nft');
+			if (!nft) return null;
+			const r = await run(nft, ['-j', 'list', 'set', 'inet', NFT_TABLE, 'probe_seen']);
+			return r.code === 0 ? parseProbeSeen(r.stdout) : null;
+		},
 
 		async prepareBaseImage(qcow2Path) {
 			return qcow2Path;

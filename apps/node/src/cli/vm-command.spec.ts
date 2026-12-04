@@ -6,7 +6,7 @@ import type { VmState, VmStateStore } from '../core/fenced-vm/state';
 import { runVmCreate, runVmDestroy, runVmList, vmExitCode, type VmCliDeps } from './vm-command';
 import { buildProgram, type CliDeps } from './program';
 
-type GuestMode = 'ok' | 'hole' | 'refuse-token';
+type GuestMode = 'ok' | 'hole' | 'refuse-token' | 'early-token' | 'chatty';
 
 /** A scripted guest on the serial line: the order firstboot.sh follows. */
 function fakeGuest(mode: GuestMode, sent: string[]): SerialLine {
@@ -22,7 +22,9 @@ function fakeGuest(mode: GuestMode, sent: string[]): SerialLine {
 	};
 	setTimeout(() => {
 		emit('START office-vm');
+		if (mode === 'early-token') emit('NEED-TOKEN');
 		emit('NEED-FENCE host-only');
+		if (mode === 'chatty') emit('NEED-FENCE host-only');
 	}, 0);
 	return {
 		get closed() {
@@ -43,7 +45,10 @@ function fakeGuest(mode: GuestMode, sent: string[]): SerialLine {
 				} else if (line === 'FENCE-OK') {
 					stage += 1;
 					if (stage === 1) emit('NEED-FENCE guest-firewall');
-					else emit('NEED-TOKEN');
+					else {
+						emit('NEED-TOKEN');
+						if (mode === 'chatty') emit('NEED-TOKEN');
+					}
 				} else if (line.startsWith('TOKEN ')) {
 					tokens += 1;
 					if (mode === 'refuse-token') {
@@ -76,6 +81,11 @@ function fakeGuest(mode: GuestMode, sent: string[]): SerialLine {
 				);
 			});
 		},
+		drop(m) {
+			const out: string[] = [];
+			for (let i = queue.length - 1; i >= 0; i--) if (m(queue[i])) out.unshift(...queue.splice(i, 1));
+			return out;
+		},
 		onLine: () => undefined,
 		close() {
 			closed = true;
@@ -83,8 +93,7 @@ function fakeGuest(mode: GuestMode, sent: string[]): SerialLine {
 	};
 }
 
-function fakeBackend(calls: string[]): FencedVmBackend {
-	let counter = 0;
+function fakeBackend(calls: string[], sent: string[]): FencedVmBackend {
 	const rec = (name: string) => async () => {
 		calls.push(name);
 	};
@@ -105,7 +114,18 @@ function fakeBackend(calls: string[]): FencedVmBackend {
 		planChanges: () => ['a change'],
 		applyFence: rec('applyFence'),
 		verifyFence: async () => [],
-		dropCounters: async () => (counter += 500),
+		resetDropRecord: async () => undefined,
+		// The fake fence "dropped" every private target of the last request (10.0.2.2 = host loopback under QEMU).
+		droppedTargets: async () => {
+			const last = [...sent]
+				.reverse()
+				.find((l) => l.startsWith('FENCE host-only') || l.startsWith('FENCE guest-firewall'));
+			const items = (last ?? '')
+				.split(' ')
+				.slice(2)
+				.filter((i) => !i.startsWith('+'));
+			return new Set(items.flatMap((i) => (i.startsWith('10.0.2.2:') ? [i, `127.0.0.1:${i.slice(9)}`] : [i])));
+		},
 		prepareBaseImage: async (p) => p,
 		prepareDisk: rec('prepareDisk'),
 		writeSeed: rec('writeSeed'),
@@ -152,7 +172,7 @@ function deps(mode: GuestMode, extra: Partial<VmCliDeps> = {}) {
 		hostname: 'office',
 		nodeVersion: '0.2.14',
 		out: (l) => out.push(l),
-		backend: () => fakeBackend(calls),
+		backend: () => fakeBackend(calls, sent),
 		store: () => store,
 		fetchFn: async (url: string) => {
 			if (url.endsWith('/trixie/')) return new Response('<a href="20251117-2299/">');
@@ -160,6 +180,7 @@ function deps(mode: GuestMode, extra: Partial<VmCliDeps> = {}) {
 		},
 		imageFs: {
 			exists: async () => true,
+			mkdirp: async () => undefined,
 			writeStream: () => ({ write: async () => undefined, close: async () => undefined }),
 			rename: async () => undefined,
 			remove: async () => undefined,
@@ -184,7 +205,8 @@ function withImage(x: ReturnType<typeof deps>) {
 	const sha = 'a'.repeat(128);
 	x.d.fetchFn = async (url: string) => {
 		if (url.endsWith('/trixie/')) return new Response('<a href="20251117-2299/">');
-		if (url.endsWith('SHA512SUMS')) return new Response(`${sha}  debian-13-genericcloud-amd64.qcow2\n`);
+		if (url.endsWith('SHA512SUMS'))
+			return new Response(`${sha}  debian-13-genericcloud-amd64-20251117-2299.qcow2\n`);
 		return new Response('nope', { status: 404 });
 	};
 	return x;
@@ -237,6 +259,23 @@ describe('vm create (FL-21)', () => {
 		expect(x.calls).toContain('stop:true');
 		expect(x.calls).toContain('autostart:false');
 		expect(x.secretsRead).toEqual([]);
+	});
+
+	it('the host refuses a token request that comes before both fence tests passed', async () => {
+		const x = withImage(deps('early-token'));
+		await expect(runVmCreate(x.d, { name: 'office-vm', tokenFile: '/tmp/t' })).rejects.toMatchObject({
+			code: 'fence_failed'
+		});
+		expect(x.sent.some((s) => s.startsWith('TOKEN'))).toBe(false);
+		expect(x.calls).toContain('stop:true');
+	});
+
+	it('answers a repeated request once: one fence round per stage, one token', async () => {
+		const x = withImage(deps('chatty'));
+		await runVmCreate(x.d, { name: 'office-vm', tokenFile: '/tmp/t' });
+		expect(x.sent.filter((s) => s.startsWith('FENCE host-only')).length).toBe(1);
+		expect(x.sent.filter((s) => s.startsWith('TOKEN ')).length).toBe(1);
+		expect(x.store.saved.at(-1)).toBe('done');
 	});
 
 	it('--dry-run changes nothing', async () => {

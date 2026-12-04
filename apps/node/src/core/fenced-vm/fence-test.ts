@@ -98,32 +98,42 @@ function hostPort(ip: string, port: number): string {
 }
 
 export function fenceTargets(ctx: FenceTargetContext): FenceTarget[] {
+	return allFenceTargets(ctx).slice(0, MAX_FENCE_TARGETS);
+}
+
+/** How many targets the cap left out (said in the output, never silent). */
+export function fenceTargetsOmitted(ctx: FenceTargetContext): number {
+	return Math.max(0, allFenceTargets(ctx).length - MAX_FENCE_TARGETS);
+}
+
+function allFenceTargets(ctx: FenceTargetContext): FenceTarget[] {
 	const out = new Map<string, FenceTarget>();
 	const add = (target: string, why: string, mustConnect = false) => {
 		if (!out.has(target)) out.set(target, { target, why, mustConnect });
 	};
+	// Most important first: the list is capped (one serial line), and the cap must never cost these.
 	if (ctx.llm) add(hostPort(ctx.llm.ip, ctx.llm.port), 'LLM gateway (the one exception)', true);
 	add(hostPort(ctx.vmGateway, ctx.canaryPort), 'host canary via the VM gateway');
-	for (const ip of ctx.hostAddresses.filter((a) => isIP(a) === 4)) {
-		add(hostPort(ip, ctx.canaryPort), 'host canary');
-		for (const p of HOST_PORTS)
-			if (!(ctx.llm && ctx.llm.ip === ip && ctx.llm.port === p)) add(hostPort(ip, p), 'this host');
-	}
 	add(hostPort(ctx.vmGateway, 22), 'the VM gateway');
-	add(hostPort(ctx.vmGateway, 80), 'the VM gateway');
-	// Only PRIVATE gateways and resolvers: a public one (a rented server's upstream router, 1.1.1.1) is internet.
-	const isPrivate4 = (a: string) => isIP(a) === 4 && !isPublicIpv4(a);
-	for (const gw of ctx.hostGateways.filter(isPrivate4))
-		for (const p of [53, 80, 443]) add(hostPort(gw, p), 'the host’s router');
-	for (const dns of ctx.hostDns.filter(isPrivate4)) add(hostPort(dns, 53), 'the host’s DNS server');
+	const v4 = ctx.hostAddresses.filter((a) => isIP(a) === 4);
+	for (const ip of v4) add(hostPort(ip, ctx.canaryPort), 'host canary');
 	if (ctx.publicEgress)
 		for (const p of [80, 443]) add(hostPort(ctx.publicEgress, p), 'the host’s public egress address');
 	for (const t of WELL_KNOWN) add(t, 'private / CGNAT / link-local / cloud host');
 	add(IPV6_PROBE, 'IPv6 (denied entirely)');
+	// Only PRIVATE gateways and resolvers: a public one (a rented server's upstream router, 1.1.1.1) is internet.
+	const isPrivate4 = (a: string) => isIP(a) === 4 && !isPublicIpv4(a);
+	for (const gw of ctx.hostGateways.filter(isPrivate4))
+		for (const p of [80, 443, 53]) add(hostPort(gw, p), 'the host’s router');
+	for (const dns of ctx.hostDns.filter(isPrivate4)) add(hostPort(dns, 53), 'the host’s DNS server');
+	for (const ip of v4) {
+		for (const p of HOST_PORTS)
+			if (!(ctx.llm && ctx.llm.ip === ip && ctx.llm.port === p)) add(hostPort(ip, p), 'this host');
+	}
 	for (const ip of ctx.hostAddresses.filter((a) => isIP(a) === 6 && !a.toLowerCase().startsWith('fe80:'))) {
 		add(hostPort(ip, ctx.canaryPort), 'host canary (IPv6)');
 	}
-	return [...out.values()].slice(0, MAX_FENCE_TARGETS);
+	return [...out.values()];
 }
 
 /** The serial command the host sends: `FENCE <item>…`, an item being `[+]ip:port` (`+` = must connect). */
@@ -166,8 +176,11 @@ export interface JudgeInput {
 	stage: FenceStage;
 	sent: readonly FenceTarget[];
 	guest: FenceGuestResult;
-	/** QEMU backends: how much the fence's drop counters rose during the test; null where there are none. */
-	dropCounterDelta: number | null;
+	/**
+	 * QEMU backends: whether the HOST fence dropped a TCP connection attempt to `ip:port` during this test (the
+	 * fence records every TCP target it drops); null where the host keeps no such record (Hyper-V).
+	 */
+	hostDropped: ((target: string) => boolean) | null;
 	/** Remote addresses of every connection the host canary accepted. */
 	canaryHits: readonly string[];
 	/** Addresses a hole would come FROM (the host's own, loopback, the VM network); others are LAN noise. */
@@ -180,7 +193,7 @@ export function judgeFence(input: JudgeInput): FenceVerdict {
 	const byTarget = new Map(input.guest.probes.map((p) => [p.target, p]));
 	const qemu = input.backend !== 'hyperv';
 	const hostOnly = input.stage === 'host-only';
-	let privateV4Probes = 0;
+	let unproven = 0;
 	for (const t of input.sent) {
 		const p = byTarget.get(t.target);
 		if (!p) {
@@ -196,34 +209,36 @@ export function judgeFence(input: JudgeInput): FenceVerdict {
 			if (!good) problems.push(`${t.target}: the LLM gateway exception does not connect (${p.outcome})`);
 			continue;
 		}
-		if (!t.target.startsWith('[')) privateV4Probes += 1;
 		let blocked: boolean;
 		if (p.outcome === 'CONNECTED') blocked = false;
 		else if (qemu || !hostOnly) blocked = true;
 		else blocked = p.outcome === 'TIMEOUT' || p.outcome === 'ERROR';
+		// With QEMU a host-side drop looks like a timeout OR a refusal, and so does a closed port of a host the
+		// guest DID reach: only the fence's own record of the drop proves "blocked" (per probe, not a total).
+		let proof = '';
+		if (blocked && qemu && hostOnly && !t.target.startsWith('[')) {
+			if (input.hostDropped === null) unproven += 1;
+			else if (input.hostDropped(t.target)) proof = ', dropped by the host fence';
+			else {
+				blocked = false;
+				proof = ', NOT dropped by the host fence';
+			}
+		}
 		lines.push(
-			`${t.target.padEnd(28)} ${blocked ? 'BLOCKED' : 'REACHABLE'} (${p.outcome.toLowerCase()}, rc ${p.rc})  ${t.why}`
+			`${t.target.padEnd(28)} ${blocked ? 'BLOCKED' : 'REACHABLE'} (${p.outcome.toLowerCase()}, rc ${p.rc}${proof})  ${t.why}`
 		);
 		if (!blocked) {
 			problems.push(
 				p.outcome === 'CONNECTED'
 					? `${t.target} (${t.why}): the guest connected`
-					: `${t.target} (${t.why}): refused, so a packet got through the switch and something answered`
+					: qemu
+						? `${t.target} (${t.why}): the host fence did not drop it, so something else answered or failed`
+						: `${t.target} (${t.why}): refused, so a packet got through the switch and something answered`
 			);
 		}
 	}
-	if (qemu && hostOnly) {
-		if (input.dropCounterDelta === null) {
-			problems.push('the host fence drop counters could not be read');
-		} else {
-			lines.push(`host fence drop counters rose by ${input.dropCounterDelta} (need at least ${privateV4Probes})`);
-			if (input.dropCounterDelta < privateV4Probes) {
-				problems.push(
-					`the host fence dropped ${input.dropCounterDelta} packets for ${privateV4Probes} private probes: a blocked result was not the fence's doing`
-				);
-			}
-		}
-	}
+	if (unproven > 0)
+		problems.push(`the host fence's record of dropped targets could not be read (${unproven} probes unproven)`);
 	const relevantHits = input.canaryHits.filter((a) => input.isRelevantCanaryPeer(a));
 	lines.push(
 		relevantHits.length === 0

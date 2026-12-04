@@ -11,6 +11,8 @@ describe('the serial line (FL-21 FR-13)', () => {
 	it('keeps only EWF lines', () => {
 		expect(guestMessage('[  OK  ] Reached target')).toBeNull();
 		expect(guestMessage('\u001b[2JEWF NEED-TOKEN\r')).toBe('NEED-TOKEN');
+		// Only at the start: a console message that carries "EWF " in the middle is noise.
+		expect(guestMessage('[ 12.3] segfault in EWF TOKEN-x')).toBeNull();
 	});
 
 	it('exchanges lines with the guest end', async () => {
@@ -30,6 +32,10 @@ describe('the serial line (FL-21 FR-13)', () => {
 			expect(await line.waitFor((l) => l.startsWith('START'), 2000)).toBe('START office-vm');
 			expect(await line.waitFor((l) => l === 'NEED-TOKEN', 2000)).toBe('NEED-TOKEN');
 			expect(await line.waitFor((l) => l === 'never', 50)).toBeNull();
+			(guest as Socket | null)?.write('EWF A\nEWF B\n');
+			await new Promise((r) => setTimeout(r, 30));
+			expect(line.drop((l) => l === 'A')).toEqual(['A']);
+			expect(await line.waitFor(() => true, 500)).toBe('B');
 			await line.send('TOKEN abc');
 			await expect(line.send('TWO\nLINES')).rejects.toThrow();
 			await new Promise((r) => setTimeout(r, 50));

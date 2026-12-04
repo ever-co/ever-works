@@ -7,6 +7,7 @@ function memFs() {
 	const files = new Map<string, Buffer>();
 	const fs: ImageCacheFs = {
 		exists: async (p) => files.has(p),
+		mkdirp: async () => undefined,
 		writeStream: (p) => {
 			const chunks: Buffer[] = [];
 			files.set(p, Buffer.alloc(0));
@@ -55,7 +56,7 @@ describe('the guest image (FL-21)', () => {
 			fetchWith({ 'https://cloud.debian.org/images/cloud/trixie/': '<a href="20251117-2299/">' })
 		);
 		expect(img.url).toBe(
-			'https://cloud.debian.org/images/cloud/trixie/20251117-2299/debian-13-genericcloud-arm64.qcow2'
+			'https://cloud.debian.org/images/cloud/trixie/20251117-2299/debian-13-genericcloud-arm64-20251117-2299.qcow2'
 		);
 		expect(img.sumsUrl).toBe('https://cloud.debian.org/images/cloud/trixie/20251117-2299/SHA512SUMS');
 	});

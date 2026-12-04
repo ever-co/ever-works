@@ -70,7 +70,7 @@ describe('judging the fence (FL-21: the host judges, per backend)', () => {
 			'FENCE-END unexpected=0'
 		]);
 
-	it('QEMU: refusals count only with rising drop counters', () => {
+	it('QEMU: a refusal counts only when the host fence recorded dropping that target', () => {
 		const g = guest(['REFUSED', 'TIMEOUT']);
 		expect(
 			judgeFence({
@@ -78,7 +78,7 @@ describe('judging the fence (FL-21: the host judges, per backend)', () => {
 				stage: 'host-only',
 				sent,
 				guest: g,
-				dropCounterDelta: 6,
+				hostDropped: () => true,
 				canaryHits: [],
 				isRelevantCanaryPeer: relevant
 			}).ok
@@ -88,12 +88,12 @@ describe('judging the fence (FL-21: the host judges, per backend)', () => {
 			stage: 'host-only',
 			sent,
 			guest: g,
-			dropCounterDelta: 1,
+			hostDropped: (t: string) => t !== '192.168.1.1:80',
 			canaryHits: [],
 			isRelevantCanaryPeer: relevant
 		});
 		expect(v.ok).toBe(false);
-		expect(v.problems.join()).toMatch(/not the fence's doing/);
+		expect(v.problems.join()).toMatch(/did not drop it/);
 	});
 
 	it('Hyper-V: a refusal is a hole (a packet got through and something answered)', () => {
@@ -102,7 +102,7 @@ describe('judging the fence (FL-21: the host judges, per backend)', () => {
 			stage: 'host-only',
 			sent,
 			guest: guest(['REFUSED', 'TIMEOUT']),
-			dropCounterDelta: null,
+			hostDropped: null,
 			canaryHits: [],
 			isRelevantCanaryPeer: relevant
 		});
@@ -113,7 +113,7 @@ describe('judging the fence (FL-21: the host judges, per backend)', () => {
 				stage: 'host-only',
 				sent,
 				guest: guest(['TIMEOUT', 'TIMEOUT']),
-				dropCounterDelta: null,
+				hostDropped: null,
 				canaryHits: [],
 				isRelevantCanaryPeer: relevant
 			}).ok
@@ -126,7 +126,7 @@ describe('judging the fence (FL-21: the host judges, per backend)', () => {
 			stage: 'guest-firewall',
 			sent,
 			guest: guest(['REFUSED', 'REFUSED']),
-			dropCounterDelta: null,
+			hostDropped: null,
 			canaryHits: [],
 			isRelevantCanaryPeer: relevant
 		});
@@ -140,7 +140,7 @@ describe('judging the fence (FL-21: the host judges, per backend)', () => {
 				stage: 'guest-firewall',
 				sent,
 				guest: guest(['CONNECTED', 'TIMEOUT']),
-				dropCounterDelta: 9,
+				hostDropped: () => true,
 				canaryHits: [],
 				isRelevantCanaryPeer: relevant
 			}).ok
@@ -150,7 +150,7 @@ describe('judging the fence (FL-21: the host judges, per backend)', () => {
 			stage: 'host-only',
 			sent,
 			guest: guest(['TIMEOUT', 'TIMEOUT']),
-			dropCounterDelta: 9,
+			hostDropped: () => true,
 			canaryHits: ['127.0.0.1'],
 			isRelevantCanaryPeer: relevant
 		});
@@ -162,7 +162,7 @@ describe('judging the fence (FL-21: the host judges, per backend)', () => {
 				stage: 'host-only',
 				sent,
 				guest: guest(['TIMEOUT', 'TIMEOUT']),
-				dropCounterDelta: 9,
+				hostDropped: () => true,
 				canaryHits: ['192.168.1.77'],
 				isRelevantCanaryPeer: relevant
 			}).ok
@@ -182,7 +182,7 @@ describe('judging the fence (FL-21: the host judges, per backend)', () => {
 				stage: 'host-only',
 				sent,
 				guest: g,
-				dropCounterDelta: 9,
+				hostDropped: () => true,
 				canaryHits: [],
 				isRelevantCanaryPeer: relevant
 			}).ok
@@ -197,7 +197,7 @@ describe('judging the fence (FL-21: the host judges, per backend)', () => {
 				stage: 'host-only',
 				sent,
 				guest: g,
-				dropCounterDelta: 9,
+				hostDropped: () => true,
 				canaryHits: [],
 				isRelevantCanaryPeer: relevant
 			}).ok
@@ -214,7 +214,7 @@ describe('judging the fence (FL-21: the host judges, per backend)', () => {
 				stage: 'host-only',
 				sent: llmSent,
 				guest: ok,
-				dropCounterDelta: null,
+				hostDropped: null,
 				canaryHits: [],
 				isRelevantCanaryPeer: relevant
 			}).ok
@@ -225,7 +225,7 @@ describe('judging the fence (FL-21: the host judges, per backend)', () => {
 				stage: 'host-only',
 				sent: llmSent,
 				guest: no,
-				dropCounterDelta: null,
+				hostDropped: null,
 				canaryHits: [],
 				isRelevantCanaryPeer: relevant
 			}).ok

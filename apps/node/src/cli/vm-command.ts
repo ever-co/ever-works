@@ -5,6 +5,7 @@ import { metaData, networkConfig, userData } from '../core/fenced-vm/cloud-init'
 import {
 	encodeFenceRequest,
 	fenceTargets,
+	fenceTargetsOmitted,
 	judgeFence,
 	parseFenceOutput,
 	relevantCanaryPeer,
@@ -56,8 +57,11 @@ export interface VmCliDeps {
 	imageFs: ImageCacheFs;
 	connectSerial(path: string): Promise<SerialLine>;
 	startCanary(): Promise<Canary>;
-	/** Read a secret from a file once, then delete it (the rules of `enroll --token-file`). */
-	readSecretFile(path: string): Promise<string>;
+	/**
+	 * Read a secret from a file once, then delete it (the rules of `enroll --token-file`);
+	 * null while the file does not exist yet.
+	 */
+	readSecretFile(path: string): Promise<string | null>;
 	/** A line typed at the terminal without echo; absent when stdin is not a terminal. */
 	readHidden?: (prompt: string) => Promise<string | null>;
 	/** A line typed at the terminal; absent when stdin is not a terminal. */
@@ -94,9 +98,18 @@ const DEFAULT_API_URL = 'https://api.ever.works';
 /** The guest's setup may wait this long between two lines (package installs, npm). */
 const QUIET_LIMIT_MS = 30 * 60_000;
 const SETUP_LIMIT_MS = 3 * 60 * 60_000;
+const TOKEN_FILE_WAIT_MS = 30 * 60_000;
+const ENROLL_TOKEN = /^[A-Za-z0-9_.-]{16,512}$/;
+const CLAUDE_TOKEN = /^sk-ant-oat[0-9]{2}-[A-Za-z0-9_-]{40,}$/;
 
 function rootFor(deps: VmCliDeps, dir: string | undefined): string {
-	return dir && dir.length > 0 ? dir : defaultVmRoot(deps.platform, deps.env);
+	if (!dir) return defaultVmRoot(deps.platform, deps.env);
+	// The folder ends up in unit files and QEMU's -drive option: a plain absolute path only.
+	const ok =
+		deps.platform === 'win32' ? /^[A-Za-z]:\\[A-Za-z0-9._\\ -]+$/.test(dir) : /^\/[A-Za-z0-9._/-]+$/.test(dir);
+	if (!ok)
+		throw new FencedVmError('bad_name', `--dir must be a plain absolute path (letters, digits, . _ - /): ${dir}`);
+	return dir;
 }
 
 async function loadVm(deps: VmCliDeps, name: string, dir: string | undefined) {
@@ -138,9 +151,10 @@ function stamp(deps: VmCliDeps): string {
 // ─── The fence test round (host side) ──────────────────────────────────────
 
 /**
- * One fence test over the serial line: start the canary, read the drop
- * counters, send the targets, collect the guest's lines, read the counters
- * again, judge. Returns the verdict; prints the table.
+ * One fence test over the serial line: start the canary, clear the fence's
+ * record of dropped targets, send the targets, collect the guest's lines,
+ * judge with the canary and (QEMU) the per-target drop record. Returns the
+ * verdict; prints the table.
  */
 export async function runFenceRound(
 	deps: VmCliDeps,
@@ -152,8 +166,7 @@ export async function runFenceRound(
 ): Promise<FenceVerdict> {
 	const canary = await deps.startCanary();
 	try {
-		const before = await backend.dropCounters();
-		const targets = fenceTargets({
+		const ctx = {
 			hostAddresses: net.addresses,
 			hostGateways: net.gateways,
 			hostDns: net.dns,
@@ -161,22 +174,37 @@ export async function runFenceRound(
 			canaryPort: canary.port,
 			publicEgress: state.publicEgress,
 			llm: state.llmGateway
-		});
-		const collected: string[] = [];
+		};
+		const targets = fenceTargets(ctx);
+		const omitted = fenceTargetsOmitted(ctx);
+		await backend.resetDropRecord();
+		// Stale results of an earlier round must never answer this one.
+		line.drop((l) => l.startsWith('FENCE'));
 		await line.send(encodeFenceRequest(stage, targets));
-		const end = await line.waitFor((l) => {
-			if (l.startsWith('FENCE')) collected.push(l);
-			return l.startsWith('FENCE-END');
-		}, 10 * 60_000);
-		if (end === null) throw new FencedVmError('fence_failed', `fence test (${stage}): no answer from the guest`);
-		await deps.sleep(1000);
-		const after = await backend.dropCounters();
+		const collected: string[] = [];
+		const deadline = Date.now() + 10 * 60_000;
+		for (;;) {
+			const l = await line.waitFor((x) => x.startsWith('FENCE'), Math.max(1, deadline - Date.now()));
+			if (l === null) throw new FencedVmError('fence_failed', `fence test (${stage}): no answer from the guest`);
+			collected.push(l);
+			if (l.startsWith('FENCE-END')) break;
+		}
+		await deps.sleep(500);
+		const dropped = await backend.droppedTargets();
+		const gwPrefix = `${state.network.gateway}:`;
+		const hostDropped =
+			dropped === null
+				? null
+				: (t: string) =>
+						dropped.has(t) ||
+						// QEMU user-mode net: the guest's gateway IS the host's loopback.
+						(t.startsWith(gwPrefix) && dropped.has(`127.0.0.1:${t.slice(gwPrefix.length)}`));
 		const verdict = judgeFence({
 			backend: backend.id,
 			stage,
 			sent: targets,
 			guest: parseFenceOutput(collected),
-			dropCounterDelta: before === null || after === null ? null : after - before,
+			hostDropped: backend.id === 'hyperv' ? null : hostDropped,
 			canaryHits: canary.hits(),
 			isRelevantCanaryPeer: relevantCanaryPeer(net.addresses, backend.vmNetworkCidr())
 		});
@@ -184,6 +212,10 @@ export async function runFenceRound(
 			`  fence test (${stage === 'host-only' ? 'host fence only, guest firewall off' : 'guest firewall on'}):`
 		);
 		for (const l of verdict.lines) deps.out(`    ${l}`);
+		if (omitted > 0)
+			deps.out(
+				`    (${omitted} lower-priority target(s) of this host not probed: one test line holds ${targets.length})`
+			);
 		return verdict;
 	} finally {
 		await canary.close();
@@ -204,8 +236,29 @@ async function openSerial(deps: VmCliDeps, path: string, waitMs: number): Promis
 	throw last instanceof Error ? last : new FencedVmError('serial', `cannot open ${path}`);
 }
 
+/** A secret file that may appear later: an unattended run mints the 15-minute token only when the guest is close. */
+async function waitForSecretFile(deps: VmCliDeps, path: string, what: string): Promise<string> {
+	const end = Date.now() + TOKEN_FILE_WAIT_MS;
+	let said = false;
+	for (;;) {
+		const value = await deps.readSecretFile(path);
+		if (value !== null) return value;
+		if (Date.now() > end) throw new FencedVmError('enroll_failed', `${path} did not appear within 30 minutes`);
+		if (!said) {
+			deps.out(`  waiting for the ${what} file ${path} (up to 30 minutes)`);
+			said = true;
+		}
+		await deps.sleep(5000);
+	}
+}
+
 async function enrollmentToken(deps: VmCliDeps, options: VmCreateOptions, attempt: number): Promise<string> {
-	if (attempt === 1 && options.tokenFile) return deps.readSecretFile(options.tokenFile);
+	if (attempt === 1 && options.tokenFile) {
+		const fromFile = await waitForSecretFile(deps, options.tokenFile, 'enrollment token');
+		if (!ENROLL_TOKEN.test(fromFile))
+			throw new FencedVmError('enroll_failed', `${options.tokenFile} does not hold an enrollment token`);
+		return fromFile;
+	}
 	if (!deps.readHidden) {
 		throw new FencedVmError(
 			'enroll_failed',
@@ -215,8 +268,7 @@ async function enrollmentToken(deps: VmCliDeps, options: VmCreateOptions, attemp
 	deps.out('');
 	deps.out('  Enrollment token: app.ever.works → Fleet → Add computer → Headless node');
 	const t = (await deps.readHidden('  paste the one-time token (hidden, valid 15 minutes): '))?.trim() ?? '';
-	if (!/^[A-Za-z0-9_.-]{16,512}$/.test(t))
-		throw new FencedVmError('enroll_failed', 'that is not an enrollment token');
+	if (!ENROLL_TOKEN.test(t)) throw new FencedVmError('enroll_failed', 'that is not an enrollment token');
 	return t;
 }
 
@@ -227,20 +279,52 @@ async function superviseSetup(
 	store: VmStateStore,
 	state: VmState,
 	options: VmCreateOptions,
-	net: HostNetworkFacts
+	net: HostNetworkFacts,
+	resumed: boolean
 ): Promise<void> {
 	const line = await openSerial(deps, backend.serialPath(state), 120_000);
 	const started = Date.now();
 	let tokenAttempts = 0;
+	let tokenOutstanding = false;
+	// The host enforces the order itself: the guest's script is not trusted to (root in the guest could ask early).
+	const passed = new Set<FenceStage>(isVmStepAtLeast(state, 'fenced') ? ['host-only', 'guest-firewall'] : []);
 	const save = async (step: VmStep) => {
 		state.step = step;
 		state.updatedAt = stamp(deps);
 		await store.put(state);
 	};
+	const failClosed = async (why: string): Promise<never> => {
+		await line.send('FENCE-FAIL').catch(() => undefined);
+		deps.out(`  ✗ ${why}: stopping the VM now; nothing was enrolled`);
+		await backend.setAutostart(state, false).catch(() => undefined);
+		await backend.stop(state, true).catch(() => undefined);
+		throw new FencedVmError('fence_failed', why);
+	};
+	const finish = async (msg: string) => {
+		deps.out(`  guest: ${msg}`);
+		await backend.detachSeed(state, []);
+		await save('done');
+	};
 	try {
+		if (resumed) {
+			// The guest may have finished while no host listened: its agent answers STATUS.
+			await line.send('STATUS').catch(() => undefined);
+		}
+		let restarted = false;
 		for (;;) {
-			const msg = await line.waitFor(() => true, QUIET_LIMIT_MS);
+			const quiet = resumed && !restarted ? 3 * 60_000 : QUIET_LIMIT_MS;
+			const msg = await line.waitFor(() => true, quiet);
 			if (msg === null) {
+				if (resumed && !restarted && !line.closed) {
+					deps.out('  the guest is silent: restarting the VM so its setup runs again');
+					restarted = true;
+					await backend.stop(state, false);
+					const findings = await backend.verifyFence(state, []);
+					if (findings.length > 0) throw new FencedVmError('fence_missing', findings.join('; '));
+					await backend.start(state);
+					line.close();
+					return superviseSetup(deps, backend, store, state, options, net, false);
+				}
 				throw new FencedVmError(
 					'guest_failed',
 					line.closed
@@ -253,52 +337,64 @@ async function superviseSetup(
 			const stageMatch = /^NEED-FENCE (host-only|guest-firewall)$/.exec(msg);
 			if (stageMatch) {
 				const stage = stageMatch[1] as FenceStage;
-				const verdict = await runFenceRound(deps, backend, state, line, stage, net);
-				if (!verdict.ok) {
-					await line.send('FENCE-FAIL').catch(() => undefined);
-					deps.out('  ✗ the fence has a hole: stopping the VM now; nothing was enrolled');
-					await backend.setAutostart(state, false).catch(() => undefined);
-					await backend.stop(state, true).catch(() => undefined);
-					throw new FencedVmError(
-						'fence_failed',
-						`fence test (${stage}) failed: ${verdict.problems.join('; ')}`
-					);
+				// Repeats of the same request (the guest re-asks every minute) are answered once.
+				line.drop((l) => l === msg);
+				if (stage === 'guest-firewall' && !passed.has('host-only')) {
+					await failClosed('the guest skipped the host-only fence test');
 				}
+				const verdict = await runFenceRound(deps, backend, state, line, stage, net);
+				if (!verdict.ok) await failClosed(`fence test (${stage}) failed: ${verdict.problems.join('; ')}`);
+				passed.add(stage);
 				await line.send('FENCE-OK');
 				if (stage === 'guest-firewall') await save('fenced');
 				continue;
 			}
 			if (msg === 'NEED-TOKEN') {
+				line.drop((l) => l === 'NEED-TOKEN');
+				if (!passed.has('host-only') || !passed.has('guest-firewall')) {
+					await failClosed('the guest asked for the enrollment token before both fence tests passed');
+				}
+				if (tokenOutstanding) continue;
 				tokenAttempts += 1;
 				if (tokenAttempts > 3) throw new FencedVmError('enroll_failed', 'three enrollment tokens were refused');
 				const token = await enrollmentToken(deps, options, tokenAttempts);
+				line.drop((l) => l === 'NEED-TOKEN');
 				await line.send(`TOKEN ${token}`);
+				tokenOutstanding = true;
 				deps.out('  guest: enrollment token sent');
 				continue;
 			}
+			if (msg.startsWith('FAIL enroll')) {
+				tokenOutstanding = false;
+				deps.out(`  guest: ${msg}`);
+				continue;
+			}
 			if (msg === 'NEED-CLAUDE') {
-				if (options.claudeTokenFile) {
-					const c = await deps.readSecretFile(options.claudeTokenFile);
-					await line.send(`CLAUDE ${c}`);
-				} else {
-					await line.send('CLAUDE SKIP');
-				}
+				line.drop((l) => l === 'NEED-CLAUDE');
+				const c = options.claudeTokenFile ? await deps.readSecretFile(options.claudeTokenFile) : null;
+				if (c !== null && !CLAUDE_TOKEN.test(c))
+					deps.out('  the Claude file does not hold a setup-token: Claude Code stays off');
+				await line.send(c !== null && CLAUDE_TOKEN.test(c) ? `CLAUDE ${c}` : 'CLAUDE SKIP');
 				continue;
 			}
 			if (msg.startsWith('OK enroll')) {
+				tokenOutstanding = false;
 				deps.out(`  guest: ${msg}`);
 				await save('enrolled');
 				continue;
 			}
 			if (msg.startsWith('DONE')) {
-				deps.out(`  guest: ${msg}`);
-				await backend.detachSeed(state, []);
-				await save('done');
+				await finish(msg);
+				return;
+			}
+			if (msg === 'AGENT ready' || msg.startsWith('STATUS ')) {
+				// Only the post-setup agent says these: the setup finished earlier.
+				await finish(`setup had finished (${msg.slice(0, 120)})`);
 				return;
 			}
 			if (msg.startsWith('FAILED'))
 				throw new FencedVmError('guest_failed', `the guest setup stopped: ${msg.slice(7)}`);
-			if (/^(FENCE|AGENT)/.test(msg)) continue;
+			if (msg.startsWith('FENCE')) continue;
 			deps.out(`  guest: ${msg}`);
 		}
 	} finally {
@@ -324,6 +420,7 @@ export async function runVmCreate(deps: VmCliDeps, options: VmCreateOptions): Pr
 		throw new FencedVmError('bad_name', `--node-version must be a version such as 0.2.14 (got ${nodeVersion})`);
 	}
 	const existing = await store.get(name);
+	const resumedAfterBoot = existing !== null && isVmStepAtLeast(existing, 'booted');
 	if (existing?.step === 'done') {
 		throw new FencedVmError(
 			'vm_exists',
@@ -369,6 +466,7 @@ export async function runVmCreate(deps: VmCliDeps, options: VmCreateOptions): Pr
 		createdAt: now,
 		updatedAt: now
 	};
+	const egressChanged = existing !== null && existing.publicEgress !== publicEgress;
 	state.publicEgress = publicEgress;
 	if (existing) deps.out(`  resuming after step "${existing.step}"`);
 
@@ -390,10 +488,11 @@ export async function runVmCreate(deps: VmCliDeps, options: VmCreateOptions): Pr
 	};
 	if (!existing) await save('checked');
 
-	if (!isVmStepAtLeast(state, 'fence')) {
-		deps.out('Network fence:');
+	if (!isVmStepAtLeast(state, 'fence') || egressChanged) {
+		deps.out(egressChanged ? 'Network fence (this computer’s public address changed):' : 'Network fence:');
 		await backend.applyFence(state, others, (l) => deps.out(`  ${l}`));
-		await save('fence');
+		if (egressChanged && isVmStepAtLeast(state, 'defined')) await backend.define(state, others);
+		await save(isVmStepAtLeast(state, 'fence') ? state.step : 'fence');
 	}
 	let baseImage: string | null = null;
 	if (!isVmStepAtLeast(state, 'disk')) {
@@ -468,7 +567,7 @@ export async function runVmCreate(deps: VmCliDeps, options: VmCreateOptions): Pr
 		await backend.start(state);
 		deps.out(`Started ${name} again to finish its setup:`);
 	}
-	await superviseSetup(deps, backend, store, state, options, net);
+	await superviseSetup(deps, backend, store, state, options, net, resumedAfterBoot);
 	deps.out('');
 	deps.out(`Done. ${name} runs the Ever Works node "${nodeName}"; agents now work inside it, not on this computer.`);
 	deps.out(
@@ -610,6 +709,10 @@ export async function runVmDestroy(
 		);
 	}
 	await backend.destroy(state, others, (l) => deps.out(`  ${l}`));
+	if (others.length > 0) {
+		// The shared fence still carries this VM's exception / egress address: rebuild it from the VMs that stay.
+		await backend.applyFence(others[0], others.slice(1), (l) => deps.out(`  ${l}`));
+	}
 	if (options.purgeImages) {
 		if (others.length > 0) deps.out('  image cache kept: other fenced VMs use it');
 		else {

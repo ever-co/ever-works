@@ -12,7 +12,7 @@ import { FencedVmError } from './policy';
 export const DEBIAN_CLOUD_INDEX = 'https://cloud.debian.org/images/cloud/trixie/';
 
 export interface GuestImage {
-	/** e.g. `debian-13-genericcloud-amd64.qcow2` */
+	/** e.g. `debian-13-genericcloud-amd64-20261130-2678.qcow2` */
 	fileName: string;
 	url: string;
 	sumsUrl: string;
@@ -23,8 +23,9 @@ export interface GuestImage {
 
 export type FetchLike = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>;
 
-export function debianImageFileName(arch: VmArch): string {
-	return `debian-13-genericcloud-${arch}.qcow2`;
+/** Files in a dated folder carry the release: `debian-13-genericcloud-amd64-20261130-2678.qcow2`. */
+export function debianImageFileName(arch: VmArch, release: string): string {
+	return `debian-13-genericcloud-${arch}-${release}.qcow2`;
 }
 
 /** The newest `YYYYMMDD-NNNN/` folder listed in a Debian cloud index page. */
@@ -44,7 +45,7 @@ export async function resolveDebianCloudImage(arch: VmArch, fetchFn: FetchLike):
 	if (!res.ok) throw new FencedVmError('image_unavailable', `cannot list ${DEBIAN_CLOUD_INDEX} (HTTP ${res.status})`);
 	const release = newestDatedFolder(await res.text());
 	if (!release) throw new FencedVmError('image_unavailable', `no dated release folder under ${DEBIAN_CLOUD_INDEX}`);
-	const fileName = debianImageFileName(arch);
+	const fileName = debianImageFileName(arch, release);
 	const base = `${DEBIAN_CLOUD_INDEX}${release}/`;
 	return { fileName, url: `${base}${fileName}`, sumsUrl: `${base}SHA512SUMS`, release, arch };
 }
@@ -60,6 +61,8 @@ export function sha512For(sums: string, fileName: string): string | null {
 
 export interface ImageCacheFs {
 	exists(path: string): Promise<boolean>;
+	/** Create the cache folder (world-readable: the VM user reads the base image). */
+	mkdirp(path: string): Promise<void>;
 	/** Write the chunks to `path` (created/truncated), owner-writable, world-readable. */
 	writeStream(path: string): { write(chunk: Uint8Array): Promise<void>; close(): Promise<void> };
 	rename(from: string, to: string): Promise<void>;
@@ -91,6 +94,7 @@ export async function fetchVerifiedImage(
 	const final = deps.fs.join(cacheDir, `${expected}.qcow2`);
 	if (await deps.fs.exists(final)) return { path: final, sha512: expected, cached: true };
 
+	await deps.fs.mkdirp(cacheDir);
 	const part = deps.fs.join(cacheDir, `${expected}.qcow2.part`);
 	const res = await deps.fetchFn(img.url);
 	if (!res.ok || !res.body)

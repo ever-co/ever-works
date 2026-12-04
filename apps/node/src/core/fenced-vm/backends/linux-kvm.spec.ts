@@ -61,6 +61,15 @@ describe('the Linux fence (FL-21 plan §5.2)', () => {
 	it('drops every address of the host, every FR-7 range, the host public address and all IPv6, with counters', () => {
 		const chain = nft.slice(nft.indexOf('chain vm_egress'));
 		expect(chain).toContain('fib daddr type local counter drop');
+		// Every TCP drop is recorded per target, so the fence test can prove each blocked probe.
+		expect(chain).toContain(
+			'meta l4proto tcp fib daddr type local add @probe_seen { ip daddr . tcp dport } counter drop'
+		);
+		expect(chain).toContain(
+			'meta l4proto tcp ip daddr @deny4 add @probe_seen { ip daddr . tcp dport } counter drop'
+		);
+		// No established-flow shortcut: a connection opened in a gap must not survive the fence's return.
+		expect(chain).not.toContain('ct state');
 		expect(chain).toContain('meta nfproto ipv6 counter drop');
 		expect(chain).toContain('ip daddr @deny4 counter drop');
 		expect(nft).toContain('100.64.0.0/10');

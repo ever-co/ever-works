@@ -10,8 +10,13 @@ import { FencedVmError } from './policy';
 
 export interface SerialLine {
 	send(line: string): Promise<void>;
-	/** The next line that satisfies `match`, or null after `timeoutMs`. Lines read meanwhile go to `onLine`. */
+	/**
+	 * The next line that satisfies `match` (a PURE predicate), consumed; null after `timeoutMs`. Lines that do
+	 * not match stay queued for a later call.
+	 */
 	waitFor(match: (line: string) => boolean, timeoutMs: number): Promise<string | null>;
+	/** Remove (and return) every queued line that satisfies `match`. */
+	drop(match: (line: string) => boolean): string[];
 	/** Every line (sanitized, `EWF ` lines only) as it arrives. */
 	onLine(listener: ((line: string) => void) | null): void;
 	close(): void;
@@ -29,11 +34,14 @@ export function sanitizeGuestLine(line: string): string {
 		.slice(0, MAX_LINE);
 }
 
-/** `EWF <text>` → `<text>`; anything else (firmware, kernel, systemd console noise) → null. */
+/**
+ * A line that STARTS with `EWF ` → the rest; anything else (firmware, kernel, systemd console noise, or a
+ * console message that broke into the middle of a line) → null. Anchored on purpose: a kernel message can
+ * carry text a guest process chose (a crashing program's name).
+ */
 export function guestMessage(raw: string): string | null {
-	const clean = sanitizeGuestLine(raw);
-	const i = clean.indexOf('EWF ');
-	return i >= 0 ? clean.slice(i + 4).trim() : null;
+	const clean = sanitizeGuestLine(raw).trimStart();
+	return clean.startsWith('EWF ') ? clean.slice(4).trim() : null;
 }
 
 export type SocketFactory = (path: string) => Socket;
@@ -75,7 +83,7 @@ export function connectSerial(path: string, factory: SocketFactory = (p) => conn
 		};
 		sock.on('close', finish);
 		sock.once('error', (error) => {
-			if (!api.closed && !connected) {
+			if (!connected) {
 				reject(new FencedVmError('serial', `cannot open the VM's serial line ${path}: ${error.message}`));
 			}
 			finish();
@@ -107,6 +115,11 @@ export function connectSerial(path: string, factory: SocketFactory = (p) => conn
 					}, timeoutMs);
 					waiters.push(entry);
 				});
+			},
+			drop(match) {
+				const out: string[] = [];
+				for (let i = queue.length - 1; i >= 0; i--) if (match(queue[i])) out.unshift(...queue.splice(i, 1));
+				return out;
 			},
 			onLine(l) {
 				listener = l;
