@@ -152,6 +152,18 @@ describe.skipIf(process.platform !== 'win32')('Hyper-V host protections (real Wi
 			}
 		}, 60_000);
 
+		it('uncompress switches NTFS compression off for the root and what is in it', async () => {
+			const dir = join(base, 'compressed');
+			mkdirSync(dir);
+			execFileSync('compact.exe', ['/c', dir, '/q']);
+			writeFileSync(join(dir, 'disk.vhd'), Buffer.alloc(64 * 1024, 1));
+			const attrs = () => ps(`(Get-Item -LiteralPath '${join(dir, 'disk.vhd')}').Attributes.ToString()`);
+			expect(attrs()).toContain('Compressed');
+			const r = await runHypervOp<{ compressed: boolean }>(runner, 'uncompress', { root: dir }, 60_000);
+			expect(r.compressed).toBe(false);
+			expect(attrs()).not.toContain('Compressed');
+		}, 60_000);
+
 		it('make-root reads its own parameters (unelevated it can only fail at setting Administrators as owner)', async () => {
 			const fresh = join(base, 'new-parent', 'VMs');
 			const r = runHypervOp(runner, 'make-root', { root: fresh }, 60_000);

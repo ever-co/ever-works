@@ -554,10 +554,10 @@ export async function runVmCreate(deps: VmCliDeps, options: VmCreateOptions): Pr
 		state.updatedAt = stamp(deps);
 		await store.put(state);
 	};
-	if (!existing) {
-		await backend.prepareRoot(root);
-		await save('checked');
-	}
+	// Every run, a resumed one too: preparing the root is idempotent (Hyper-V: it also undoes NTFS compression,
+	// which a root made by an earlier version, or a drive compressed since, would otherwise keep).
+	await backend.prepareRoot(root);
+	if (!existing) await save('checked');
 
 	if (!isVmStepAtLeast(state, 'fence') || egressChanged) {
 		deps.out(egressChanged ? 'Network fence (this computer’s public address changed):' : 'Network fence:');

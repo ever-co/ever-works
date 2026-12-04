@@ -241,6 +241,8 @@ export function hypervBackend(deps: HypervDeps): FencedVmBackend {
 
 		async prepareRoot(root) {
 			await secureHypervRoot(deps, root, true);
+			// A root made before compression was handled, or on a computer that compresses its whole drive.
+			await op('uncompress', { root }, 15 * 60_000);
 		},
 
 		diskPathFor: (dir) => win32.join(dir, 'vm', 'disk.vhdx'),
@@ -340,7 +342,7 @@ export function hypervBackend(deps: HypervDeps): FencedVmBackend {
 		planChanges(s) {
 			return [
 				`Internal vSwitch ${HYPERV_SWITCH} with host address ${net.gateway}/24 and a NAT for ${subnet}; IPv6 unbound from its vEthernet; host firewall rule blocking inbound from ${subnet} (second layer)`,
-				`Gen2 VM ${vmName(s)}: ${s.size.cpus} vCPU, ${s.size.memoryMb} MB static, Secure Boot (Microsoft UEFI CA), checkpoints off, automatic stop = shut down (never save memory to disk), Guest Service Interface / Key-Value Pair / VSS off, COM1 = ${hypervPipe(s.name)}`,
+				`Gen2 VM ${vmName(s)}: ${s.size.cpus} vCPU, ${s.size.memoryMb} MB static, Secure Boot (Microsoft UEFI CA), checkpoints off, automatic stop = shut down (never save memory to disk), Guest Service Interface / Key-Value Pair / VSS off, COM1 = a named pipe with a new random name on every start (talked to only after Windows confirms this VM's own worker process serves it)`,
 				`switch port ACLs of the VM, both directions: DENY ${FENCED_VM_DENY_V4.join(', ')}, all IPv6 (::/0), every public address of this host and its public egress address${s.publicEgress ? ` (${s.publicEgress})` : ''}; ALLOW ${s.network.gateway}/32 (ARP) with an extended ACL that drops every IP packet to it${s.llmGateway ? `; the LLM gateway ${s.llmGateway.ip}:${s.llmGateway.port} (TCP, that port only)` : ''}`,
 				`guest address ${s.network.guestIp}/24 via ${s.network.gateway}, DNS ${s.network.dns.join(', ')}; starts with the host only after the fence is verified`,
 				`${s.dir}\\ (Administrators + SYSTEM only): state.json, seed.iso; ${s.dir}\\vm\\: a ${s.size.diskGb} GB dynamic VHDX (grows as used) and the VM's configuration`

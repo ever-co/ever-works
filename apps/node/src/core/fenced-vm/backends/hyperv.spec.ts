@@ -305,6 +305,17 @@ describe('hypervBackend flows', () => {
 		await expect(hypervBackend(deps).define(state, [])).rejects.toThrow(/port ACL deny refused: ::\/0/);
 	});
 
+	it('prepareRoot makes and checks the root, then switches NTFS compression off (Hyper-V refuses compressed disks)', async () => {
+		const { deps, calls } = fakeDeps({ 'check-ancestors': { findings: [] }, 'inspect-root': { findings: [] } });
+		await hypervBackend(deps).prepareRoot(deps.root);
+		expect(calls.map((c) => c.op)).toEqual(['make-root', 'check-ancestors', 'inspect-root', 'uncompress']);
+		const ps = hypervScript();
+		for (const fn of ['function Op-MakeRoot', 'function Op-ConvertVhd', 'function Op-CopyResize']) {
+			const body = ps.slice(ps.indexOf(fn), ps.indexOf('\nfunction ', ps.indexOf(fn) + 1));
+			expect(body, fn).toContain('Clear-Compression');
+		}
+	});
+
 	it('writes nothing to disk to run an operation', async () => {
 		const { deps, files } = fakeDeps({});
 		await hypervBackend(deps).start(state);

@@ -339,7 +339,8 @@ describe('vm create (FL-21)', () => {
 		});
 		x.store.saved.length = 0;
 		await runVmCreate(x.d, { name: 'office-vm', tokenFile: '/tmp/t' });
-		expect(x.calls.slice(0, 2)).toEqual(['writeSeed', 'define']);
+		// Preparing the root is idempotent and runs on every run (it is not a step); then the next step.
+		expect(x.calls.slice(0, 3)).toEqual(['prepareRoot', 'writeSeed', 'define']);
 		expect(x.calls).not.toContain('applyFence');
 		expect(x.calls).not.toContain('prepareDisk');
 	});

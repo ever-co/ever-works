@@ -74,6 +74,23 @@ $RootSddl = 'O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;RC;;;OW)'
 $TrustedSids = @('S-1-5-32-544', 'S-1-5-18') + @($P.extraTrusted | Where-Object { $_ })
 $TrustedOwners = $TrustedSids + @('S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
 
+# Hyper-V refuses a compressed (or sparse, or encrypted) virtual disk: 0xC03A001A. NTFS compression of a folder is
+# inherited by everything created in it, and some computers compress their whole system drive. So the root, and
+# everything in it, is kept uncompressed (compact /u also marks each folder so new files stay uncompressed).
+function Clear-Compression([string]$path) {
+  if (-not $path -or -not (Test-Path -LiteralPath $path)) { return }
+  $compact = Join-Path $env:SystemRoot 'System32\\compact.exe'
+  $it = Get-Item -LiteralPath $path -Force
+  if ($it.PSIsContainer) {
+    $null = & $compact /u /s:$path /i /q 2>&1
+    $null = & $compact /u $path /i /q 2>&1
+  } elseif (($it.Attributes -band [System.IO.FileAttributes]::Compressed) -ne 0) {
+    $null = & $compact /u $path /i /q 2>&1
+  }
+}
+
+function Op-Uncompress { Clear-Compression $P.root; Out-Result @{ compressed = [bool]((Get-Item -LiteralPath $P.root -Force).Attributes -band [System.IO.FileAttributes]::Compressed) } }
+
 function Op-MakeRoot {
   # Folders above the root that do not exist yet get the root's own permissions, set as each is created: owned by
   # Administrators and nothing inherited, so no CREATOR OWNER entry can turn into an entry for the user, whatever
@@ -85,6 +102,7 @@ function Op-MakeRoot {
   while ($dir -and -not (Test-Path -LiteralPath $dir)) { $missing = @($dir) + $missing; $dir = Split-Path -Parent $dir }
   foreach ($m in $missing) { [void][System.IO.Directory]::CreateDirectory($m, $sd) }
   [void][System.IO.Directory]::CreateDirectory($P.root, $sd)
+  Clear-Compression $P.root
   Out-Result @{ ok = $true }
 }
 
@@ -374,6 +392,8 @@ function Op-Verify {
 # Written under a temporary name and renamed when complete: a run that is killed never leaves a disk that looks done.
 function Op-ConvertVhd {
   if (Test-Path -LiteralPath $P.tmp) { Remove-Item -LiteralPath $P.tmp -Force }
+  Clear-Compression (Split-Path -Parent $P.dest)
+  Clear-Compression $P.src
   Convert-VHD -Path $P.src -DestinationPath $P.tmp -VHDType Dynamic
   if (-not (Test-VHD -Path $P.tmp)) { throw "Convert-VHD wrote an unusable disk" }
   Move-Item -LiteralPath $P.tmp -Destination $P.dest -Force
@@ -382,7 +402,9 @@ function Op-ConvertVhd {
 
 function Op-CopyResize {
   if (Test-Path -LiteralPath $P.tmp) { Remove-Item -LiteralPath $P.tmp -Force }
+  Clear-Compression (Split-Path -Parent $P.dest)
   Copy-Item -LiteralPath $P.base -Destination $P.tmp
+  Clear-Compression $P.tmp
   if ((Get-VHD -Path $P.tmp).Size -lt [int64]$P.sizeBytes) { Resize-VHD -Path $P.tmp -SizeBytes ([int64]$P.sizeBytes) }
   Move-Item -LiteralPath $P.tmp -Destination $P.dest -Force
   Out-Result @{ ok = $true }
@@ -434,6 +456,7 @@ try {
     'autostart' { Op-Autostart } 'stop' { Op-Stop } 'status' { Op-Status } 'detach-seed' { Op-DetachSeed }
     'destroy' { Op-Destroy } 'gcs' { Op-GuestCommunicationServices } 'com-path' { Op-ComPath }
     'make-root' { Op-MakeRoot } 'check-ancestors' { Op-CheckAncestors } 'inspect-root' { Op-InspectRoot }
+    'uncompress' { Op-Uncompress }
     default { throw "unknown operation $Op" }
   }
 } catch {
