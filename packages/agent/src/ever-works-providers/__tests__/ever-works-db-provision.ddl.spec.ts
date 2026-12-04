@@ -190,6 +190,21 @@ describe('applySharedDbDdl (per-Work role + database on the shared cluster)', ()
         expect(pg.statements.some((s) => s.includes("'SET'"))).toBe(false);
     });
 
+    it('refuses a name or password that could leave its quotes, before running any statement', async () => {
+        const pg = new FakePostgres();
+
+        await expect(applySharedDbDdl(pg, DB, ROLE, "x' SUPERUSER --")).rejects.toThrow(
+            'password is not 32 hex characters',
+        );
+        await expect(applySharedDbDdl(pg, 'ew_x" OWNER "postgres', ROLE, PW)).rejects.toThrow(
+            'not a plain identifier',
+        );
+        await expect(applySharedDbDdl(pg, DB, 'ewr_x"; DROP ROLE "y', PW)).rejects.toThrow(
+            'not a plain identifier',
+        );
+        expect(pg.statements).toEqual([]);
+    });
+
     it('surfaces the privilege error when the provisioner lost its ADMIN option on an existing role', async () => {
         const pg = new FakePostgres();
         await pg.query(`CREATE ROLE "${ROLE}" WITH LOGIN PASSWORD '${PW}'`);

@@ -97,6 +97,11 @@ export function pgClientOptions(url: string): {
     return { connectionString: stripped, ssl: { rejectUnauthorized: false } };
 }
 
+/** `<prefix>_<hex>` / `<prefix>r_<hex>`: `getNamePrefix()` keeps only letters and digits. */
+const SHARED_DB_IDENTIFIER = /^[A-Za-z0-9_]{1,63}$/;
+/** `randomPassword()`: 16 random bytes as hex. */
+const SHARED_DB_PASSWORD = /^[0-9a-f]{32}$/;
+
 /** The slice of a `pg` Client the shared-DB DDL uses (a fake one in unit tests). */
 export interface SharedDbDdlClient {
     query(
@@ -128,14 +133,24 @@ export async function applySharedDbDdl(
     roleName: string,
     password: string,
 ): Promise<void> {
+    // The names and the password are interpolated into the statements below, so
+    // anything but the generated shapes is refused before any statement runs.
+    if (!SHARED_DB_IDENTIFIER.test(dbName) || !SHARED_DB_IDENTIFIER.test(roleName)) {
+        throw new Error(
+            'Refusing shared-DB DDL: the database or role name is not a plain identifier',
+        );
+    }
+    if (!SHARED_DB_PASSWORD.test(password)) {
+        throw new Error('Refusing shared-DB DDL: the password is not 32 hex characters');
+    }
     const role = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [roleName]);
-    if (role.rowCount && role.rowCount > 0) {
+    if ((role.rowCount ?? 0) > 0) {
         await client.query(`ALTER ROLE "${roleName}" WITH LOGIN PASSWORD '${password}'`);
     } else {
         await client.query(`CREATE ROLE "${roleName}" WITH LOGIN PASSWORD '${password}'`);
     }
     const db = await client.query('SELECT 1 FROM pg_database WHERE datname = $1', [dbName]);
-    if (db.rowCount) {
+    if ((db.rowCount ?? 0) > 0) {
         return;
     }
     const selfGranted = await grantSetRoleIfMissing(client, roleName);
@@ -157,7 +172,10 @@ export async function applySharedDbDdl(
  * PostgreSQL 16+, plain membership before 16. Returns true when it had to grant
  * itself that right (the caller revokes it again).
  */
-async function grantSetRoleIfMissing(client: SharedDbDdlClient, roleName: string): Promise<boolean> {
+async function grantSetRoleIfMissing(
+    client: SharedDbDdlClient,
+    roleName: string,
+): Promise<boolean> {
     const res = await client.query(
         `SELECT current_setting('server_version_num')::int >= 160000 AS pg16_or_later`,
     );
