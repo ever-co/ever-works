@@ -56,6 +56,16 @@ export interface EverIdDelegatedPrincipal {
  * authorised party, or issued to an app that is not on the list, is refused
  * too. All three are the plain 401: a write is never accepted from a client
  * nobody named, and every write that is accepted can be attributed to one.
+ *
+ * **Ever ID's own tokens carry no scope.** ZITADEL writes no `scope` claim into
+ * an access token, drops custom scopes such as `apps:write` at sign-in and
+ * refuses them on a token exchange (`invalid_scope`), so a delegated token from
+ * Ever ID can never show the scope a route asks for. With a list of trusted apps,
+ * such a token (no `scope` claim at all) is held to that list instead: it is
+ * accepted only from a listed app, which is the only app the operator allows to
+ * act for a person here, and the binding records the route's scope as what the
+ * app was trusted with. A token that carries a `scope` claim is still held to it,
+ * and without a list a scopeless token is refused as before (`insufficient_scope`).
  */
 @Injectable()
 export class EverIdDelegationService implements EverIdDelegationVerifier {
@@ -107,6 +117,9 @@ export class EverIdDelegationService implements EverIdDelegationVerifier {
                 // A token minted for any other client fails with
                 // `badAuthorizedParty`, which lands in the plain 401 below.
                 rules.allowedAuthorizedParties = [...this.trustedClientIds];
+                // Ever ID's tokens carry no `scope` claim (see the class comment):
+                // such a token is held to this list instead of the scope.
+                if (this.trustedClientIds.length > 0) rules.scopeClaimOptional = true;
             }
             claims = await this.facade.verifyAccessToken(token, rules);
         } catch (error) {
@@ -173,7 +186,12 @@ export class EverIdDelegationService implements EverIdDelegationVerifier {
         };
         return {
             user: principal,
-            binding: { identityId: identity.id, clientId, scopes: [...claims.scopes] },
+            binding: {
+                identityId: identity.id,
+                clientId,
+                // A scopeless token from a listed app was trusted with the route's scope.
+                scopes: claims.scopes.length > 0 ? [...claims.scopes] : [scope],
+            },
         };
     }
 
