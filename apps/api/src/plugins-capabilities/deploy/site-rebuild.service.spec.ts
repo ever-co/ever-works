@@ -253,9 +253,10 @@ describe('SiteRebuildService', () => {
 
         expect(LAST_KEY.includes('work-1')).toBe(false);
         expect(store.get(LAST_KEY)).toBe(DATA_SHA);
-        await expect(
-            service.requestRebuild('work-1', 'data-change', DATA_SHA),
-        ).resolves.toEqual({ status: 'skipped', reason: 'already-requested' });
+        await expect(service.requestRebuild('work-1', 'data-change', DATA_SHA)).resolves.toEqual({
+            status: 'skipped',
+            reason: 'already-requested',
+        });
         expect(deployService.deploy).toHaveBeenCalledTimes(1);
     });
 
@@ -263,9 +264,10 @@ describe('SiteRebuildService', () => {
         const { service, deployService, workRepository, store } = build({ kind: 'landing-page' });
         store.set(LEGACY_LAST_KEY, DATA_SHA);
 
-        await expect(
-            service.requestRebuild('work-1', 'data-change', DATA_SHA),
-        ).resolves.toEqual({ status: 'skipped', reason: 'already-requested' });
+        await expect(service.requestRebuild('work-1', 'data-change', DATA_SHA)).resolves.toEqual({
+            status: 'skipped',
+            reason: 'already-requested',
+        });
 
         expect(workRepository.findById).not.toHaveBeenCalled();
         expect(deployService.deploy).not.toHaveBeenCalled();
@@ -290,11 +292,7 @@ describe('SiteRebuildService', () => {
 
         await service.requestRebuild('work-1', 'data-change');
 
-        expect(cache.set).toHaveBeenCalledWith(
-            LAST_KEY,
-            DATA_SHA,
-            365 * 24 * 60 * 60 * 1000,
-        );
+        expect(cache.set).toHaveBeenCalledWith(LAST_KEY, DATA_SHA, 365 * 24 * 60 * 60 * 1000);
     });
 
     it.each([

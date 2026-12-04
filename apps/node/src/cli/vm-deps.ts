@@ -2,6 +2,7 @@ import { constants as fsConstants, promises as fsp } from 'node:fs';
 import { hostname } from 'node:os';
 import type { CommandRunner } from '../core/capabilities';
 import { linuxKvmBackend } from '../core/fenced-vm/backends/linux-kvm';
+import { macosQemuBackend } from '../core/fenced-vm/backends/macos-qemu';
 import { hypervBackend, parseHypervSerialTarget, secureHypervRoot } from '../core/fenced-vm/backends/hyperv';
 import { startCanary } from '../core/fenced-vm/canary';
 import type { FetchLike } from '../core/fenced-vm/image';
@@ -111,7 +112,17 @@ export function defaultVmCliDeps(input: DefaultVmCliDepsInput): VmCliDeps {
 				});
 			}
 			if (input.platform === 'darwin') {
-				throw new FencedVmError('backend_unavailable', 'macOS support of `vm` is coming (FL-21 phase 2)');
+				return macosQemuBackend({
+					runner: input.runner,
+					fs: nodeLinuxFs(input.runner),
+					fetchFn: input.fetchFn,
+					sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+					getuid: () => (typeof process.getuid === 'function' ? process.getuid() : null),
+					arch: process.arch,
+					nodePath: process.execPath,
+					env: input.env,
+					which: (c) => whichOnPath(c, input.env)
+				});
 			}
 			throw new FencedVmError('unsupported_host', `fenced VMs are not supported on ${input.platform}`);
 		},
