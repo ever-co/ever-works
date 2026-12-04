@@ -414,20 +414,24 @@ const CONSTRUCTS: Array<[string, Generator]> = [
 ];
 
 describe('each construct at, just under and just over its limit', () => {
-    it.each(CONSTRUCTS)('%s', (_name, generate) => {
-        const limit = largestAccepted(generate, acceptsBlock);
-        expect(limit).toBeGreaterThan(0);
+    it.each(CONSTRUCTS)(
+        '%s',
+        (_name, generate) => {
+            const limit = largestAccepted(generate, acceptsBlock);
+            expect(limit).toBeGreaterThan(0);
 
-        for (const n of [limit - 1, limit].filter((value) => value > 0)) {
-            const { ms, budgetMs, fallback } = renderBlock(generate(n));
-            expect(fallback).toBe(false);
-            expect(ms).toBeLessThan(budgetMs);
-        }
+            for (const n of [limit - 1, limit].filter((value) => value > 0)) {
+                const { ms, budgetMs, fallback } = renderBlock(generate(n));
+                expect(fallback).toBe(false);
+                expect(ms).toBeLessThan(budgetMs);
+            }
 
-        const over = renderBlock(generate(limit + 1));
-        expect(over.fallback).toBe(true);
-        expect(over.ms).toBeLessThan(over.budgetMs);
-    }, SEARCH_TIMEOUT_MS);
+            const over = renderBlock(generate(limit + 1));
+            expect(over.fallback).toBe(true);
+            expect(over.ms).toBeLessThan(over.budgetMs);
+        },
+        SEARCH_TIMEOUT_MS,
+    );
 
     it('a full 10,000-character Mission description renders as Markdown, under an absolute ceiling', () => {
         // Sections of prose, lists, code and a table: the Mission/Goal maximum
@@ -454,37 +458,41 @@ const INLINE_CONSTRUCTS: Array<[string, Generator]> = [
 ];
 
 describe('a Goal page: 50 Definition-of-Done criteria at the inline limit', () => {
-    it.each(INLINE_CONSTRUCTS)('%s', (_name, generate) => {
-        const limit = largestAccepted(generate, acceptsInline);
-        expect(limit).toBeGreaterThan(0);
-        const criterion = generate(limit);
+    it.each(INLINE_CONSTRUCTS)(
+        '%s',
+        (_name, generate) => {
+            const limit = largestAccepted(generate, acceptsInline);
+            expect(limit).toBeGreaterThan(0);
+            const criterion = generate(limit);
 
-        const renderPage = () => {
-            const { container } = render(
-                <ul>
-                    {Array.from({ length: 50 }, (_, i) => (
-                        <li key={i}>
-                            {/* memo() is per instance: each of the 50 parses its own text. */}
-                            <MarkdownInline content={criterion} />
-                        </li>
-                    ))}
-                </ul>,
-            );
-            const page = {
-                fallbacks: container.querySelectorAll('[data-markdown-fallback]').length,
-                blocks: container.querySelector('table,ul ul,blockquote,pre,h1,h2,h3'),
+            const renderPage = () => {
+                const { container } = render(
+                    <ul>
+                        {Array.from({ length: 50 }, (_, i) => (
+                            <li key={i}>
+                                {/* memo() is per instance: each of the 50 parses its own text. */}
+                                <MarkdownInline content={criterion} />
+                            </li>
+                        ))}
+                    </ul>,
+                );
+                const page = {
+                    fallbacks: container.querySelectorAll('[data-markdown-fallback]').length,
+                    blocks: container.querySelector('table,ul ul,blockquote,pre,h1,h2,h3'),
+                };
+                cleanup();
+                return page;
             };
-            cleanup();
-            return page;
-        };
-        const { value, ms, budgetMs } = budget.measure(GOAL_PAGE_BUDGET_UNITS, renderPage);
-        expect(value.fallbacks).toBe(0);
-        expect(value.blocks).toBeNull();
-        expect(ms).toBeLessThan(budgetMs);
+            const { value, ms, budgetMs } = budget.measure(GOAL_PAGE_BUDGET_UNITS, renderPage);
+            expect(value.fallbacks).toBe(0);
+            expect(value.blocks).toBeNull();
+            expect(ms).toBeLessThan(budgetMs);
 
-        // One step over the limit: plain text, never parsed.
-        const over = render(<MarkdownInline content={generate(limit + 1)} />);
-        expect(over.container.querySelector('[data-markdown-fallback]')).not.toBeNull();
-        cleanup();
-    }, SEARCH_TIMEOUT_MS);
+            // One step over the limit: plain text, never parsed.
+            const over = render(<MarkdownInline content={generate(limit + 1)} />);
+            expect(over.container.querySelector('[data-markdown-fallback]')).not.toBeNull();
+            cleanup();
+        },
+        SEARCH_TIMEOUT_MS,
+    );
 });
