@@ -56,8 +56,11 @@ export interface FencedVmBackend {
 	applyFence(s: VmState, others: readonly VmState[], log: (line: string) => void): Promise<void>;
 	/** Differences between the live fence and what it must be; [] = intact. */
 	verifyFence(s: VmState, others: readonly VmState[]): Promise<string[]>;
-	/** QEMU backends: forget the fence's record of dropped targets (before a fence test). */
-	resetDropRecord(): Promise<void>;
+	/**
+	 * QEMU backends: forget the fence's record of dropped targets (before a fence test). `targets` (`ip:port`) are the
+	 * test's probes, for a backend that must know them in advance (macOS: a pf table with counters).
+	 */
+	resetDropRecord(targets?: readonly string[]): Promise<void>;
 	/** QEMU backends: `ip:port` of every TCP target the fence dropped since the reset; null where none is kept. */
 	droppedTargets(): Promise<Set<string> | null>;
 	/** The base image as this backend needs it (QEMU: the qcow2 itself). */

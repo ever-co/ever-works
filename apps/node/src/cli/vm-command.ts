@@ -184,7 +184,7 @@ export async function runFenceRound(
 		};
 		const targets = fenceTargets(ctx);
 		const omitted = fenceTargetsOmitted(ctx);
-		await backend.resetDropRecord();
+		await backend.resetDropRecord(targets.filter((t) => !t.mustConnect).map((t) => t.target));
 		// Stale results of an earlier round must never answer this one.
 		line.drop((l) => l.startsWith('FENCE'));
 		await line.send(encodeFenceRequest(stage, targets));
