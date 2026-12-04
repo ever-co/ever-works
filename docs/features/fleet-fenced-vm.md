@@ -140,10 +140,13 @@ what it reaches. The stock `/etc/pf.conf` evaluates it, and `vm` switches pf on.
 and UDP to every private, carrier-grade NAT, link-local and IPv6 address, to every address of this Mac (`self`)
 and to its public addresses; `--host-llm-gateway` opens one TCP port.
 
-A root watchdog keeps pf on and the anchor loaded. It reloads the anchor when the Mac's addresses change, because
-`self` only covers the addresses that exist when the rules load. While the fence is missing, it freezes the VMs. A VM
-starts only while the watchdog confirms the fence. pf matches users for TCP and UDP only, so ICMP (ping) is not
+A root watchdog keeps pf on and checks, every 2 seconds, that pf still evaluates the anchor (a VPN or firewall tool
+that replaces the main pf rules can drop it), that no network interface is skipped, and that the anchor is exactly
+the fence `vm` applied. It reloads the anchor when the Mac's IPv4 addresses change, because `self` only covers the
+addresses that exist when the rules load. While anything is off, it freezes the VMs. A VM starts only while the
+watchdog confirms the fence. pf matches users for TCP and UDP only, so ICMP (ping) is not
 fenced.
 
-Files: `/usr/local/var/ever-works-vm` (the image cache and one folder per VM), `/usr/local/etc/ever-works-vm` and
-`/usr/local/libexec/ever-works-vm` (the fence and its scripts), and `works.ever.vm.*` jobs in `/Library/LaunchDaemons`.
+Files: everything lives under `/Library/Application Support/EverWorks` (root's, on every Mac): `VMs` (the image
+cache and one folder per VM), `fence` and `libexec` (the fence and its scripts), plus `works.ever.vm.*` jobs in
+`/Library/LaunchDaemons`. `vm` refuses folders that anyone but root can change.

@@ -165,7 +165,7 @@ export function defaultVmRoot(platform: string, env: Readonly<Record<string, str
 		const programData = env.ProgramData || env.PROGRAMDATA || 'C:\\ProgramData';
 		return win32.join(programData, 'EverWorks', 'VMs');
 	}
-	// macOS has no /var/lib; /usr/local/var is the local-state tree there (Homebrew's too).
-	if (platform === 'darwin') return '/usr/local/var/ever-works-vm';
+	// macOS: root-owned on every Mac (Homebrew hands /usr/local to an admin user on Intel Macs).
+	if (platform === 'darwin') return '/Library/Application Support/EverWorks/VMs';
 	return '/var/lib/ever-works-vm';
 }

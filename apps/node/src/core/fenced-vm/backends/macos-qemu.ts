@@ -13,9 +13,11 @@ import { qmpPowerdownScript, vmArchFor, type LinuxKvmDeps } from './linux-kvm';
  * computer (`self`), the host's public addresses and its public egress, and all IPv6; one optional pass rule is the
  * LLM gateway exception. `user` matches TCP and UDP sockets only: ICMP is a documented residual (spec §6).
  *
- * A root watchdog (launchd, every 2 s) keeps pf enabled and the anchor loaded, reloads it when this computer's
- * addresses change (`self` is fixed when the rules load), and freezes the VMs (SIGSTOP) while either is missing. It
- * touches a stamp while all is well; a VM job starts QEMU only while that stamp is fresh.
+ * A root watchdog (launchd, every 2 s) holds pf on (`pfctl -E`), checks that the main ruleset still evaluates
+ * `anchor "com.apple/*"`, that no interface is skipped and that the anchor is exactly the fence applied; it reloads the
+ * anchor when this computer's IPv4 addresses change (`<ewvm_self>` is filled from `self` when the rules load), and
+ * freezes the VMs (SIGSTOP) while anything is off. It touches a stamp in /var/run (cleared at boot) while all is well;
+ * a VM job starts QEMU only while that stamp is fresh. Every file root acts on lives in root-owned folders (checked).
  *
  * Not yet proven end to end: no Mac was available (FL-21 T-08). The generated files and the flows are unit-tested.
  *
@@ -25,11 +27,16 @@ import { qmpPowerdownScript, vmArchFor, type LinuxKvmDeps } from './linux-kvm';
 
 export const MAC_VM_USER = '_everworksvm';
 export const PF_ANCHOR = 'com.apple/250.EverWorksVM';
-export const MAC_ETC_DIR = '/usr/local/etc/ever-works-vm';
-export const MAC_LIB_DIR = '/usr/local/libexec/ever-works-vm';
+/** Root-owned on every Mac (Homebrew gives an admin user /usr/local on Intel Macs, so nothing of ours goes there). */
+export const MAC_BASE = '/Library/Application Support/EverWorks';
+export const MAC_ETC_DIR = `${MAC_BASE}/fence`;
+export const MAC_LIB_DIR = `${MAC_BASE}/libexec`;
 export const LAUNCHD_DIR = '/Library/LaunchDaemons';
 export const WATCH_LABEL = 'works.ever.vm.fence';
-export const FENCE_STAMP = `${MAC_ETC_DIR}/fence-ok`;
+/** /var/run is cleared at boot: a stamp from before a reboot can never start a VM before the fence is back. */
+export const FENCE_STAMP = '/var/run/works.ever.vm.fence-ok';
+/** macOS limits a unix socket path to 104 bytes. */
+const MAX_SOCKET_PATH = 103;
 const QEMU_VM_GATEWAY = '10.0.2.2';
 const SELF_CHECK_MS = 45_000;
 /** Hidden system accounts live below 500; the fenced-VM user takes the first free id from here. */
@@ -50,6 +57,15 @@ export function macRuntimeDir(s: Pick<VmState, 'dir'>): string {
 export interface MacFirmware {
 	code: string;
 	vars: string;
+}
+
+/** The firmware next to the QEMU that was found (`<prefix>/bin/qemu-*` → `<prefix>/share/qemu`), then Homebrew's. */
+export function macFirmwareCandidates(arch: VmArch, qemuPath: string | null): MacFirmware[] {
+	const near = qemuPath ? posix.join(posix.dirname(posix.dirname(qemuPath)), 'share', 'qemu') : null;
+	const names =
+		arch === 'arm64' ? ['edk2-aarch64-code.fd', 'edk2-arm-vars.fd'] : ['edk2-x86_64-code.fd', 'edk2-i386-vars.fd'];
+	const fromNear = near ? [{ code: `${near}/${names[0]}`, vars: `${near}/${names[1]}` }] : [];
+	return [...fromNear, ...MAC_FIRMWARE[arch].filter((f) => !fromNear.some((n) => n.code === f.code))];
 }
 
 /** Homebrew's QEMU ships the UEFI firmware (`brew install qemu`): Apple Silicon prefix first, then Intel. */
@@ -79,13 +95,13 @@ export function pfAnchor(opts: PfFenceOptions): string {
 	return `# Ever Works fenced VM fence (FL-21; written by ever-works-node vm). Loaded as anchor ${PF_ANCHOR}, which the stock
 # /etc/pf.conf evaluates. Every connection a fenced VM makes is a socket of QEMU running as ${MAC_VM_USER}
 # (user-mode networking), so these rules decide what the guests reach: the internet only.
-# "user" matches TCP and UDP sockets only. "self" is every address of this computer when the rules load: the
-# watchdog reloads them when the addresses change. <ewvm_probe> holds a fence test's targets (its drop record).
-table <ewvm_deny> const { ${deny.join(', ')} }
-table <ewvm_probe> persist counters
-${llm}block drop out quick proto { tcp udp } from any to <ewvm_probe> ${u}
-block drop out quick inet proto { tcp udp } from any to <ewvm_deny> ${u}
-block drop out quick inet proto { tcp udp } from any to self ${u}
+# "user" matches TCP and UDP sockets only. <ewvm_self> is every address of this computer when the rules load: the
+# watchdog reloads them when the addresses change. Both tables keep counters: a fence test adds each probed
+# address as a /32 inside the table that already covers it, so the REAL rule's counter is its drop record.
+table <ewvm_deny> persist counters { ${deny.join(', ')} }
+table <ewvm_self> persist counters { self }
+${llm}block drop out quick inet proto { tcp udp } from any to <ewvm_deny> ${u}
+block drop out quick inet proto { tcp udp } from any to <ewvm_self> ${u}
 block drop out quick inet6 proto { tcp udp } all ${u}
 `;
 }
@@ -94,26 +110,32 @@ block drop out quick inet6 proto { tcp udp } all ${u}
 export function macWatchScript(): string {
 	return `#!/bin/bash
 # Ever Works fenced VM fence watchdog (FL-21; written by ever-works-node vm). Runs as root under launchd.
-# Every 2 s: pf must be enabled and the anchor ${PF_ANCHOR} loaded, else the fenced VMs are frozen
-# (SIGSTOP) until both are back. When this computer's addresses change, the anchor is reloaded ("self" is
-# fixed when the rules load). While all is well it touches ${FENCE_STAMP}: a VM job starts QEMU only then.
+# Every 2 s the fence must hold: pf on, the main ruleset evaluating anchor "com.apple/*", no interface skipped, and
+# anchor ${PF_ANCHOR} exactly as applied. Else the fenced VMs are frozen (SIGSTOP) until it holds again. When this
+# computer's IPv4 addresses change, the anchor is reloaded (<ewvm_self> is filled when the rules load). While all
+# is well it touches ${FENCE_STAMP}: a VM job starts QEMU only then.
 A='${PF_ANCHOR}'
 F='${MAC_ETC_DIR}/fence.pf'
+E='${MAC_ETC_DIR}/fence.expected'
 S='${FENCE_STAMP}'
 U='${MAC_VM_USER}'
 last=''
 frozen=0
+# Hold a reference: another tool's "pfctl -X" then cannot switch pf off under the VMs.
+/sbin/pfctl -E >/dev/null 2>&1
 while :; do
-  addrs=$(/sbin/ifconfig 2>/dev/null | /usr/bin/awk '$1=="inet" || $1=="inet6" {print $2}' | /usr/bin/sort | /usr/bin/tr '\\n' ' ')
+  addrs=$(/sbin/ifconfig 2>/dev/null | /usr/bin/awk '$1=="inet" {print $2}' | /usr/bin/sort | /usr/bin/tr '\\n' ' ')
   ok=1
   /sbin/pfctl -s info 2>/dev/null | /usr/bin/grep -q '^Status: Enabled' || ok=0
-  n=$(/sbin/pfctl -a "$A" -s rules 2>/dev/null | /usr/bin/grep -c 'block drop out')
-  [ "$n" -ge 4 ] || ok=0
+  /sbin/pfctl -s rules 2>/dev/null | /usr/bin/grep -q '^anchor "com.apple/\\*"' || ok=0
+  /sbin/pfctl -s Interfaces -v 2>/dev/null | /usr/bin/grep -q '(skip)' && ok=0
+  live=$(/sbin/pfctl -a "$A" -s rules 2>/dev/null | /usr/bin/awk '/^[^ \\t]/ {$1=$1; print}')
+  if [ -z "$live" ] || [ "$live" != "$(/bin/cat "$E" 2>/dev/null)" ]; then ok=0; fi
   if [ "$ok" = 0 ] || [ "$addrs" != "$last" ]; then
     /bin/rm -f "$S"
     /usr/bin/pkill -STOP -u "$U" 2>/dev/null
     frozen=1
-    /sbin/pfctl -e >/dev/null 2>&1
+    /sbin/pfctl -s info 2>/dev/null | /usr/bin/grep -q '^Status: Enabled' || /sbin/pfctl -E >/dev/null 2>&1
     if /sbin/pfctl -a "$A" -f "$F" >/dev/null 2>&1; then last=$addrs; fi
   else
     if [ "$frozen" = 1 ]; then
@@ -131,13 +153,13 @@ done
 export function macVmStartScript(): string {
 	return `#!/bin/bash
 # Ever Works fenced VM job (FL-21; written by ever-works-node vm). Runs as ${MAC_VM_USER} under launchd and
-# starts QEMU (the arguments) only while the host fence is in place: the watchdog's stamp is at most 10 s old.
+# starts QEMU (the arguments) only while the host fence is in place: the watchdog's stamp is 0-10 s old.
 S='${FENCE_STAMP}'
 i=0
 while [ "$i" -lt 15 ]; do
   if [ -f "$S" ]; then
     age=$(( $(/bin/date +%s) - $(/usr/bin/stat -f %m "$S") ))
-    if [ "$age" -le 10 ]; then exec "$@"; fi
+    if [ "$age" -ge 0 ] && [ "$age" -le 10 ]; then exec "$@"; fi
   fi
   i=$((i + 1))
   /bin/sleep 2
@@ -338,8 +360,8 @@ export function macosQemuBackend(deps: MacQemuDeps): FencedVmBackend {
 	const archOrNull = vmArchFor(deps.arch);
 	const arch: VmArch = archOrNull ?? 'arm64';
 	const qemuName = arch === 'arm64' ? 'qemu-system-aarch64' : 'qemu-system-x86_64';
-	/** The targets of the running fence test, and the host-side address each one is dropped at. */
-	let probe: Array<{ target: string; hostIp: string; port: string }> = [];
+	/** The targets of the running fence test, the host-side address each is dropped at, and the table that drops it. */
+	let probe: Array<{ target: string; hostIp: string; port: string; table: 'ewvm_deny' | 'ewvm_self' | null }> = [];
 
 	const run = (cmd: string, args: string[], timeoutMs = 30_000) =>
 		deps.runner.run(cmd, args, { timeoutMs, closeStdin: true });
@@ -359,10 +381,25 @@ export function macosQemuBackend(deps: MacQemuDeps): FencedVmBackend {
 		return p;
 	};
 	const firmware = async (): Promise<MacFirmware | null> => {
-		for (const f of MAC_FIRMWARE[arch])
+		for (const f of macFirmwareCandidates(arch, await deps.which(qemuName)))
 			if ((await deps.fs.exists(f.code)) && (await deps.fs.exists(f.vars))) return f;
 		return null;
 	};
+	/** Root acts on what is in `path`: it and every folder above it must be root's, writable by no one else. */
+	const assertRootOwned = async (path: string) => {
+		for (let p = path; ; p = posix.dirname(p)) {
+			const r = await run('/usr/bin/stat', ['-f', '%u %Lp', p]);
+			const m = /^(\d+) ([0-7]+)/.exec(r.stdout.trim());
+			if (r.code !== 0 || !m) throw new FencedVmError('unsafe_root', `cannot check who owns ${p}`);
+			if (m[1] !== '0' || (parseInt(m[2], 8) & 0o022) !== 0)
+				throw new FencedVmError(
+					'unsafe_root',
+					`${p} is not root's alone (owner uid ${m[1]}, mode ${m[2]}): a fenced VM's files cannot live under it`
+				);
+			if (p === '/') return;
+		}
+	};
+	const pfTables = ['ewvm_deny', 'ewvm_self'] as const;
 	const extraDeny4 = async (publicEgress: string | null): Promise<string[]> => {
 		const own = (await hostNetwork()).addresses.filter((a) => isPublicIpv4(a));
 		return [...new Set([...own, ...(publicEgress && ipv4ToNumber(publicEgress) !== null ? [publicEgress] : [])])];
@@ -415,7 +452,8 @@ export function macosQemuBackend(deps: MacQemuDeps): FencedVmBackend {
 			[u, 'UserShell', '/usr/bin/false'],
 			[u, 'NFSHomeDirectory', '/var/empty'],
 			[u, 'RealName', 'Ever Works fenced VMs'],
-			[u, 'IsHidden', '1']
+			[u, 'IsHidden', '1'],
+			[u, 'Password', '*']
 		])
 			await must('/usr/bin/dscl', ['.', '-create', ...args]);
 		log(`created hidden system user ${MAC_VM_USER} (uid ${id})`);
@@ -427,6 +465,7 @@ export function macosQemuBackend(deps: MacQemuDeps): FencedVmBackend {
 
 		async prepareRoot(root) {
 			await deps.fs.mkdir(root, 0o711);
+			await assertRootOwned(root);
 		},
 
 		diskPathFor: (dir) => posix.join(dir, 'vm', 'disk.qcow2'),
@@ -511,6 +550,8 @@ export function macosQemuBackend(deps: MacQemuDeps): FencedVmBackend {
 			await ensureUser(log);
 			await deps.fs.mkdir(MAC_ETC_DIR, 0o755);
 			await deps.fs.mkdir(MAC_LIB_DIR, 0o755);
+			await assertRootOwned(MAC_ETC_DIR);
+			await assertRootOwned(MAC_LIB_DIR);
 			const llmByKey = new Map<string, { ip: string; port: number }>();
 			for (const v of [...others, s])
 				if (v.llmGateway) llmByKey.set(`${v.llmGateway.ip}:${v.llmGateway.port}`, v.llmGateway);
@@ -525,7 +566,7 @@ export function macosQemuBackend(deps: MacQemuDeps): FencedVmBackend {
 			await deps.fs.copyFile(tmp, `${MAC_ETC_DIR}/fence.pf`);
 			await deps.fs.remove(tmp);
 			await must('/sbin/pfctl', ['-a', PF_ANCHOR, '-f', `${MAC_ETC_DIR}/fence.pf`]);
-			await run('/sbin/pfctl', ['-e']); // "already enabled" is fine
+			await run('/sbin/pfctl', ['-E']); // takes a reference; the watchdog holds its own
 			const info = await run('/sbin/pfctl', ['-s', 'info']);
 			if (!/^Status: Enabled/m.test(info.stdout))
 				throw new FencedVmError('fence_failed', 'pf could not be switched on, so the fence would not apply');
@@ -560,8 +601,8 @@ export function macosQemuBackend(deps: MacQemuDeps): FencedVmBackend {
 			const watchPlist = `${LAUNCHD_DIR}/${WATCH_LABEL}.plist`;
 			await deps.fs.writeFile(watchPlist, macWatchPlist(), 0o644);
 			await run('/bin/launchctl', ['bootout', `system/${WATCH_LABEL}`]);
-			await must('/bin/launchctl', ['bootstrap', 'system', watchPlist]);
 			await must('/bin/launchctl', ['enable', `system/${WATCH_LABEL}`]);
+			await must('/bin/launchctl', ['bootstrap', 'system', watchPlist]);
 			log(`fence active: pf anchor ${PF_ANCHOR}, watchdog ${WATCH_LABEL}`);
 		},
 
@@ -578,11 +619,22 @@ export function macosQemuBackend(deps: MacQemuDeps): FencedVmBackend {
 				else if (expected.replace(/\n+$/, '') !== live)
 					findings.push('the live fence differs from the one applied');
 			}
-			const ifs = await run('/sbin/pfctl', ['-s', 'Interfaces', '-v']);
-			if (/^lo0\s.*\(skip\)/m.test(ifs.stdout))
+			const main = await run('/sbin/pfctl', ['-s', 'rules']);
+			if (!/^anchor "com\.apple\/\*"/m.test(main.stdout))
 				findings.push(
-					"pf skips lo0, so the guest could reach this computer's loopback services through its gateway"
+					'the main pf ruleset no longer evaluates anchor "com.apple/*", so the fence is never applied'
 				);
+			const ifs = await run('/sbin/pfctl', ['-s', 'Interfaces', '-v']);
+			for (const m of ifs.stdout.matchAll(/^(\S+)\s.*\(skip\)/gm))
+				findings.push(`pf skips ${m[1]}, so the fence does not apply to traffic on it`);
+			const table = await run('/sbin/pfctl', ['-a', PF_ANCHOR, '-t', 'ewvm_deny', '-T', 'show']);
+			const have = new Set(
+				table.stdout
+					.split(/\r?\n/)
+					.map((l) => l.trim())
+					.filter(Boolean)
+			);
+			for (const r of FENCED_VM_DENY_V4) if (!have.has(r)) findings.push(`the fence's deny table lacks ${r}`);
 			const watch = await run('/bin/launchctl', ['print', `system/${WATCH_LABEL}`]);
 			if (watch.code !== 0 || !/state = running/.test(watch.stdout))
 				findings.push(`the watchdog ${WATCH_LABEL} is not running`);
@@ -599,29 +651,41 @@ export function macosQemuBackend(deps: MacQemuDeps): FencedVmBackend {
 		},
 
 		async resetDropRecord(targets) {
-			// Each probed address in <ewvm_probe> (its own block rule, with counters): pf keeps no per-port record, so the
-			// proof is per address. Through the VM gateway (10.0.2.2) QEMU connects to this computer's loopback.
-			probe = (targets ?? [])
-				.filter((t) => !t.startsWith('[') && !t.startsWith('+'))
-				.map((t) => {
-					const i = t.lastIndexOf(':');
-					const ip = t.slice(0, i);
-					return { target: t, hostIp: ip === QEMU_VM_GATEWAY ? '127.0.0.1' : ip, port: t.slice(i + 1) };
-				});
-			const ips = [...new Set(probe.map((p) => p.hostIp))];
-			if (ips.length === 0) await run('/sbin/pfctl', ['-a', PF_ANCHOR, '-t', 'ewvm_probe', '-T', 'flush']);
-			else await must('/sbin/pfctl', ['-a', PF_ANCHOR, '-t', 'ewvm_probe', '-T', 'replace', ...ips]);
-			await run('/sbin/pfctl', ['-a', PF_ANCHOR, '-t', 'ewvm_probe', '-T', 'zero']);
+			// Each probed address becomes a /32 inside the table that already covers it (the more specific entry takes
+			// the counts), so a drop is recorded by the real rule. pf keeps no per-port record: the proof is per address.
+			// An address neither table covers gets no record, so its probe cannot be proven and the test fails.
+			// Through the VM gateway (10.0.2.2) QEMU connects to this computer's loopback.
+			probe = [];
+			for (const t of targets ?? []) {
+				if (t.startsWith('[') || t.startsWith('+')) continue;
+				const i = t.lastIndexOf(':');
+				const ip = t.slice(0, i);
+				const hostIp = ip === QEMU_VM_GATEWAY ? '127.0.0.1' : ip;
+				let table: (typeof pfTables)[number] | null = null;
+				for (const name of pfTables) {
+					if ((await run('/sbin/pfctl', ['-a', PF_ANCHOR, '-t', name, '-T', 'test', hostIp])).code === 0) {
+						table = name;
+						break;
+					}
+				}
+				if (table === 'ewvm_deny')
+					await must('/sbin/pfctl', ['-a', PF_ANCHOR, '-t', table, '-T', 'add', `${hostIp}/32`]);
+				probe.push({ target: t, hostIp, port: t.slice(i + 1), table });
+			}
+			for (const name of pfTables) await run('/sbin/pfctl', ['-a', PF_ANCHOR, '-t', name, '-T', 'zero']);
 		},
 
 		async droppedTargets() {
-			const r = await run('/sbin/pfctl', ['-a', PF_ANCHOR, '-t', 'ewvm_probe', '-T', 'show', '-v']);
-			if (r.code !== 0) return null;
-			const blocked = parsePfTableBlocked(r.stdout);
+			const blocked = new Set<string>();
+			for (const name of pfTables) {
+				const r = await run('/sbin/pfctl', ['-a', PF_ANCHOR, '-t', name, '-T', 'show', '-v']);
+				if (r.code !== 0) return null;
+				for (const a of parsePfTableBlocked(r.stdout)) blocked.add(`${name} ${a}`);
+			}
 			// The CLI looks a gateway target up as 127.0.0.1:<port> (QEMU's view), every other as itself.
 			return new Set(
 				probe
-					.filter((p) => blocked.has(p.hostIp))
+					.filter((p) => p.table !== null && blocked.has(`${p.table} ${p.hostIp}`))
 					.map((p) => (p.hostIp === '127.0.0.1' ? `127.0.0.1:${p.port}` : p.target))
 			);
 		},
@@ -657,14 +721,26 @@ export function macosQemuBackend(deps: MacQemuDeps): FencedVmBackend {
 		},
 
 		async define(s) {
+			if (`${macRuntimeDir(s)}/serial.sock`.length > MAX_SOCKET_PATH)
+				throw new FencedVmError(
+					'bad_name',
+					`${macRuntimeDir(s)} is too long for the VM's sockets on macOS (104 bytes): use a shorter --dir or name`
+				);
 			await deps.fs.writeFile(macVmPlistPath(s.name), macVmPlist(s, await qemuOptions(s.step !== 'done')), 0o644);
 			await must('/usr/bin/plutil', ['-lint', macVmPlistPath(s.name)]);
 		},
 
 		async start(s) {
-			const loaded = await run('/bin/launchctl', ['print', `system/${macVmLabel(s.name)}`]);
-			if (loaded.code === 0) await must('/bin/launchctl', ['kickstart', `system/${macVmLabel(s.name)}`], 60_000);
-			else await must('/bin/launchctl', ['bootstrap', 'system', macVmPlistPath(s.name)], 60_000);
+			const label = `system/${macVmLabel(s.name)}`;
+			// A failed fence test disabled the job; a start (which follows a proven fence) enables it again.
+			await must('/bin/launchctl', ['enable', label]);
+			const loaded = await run('/bin/launchctl', ['print', label]);
+			if (loaded.code === 0 && /state = running/.test(loaded.stdout)) return;
+			// Loaded but not running: launchd still holds the definition it loaded, so load the current one.
+			if (loaded.code === 0) await run('/bin/launchctl', ['bootout', label], 150_000);
+			await must('/bin/launchctl', ['bootstrap', 'system', macVmPlistPath(s.name)], 60_000);
+			// The seed stays until a definition without it is loaded (a crash restart reuses the loaded one).
+			if (s.step === 'done') await deps.fs.remove(`${s.dir}/seed.iso`).catch(() => undefined);
 		},
 
 		async setAutostart(s, on) {
@@ -695,8 +771,8 @@ export function macosQemuBackend(deps: MacQemuDeps): FencedVmBackend {
 		serialPath: (s) => `${macRuntimeDir(s)}/serial.sock`,
 
 		async detachSeed(s) {
+			// The next start loads this definition and then removes seed.iso; until then a crash restart still needs it.
 			await deps.fs.writeFile(macVmPlistPath(s.name), macVmPlist(s, await qemuOptions(false)), 0o644);
-			await deps.fs.remove(`${s.dir}/seed.iso`).catch(() => undefined);
 		},
 
 		async destroy(s, others, log) {

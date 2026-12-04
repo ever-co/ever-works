@@ -138,7 +138,9 @@ function fakeBackend(calls: string[], sent: string[]): FencedVmBackend {
 		planChanges: () => ['a change'],
 		applyFence: rec('applyFence'),
 		verifyFence: async () => [],
-		resetDropRecord: async () => undefined,
+		resetDropRecord: async (targets) => {
+			calls.push(`resetDropRecord:${(targets ?? []).length}`);
+		},
 		// The fake fence "dropped" every private target of the last request (10.0.2.2 = host loopback under QEMU).
 		droppedTargets: async () => {
 			const last = [...sent]
@@ -254,7 +256,11 @@ describe('vm create (FL-21)', () => {
 			'enrolled',
 			'done'
 		]);
-		expect(x.calls).toEqual([
+		// Each fence round resets the drop record with that round's probe targets (macOS needs them in advance).
+		const resets = x.calls.filter((c) => c.startsWith('resetDropRecord:'));
+		expect(resets).toHaveLength(2);
+		expect(resets.every((c) => Number(c.split(':')[1]) > 10)).toBe(true);
+		expect(x.calls.filter((c) => !c.startsWith('resetDropRecord:'))).toEqual([
 			// The root is locked down before anything is written there.
 			'prepareRoot',
 			'applyFence',
@@ -523,6 +529,18 @@ describe('vm claude-token (FL-21 T-09)', () => {
 		expect(x.sent).toEqual([`CLAUDE ${setupToken}`]);
 		expect(x.out.join('\n')).toContain('Claude Code is signed in on office-vm');
 		expect(x.out.join('\n')).not.toContain(setupToken);
+	});
+
+	it('a refusal or silence from the guest is an error that never carries the token', async () => {
+		const x = await doneVm();
+		x.d.readSecretFile = async () => setupToken;
+		x.d.connectSerial = async () => {
+			const g = fakeGuest('agent', x.sent);
+			return { ...g, send: async (l: string) => void x.sent.push(l) }; // the guest never answers
+		};
+		const e = await runVmClaudeToken(x.d, 'office-vm', { tokenFile: '/tmp/c' }).catch((err: Error) => err);
+		expect(e).toMatchObject({ code: 'guest_failed' });
+		expect(String((e as Error).message)).not.toContain(setupToken);
 	});
 
 	it('refuses what is not a setup-token before anything is sent', async () => {
