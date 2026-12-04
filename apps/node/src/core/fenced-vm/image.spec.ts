@@ -38,7 +38,8 @@ function fetchWith(map: Record<string, string | Buffer>) {
 	return async (url: string) => {
 		const body = map[url];
 		if (body === undefined) return new Response('nope', { status: 404 });
-		return new Response(body, { status: 200, headers: { 'content-length': String(Buffer.byteLength(body)) } });
+		const payload = typeof body === 'string' ? body : new Uint8Array(body);
+		return new Response(payload, { status: 200, headers: { 'content-length': String(Buffer.byteLength(body)) } });
 	};
 }
 
