@@ -456,7 +456,8 @@ describe('vm start / --subnet', () => {
 		const answers = [['port ACL deny 85.10.198.35/32 (both directions) is missing'], []];
 		x.d.backend = () => ({ ...fakeBackend(x.calls, x.sent), verifyFence: async () => answers.shift() ?? [] });
 		await runVmStart(x.d, 'office-vm', {});
-		expect(x.calls).toEqual(['define', 'start']);
+		// A proven fence switches start-with-the-host back on (a failed fence test had switched it off).
+		expect(x.calls).toEqual(['define', 'start', 'autostart:true']);
 		expect(x.out.join('\n')).toContain('fence: repairing (port ACL deny 85.10.198.35/32');
 	});
 
@@ -472,7 +473,7 @@ describe('vm start / --subnet', () => {
 
 	it('--subnet is refused off Windows, and when it differs from the subnet the VMs here already use', async () => {
 		const linux = deps('ok');
-		await expect(runVmCreate(linux.d, { name: 'a', subnet: '192.168.251.0/24' })).rejects.toMatchObject({
+		await expect(runVmCreate(linux.d, { name: 'vm-a', subnet: '192.168.251.0/24' })).rejects.toMatchObject({
 			code: 'bad_name',
 			message: expect.stringContaining('Windows (Hyper-V) only')
 		});
