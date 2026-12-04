@@ -123,6 +123,7 @@ import {
 	type LocalAiTestCommandOptions
 } from './local-ai-command';
 import {
+	runVmClaudeToken,
 	runVmCreate,
 	runVmDestroy,
 	runVmDoctor,
@@ -132,6 +133,7 @@ import {
 	runVmStatus,
 	runVmStop,
 	vmExitCode,
+	type VmClaudeTokenOptions,
 	type VmCliDeps,
 	type VmCreateOptions,
 	type VmNameOptions
@@ -2713,6 +2715,16 @@ export function buildProgram(deps: CliDeps): Command {
 		.option('--dir <path>', 'the VM root (as given to create)')
 		.option('--json', 'one JSON object')
 		.action((name: string, options: VmNameOptions) => vmAction(() => runVmStatus(vmDeps(), name, options)));
+	vm.command('claude-token <name>')
+		.description('Sign Claude Code in inside a fenced VM (the setup-token is never printed or kept here)')
+		.option('--dir <path>', 'the VM root (as given to create)')
+		.option(
+			'--token-file <file>',
+			'the setup-token from a file (0600; deleted after reading); else typed when asked'
+		)
+		.action((name: string, options: VmClaudeTokenOptions) =>
+			vmAction(() => runVmClaudeToken(vmDeps(), name, options))
+		);
 	vm.command('start <name>')
 		.description('Start a fenced VM (refused while its fence is not intact)')
 		.option('--dir <path>', 'the VM root (as given to create)')
