@@ -30,7 +30,7 @@ export interface DefaultVmCliDepsInput {
  * mode are checked on the OPEN file (no stat-then-open race), the file must belong to this user and be closed to
  * others (POSIX), and it is deleted only after it was read. Null while the file does not exist yet.
  */
-async function readSecretFile(platform: string, path: string): Promise<string | null> {
+export async function readSecretFile(platform: string, path: string): Promise<string | null> {
 	const flags = platform === 'win32' ? fsConstants.O_RDONLY : fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW;
 	let handle;
 	try {

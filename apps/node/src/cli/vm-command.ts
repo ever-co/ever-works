@@ -285,14 +285,19 @@ async function superviseSetup(
 	state: VmState,
 	options: VmCreateOptions,
 	net: HostNetworkFacts,
-	resumed: boolean
+	resumed: boolean,
+	/** The fence changed since the guest proved it (public address change): everything must be proven again. */
+	fenceStale = false
 ): Promise<void> {
 	const line = await openSerial(deps, backend.serialPath(state), 120_000);
 	const started = Date.now();
 	let tokenAttempts = 0;
 	let tokenOutstanding = false;
 	// The host enforces the order itself: the guest's script is not trusted to (root in the guest could ask early).
-	const passed = new Set<FenceStage>(isVmStepAtLeast(state, 'fenced') ? ['host-only', 'guest-firewall'] : []);
+	if (fenceStale) state.hostOnlyPassed = false;
+	const passed = new Set<FenceStage>();
+	if (!fenceStale && (state.hostOnlyPassed || isVmStepAtLeast(state, 'fenced'))) passed.add('host-only');
+	if (!fenceStale && isVmStepAtLeast(state, 'fenced')) passed.add('guest-firewall');
 	const save = async (step: VmStep) => {
 		state.step = step;
 		state.updatedAt = stamp(deps);
@@ -315,21 +320,26 @@ async function superviseSetup(
 			// The guest may have finished while no host listened: its agent answers STATUS.
 			await line.send('STATUS').catch(() => undefined);
 		}
-		let restarted = false;
+		let heard = false;
+		const restartSetup = async (why: string) => {
+			deps.out(`  ${why}: restarting the VM so its setup runs again from the first fence test`);
+			state.hostOnlyPassed = false;
+			await store.put(state);
+			await backend.stop(state, false);
+			const findings = await backend.verifyFence(state, []);
+			if (findings.length > 0) throw new FencedVmError('fence_missing', findings.join('; '));
+			await backend.start(state);
+			line.close();
+			return superviseSetup(deps, backend, store, state, options, net, false);
+		};
 		for (;;) {
-			const quiet = resumed && !restarted ? 3 * 60_000 : QUIET_LIMIT_MS;
+			// A resumed run gives a silent guest 3 minutes (its setup may have died with no host listening); once the
+			// guest has said anything, the normal limit applies (apt and npm steps are quiet for a while).
+			const quiet = resumed && !heard ? 3 * 60_000 : QUIET_LIMIT_MS;
 			const msg = await line.waitFor(() => true, quiet);
+			if (msg !== null) heard = true;
 			if (msg === null) {
-				if (resumed && !restarted && !line.closed) {
-					deps.out('  the guest is silent: restarting the VM so its setup runs again');
-					restarted = true;
-					await backend.stop(state, false);
-					const findings = await backend.verifyFence(state, []);
-					if (findings.length > 0) throw new FencedVmError('fence_missing', findings.join('; '));
-					await backend.start(state);
-					line.close();
-					return superviseSetup(deps, backend, store, state, options, net, false);
-				}
+				if (resumed && !heard && !line.closed) return restartSetup('the guest is silent');
 				throw new FencedVmError(
 					'guest_failed',
 					line.closed
@@ -345,12 +355,18 @@ async function superviseSetup(
 				// Repeats of the same request (the guest re-asks every minute) are answered once.
 				line.drop((l) => l === msg);
 				if (stage === 'guest-firewall' && !passed.has('host-only')) {
+					// Resumed without a recorded host-only pass (or after the fence changed): prove it again, not a hole.
+					if (resumed) return restartSetup('the host-only fence test must be proven again');
 					await failClosed('the guest skipped the host-only fence test');
 				}
 				const verdict = await runFenceRound(deps, backend, state, line, stage, net);
 				if (!verdict.ok) await failClosed(`fence test (${stage}) failed: ${verdict.problems.join('; ')}`);
 				passed.add(stage);
 				await line.send('FENCE-OK');
+				if (stage === 'host-only') {
+					state.hostOnlyPassed = true;
+					await save(state.step);
+				}
 				if (stage === 'guest-firewall') await save('fenced');
 				continue;
 			}
@@ -573,7 +589,7 @@ export async function runVmCreate(deps: VmCliDeps, options: VmCreateOptions): Pr
 		await backend.setAutostart(state, true);
 		deps.out(`Started ${name} again to finish its setup:`);
 	}
-	await superviseSetup(deps, backend, store, state, options, net, resumedAfterBoot);
+	await superviseSetup(deps, backend, store, state, options, net, resumedAfterBoot, egressChanged);
 	deps.out('');
 	deps.out(`Done. ${name} runs the Ever Works node "${nodeName}"; agents now work inside it, not on this computer.`);
 	deps.out(

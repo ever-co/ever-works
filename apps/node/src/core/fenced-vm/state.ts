@@ -50,6 +50,8 @@ export interface VmState {
 	llmGateway: LlmGateway | null;
 	/** The host's public egress IPv4 at the last create/start (denied like a private address, FR-7). */
 	publicEgress: string | null;
+	/** The host-only fence test passed for the current guest setup (so a resumed run can continue to stage 2). */
+	hostOnlyPassed?: boolean;
 	nodeName: string;
 	apiUrl: string;
 	nodeVersion: string;

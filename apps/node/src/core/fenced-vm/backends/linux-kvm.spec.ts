@@ -196,7 +196,9 @@ describe('host facts and hints', () => {
 
 // ─── Flows with a fake host ────────────────────────────────────────────────
 
-function fakeHost(opts: { counters?: number[]; activeVms?: boolean; uid?: number } = {}) {
+function fakeHost(
+	opts: { counters?: number[]; activeVms?: boolean; uid?: number; failCheck?: boolean; watchEnabled?: boolean } = {}
+) {
 	const files = new Map<string, string>();
 	const calls: string[] = [];
 	const counters = [...(opts.counters ?? [0])];
@@ -224,6 +226,10 @@ function fakeHost(opts: { counters?: number[]; activeVms?: boolean; uid?: number
 				const line = `${cmd} ${args.join(' ')}`;
 				calls.push(line);
 				if (cmd === 'id') return { code: 1, stdout: '', stderr: 'no such user' };
+				if (opts.failCheck && args[0] === '-c') return { code: 1, stdout: '', stderr: 'syntax error' };
+				if (line.includes('is-enabled')) {
+					return { code: 0, stdout: opts.watchEnabled ? 'enabled\n' : 'disabled\n', stderr: '' };
+				}
 				if (line.includes('list-units'))
 					return {
 						code: 0,
@@ -297,6 +303,26 @@ describe('linuxKvmBackend flows', () => {
 		const log: string[] = [];
 		await backend.applyFence(state, [], (l) => log.push(l));
 		expect(log.join('\n')).toContain('self-check is skipped');
+	});
+
+	it('a failed apply never leaves running VMs without the watchdog', async () => {
+		const { backend, calls } = fakeHost({ failCheck: true, watchEnabled: true });
+		await expect(backend.applyFence(state, [], () => undefined)).rejects.toMatchObject({ code: 'command_failed' });
+		expect(calls.indexOf('systemctl stop ever-works-vm-fence-watch.service')).toBeLessThan(
+			calls.indexOf('systemctl restart ever-works-vm-fence-watch.service')
+		);
+		expect(calls).toContain('systemctl restart ever-works-vm-fence-watch.service');
+	});
+
+	it('writes one LLM exception element per gateway, even when several VMs share it', async () => {
+		const { backend, files } = fakeHost();
+		const llm = { ip: '192.168.1.69', port: 8000 };
+		await backend.applyFence(
+			{ ...state, llmGateway: llm },
+			[{ ...state, name: 'b', llmGateway: llm }],
+			() => undefined
+		);
+		expect(files.get('/etc/ever-works-vm/fence.nft')?.match(/192\.168\.1\.69 \. 8000/g)).toHaveLength(1);
 	});
 
 	it('destroy keeps the shared fence while another VM exists, removes it with the last', async () => {

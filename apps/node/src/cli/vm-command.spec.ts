@@ -6,7 +6,7 @@ import type { VmState, VmStateStore } from '../core/fenced-vm/state';
 import { runVmCreate, runVmDestroy, runVmList, vmExitCode, type VmCliDeps } from './vm-command';
 import { buildProgram, type CliDeps } from './program';
 
-type GuestMode = 'ok' | 'hole' | 'refuse-token' | 'early-token' | 'chatty';
+type GuestMode = 'ok' | 'hole' | 'refuse-token' | 'early-token' | 'chatty' | 'agent' | 'stage-two-first';
 
 /** A scripted guest on the serial line: the order firstboot.sh follows. */
 function fakeGuest(mode: GuestMode, sent: string[]): SerialLine {
@@ -21,6 +21,11 @@ function fakeGuest(mode: GuestMode, sent: string[]): SerialLine {
 		else queue.push(l);
 	};
 	setTimeout(() => {
+		if (mode === 'agent') return; // the setup finished earlier; only the agent is there (answers STATUS)
+		if (mode === 'stage-two-first') {
+			emit('NEED-FENCE guest-firewall');
+			return;
+		}
 		emit('START office-vm');
 		if (mode === 'early-token') emit('NEED-TOKEN');
 		emit('NEED-FENCE host-only');
@@ -60,6 +65,8 @@ function fakeGuest(mode: GuestMode, sent: string[]): SerialLine {
 					}
 				} else if (line.startsWith('CLAUDE')) {
 					emit('DONE office-vm');
+				} else if (line === 'STATUS' && mode === 'agent') {
+					emit('STATUS online, heartbeat ok');
 				}
 			}, 0);
 		},
@@ -224,6 +231,8 @@ describe('vm create (FL-21)', () => {
 			'seed',
 			'defined',
 			'booted',
+			// The host-only pass is recorded, so a resumed run can continue at stage two.
+			'booted',
 			'fenced',
 			'enrolled',
 			'done'
@@ -315,6 +324,29 @@ describe('vm create (FL-21)', () => {
 		expect(x.calls).not.toContain('prepareDisk');
 	});
 
+	it('resume: a guest that finished while no host listened is recognised by its agent', async () => {
+		const x = withImage(deps('agent'));
+		await x.store.put({ ...(await bootedState()), step: 'enrolled' });
+		await runVmCreate(x.d, { name: 'office-vm', tokenFile: '/tmp/t' });
+		expect(x.sent).toContain('STATUS');
+		expect(x.calls).toContain('detachSeed');
+		expect((await x.store.get('office-vm'))?.step).toBe('done');
+		expect(x.sent.some((s) => s.startsWith('TOKEN'))).toBe(false);
+	});
+
+	it('resume: stage two without a recorded stage-one pass restarts the setup, it is not called a hole', async () => {
+		const x = withImage(deps('stage-two-first'));
+		x.d.connectSerial = (() => {
+			let n = 0;
+			return async () => fakeGuest(n++ === 0 ? 'stage-two-first' : 'ok', x.sent);
+		})();
+		await x.store.put(await bootedState());
+		await runVmCreate(x.d, { name: 'office-vm', tokenFile: '/tmp/t' });
+		expect(x.calls).toContain('stop:false');
+		expect(x.sent).not.toContain('FENCE-FAIL');
+		expect((await x.store.get('office-vm'))?.step).toBe('done');
+	});
+
 	it('refuses an existing finished VM', async () => {
 		const x = withImage(deps('ok'));
 		await runVmCreate(x.d, { name: 'office-vm', tokenFile: '/tmp/t' });
@@ -344,6 +376,29 @@ describe('vm create (FL-21)', () => {
 		expect(x.calls).toEqual([]);
 	});
 });
+
+async function bootedState(): Promise<VmState> {
+	return {
+		version: 1,
+		name: 'office-vm',
+		backend: 'linux-kvm',
+		arch: 'amd64',
+		size: { cpus: 2, memoryMb: 4096, diskGb: 20 },
+		dir: '/r/office-vm',
+		diskPath: '/r/office-vm/vm/disk.qcow2',
+		image: { url: 'u', sha512: 'a'.repeat(128) },
+		network: { guestIp: null, prefix: null, gateway: '10.0.2.2', dns: ['1.1.1.1'], mac: '52:54:00:00:00:01' },
+		llmGateway: null,
+		publicEgress: '203.0.113.7',
+		nodeName: 'office-vm',
+		apiUrl: 'https://api.ever.works',
+		nodeVersion: '0.2.14',
+		withCodex: true,
+		step: 'booted',
+		createdAt: 'x',
+		updatedAt: 'x'
+	};
+}
 
 describe('vm destroy / list', () => {
 	it('destroy needs the typed name or --confirm', async () => {

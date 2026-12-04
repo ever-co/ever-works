@@ -209,6 +209,12 @@ export function watchScript(nftPath: string): string {
 E=${ETC_DIR}
 norm() { ${nftPath} list table inet ${NFT_TABLE} 2>/dev/null | ${NORMALIZE_SED}; }
 frozen=""
+# A VM frozen by an earlier copy of this watchdog (stopped mid-repair) is thawed once the fence matches again.
+if [ "$(norm)" = "$(cat "$E/fence.expected" 2>/dev/null)" ]; then
+  for u in $(systemctl list-units 'ewvm-*.service' --plain --no-legend 2>/dev/null | awk '{print $1}'); do
+    [ "$(systemctl show -p FreezerState --value "$u" 2>/dev/null)" = frozen ] && systemctl thaw "$u" 2>/dev/null
+  done
+fi
 while :; do
   if [ "$(norm)" != "$(cat "$E/fence.expected" 2>/dev/null)" ]; then
     units=$(systemctl list-units 'ewvm-*.service' --state=active --plain --no-legend 2>/dev/null | awk '{print $1}')
@@ -678,70 +684,88 @@ export function linuxKvmBackend(deps: LinuxKvmDeps): FencedVmBackend {
 			const nft = await tool('nft');
 			// The watchdog would re-apply the OLD file mid-change (and reset the self-check's counters).
 			await run('systemctl', ['stop', WATCH_UNIT]);
-			if ((await run('id', ['-u', VM_USER])).code !== 0) {
-				await must('useradd', [
-					'--system',
-					'--user-group',
-					'--no-create-home',
-					'--home-dir',
-					'/nonexistent',
-					'--shell',
-					'/usr/sbin/nologin',
-					VM_USER
-				]);
-				log(`created system user ${VM_USER}`);
+			let watchRestarted = false;
+			try {
+				await applyFenceInner();
+				watchRestarted = true;
+			} finally {
+				// Never leave running VMs without the watchdog: on any failure, start it again if it was set up.
+				if (
+					!watchRestarted &&
+					(await run('systemctl', ['is-enabled', WATCH_UNIT])).stdout.trim() === 'enabled'
+				) {
+					await run('systemctl', ['restart', WATCH_UNIT]);
+				}
 			}
-			if ((await run('getent', ['group', 'kvm'])).code === 0) await must('usermod', ['-aG', 'kvm', VM_USER]);
-			await deps.fs.mkdir(ETC_DIR, 0o755);
-			await deps.fs.mkdir(LIB_DIR, 0o755);
-			const llm = [...others, s].map((v) => v.llmGateway).filter((l): l is { ip: string; port: number } => !!l);
-			const deny = await extraDeny4(s.publicEgress);
-			for (const o of others)
-				if (o.publicEgress && ipv4ToNumber(o.publicEgress) !== null) deny.push(o.publicEgress);
-			const text = fenceNft({ extraDeny4: deny, llm });
-			const tmp = `${ETC_DIR}/fence.nft.new`;
-			await deps.fs.writeFile(tmp, text, 0o644);
-			await must(nft, ['-c', '-f', tmp]);
-			const previous = await deps.fs.readFile(`${ETC_DIR}/fence.nft`);
-			await deps.fs.copyFile(tmp, `${ETC_DIR}/fence.nft`);
-			await deps.fs.remove(tmp);
-			await must(nft, ['-f', `${ETC_DIR}/fence.nft`]);
-			const vmsRunning = await anyVmActive();
-			if (!vmsRunning) {
-				log('fence loaded; checking for 45 s that it matches no traffic of this host (no VM is running)');
-				await deps.sleep(SELF_CHECK_MS);
-				const seen = await counters(false);
-				if (seen === null || seen > 0) {
-					await run(nft, ['delete', 'table', 'inet', NFT_TABLE]);
-					if (previous !== null) await deps.fs.writeFile(`${ETC_DIR}/fence.nft`, previous, 0o644);
-					throw new FencedVmError(
-						'fence_failed',
-						seen === null
-							? 'could not read the fence counters; the table was deleted'
-							: `the fence matched ${seen} packets of this host with no VM running, so it would touch host traffic; the table was deleted`
+			async function applyFenceInner(): Promise<void> {
+				if ((await run('id', ['-u', VM_USER])).code !== 0) {
+					await must('useradd', [
+						'--system',
+						'--user-group',
+						'--no-create-home',
+						'--home-dir',
+						'/nonexistent',
+						'--shell',
+						'/usr/sbin/nologin',
+						VM_USER
+					]);
+					log(`created system user ${VM_USER}`);
+				}
+				if ((await run('getent', ['group', 'kvm'])).code === 0) await must('usermod', ['-aG', 'kvm', VM_USER]);
+				await deps.fs.mkdir(ETC_DIR, 0o755);
+				await deps.fs.mkdir(LIB_DIR, 0o755);
+				const llmByKey = new Map<string, { ip: string; port: number }>();
+				for (const v of [...others, s])
+					if (v.llmGateway) llmByKey.set(`${v.llmGateway.ip}:${v.llmGateway.port}`, v.llmGateway);
+				const llm = [...llmByKey.values()];
+				const deny = await extraDeny4(s.publicEgress);
+				for (const o of others)
+					if (o.publicEgress && ipv4ToNumber(o.publicEgress) !== null) deny.push(o.publicEgress);
+				const text = fenceNft({ extraDeny4: deny, llm });
+				const tmp = `${ETC_DIR}/fence.nft.new`;
+				await deps.fs.writeFile(tmp, text, 0o644);
+				await must(nft, ['-c', '-f', tmp]);
+				const previous = await deps.fs.readFile(`${ETC_DIR}/fence.nft`);
+				await deps.fs.copyFile(tmp, `${ETC_DIR}/fence.nft`);
+				await deps.fs.remove(tmp);
+				await must(nft, ['-f', `${ETC_DIR}/fence.nft`]);
+				const vmsRunning = await anyVmActive();
+				if (!vmsRunning) {
+					log('fence loaded; checking for 45 s that it matches no traffic of this host (no VM is running)');
+					await deps.sleep(SELF_CHECK_MS);
+					const seen = await counters(false);
+					if (seen === null || seen > 0) {
+						await run(nft, ['delete', 'table', 'inet', NFT_TABLE]);
+						if (previous !== null) await deps.fs.writeFile(`${ETC_DIR}/fence.nft`, previous, 0o644);
+						throw new FencedVmError(
+							'fence_failed',
+							seen === null
+								? 'could not read the fence counters; the table was deleted'
+								: `the fence matched ${seen} packets of this host with no VM running, so it would touch host traffic; the table was deleted`
+						);
+					}
+					log('self-check passed: 0 packets matched in 45 s');
+				} else {
+					log(
+						'fenced VMs are running, so the 45 s zero-traffic self-check is skipped (their own traffic counts)'
 					);
 				}
-				log('self-check passed: 0 packets matched in 45 s');
-			} else {
-				log(
-					'fenced VMs are running, so the 45 s zero-traffic self-check is skipped (their own traffic counts)'
-				);
+				const expected = await normalizedTable(nft);
+				if (expected === null)
+					throw new FencedVmError('fence_failed', 'the fence table is not loaded after applying it');
+				await deps.fs.writeFile(`${ETC_DIR}/fence.expected`, `${expected}\n`, 0o600);
+				await deps.fs.writeFile(`${LIB_DIR}/fence-watch.sh`, watchScript(nft), 0o755);
+				await deps.fs.writeFile(`${LIB_DIR}/qmp-powerdown.mjs`, qmpPowerdownScript(), 0o644);
+				await deps.fs.writeFile(`${UNIT_DIR}/${FENCE_UNIT}`, fenceUnit(nft), 0o644);
+				await deps.fs.writeFile(`${UNIT_DIR}/${WATCH_UNIT}`, watchUnit(), 0o644);
+				await deps.fs.mkdir(posix.dirname(NFTABLES_DROPIN), 0o755);
+				await deps.fs.writeFile(NFTABLES_DROPIN, nftablesDropIn(nft), 0o644);
+				await must('systemctl', ['daemon-reload']);
+				await must('systemctl', ['enable', '--now', FENCE_UNIT]);
+				await must('systemctl', ['enable', WATCH_UNIT]);
+				await must('systemctl', ['restart', WATCH_UNIT]);
+				log(`fence active: table inet ${NFT_TABLE}, ${FENCE_UNIT}, ${WATCH_UNIT}`);
 			}
-			const expected = await normalizedTable(nft);
-			if (expected === null)
-				throw new FencedVmError('fence_failed', 'the fence table is not loaded after applying it');
-			await deps.fs.writeFile(`${ETC_DIR}/fence.expected`, `${expected}\n`, 0o600);
-			await deps.fs.writeFile(`${LIB_DIR}/fence-watch.sh`, watchScript(nft), 0o755);
-			await deps.fs.writeFile(`${LIB_DIR}/qmp-powerdown.mjs`, qmpPowerdownScript(), 0o644);
-			await deps.fs.writeFile(`${UNIT_DIR}/${FENCE_UNIT}`, fenceUnit(nft), 0o644);
-			await deps.fs.writeFile(`${UNIT_DIR}/${WATCH_UNIT}`, watchUnit(), 0o644);
-			await deps.fs.mkdir(posix.dirname(NFTABLES_DROPIN), 0o755);
-			await deps.fs.writeFile(NFTABLES_DROPIN, nftablesDropIn(nft), 0o644);
-			await must('systemctl', ['daemon-reload']);
-			await must('systemctl', ['enable', '--now', FENCE_UNIT]);
-			await must('systemctl', ['enable', WATCH_UNIT]);
-			await must('systemctl', ['restart', WATCH_UNIT]);
-			log(`fence active: table inet ${NFT_TABLE}, ${FENCE_UNIT}, ${WATCH_UNIT}`);
 		},
 
 		async verifyFence(s) {

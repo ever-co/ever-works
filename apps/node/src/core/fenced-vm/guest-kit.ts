@@ -287,7 +287,8 @@ for try in 1 2 3; do
     enrolled=1; rm -rf "$d"; say "OK enroll $NODE_NAME"; break
   fi
   cat "$out" >> "$LOG"
-  why=$(grep -v '^[[:space:]]*$' "$out" | tail -n 1 | tr -cd '[:print:]' | cut -c1-200)
+  # Masked: any long token-like string (the token itself, should an error ever print it) never reaches the line.
+  why=$(grep -v '^[[:space:]]*$' "$out" | tail -n 1 | tr -cd '[:print:]' | sed -E 's/[A-Za-z0-9_.-]{20,}/***/g' | cut -c1-200)
   rm -f "$out"; rm -rf "$d"
   say "FAIL enroll (try $try): \${why:-no reason given}"
 done
