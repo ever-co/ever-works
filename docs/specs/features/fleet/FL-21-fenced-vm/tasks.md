@@ -5,7 +5,7 @@
 
 **Feature ID**: `FL-21-fenced-vm`
 **Spec**: [`./spec.md`](./spec.md) · **Plan**: [`./plan.md`](./plan.md)
-**Status**: `P1 Linux shipped in #3504 (T-01–T-04, T-06; T-07 Linux e2e on EVERTECH3); T-05 Hyper-V, T-07 Windows e2e, T-08/T-09 open`
+**Status**: `P1 Linux shipped in #3504 (T-01–T-04, T-06; T-07 Linux e2e on EVERTECH3); T-05 Hyper-V built (feat/fl-21-hyperv); T-07 Windows e2e, T-08/T-09 open`
 **Last updated**: 2026-12-04
 
 ---
@@ -68,7 +68,7 @@
       and has `ipv6=off`, `-no-user-config` and the two UEFI pflash drives (never SeaBIOS); the 45 s
       zero-counter selector check runs before the first boot and deletes the table on any non-zero counter;
       `destroy` keeps shared objects while another VM exists.
-- [ ] **T-05** Windows Hyper-V backend. `fenced-vm/backends/hyperv.ts` (+ generated script templates) +
+- [x] **T-05** Windows Hyper-V backend. `fenced-vm/backends/hyperv.ts` (+ generated script templates) +
       spec. Plan §5.1. Tests: Home edition detected by `EditionID` (not the localized caption);
       `::/0` denied; `-AutomaticStopAction ShutDown`; automatic start only after `verifyFence`; script text is ASCII; every deny ACL; gateway allow;
       extended weight 10 deny to the host; LLM exception order (11 deny, 20 allow TCP port, then basic

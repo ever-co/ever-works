@@ -19,7 +19,7 @@ VM, and then enrolls the node with the one-time token you paste. Agents run in t
 
 :::info Status
 
-Linux hosts with KVM: available. Windows (Hyper-V): next. macOS: planned. Spec:
+Linux hosts with KVM: available. Windows (Hyper-V): built, its end-to-end test is pending. macOS: planned. Spec:
 [FL-21](https://github.com/ever-co/ever-works/tree/develop/docs/specs/features/fleet/FL-21-fenced-vm).
 
 :::
@@ -57,14 +57,14 @@ sudo ever-works-node vm doctor --fence-test
 
 ## Commands
 
-| Command                                                                                                               | What it does                                                                             |
-| --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `vm create [--name] [--cpus 2] [--memory 4096] [--disk 20] [--host-llm-gateway ip:port] [--token-file f] [--dry-run]` | Create, install, prove the fence, enroll. `--dry-run` lists every change and makes none. |
-| `vm list`                                                                                                             | The fenced VMs on this computer.                                                         |
-| `vm status <name>`                                                                                                    | Its state, the fence, and the node's own status.                                         |
-| `vm start <name>` / `vm stop <name> [--force]`                                                                        | Start (refused while the fence is not intact); shut down (the guest gets 2 minutes).     |
-| `vm destroy <name>`                                                                                                   | Delete the VM, its disk and its state. Asks you to type the name; cannot be undone.      |
-| `vm fence-test <name>` / `vm doctor [name]`                                                                           | Prove the fence now; check the host and every fence.                                     |
+| Command                                                                                                                               | What it does                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `vm create [--name] [--cpus 2] [--memory 4096] [--disk 20] [--host-llm-gateway ip:port] [--token-file f] [--subnet cidr] [--dry-run]` | Create, install, prove the fence, enroll. `--dry-run` lists every change and makes none. |
+| `vm list`                                                                                                                             | The fenced VMs on this computer.                                                         |
+| `vm status <name>`                                                                                                                    | Its state, the fence, and the node's own status.                                         |
+| `vm start <name>` / `vm stop <name> [--force]`                                                                                        | Start (refused while the fence is not intact); shut down (the guest gets 2 minutes).     |
+| `vm destroy <name>`                                                                                                                   | Delete the VM, its disk and its state. Asks you to type the name; cannot be undone.      |
+| `vm fence-test <name>` / `vm doctor [name]`                                                                                           | Prove the fence now; check the host and every fence.                                     |
 
 The enrollment token comes from **Fleet → Add computer → Headless node**. It is valid for 15 minutes, so
 `vm create` asks for it only when the VM is ready to enroll. You can paste it (it is not shown), or pass it as a
@@ -84,3 +84,28 @@ is a connection of that process, so two host layers can match it:
 
 A watchdog puts the nftables rules back within 2 seconds and freezes the VM while they are missing. Before the first
 boot, `vm create` checks for 45 seconds that the new rules match **no** traffic of this computer.
+
+## Windows details
+
+Requirements: Windows 10/11 **Pro, Enterprise or Education** (or Windows Server) with Hyper-V turned on, and an
+**elevated** terminal (Run as administrator). Windows Home has no Hyper-V: `vm create` says so and stops. To turn
+Hyper-V on, run `Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All` as administrator and
+restart; `vm create` prints that command but never runs it.
+
+How it works: the VM is a Generation 2 Hyper-V VM (Secure Boot with the Microsoft UEFI CA template) on an internal
+switch, `EverWorks-VM`, with a NAT for `192.168.250.0/24` (`--subnet` picks another private /24 when that one is
+taken). The fence lives in the VM's **switch port**, outside the VM:
+
+1. port ACLs deny every private, carrier-grade NAT, link-local and IPv6 range, every address of this computer and its
+   public internet address, in both directions;
+2. the gateway address is allowed (the VM needs it to find the NAT), and an extended port ACL drops every IP packet
+   to it, so the VM cannot reach this computer through it;
+3. with `--host-llm-gateway`, one TCP port of that address is allowed above an extended deny of everything else there.
+
+A host firewall rule that blocks inbound traffic from the VM subnet stays as a second layer. Nothing is shared with
+the VM: no folders, and the Guest Service Interface (file copy), Key-Value Pair Exchange and VSS integration services
+are off. Checkpoints are off, and when Windows shuts down it shuts the VM down (it never saves the VM's memory to disk).
+The serial line is the VM's COM1, a named pipe on this computer (`\\.\pipe\everworks-vm-<name>`).
+
+Files: `C:\ProgramData\EverWorks\VMs` (administrators and SYSTEM only): the Debian image, converted once to VHDX, and
+one folder per VM with its state, its seed and a dynamic VHDX disk that grows as it is used.

@@ -4,6 +4,8 @@ import { replaceFileAtomically } from '../atomic-state-file';
 import { createNodeAtomicFileOps } from '../node-atomic-file-ops';
 import type { CommandRunner } from '../capabilities';
 import type { LinuxFs } from './backends/linux-kvm';
+import type { HypervFs } from './backends/hyperv';
+import { qcow2ToFixedVhd } from './qcow2';
 import type { ImageCacheFs } from './image';
 import type { VmStateFs } from './state';
 
@@ -137,6 +139,82 @@ export function nodeLinuxFs(runner: CommandRunner): LinuxFs {
 			}
 		}
 	};
+}
+
+export function nodeHypervFs(): HypervFs {
+	const streamTo = (p: string) => {
+		const s = createWriteStream(p);
+		let failure: Error | null = null;
+		s.on('error', (e) => {
+			failure = e;
+		});
+		return {
+			write: (chunk: Buffer) =>
+				new Promise<void>((res, rej) => {
+					if (failure) return rej(failure);
+					if (s.write(chunk)) res();
+					else s.once('drain', () => (failure ? rej(failure) : res()));
+				}),
+			close: () =>
+				new Promise<void>((res, rej) => {
+					if (failure) return rej(failure);
+					s.end((err?: Error | null) => (err ? rej(err) : res()));
+				})
+		};
+	};
+	return {
+		readFile: async (p) => {
+			try {
+				return await fsp.readFile(p, 'utf8');
+			} catch {
+				return null;
+			}
+		},
+		writeFile: async (p, content) => {
+			await fsp.mkdir(dirname(p), { recursive: true });
+			await fsp.writeFile(p, content);
+		},
+		mkdir: async (p) => {
+			await fsp.mkdir(p, { recursive: true });
+		},
+		exists: async (p) => {
+			try {
+				await fsp.access(p);
+				return true;
+			} catch {
+				return false;
+			}
+		},
+		remove: (p) => fsp.rm(p, { recursive: true, force: true }),
+		writeStream: streamTo,
+		openRead: async (p) => {
+			const fh = await fsp.open(p, 'r');
+			return {
+				read: async (position: number, length: number) => {
+					const b = Buffer.alloc(length);
+					const { bytesRead } = await fh.read(b, 0, length, position);
+					return b.subarray(0, bytesRead);
+				},
+				close: () => fh.close()
+			};
+		}
+	};
+}
+
+/** qcow2 → fixed VHD on disk (the Hyper-V backend's converter). */
+export async function convertQcow2File(fs: HypervFs, src: string, dest: string): Promise<void> {
+	const input = await fs.openRead(src);
+	const out = fs.writeStream(dest);
+	try {
+		await qcow2ToFixedVhd(input, out);
+		await out.close();
+	} catch (error) {
+		await out.close().catch(() => undefined);
+		await fs.remove(dest).catch(() => undefined);
+		throw error;
+	} finally {
+		await input.close();
+	}
 }
 
 /** PATH lookup for an absolute tool path (units need absolute paths). */

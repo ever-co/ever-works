@@ -107,6 +107,8 @@ function fakeBackend(calls: string[], sent: string[]): FencedVmBackend {
 	return {
 		id: 'linux-kvm',
 		arch: 'amd64',
+		prepareRoot: rec('prepareRoot'),
+		diskPathFor: (dir) => `${dir}/vm/disk.qcow2`,
 		check: async () => ({ ok: true, problems: [], facts: [] }),
 		hostNetwork: async () => ({ addresses: ['192.168.1.40'], gateways: ['192.168.1.1'], dns: ['192.168.1.1'] }),
 		publicEgress: async () => '203.0.113.7',
@@ -238,6 +240,8 @@ describe('vm create (FL-21)', () => {
 			'done'
 		]);
 		expect(x.calls).toEqual([
+			// The root is locked down before anything is written there.
+			'prepareRoot',
 			'applyFence',
 			'prepareDisk',
 			'writeSeed',
@@ -267,6 +271,22 @@ describe('vm create (FL-21)', () => {
 		expect(x.sent.some((s) => s.startsWith('TOKEN'))).toBe(false);
 		expect(x.calls).toContain('stop:true');
 		expect(x.calls).toContain('autostart:false');
+		expect(x.secretsRead).toEqual([]);
+	});
+
+	it('a missing fence rule stops the run before the VM is started or set to start with the host', async () => {
+		const x = withImage(deps('ok'));
+		x.d.backend = () => ({
+			...fakeBackend(x.calls, x.sent),
+			verifyFence: async () => ['port ACL deny ::/0 is missing']
+		});
+		await expect(runVmCreate(x.d, { name: 'office-vm', tokenFile: '/tmp/t' })).rejects.toMatchObject({
+			code: 'fence_missing',
+			message: expect.stringContaining('port ACL deny ::/0 is missing')
+		});
+		expect(x.calls).toContain('define');
+		expect(x.calls).not.toContain('start');
+		expect(x.calls).not.toContain('autostart:true');
 		expect(x.secretsRead).toEqual([]);
 	});
 

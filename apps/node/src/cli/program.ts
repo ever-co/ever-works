@@ -2700,6 +2700,7 @@ export function buildProgram(deps: CliDeps): Command {
 			'Claude Code setup-token from a file (0600; deleted after reading); else Claude Code stays off'
 		)
 		.option('--no-codex', 'do not install Codex in the guest')
+		.option('--subnet <cidr>', 'Hyper-V: the private /24 of the VM switch (default 192.168.250.0/24)')
 		.option('--dry-run', 'print every change and make none')
 		.action((options: VmCreateOptions) => vmAction(() => runVmCreate(vmDeps(), options)));
 	vm.command('list')

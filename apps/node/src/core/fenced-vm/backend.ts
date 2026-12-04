@@ -35,6 +35,12 @@ export type VmRunState = 'running' | 'stopped' | 'missing' | 'unknown';
 export interface FencedVmBackend {
 	readonly id: VmBackendId;
 	readonly arch: VmArch;
+	/** Create the VM root and lock it down before anything is written there (Windows: Administrators + SYSTEM). */
+	prepareRoot(root: string): Promise<void>;
+	/** Where a VM's disk lives inside its folder. */
+	diskPathFor(dir: string): string;
+	/** Hyper-V: host services reachable over hv_sock, which port ACLs do not see (doctor lists them). */
+	guestCommunicationServices?(): Promise<string[]>;
 	/** FR-1 to FR-5. `diskGb` is the cap of the VM about to be created (0 for doctor). */
 	check(opts: { root: string; diskGb: number }): Promise<HostCheck>;
 	hostNetwork(): Promise<HostNetworkFacts>;

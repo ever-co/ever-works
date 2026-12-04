@@ -2,9 +2,17 @@ import { constants as fsConstants, promises as fsp } from 'node:fs';
 import { hostname } from 'node:os';
 import type { CommandRunner } from '../core/capabilities';
 import { linuxKvmBackend } from '../core/fenced-vm/backends/linux-kvm';
+import { hypervBackend } from '../core/fenced-vm/backends/hyperv';
 import { startCanary } from '../core/fenced-vm/canary';
 import type { FetchLike } from '../core/fenced-vm/image';
-import { nodeImageCacheFs, nodeLinuxFs, nodeVmStateFs, whichOnPath } from '../core/fenced-vm/node-io';
+import {
+	convertQcow2File,
+	nodeHypervFs,
+	nodeImageCacheFs,
+	nodeLinuxFs,
+	nodeVmStateFs,
+	whichOnPath
+} from '../core/fenced-vm/node-io';
 import { FencedVmError } from '../core/fenced-vm/policy';
 import { connectSerial } from '../core/fenced-vm/serial-channel';
 import { fileVmStateStore } from '../core/fenced-vm/state';
@@ -75,7 +83,7 @@ export function defaultVmCliDeps(input: DefaultVmCliDepsInput): VmCliDeps {
 		hostname: hostname(),
 		nodeVersion: input.nodeVersion,
 		out: input.out,
-		backend: () => {
+		backend: (ctx) => {
 			if (input.platform === 'linux') {
 				return linuxKvmBackend({
 					runner: input.runner,
@@ -90,10 +98,16 @@ export function defaultVmCliDeps(input: DefaultVmCliDepsInput): VmCliDeps {
 				});
 			}
 			if (input.platform === 'win32') {
-				throw new FencedVmError(
-					'backend_unavailable',
-					'the Windows (Hyper-V) backend of `vm` is not in this build yet (FL-21 T-05)'
-				);
+				const fs = nodeHypervFs();
+				return hypervBackend({
+					runner: input.runner,
+					fs,
+					fetchFn: input.fetchFn,
+					root: ctx.root,
+					...(ctx.subnet ? { subnet: ctx.subnet } : {}),
+					convertQcow2: (src, dest) => convertQcow2File(fs, src, dest),
+					log: input.out
+				});
 			}
 			if (input.platform === 'darwin') {
 				throw new FencedVmError('backend_unavailable', 'macOS support of `vm` is coming (FL-21 phase 2)');
