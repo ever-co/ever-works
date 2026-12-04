@@ -23,7 +23,9 @@ import { SiteImageWaitService } from './site-image-wait.service';
 import {
     SITE_REBUILD_ENV,
     SITE_REBUILD_LAST_REQUESTED_TTL_MS,
+    legacySiteRebuildLastRequestedKey,
     siteRebuildLastRequestedKey,
+    siteRebuildTargetUnknownLoggedKey,
 } from './site-rebuild.keys';
 import { DeploymentVerifierService } from './tasks/deployment-verifier.service';
 
@@ -56,7 +58,7 @@ export { SITE_REBUILD_ENV };
 /** One rebuild request per data commit: the last commit a rebuild was requested for. */
 const LAST_REQUESTED_KEY = siteRebuildLastRequestedKey;
 /** The live deployment whose unknown target was last logged (logged once per row). */
-const TARGET_UNKNOWN_LOGGED_KEY = (workId: string) => `site-rebuild:target-unknown:${workId}`;
+const TARGET_UNKNOWN_LOGGED_KEY = siteRebuildTargetUnknownLoggedKey;
 const LAST_REQUESTED_TTL_MS = SITE_REBUILD_LAST_REQUESTED_TTL_MS;
 const LOCK_TTL_MS = 5 * 60 * 1000;
 
@@ -188,7 +190,7 @@ export class SiteRebuildService {
         if ((process.env[SITE_REBUILD_ENV] || '').trim().toLowerCase() === 'false') {
             return { status: 'skipped', reason: 'disabled' };
         }
-        if (headSha && (await this.cache.get<string>(LAST_REQUESTED_KEY(workId))) === headSha) {
+        if (headSha && (await this.lastRequested(workId)) === headSha) {
             return { status: 'skipped', reason: 'already-requested' };
         }
         const work = await this.workRepository.findById(workId);
@@ -272,6 +274,22 @@ export class SiteRebuildService {
     }
 
     /**
+     * The data commit a rebuild was last requested for. An entry written under
+     * the raw Work id (before the key was hashed) is honoured once and moved to
+     * the hashed key, so an upgrade does not rebuild every live site again.
+     */
+    private async lastRequested(workId: string): Promise<string | undefined> {
+        const current = await this.cache.get<string>(LAST_REQUESTED_KEY(workId));
+        if (current) return current;
+        const legacyKey = legacySiteRebuildLastRequestedKey(workId);
+        const legacy = await this.cache.get<string>(legacyKey);
+        if (!legacy) return undefined;
+        await this.cache.set(LAST_REQUESTED_KEY(workId), legacy, LAST_REQUESTED_TTL_MS);
+        await this.cache.del(legacyKey);
+        return legacy;
+    }
+
+    /**
      * Say once per live deployment (not on every data-sync poll) that its
      * target is unknown, so the site waits for its member's next deploy.
      */
@@ -312,7 +330,7 @@ export class SiteRebuildService {
             return { status: 'skipped', reason: 'no-data-commit' };
         }
         const lastKey = LAST_REQUESTED_KEY(work.id);
-        if ((await this.cache.get<string>(lastKey)) === data.sha) {
+        if ((await this.lastRequested(work.id)) === data.sha) {
             return { status: 'skipped', reason: 'already-requested' };
         }
 

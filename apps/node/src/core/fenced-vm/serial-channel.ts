@@ -1,4 +1,4 @@
-import { connect, type Socket } from 'node:net';
+import { connect } from 'node:net';
 import { FencedVmError } from './policy';
 
 /**
@@ -44,7 +44,18 @@ export function guestMessage(raw: string): string | null {
 	return clean.startsWith('EWF ') ? clean.slice(4).trim() : null;
 }
 
-export type SocketFactory = (path: string) => Socket;
+/** What `connectSerial` needs of a connection: a `net.Socket`, or the Hyper-V relay (`hypervSerialSocket`). */
+export interface SerialSocket {
+	setEncoding(encoding: BufferEncoding): unknown;
+	on(event: 'data', listener: (chunk: string) => void): unknown;
+	on(event: 'close', listener: () => void): unknown;
+	once(event: 'error', listener: (error: Error) => void): unknown;
+	once(event: 'connect', listener: () => void): unknown;
+	write(data: string, cb: (err?: Error | null) => void): unknown;
+	destroy(): unknown;
+}
+
+export type SocketFactory = (path: string) => SerialSocket;
 
 export function connectSerial(path: string, factory: SocketFactory = (p) => connect(p)): Promise<SerialLine> {
 	return new Promise((resolve, reject) => {

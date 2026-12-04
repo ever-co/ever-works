@@ -142,8 +142,9 @@ sudo ever-works-node vm doctor --fence-test
 The VM reaches the public internet only. The host enforces this: Linux uses nftables rules for the VM process's own
 user plus systemd's IP filter. Every private, Tailscale/CGNAT, link-local and loopback address, all IPv6, and every
 address of the host are denied. One optional exception is `--host-llm-gateway <ip>:<port>`, a model server on this
-computer. The guest proves the fence twice, with a host canary, before it gets the one-time enrollment token. Linux
-(KVM) is supported now; Windows (Hyper-V) and macOS follow. Details:
+computer. On Windows (Pro or above, elevated), Hyper-V switch port ACLs do the same on an internal switch with a NAT.
+The guest proves the fence twice, with a host canary, before it gets the one-time enrollment token. Linux (KVM) and
+Windows (Hyper-V) are supported; macOS follows. Details:
 [`docs/features/fleet-fenced-vm.md`](../../docs/features/fleet-fenced-vm.md).
 
 ## Config file

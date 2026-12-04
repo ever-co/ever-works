@@ -1,4 +1,3 @@
-import { createHash } from 'crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -13,6 +12,7 @@ import {
     SITE_REBUILD_ENV,
     SITE_REBUILD_LAST_REQUESTED_TTL_MS,
     siteRebuildLastRequestedKey,
+    workCacheKeyPart,
 } from './site-rebuild.keys';
 import { DeploymentVerifierService } from './tasks/deployment-verifier.service';
 
@@ -37,7 +37,7 @@ const DATA_NOTE = /\(data ([0-9a-f]{7,64})\)\s*$/;
  */
 export const SITE_IMAGE_WAIT_KEY_PREFIX = 'site-image-wait:';
 export const siteImageWaitKey = (workId: string): string =>
-    SITE_IMAGE_WAIT_KEY_PREFIX + createHash('sha256').update(workId).digest('hex').slice(0, 32);
+    SITE_IMAGE_WAIT_KEY_PREFIX + workCacheKeyPart(workId);
 const SWEEP_LOCK = 'site-rebuild:image-waits:sweep';
 
 /** A build takes minutes and the builder polls every 2: the first look is after 3. */

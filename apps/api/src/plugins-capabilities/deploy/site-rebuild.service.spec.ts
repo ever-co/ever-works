@@ -45,9 +45,14 @@ jest.mock('./site-image-wait.service', () => ({ SiteImageWaitService: class {} }
 
 import { Logger } from '@nestjs/common';
 import { SiteRebuildService, SITE_REBUILD_ENV } from './site-rebuild.service';
+import { siteRebuildLastRequestedKey } from './site-rebuild.keys';
 
 const WEB = { id: 'web', owner: 'ever-works', repo: 'web-template', branch: 'main' };
 const DATA_SHA = 'a'.repeat(40);
+/** The handled-commit entry of `work-1` (keyed by a hash of the Work id). */
+const LAST_KEY = siteRebuildLastRequestedKey('work-1');
+/** The same entry as written before the key was hashed. */
+const LEGACY_LAST_KEY = 'site-rebuild:data-sha:work-1';
 
 describe('SiteRebuildService', () => {
     const build = (overrides: { kind?: string; status?: string } = {}) => {
@@ -111,6 +116,7 @@ describe('SiteRebuildService', () => {
         const cache = {
             get: jest.fn(async (key: string) => store.get(key)),
             set: jest.fn(async (key: string, value: string) => void store.set(key, value)),
+            del: jest.fn(async (key: string) => void store.delete(key)),
         };
         const imageWait = { add: jest.fn().mockResolvedValue(undefined) };
         const service = new SiteRebuildService(
@@ -226,7 +232,7 @@ describe('SiteRebuildService', () => {
     it('stops a repeat of a handled data commit before any other read (the sync repeats a landing page)', async () => {
         const { service, deployService, workRepository, store } = build({ kind: 'landing-page' });
         await service.onDataRepositoryChanged({ workId: 'work-1', headSha: DATA_SHA } as any);
-        expect(store.get('site-rebuild:data-sha:work-1')).toBe(DATA_SHA);
+        expect(store.get(LAST_KEY)).toBe(DATA_SHA);
         workRepository.findById.mockClear();
 
         for (let i = 0; i < 3; i++) {
@@ -237,13 +243,55 @@ describe('SiteRebuildService', () => {
         expect(deployService.deploy).toHaveBeenCalledTimes(1);
     });
 
+    it("keeps the handled commit through the Work cache invalidation, which deletes every key containing the Work's id", async () => {
+        const { service, deployService, store } = build({ kind: 'landing-page' });
+        await service.onDataRepositoryChanged({ workId: 'work-1', headSha: DATA_SHA } as any);
+        expect(deployService.deploy).toHaveBeenCalledTimes(1);
+
+        // `deleteUnscopedEntriesLike(workId)` after a generation: DELETE ... WHERE key LIKE '%<workId>%'.
+        for (const key of [...store.keys()]) if (key.includes('work-1')) store.delete(key);
+
+        expect(LAST_KEY.includes('work-1')).toBe(false);
+        expect(store.get(LAST_KEY)).toBe(DATA_SHA);
+        await expect(
+            service.requestRebuild('work-1', 'data-change', DATA_SHA),
+        ).resolves.toEqual({ status: 'skipped', reason: 'already-requested' });
+        expect(deployService.deploy).toHaveBeenCalledTimes(1);
+    });
+
+    it('honours a handled commit stored under the raw Work id (before the key was hashed) and moves it', async () => {
+        const { service, deployService, workRepository, store } = build({ kind: 'landing-page' });
+        store.set(LEGACY_LAST_KEY, DATA_SHA);
+
+        await expect(
+            service.requestRebuild('work-1', 'data-change', DATA_SHA),
+        ).resolves.toEqual({ status: 'skipped', reason: 'already-requested' });
+
+        expect(workRepository.findById).not.toHaveBeenCalled();
+        expect(deployService.deploy).not.toHaveBeenCalled();
+        expect(store.get(LAST_KEY)).toBe(DATA_SHA);
+        expect(store.has(LEGACY_LAST_KEY)).toBe(false);
+    });
+
+    it('rebuilds a newer data commit than the one stored under the raw Work id', async () => {
+        const { service, deployService, store } = build();
+        store.set(LEGACY_LAST_KEY, 'b'.repeat(40));
+
+        await expect(service.requestRebuild('work-1', 'data-change')).resolves.toMatchObject({
+            status: 'requested',
+            dataSha: DATA_SHA,
+        });
+        expect(deployService.deploy).toHaveBeenCalledTimes(1);
+        expect(store.get(LAST_KEY)).toBe(DATA_SHA);
+    });
+
     it('keeps the handled commit a year, so an unchanged data repository is not redeployed monthly', async () => {
         const { service, cache } = build();
 
         await service.requestRebuild('work-1', 'data-change');
 
         expect(cache.set).toHaveBeenCalledWith(
-            'site-rebuild:data-sha:work-1',
+            LAST_KEY,
             DATA_SHA,
             365 * 24 * 60 * 60 * 1000,
         );
@@ -346,7 +394,7 @@ describe('SiteRebuildService', () => {
                 target: 'k8s:ever-works',
             });
             expect(deployService.deploy).not.toHaveBeenCalled();
-            expect(store.get('site-rebuild:data-sha:work-1')).toBe(DATA_SHA);
+            expect(store.get(LAST_KEY)).toBe(DATA_SHA);
         });
 
         it('waits once per data commit: the repeats stop at the first cache read', async () => {
@@ -393,7 +441,7 @@ describe('SiteRebuildService', () => {
                 status: 'skipped',
                 reason: 'failed',
             });
-            expect(store.has('site-rebuild:data-sha:work-1')).toBe(false);
+            expect(store.has(LAST_KEY)).toBe(false);
             await expect(
                 service.requestRebuild('work-1', 'data-change', DATA_SHA),
             ).resolves.toMatchObject({
@@ -491,7 +539,7 @@ describe('SiteRebuildService', () => {
                     expect.stringContaining('without a cluster fingerprint'),
                 );
                 // Not settled: once a deploy records a fingerprint, this commit is still built.
-                expect(store.get('site-rebuild:data-sha:work-1')).toBeUndefined();
+                expect(store.get(LAST_KEY)).toBeUndefined();
             });
 
             it('still calls a move from a pre-fingerprint row to a managed cluster a target change', async () => {
@@ -596,7 +644,7 @@ describe('SiteRebuildService', () => {
                 );
                 // Not settled: once the next deploy records a target, the same
                 // data commit is still built.
-                expect(store.get('site-rebuild:data-sha:work-1')).toBeUndefined();
+                expect(store.get(LAST_KEY)).toBeUndefined();
                 deploymentRepository.findLatestReadyForWorks.mockResolvedValue(
                     new Map([
                         ['work-1', { id: 'ready-2', state: 'READY', provider, deployTarget: next }],
@@ -742,7 +790,7 @@ describe('SiteRebuildService', () => {
         expect(error).toHaveBeenCalledWith(
             expect.stringContaining('Git provider token not available'),
         );
-        expect(store.get('site-rebuild:data-sha:work-1')).toBe(DATA_SHA);
+        expect(store.get(LAST_KEY)).toBe(DATA_SHA);
         await service.requestRebuild('work-1', 'data-change');
         expect(deployService.deploy).toHaveBeenCalledTimes(1);
     });

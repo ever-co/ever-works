@@ -35,6 +35,12 @@ export type VmRunState = 'running' | 'stopped' | 'missing' | 'unknown';
 export interface FencedVmBackend {
 	readonly id: VmBackendId;
 	readonly arch: VmArch;
+	/** Create the VM root and lock it down before anything is written there (Windows: Administrators + SYSTEM). */
+	prepareRoot(root: string): Promise<void>;
+	/** Where a VM's disk lives inside its folder. */
+	diskPathFor(dir: string): string;
+	/** Hyper-V: host services reachable over hv_sock, which port ACLs do not see (doctor lists them). */
+	guestCommunicationServices?(): Promise<string[]>;
 	/** FR-1 to FR-5. `diskGb` is the cap of the VM about to be created (0 for doctor). */
 	check(opts: { root: string; diskGb: number }): Promise<HostCheck>;
 	hostNetwork(): Promise<HostNetworkFacts>;
@@ -65,6 +71,11 @@ export interface FencedVmBackend {
 	stop(s: VmState, force: boolean): Promise<void>;
 	status(s: VmState): Promise<VmRunState>;
 	serialPath(s: VmState): string;
+	/**
+	 * The serial path of a VM as it runs now, for a backend whose path changes per start (Hyper-V: a new random pipe
+	 * name each start, so no other process can have created it first). Without it, `serialPath` is used.
+	 */
+	serialPathNow?(s: VmState): Promise<string>;
 	/** Never attach the seed again (it is only needed on the first boot). */
 	detachSeed(s: VmState, others: readonly VmState[]): Promise<void>;
 	/** FR-28: this VM; the shared objects too only when `others` is empty. */
