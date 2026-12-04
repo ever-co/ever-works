@@ -69,7 +69,7 @@ export async function runHypervOp<T>(
 	);
 }
 
-/** The folders above `root`, nearest first, the drive itself left out (`C:\a\b\c` → `C:\a\b`, `C:\a`). */
+/** The folders above `root`, nearest first, the drive included (`C:\a\b\c` → `C:\a\b`, `C:\a`, `C:\`). */
 export function ancestorsOf(root: string): string[] {
 	const out: string[] = [];
 	let p = win32.dirname(root);
@@ -77,7 +77,25 @@ export function ancestorsOf(root: string): string[] {
 		out.push(p);
 		p = win32.dirname(p);
 	}
+	if (p !== root) out.push(p);
 	return out;
+}
+
+/**
+ * The SID of a VM's own account, `NT VIRTUAL MACHINE\\<VM Id>`: `S-1-5-83-1-` and the Id's 16 bytes (in .NET's
+ * `Guid.ToByteArray` order) read as four little-endian 32-bit numbers. Its `vmwp.exe` runs as this account.
+ */
+export function hypervVmSid(vmId: string): string {
+	const hex = vmId.replace(/-/g, '');
+	if (!/^[0-9a-fA-F]{32}$/.test(hex)) throw new FencedVmError('vm_missing', `not a VM Id: ${vmId}`);
+	const le = (h: string) => Buffer.from(h, 'hex').reverse();
+	const bytes = Buffer.concat([
+		le(hex.slice(0, 8)),
+		le(hex.slice(8, 12)),
+		le(hex.slice(12, 16)),
+		Buffer.from(hex.slice(16), 'hex')
+	]);
+	return `S-1-5-83-1-${[0, 4, 8, 12].map((o) => bytes.readUInt32LE(o)).join('-')}`;
 }
 
 /**

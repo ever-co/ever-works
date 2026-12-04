@@ -75,8 +75,16 @@ $TrustedSids = @('S-1-5-32-544', 'S-1-5-18') + @($P.extraTrusted | Where-Object 
 $TrustedOwners = $TrustedSids + @('S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
 
 function Op-MakeRoot {
-  $parent = Split-Path -Parent $P.root
-  if ($parent -and -not (Test-Path -LiteralPath $parent)) { [void][System.IO.Directory]::CreateDirectory($parent) }
+  # Folders above the root that do not exist yet are made here too, owned by Administrators whatever this computer's
+  # default owner for an administrator's objects is (check-ancestors would refuse them otherwise).
+  $missing = @(); $p = Split-Path -Parent $P.root
+  while ($p -and -not (Test-Path -LiteralPath $p)) { $missing = @($p) + $missing; $p = Split-Path -Parent $p }
+  foreach ($m in $missing) {
+    [void][System.IO.Directory]::CreateDirectory($m)
+    $o = New-Object System.Security.AccessControl.DirectorySecurity
+    $o.SetOwner([System.Security.Principal.SecurityIdentifier]'S-1-5-32-544')
+    [System.IO.Directory]::SetAccessControl($m, $o)
+  }
   $sd = New-Object System.Security.AccessControl.DirectorySecurity
   $sd.SetSecurityDescriptorSddlForm($RootSddl)
   [void][System.IO.Directory]::CreateDirectory($P.root, $sd)
@@ -86,9 +94,10 @@ function Op-MakeRoot {
 # Folders above the root: whoever owns one, or may delete, rename or re-permission it, could swap the root.
 function Op-CheckAncestors {
   $f = @()
-  $danger = [int64]0x100D0040
   foreach ($p in @($P.paths)) {
     if (-not (Test-Path -LiteralPath $p)) { continue }
+    # GENERIC_ALL, WRITE_OWNER, WRITE_DAC, DELETE_CHILD, and DELETE except on a drive root (which cannot be renamed).
+    $danger = if ([System.IO.Path]::GetPathRoot($p) -eq $p) { [int64]0x100C0040 } else { [int64]0x100D0040 }
     $it = Get-Item -LiteralPath $p -Force
     if (($it.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { $f += "$p is a link"; continue }
     $acl = Get-Acl -LiteralPath $p
@@ -125,6 +134,9 @@ function Op-InspectRoot {
         if (([int64]$r.FileSystemRights -band (-bnot [int64]0x20000)) -eq 0) { $limited = $true } else { $f += "$($it.FullName) gives its owner more than reading its permissions" }
         continue
       }
+      # NT VIRTUAL MACHINE\<VM Id> (and the Virtual Machines group): Hyper-V grants the VM's worker its disk, seed
+      # and configuration. No user can act as those accounts. Access only: never accepted as an owner.
+      if ($sid -match '^S-1-5-83-(0|1-[0-9]+-[0-9]+-[0-9]+-[0-9]+)$') { continue }
       if ($TrustedSids -notcontains $sid) { $f += "$($it.FullName) gives access to $sid" }
     }
     $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
@@ -437,10 +449,12 @@ try {
 /**
  * The host end of a Hyper-V VM's serial line. Node cannot ask Windows who serves a named pipe, so this relay does:
  * it connects to the pipe, refuses unless `GetNamedPipeServerProcessId` names the VM's own worker process
- * (`vmwp.exe` whose command line carries the VM's Id), prints `EWVM-SERIAL-OK`, then copies bytes both ways
+ * (`vmwp.exe` from System32, running as the VM's own account, its command line carrying the VM's Id), prints `EWVM-SERIAL-OK`, then copies bytes both ways
  * between its stdin/stdout and the pipe. A process that created the pipe first to pose as the guest is refused
  * before anything (the enrollment token above all) is sent. Parameters come in the environment: `EWVM_PIPE_NAME`,
- * `EWVM_VMID`, `EWVM_SERVER` (`vmwp.exe`; specs use their own server).
+ * `EWVM_VMID`, `EWVM_EXE` (`%SystemRoot%\System32\vmwp.exe`) and `EWVM_OWNER` (the VM's own account,
+ * `hypervVmSid`): a renamed or hollowed-out program can copy a name and a command line, but no user can run as a VM's
+ * account. Specs pass their own server's path and account.
  */
 export const HYPERV_SERIAL_RELAY = [
 	"$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'",
@@ -453,7 +467,8 @@ export const HYPERV_SERIAL_RELAY = [
 	'  [uint32]$spid = 0',
 	"  if (-not [EwvmPipe]::GetNamedPipeServerProcessId($c.SafePipeHandle.DangerousGetHandle(), [ref]$spid)) { throw 'GetNamedPipeServerProcessId failed' }",
 	"  $proc = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $spid)",
-	"  if (-not $proc -or [string]$proc.Name -ne $env:EWVM_SERVER -or -not $env:EWVM_VMID -or [string]$proc.CommandLine -notlike ('*' + $env:EWVM_VMID + '*')) { throw ('the serial pipe is served by ' + [string]$proc.Name + ' (pid ' + $spid + '), not the worker process of this VM') }",
+	"  $owner = ''; if ($proc) { $owner = [string](Invoke-CimMethod -InputObject $proc -MethodName GetOwnerSid).Sid }",
+	"  if (-not $proc -or -not $env:EWVM_VMID -or [string]$proc.ExecutablePath -ne $env:EWVM_EXE -or $owner -ne $env:EWVM_OWNER -or [string]$proc.CommandLine -notlike ('*' + $env:EWVM_VMID + '*')) { throw ('the serial pipe is served by ' + [string]$proc.ExecutablePath + ' as ' + $owner + ' (pid ' + $spid + '), not the worker process of this VM') }",
 	"  Say 'EWVM-SERIAL-OK'",
 	'  $in = [Console]::OpenStandardInput()',
 	'  $t1 = $c.CopyToAsync($out); $t2 = $in.CopyToAsync($c)',

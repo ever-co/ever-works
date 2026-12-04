@@ -9,6 +9,7 @@ import {
 	randomHypervMac,
 	ancestorsOf,
 	hypervSerialTarget,
+	hypervVmSid,
 	parseHypervSerialTarget,
 	secureHypervRoot,
 	subnetParts,
@@ -453,8 +454,16 @@ describe("secureHypervRoot: the root must be Administrators' alone; anything els
 	}
 
 	it('names every folder above the root, the drive left out', () => {
-		expect(ancestorsOf(root)).toEqual(['C:\\ProgramData\\EverWorks', 'C:\\ProgramData']);
-		expect(ancestorsOf('D:\\vms')).toEqual([]);
+		expect(ancestorsOf(root)).toEqual(['C:\\ProgramData\\EverWorks', 'C:\\ProgramData', 'C:\\']);
+		expect(ancestorsOf('D:\\vms')).toEqual(['D:\\']);
+	});
+
+	it("names a VM's own account as Hyper-V does (NT VIRTUAL MACHINE\\<VM Id>)", () => {
+		// Data1 0x5FC38FA9 = 1606651817; the rest is the Id's bytes in .NET order, read little-endian.
+		expect(hypervVmSid('5FC38FA9-1234-5678-9ABC-DEF012345678')).toBe(
+			`S-1-5-83-1-1606651817-${0x56781234}-${0xf0debc9a}-${0x78563412}`
+		);
+		expect(() => hypervVmSid('not-a-guid')).toThrow();
 	});
 
 	it('a missing root is made only when asked (a dry run makes nothing), and is checked right after', async () => {
@@ -464,7 +473,7 @@ describe("secureHypervRoot: the root must be Administrators' alone; anything els
 		const made = rootDeps(false);
 		await secureHypervRoot(made.deps, root, true);
 		expect(made.ops.map((o) => o.op)).toEqual(['make-root', 'check-ancestors', 'inspect-root']);
-		expect(made.ops[1].p).toEqual({ paths: ['C:\\ProgramData\\EverWorks', 'C:\\ProgramData'] });
+		expect(made.ops[1].p).toEqual({ paths: ['C:\\ProgramData\\EverWorks', 'C:\\ProgramData', 'C:\\'] });
 		// Production never widens the trusted set (the specs' extraTrusted seam).
 		expect(made.ops.every((o) => !('extraTrusted' in o.p))).toBe(true);
 	});

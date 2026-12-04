@@ -1,12 +1,15 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { constants as fsConstants, createWriteStream, promises as fsp } from 'node:fs';
+import { constants as fsConstants, createWriteStream, existsSync, promises as fsp } from 'node:fs';
+import { homedir } from 'node:os';
+import { StringDecoder } from 'node:string_decoder';
 import { dirname, join } from 'node:path';
 import { replaceFileAtomically } from '../atomic-state-file';
 import { createNodeAtomicFileOps } from '../node-atomic-file-ops';
 import type { CommandRunner } from '../capabilities';
+import { planProbeSpawn } from '../../node-io';
 import type { LinuxFs } from './backends/linux-kvm';
-import type { HypervFs } from './backends/hyperv';
+import { hypervVmSid, type HypervFs } from './backends/hyperv';
 import { hypervSerialRelayEncoded } from './backends/hyperv-ps';
 import type { SerialSocket } from './serial-channel';
 import { qcow2ToFixedVhd } from './qcow2';
@@ -245,23 +248,43 @@ export async function whichOnPath(
  * like a socket to `connectSerial`: `connect` once the relay says `EWVM-SERIAL-OK`, an `error` with the relay's
  * reason otherwise.
  */
-export function hypervSerialSocket(pipeName: string, vmId: string, server = 'vmwp.exe'): SerialSocket {
+export function hypervSerialSocket(
+	pipeName: string,
+	vmId: string,
+	expect: { exe: string; owner: string } = {
+		exe: `${process.env.SystemRoot ?? 'C:\\Windows'}\\System32\\vmwp.exe`,
+		owner: hypervVmSid(vmId)
+	}
+): SerialSocket {
 	const ee = new EventEmitter();
+	// The runner's hardening: PowerShell from System32 by absolute path, never from the current folder.
+	const plan = planProbeSpawn('powershell', { platform: 'win32', env: process.env, exists: existsSync, homedir });
+	if (!plan) throw new Error('powershell.exe is missing');
 	const child = spawn(
-		'powershell.exe',
+		plan.file,
 		['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', hypervSerialRelayEncoded()],
 		{
 			windowsHide: true,
+			cwd: plan.cwd,
 			stdio: ['pipe', 'pipe', 'pipe'],
-			env: { ...process.env, EWVM_PIPE_NAME: pipeName, EWVM_VMID: vmId, EWVM_SERVER: server }
+			env: {
+				...plan.env,
+				EWVM_PIPE_NAME: pipeName,
+				EWVM_VMID: vmId,
+				EWVM_EXE: expect.exe,
+				EWVM_OWNER: expect.owner
+			}
 		}
 	);
 	let ready = false;
 	let failed = false;
-	let encoding: BufferEncoding | null = null;
+	let decoder: StringDecoder | null = null;
 	let pending = Buffer.alloc(0);
 	const emitData = (b: Buffer) => {
-		if (b.length > 0) ee.emit('data', encoding ? b.toString(encoding) : b);
+		if (b.length === 0) return;
+		// A character split across two chunks stays whole.
+		const out = decoder ? decoder.write(b) : b;
+		if (out.length > 0) ee.emit('data', out);
 	};
 	const fail = (why: string) => {
 		if (ready || failed) return;
@@ -295,7 +318,7 @@ export function hypervSerialSocket(pipeName: string, vmId: string, server = 'vmw
 	});
 	return Object.assign(ee, {
 		setEncoding(e: BufferEncoding) {
-			encoding = e;
+			decoder = new StringDecoder(e);
 			return ee;
 		},
 		write(data: string, cb: (err?: Error | null) => void) {

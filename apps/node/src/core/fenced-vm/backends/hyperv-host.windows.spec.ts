@@ -23,6 +23,11 @@ describe.skipIf(process.platform !== 'win32')('Hyper-V host protections (real Wi
 			encoding: 'utf8'
 		}).trim();
 
+	let me = '';
+	beforeAll(() => {
+		me = ps('[Security.Principal.WindowsIdentity]::GetCurrent().User.Value');
+	});
+
 	describe('serial relay: GetNamedPipeServerProcessId must name the VM worker', () => {
 		const pipeName = `ewvm-spec-${process.pid}-${Date.now()}`;
 		const received: string[] = [];
@@ -37,11 +42,13 @@ describe.skipIf(process.platform !== 'win32')('Hyper-V host protections (real Wi
 		afterAll(() => {
 			server.close();
 		});
-		// This process serves the pipe; its command line carries the script it runs.
+		// This process serves the pipe: its program, its account, and its command line (which carries its script)
+		// stand in for vmwp.exe, the VM's account and the VM Id.
 		const self = basename(process.argv[1] ?? 'node');
+		const asSelf = () => ({ exe: process.execPath, owner: me });
 
 		it('relays both ways when the expected process serves the pipe', async () => {
-			const line = await connectSerial('relay', () => hypervSerialSocket(pipeName, self, 'node.exe'));
+			const line = await connectSerial('relay', () => hypervSerialSocket(pipeName, self, asSelf()));
 			try {
 				expect(await line.waitFor((l) => l === 'hello', 30_000)).toBe('hello');
 				await line.send('PING');
@@ -53,26 +60,34 @@ describe.skipIf(process.platform !== 'win32')('Hyper-V host protections (real Wi
 			}
 		}, 60_000);
 
-		it('refuses a pipe served by any other process (a squatter posing as the guest)', async () => {
-			await expect(connectSerial('relay', () => hypervSerialSocket(pipeName, self, 'vmwp.exe'))).rejects.toThrow(
-				/served by node\.exe/
-			);
+		it('refuses a pipe served by any other program (a squatter posing as the guest)', async () => {
+			await expect(
+				connectSerial('relay', () =>
+					hypervSerialSocket(pipeName, self, { exe: 'C:\\Windows\\System32\\vmwp.exe', owner: me })
+				)
+			).rejects.toThrow(/served by .*node\.exe/i);
+		}, 60_000);
+
+		it('refuses the right program running under another account (a copied name and command line are not enough)', async () => {
+			await expect(
+				connectSerial('relay', () =>
+					hypervSerialSocket(pipeName, self, { exe: process.execPath, owner: 'S-1-5-83-1-1-2-3-4' })
+				)
+			).rejects.toThrow(/not the worker process of this VM/);
 		}, 60_000);
 
 		it('refuses the right program serving another VM', async () => {
 			await expect(
-				connectSerial('relay', () => hypervSerialSocket(pipeName, '0f1e2d3c-not-this-process', 'node.exe'))
+				connectSerial('relay', () => hypervSerialSocket(pipeName, '0f1e2d3c-not-this-process', asSelf()))
 			).rejects.toThrow(/not the worker process of this VM/);
 		}, 60_000);
 	});
 
 	describe('inspect-root / check-ancestors on real permissions', () => {
 		const runner = createCommandRunner();
-		let me = '';
 		let base = '';
 		let root = '';
 		beforeAll(() => {
-			me = ps('[Security.Principal.WindowsIdentity]::GetCurrent().User.Value');
 			base = mkdtempSync(join(tmpdir(), 'ewvm-root-spec-'));
 			root = join(base, 'VMs');
 			mkdirSync(root);
@@ -108,6 +123,24 @@ describe.skipIf(process.platform !== 'win32')('Hyper-V host protections (real Wi
 			execFileSync('icacls', [join(root, 'office-vm', 'state.json'), '/remove', '*S-1-1-0']);
 		}, 60_000);
 
+		it("a VM's own account (Hyper-V grants it its disk) is not a finding", async () => {
+			// By SID object: no account of that VM exists here for icacls to look up.
+			const file = join(root, 'office-vm', 'state.json');
+			const vmSid = "(New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-83-1-1-2-3-4')";
+			ps(
+				`$a = Get-Acl -LiteralPath '${file}'; ` +
+					`$a.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(${vmSid}, 'Read, Write', 'Allow'))); ` +
+					`Set-Acl -LiteralPath '${file}' -AclObject $a`
+			);
+			try {
+				expect((await inspect()).findings).toEqual([]);
+			} finally {
+				ps(
+					`$a = Get-Acl -LiteralPath '${file}'; $a.PurgeAccessRules(${vmSid}); Set-Acl -LiteralPath '${file}' -AclObject $a`
+				);
+			}
+		}, 60_000);
+
 		it('a link inside the root is a finding', async () => {
 			const target = mkdtempSync(join(tmpdir(), 'ewvm-link-target-'));
 			try {
@@ -134,6 +167,13 @@ describe.skipIf(process.platform !== 'win32')('Hyper-V host protections (real Wi
 				60_000
 			);
 			expect(pd.findings).toEqual([]);
+			const drive = await runHypervOp<{ findings: string[] }>(
+				runner,
+				'check-ancestors',
+				{ paths: [`${process.env.SystemDrive ?? 'C:'}\\`] },
+				60_000
+			);
+			expect(drive.findings).toEqual([]);
 		}, 60_000);
 	});
 });
