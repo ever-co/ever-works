@@ -68,8 +68,9 @@ jobs:
 
           # Prettier itself changed (its version in the lockfile or package.json, a config, the
           # ignore file): its answer can change for every file, so check them all, as ci.yml does.
-          if git diff --name-only "$base" HEAD | grep -qE '(^|/)\.prettierrc|^\.prettierignore$|^\.editorconfig$' \
-             || git diff "$base" HEAD -- package.json pnpm-lock.yaml | grep -qE '^[-+].*prettier'; then
+          # grep reads to the end (no -q): with pipefail, git diff killed by SIGPIPE would read as "no".
+          if git diff --name-only "$base" HEAD | grep -E '(^|/)\.prettierrc|^\.prettierignore$|^\.editorconfig$' >/dev/null \
+             || git diff "$base" HEAD -- package.json pnpm-lock.yaml | grep -E '^[-+].*prettier' >/dev/null; then
             echo "Prettier's version, config or ignore file changed: checking the whole repo (pnpm format:check)."
             pnpm format:check
             exit 0
