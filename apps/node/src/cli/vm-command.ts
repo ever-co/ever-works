@@ -758,7 +758,14 @@ export async function runVmClaudeToken(deps: VmCliDeps, name: string, options: V
 		}
 		throw new FencedVmError(
 			'guest_failed',
-			reply ? `the guest did not take the token: ${reply.slice(7)}` : 'no answer from the guest within 2 minutes'
+			reply
+				? // A broken guest must not be able to echo the token into this message (or a log).
+					`the guest did not take the token: ${reply
+						.slice(7)
+						.split(token)
+						.join('<token>')
+						.replace(/sk-ant-[A-Za-z0-9_-]+/g, '<token>')}`
+				: 'no answer from the guest within 2 minutes'
 		);
 	} finally {
 		line.close();

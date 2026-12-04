@@ -543,6 +543,28 @@ describe('vm claude-token (FL-21 T-09)', () => {
 		expect(String((e as Error).message)).not.toContain(setupToken);
 	});
 
+	it('a guest that echoes the token in its refusal never gets it into the error', async () => {
+		const x = await doneVm();
+		x.d.readSecretFile = async () => setupToken;
+		x.d.connectSerial = async () => {
+			const g = fakeGuest('agent', x.sent);
+			let queued: string | null = null;
+			return {
+				...g,
+				send: async (l: string) => {
+					x.sent.push(l);
+					queued = `CLAUDE-FAIL echo ${l.slice(7)} and sk-ant-oat99-${'Z'.repeat(44)}`;
+				},
+				waitFor: async (m: (l: string) => boolean) => (queued !== null && m(queued) ? queued : null)
+			};
+		};
+		const e = await runVmClaudeToken(x.d, 'office-vm', { tokenFile: '/tmp/c' }).catch((err: Error) => err);
+		expect(String((e as Error).message)).toContain(
+			'the guest did not take the token: FAIL echo <token> and <token>'
+		);
+		expect(String((e as Error).message)).not.toContain('sk-ant-');
+	});
+
 	it('refuses what is not a setup-token before anything is sent', async () => {
 		const x = await doneVm();
 		x.d.readSecretFile = async () => 'not-a-token';

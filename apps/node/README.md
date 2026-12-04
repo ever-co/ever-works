@@ -137,6 +137,7 @@ sudo ever-works-node vm create --name office-vm      # creates, installs, proves
 sudo ever-works-node vm list | status <name> | start <name> | stop <name> | destroy <name>
 sudo ever-works-node vm fence-test <name>             # prove the fence from inside, now
 sudo ever-works-node vm doctor --fence-test
+sudo ever-works-node vm claude-token <name>           # sign Claude Code in inside the VM (setup-token, hidden)
 ```
 
 The VM reaches the public internet only. The host enforces this: Linux uses nftables rules for the VM process's own
