@@ -22,8 +22,8 @@ concurrency:
 jobs:
   format:
     name: Prettier on the changed files
-    if: vars.CI_IN_CLUSTER == 'true' || github.repository_owner != 'ever-co'
-    runs-on: ubuntu-latest
+    if: vars.CI_IN_CLUSTER == 'true' || github.repository_owner != 'ever-co' || vars.RUN_ON_ACTIONS == 'true'
+    runs-on: ${{ vars.RUNNER_LINUX_X64_4 || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -42,6 +42,14 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 26.x
+
+      # The internal Verdaccio cache when it answers, npmjs otherwise. No token: it is only used for the
+      # public route (force-public), so this job needs no secret and runs the same on bot PRs.
+      - name: Configure Registry
+        uses: ./.github/actions/configure-registry
+        with:
+          verdaccio-registry: ${{ vars.VERDACCIO_REGISTRY }}
+          expect-vip: ${{ vars.RUNNER_LINUX_X64_4 != '' }}
 
       # Only the root package: Prettier, at the version ci.yml's `pnpm format:check` uses (the lockfile).
       - name: Install Prettier (root package only, from the lockfile)
