@@ -248,13 +248,30 @@ export async function whichOnPath(
  * like a socket to `connectSerial`: `connect` once the relay says `EWVM-SERIAL-OK`, an `error` with the relay's
  * reason otherwise.
  */
+export interface SerialServer {
+	/** The serving program's full path (compared without regard to case). */
+	exe: string;
+	/** The account it runs as. */
+	owner: string;
+	/** Text its command line must contain ('' = any). */
+	needle: string;
+}
+
+/** Hyper-V's own servers of a VM's COM1 pipe, which no user can run as or steer. */
+export function hypervSerialServers(
+	vmId: string,
+	systemRoot = process.env.SystemRoot ?? 'C:\\Windows'
+): SerialServer[] {
+	return [
+		{ exe: `${systemRoot}\\System32\\vmwp.exe`, owner: hypervVmSid(vmId), needle: vmId },
+		{ exe: `${systemRoot}\\System32\\vmcompute.exe`, owner: 'S-1-5-18', needle: '' }
+	];
+}
+
 export function hypervSerialSocket(
 	pipeName: string,
 	vmId: string,
-	expect: { exe: string; owner: string } = {
-		exe: `${process.env.SystemRoot ?? 'C:\\Windows'}\\System32\\vmwp.exe`,
-		owner: hypervVmSid(vmId)
-	}
+	allow: SerialServer[] = hypervSerialServers(vmId)
 ): SerialSocket {
 	const ee = new EventEmitter();
 	// The runner's hardening: PowerShell from System32 by absolute path, never from the current folder.
@@ -270,9 +287,7 @@ export function hypervSerialSocket(
 			env: {
 				...plan.env,
 				EWVM_PIPE_NAME: pipeName,
-				EWVM_VMID: vmId,
-				EWVM_EXE: expect.exe,
-				EWVM_OWNER: expect.owner
+				EWVM_ALLOW: allow.map((x) => `${x.exe}|${x.owner}|${x.needle}`).join(';')
 			}
 		}
 	);

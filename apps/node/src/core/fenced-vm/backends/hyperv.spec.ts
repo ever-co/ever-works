@@ -478,7 +478,11 @@ describe("secureHypervRoot: the root must be Administrators' alone; anything els
 		expect(ancestorsOf('D:\\vms')).toEqual(['D:\\']);
 	});
 
-	it("names a VM's own account as Hyper-V does (NT VIRTUAL MACHINE\\<VM Id>)", () => {
+	it("names a VM's own account as Hyper-V does (NT VIRTUAL MACHINE\\<VM Id>): checked on EVERDESK4", () => {
+		// The real one: vmwp.exe of VM 07464019-B61F-49A1-8051-014583C0C967 ran as this SID (2026-12-04).
+		expect(hypervVmSid('07464019-b61f-49a1-8051-014583c0c967')).toBe(
+			'S-1-5-83-1-122044441-1235334687-1157714304-1741275267'
+		);
 		// Data1 0x5FC38FA9 = 1606651817; the rest is the Id's bytes in .NET order, read little-endian.
 		expect(hypervVmSid('5FC38FA9-1234-5678-9ABC-DEF012345678')).toBe(
 			`S-1-5-83-1-1606651817-${0x56781234}-${0xf0debc9a}-${0x78563412}`

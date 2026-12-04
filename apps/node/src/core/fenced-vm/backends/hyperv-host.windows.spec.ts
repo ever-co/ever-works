@@ -45,10 +45,10 @@ describe.skipIf(process.platform !== 'win32')('Hyper-V host protections (real Wi
 		// This process serves the pipe: its program, its account, and its command line (which carries its script)
 		// stand in for vmwp.exe, the VM's account and the VM Id.
 		const self = basename(process.argv[1] ?? 'node');
-		const asSelf = () => ({ exe: process.execPath, owner: me });
+		const asSelf = () => [{ exe: process.execPath, owner: me, needle: self }];
 
 		it('relays both ways when the expected process serves the pipe', async () => {
-			const line = await connectSerial('relay', () => hypervSerialSocket(pipeName, self, asSelf()));
+			const line = await connectSerial('relay', () => hypervSerialSocket(pipeName, 'unused', asSelf()));
 			try {
 				expect(await line.waitFor((l) => l === 'hello', 30_000)).toBe('hello');
 				await line.send('PING');
@@ -63,7 +63,9 @@ describe.skipIf(process.platform !== 'win32')('Hyper-V host protections (real Wi
 		it('refuses a pipe served by any other program (a squatter posing as the guest)', async () => {
 			await expect(
 				connectSerial('relay', () =>
-					hypervSerialSocket(pipeName, self, { exe: 'C:\\Windows\\System32\\vmwp.exe', owner: me })
+					hypervSerialSocket(pipeName, 'unused', [
+						{ exe: 'C:\\Windows\\System32\\vmwp.exe', owner: me, needle: '' }
+					])
 				)
 			).rejects.toThrow(/served by .*node\.exe/i);
 		}, 60_000);
@@ -71,14 +73,20 @@ describe.skipIf(process.platform !== 'win32')('Hyper-V host protections (real Wi
 		it('refuses the right program running under another account (a copied name and command line are not enough)', async () => {
 			await expect(
 				connectSerial('relay', () =>
-					hypervSerialSocket(pipeName, self, { exe: process.execPath, owner: 'S-1-5-83-1-1-2-3-4' })
+					hypervSerialSocket(pipeName, 'unused', [
+						{ exe: process.execPath, owner: 'S-1-5-83-1-1-2-3-4', needle: '' }
+					])
 				)
 			).rejects.toThrow(/not the worker process of this VM/);
 		}, 60_000);
 
 		it('refuses the right program serving another VM', async () => {
 			await expect(
-				connectSerial('relay', () => hypervSerialSocket(pipeName, '0f1e2d3c-not-this-process', asSelf()))
+				connectSerial('relay', () =>
+					hypervSerialSocket(pipeName, 'unused', [
+						{ exe: process.execPath, owner: me, needle: '0f1e2d3c-not-this-process' }
+					])
+				)
 			).rejects.toThrow(/not the worker process of this VM/);
 		}, 60_000);
 	});
@@ -121,6 +129,27 @@ describe.skipIf(process.platform !== 'win32')('Hyper-V host protections (real Wi
 			execFileSync('icacls', [join(root, 'office-vm', 'state.json'), '/grant', '*S-1-1-0:(R)']);
 			expect((await inspect()).findings.join('\n')).toContain('state.json gives access to S-1-1-0');
 			execFileSync('icacls', [join(root, 'office-vm', 'state.json'), '/remove', '*S-1-1-0']);
+		}, 60_000);
+
+		it('what Hyper-V adds besides the VM account is not a finding: a capability SID, an inherit-only CREATOR OWNER', async () => {
+			const dir = join(root, 'office-vm');
+			const cap =
+				"(New-Object System.Security.Principal.SecurityIdentifier 'S-1-15-3-1024-2268835264-3721307629-241982045-173645152-1490879176-104643441-2915960892-1612460704')";
+			const co = "(New-Object System.Security.Principal.SecurityIdentifier 'S-1-3-0')";
+			ps(
+				`$a = Get-Acl -LiteralPath '${dir}'; ` +
+					`$a.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(${cap}, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))); ` +
+					`$a.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(${co}, 'FullControl', 'ContainerInherit, ObjectInherit', 'InheritOnly', 'Allow'))); ` +
+					`Set-Acl -LiteralPath '${dir}' -AclObject $a`
+			);
+			try {
+				expect((await inspect()).findings).toEqual([]);
+				// (A CREATOR OWNER entry that is not inherit-only cannot exist: Windows rewrites it to the owner's SID.)
+			} finally {
+				ps(
+					`$a = Get-Acl -LiteralPath '${dir}'; $a.PurgeAccessRules(${cap}); $a.PurgeAccessRules(${co}); Set-Acl -LiteralPath '${dir}' -AclObject $a`
+				);
+			}
 		}, 60_000);
 
 		it("a VM's own account (Hyper-V grants it its disk) is not a finding", async () => {

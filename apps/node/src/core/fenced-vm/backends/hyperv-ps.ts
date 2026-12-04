@@ -152,6 +152,11 @@ function Op-InspectRoot {
       # NT VIRTUAL MACHINE\<VM Id> (and the Virtual Machines group): Hyper-V grants the VM's worker its disk, seed
       # and configuration. No user can act as those accounts. Access only: never accepted as an owner.
       if ($sid -match '^S-1-5-83-(0|1-[0-9]+-[0-9]+-[0-9]+-[0-9]+)$') { continue }
+      # Capability SIDs (Hyper-V adds S-1-15-3-1024-...): they only narrow what an app-sandboxed process may do,
+      # and never grant a user anything on their own. CREATOR OWNER as an inherit-only template: what it grants goes
+      # to the owner of a new item, and every owner is checked below.
+      if ($sid -like 'S-1-15-3-*') { continue }
+      if ($sid -eq 'S-1-3-0' -and ([int]$r.PropagationFlags -band 2) -ne 0) { continue }
       if ($TrustedSids -notcontains $sid) { $f += "$($it.FullName) gives access to $sid" }
     }
     $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
@@ -472,9 +477,11 @@ try {
  * (`vmwp.exe` from System32, running as the VM's own account, its command line carrying the VM's Id), prints `EWVM-SERIAL-OK`, then copies bytes both ways
  * between its stdin/stdout and the pipe. A process that created the pipe first to pose as the guest is refused
  * before anything (the enrollment token above all) is sent. Parameters come in the environment: `EWVM_PIPE_NAME`,
- * `EWVM_VMID`, `EWVM_EXE` (`%SystemRoot%\System32\vmwp.exe`) and `EWVM_OWNER` (the VM's own account,
- * `hypervVmSid`): a renamed or hollowed-out program can copy a name and a command line, but no user can run as a VM's
- * account. Specs pass their own server's path and account.
+ * `EWVM_ALLOW` (`exe|owner SID|command-line needle;...`): Hyper-V's own servers, which no user can run as or steer:
+ * `%SystemRoot%\System32\vmwp.exe` as the VM's own account (`hypervVmSid`, the VM Id in its command line), or
+ * `%SystemRoot%\System32\vmcompute.exe` as SYSTEM (Windows 10 serves COM pipes from the Host Compute Service: seen
+ * on EVERDESK4). A renamed or hollowed-out program can copy a name and a command line, not those accounts. Specs pass
+ * their own server.
  */
 export const HYPERV_SERIAL_RELAY = [
 	"$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'",
@@ -488,7 +495,9 @@ export const HYPERV_SERIAL_RELAY = [
 	"  if (-not [EwvmPipe]::GetNamedPipeServerProcessId($c.SafePipeHandle.DangerousGetHandle(), [ref]$spid)) { throw 'GetNamedPipeServerProcessId failed' }",
 	"  $proc = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $spid)",
 	"  $owner = ''; if ($proc) { $owner = [string](Invoke-CimMethod -InputObject $proc -MethodName GetOwnerSid).Sid }",
-	"  if (-not $proc -or -not $env:EWVM_VMID -or [string]$proc.ExecutablePath -ne $env:EWVM_EXE -or $owner -ne $env:EWVM_OWNER -or [string]$proc.CommandLine -notlike ('*' + $env:EWVM_VMID + '*')) { throw ('the serial pipe is served by ' + [string]$proc.ExecutablePath + ' as ' + $owner + ' (pid ' + $spid + '), not the worker process of this VM') }",
+	'  $ok = $false',
+	"  if ($proc) { foreach ($a in ($env:EWVM_ALLOW -split ';')) { $x = $a -split '\\|'; if ($x.Count -eq 3 -and [string]$proc.ExecutablePath -eq $x[0] -and $owner -eq $x[1] -and ($x[2] -eq '' -or [string]$proc.CommandLine -like ('*' + $x[2] + '*'))) { $ok = $true } } }",
+	"  if (-not $ok) { throw ('the serial pipe is served by ' + [string]$proc.ExecutablePath + ' as ' + $owner + ' (pid ' + $spid + '), not the worker process of this VM') }",
 	"  Say 'EWVM-SERIAL-OK'",
 	'  $in = [Console]::OpenStandardInput()',
 	'  $t1 = $c.CopyToAsync($out); $t2 = $in.CopyToAsync($c)',
