@@ -5,8 +5,9 @@ import type { EverLicenceSummaryView } from '@ever-works/contracts';
 import messages from '../../../messages/en.json';
 
 const toastSuccess = vi.hoisted(() => vi.fn());
+const toastError = vi.hoisted(() => vi.fn());
 
-vi.mock('sonner', () => ({ toast: { success: toastSuccess, error: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }));
 vi.mock('@/i18n/navigation', () => ({
     Link: ({ children, href, ...rest }: { children: React.ReactNode; href: string }) => (
         <a href={href} {...rest}>
@@ -15,6 +16,7 @@ vi.mock('@/i18n/navigation', () => ({
     ),
 }));
 
+import { Button } from '@/components/ui/button';
 import { EverPlatformLicenceCard } from './EverPlatformLicenceCard';
 
 /**
@@ -70,13 +72,23 @@ function renderCard(value: EverLicenceSummaryView) {
 
 const text = (testId: string) => screen.getByTestId(testId).textContent;
 
-/** The filled style of the button component; an outlined button has none of it. */
-const isFilled = (element: HTMLElement) => element.className.includes('bg-button-primary');
+/**
+ * Whether `element` is drawn as the section's filled button. Read from the
+ * button component itself (what it renders for the filled variant at the
+ * section's size), so no class name of the design system is pinned here.
+ */
+function isFilled(element: HTMLElement): boolean {
+    const { container, unmount } = render(<Button variant="secondary" size="sm" />);
+    const filled = (container.firstElementChild as HTMLElement).className;
+    unmount();
+    return filled !== '' && element.className === filled;
+}
 
 describe('EverPlatformLicenceCard', () => {
     afterEach(() => {
         cleanup();
         toastSuccess.mockClear();
+        toastError.mockClear();
         vi.restoreAllMocks();
     });
 
@@ -277,6 +289,33 @@ describe('EverPlatformLicenceCard', () => {
 
         fireEvent.click(screen.getByTestId('ever-platform-licence-pricing-copy'));
         await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://ever.works/pricing'));
+        expect(toastError).not.toHaveBeenCalled();
+    });
+
+    it('where the browser gives the page no clipboard, Copy says to select the address', async () => {
+        // A page served over plain http has no `navigator.clipboard` at all.
+        Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+        renderCard(licensed(27, 25, 'over'));
+
+        fireEvent.click(screen.getByTestId('ever-platform-licence-add-members-copy'));
+        await waitFor(() =>
+            expect(toastError).toHaveBeenCalledWith(
+                'Could not copy. Select the address to copy it.',
+            ),
+        );
+        expect(toastSuccess).not.toHaveBeenCalled();
+        // The address is still there to select, and Open still works.
+        expect(text('ever-platform-licence-add-members')).toBe('app.ever.co/o/acme/billing');
+        cleanup();
+        toastError.mockClear();
+
+        // A clipboard that refuses (no permission) says the same.
+        const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+        renderCard(licensed(27, 25, 'over'));
+        fireEvent.click(screen.getByTestId('ever-platform-licence-pricing-copy'));
+        await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+        expect(toastSuccess).not.toHaveBeenCalled();
     });
 
     it('an address that is not https is not shown at all: no text, no button, no row', () => {

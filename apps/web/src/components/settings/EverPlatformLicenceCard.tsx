@@ -239,7 +239,10 @@ function EverAddress({
             await navigator.clipboard.writeText(url);
             toast.success(t('addressCopied'));
         } catch {
-            // The address stays selectable on the page.
+            // No clipboard for this page (a browser gives none to a page served
+            // over plain http, as many installations inside a network are). The
+            // address is text on the page, so say to select it.
+            toast.error(t('addressNotCopied'));
         }
     };
 

@@ -21,6 +21,11 @@
  *
  * An answer of the API is not trusted as it is: with `null` nothing is opened
  * and nothing about the address is shown.
+ *
+ * The scheme is matched as the API writes it, in lower case. `HTTPS://` and
+ * `https:` without its slashes are addresses to a browser too, and are refused
+ * here on purpose: what is shown (the address without `https://`) and what is
+ * opened are then always the same string.
  */
 export function everPageUrl(address: unknown): string | null {
     if (typeof address !== 'string' || !address.startsWith('https://')) return null;
