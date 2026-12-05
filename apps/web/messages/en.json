@@ -6558,8 +6558,11 @@
                     "membersCounted": "People and active agents of your workspace",
                     "addMembers": "Add members",
                     "seeLicences": "See licences",
+                    "open": "Open",
+                    "openAddress": "Open {address} in a new tab",
                     "copyAddress": "Copy the address {address}",
                     "addressCopied": "Address copied",
+                    "addressNotCopied": "Could not copy. Select the address to copy it.",
                     "licenceHint": "Running it for your business? A licence covers {included, number} members, and ${price, number} per additional member per month.",
                     "connect": "Connect to Ever Platform",
                     "enableModule": "Connecting is switched off on this installation. Its operator sets <code>EVER_CONNECT_ENABLED=true</code> for the API and restarts it. The form for a connect code then appears on this page.",
@@ -13111,6 +13114,7 @@
             "noLicenceDetail": "Running it for your business? A licence covers {included, number} members, and ${price, number} per additional member per month.",
             "addMembers": "Add members",
             "seeLicences": "See licences",
+            "opensInNewTab": "(opens in a new tab)",
             "dismiss": "Dismiss"
         },
         "jobRuntimeBanner": {

@@ -69,9 +69,14 @@ on the same page. Where the connection is switched off (`EVER_CONNECT_ENABLED` i
 section says how the operator switches it on instead. **Disconnect** is in the connection section of
 the same page.
 
-The two addresses on Ever hosts are shown as text with a copy button, not as links. A self-hosted
+The two addresses on Ever hosts are shown as text. Next to each, **Open** opens it in a new tab, and
+a copy button copies it, for when you open it from another computer. Neither is a link: a self-hosted
 installation renders no link to an Ever host, so that opening a page of your installation never
-contacts one.
+contacts one. Your browser contacts the Ever host when you press **Open**, not before.
+
+At most one button of the section is filled, the step its state suggests: **Connect to Ever
+Platform** where you can connect, **Open** next to Add members when the installation has more members
+than the licence covers, **Open** next to See licences on a connected installation with no licence.
 
 ### The members notice
 
@@ -84,9 +89,11 @@ to say:
 | No licence, connected or not, and more than 25 members        | "You have 31 members. Free under AGPL. Running it for your business? A licence covers 25 members, and $5 per additional member per month." |
 | At or under the number, or the number is unknown              | No notice.                                                                                                                                 |
 
-The notice leads to the Licence section. It can be dismissed. A dismissed notice returns no sooner
-than 30 days later, and only when the gap has grown since. The dismissal is kept in your browser, for
-your account.
+The notice has one action, a button that opens a page of Ever in a new tab: **Add members** (where
+members are added to the licence) in the first situation, **See licences** in the second. It is not a
+link, for the same reason as in the Licence section, which shows the same two addresses as text you
+can copy. The notice can be dismissed. A dismissed notice returns no sooner than 30 days later, and
+only when the gap has grown since. The dismissal is kept in your browser, for your account.
 
 ### The setup wizard
 
@@ -105,7 +112,7 @@ The card asks for nothing, and the wizard's own **Next** works the same with or 
 | When                                              | What leaves the installation                                                                                              |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Not connected (the default)                       | Nothing. The count stays in your database, and the Licence section and the notice are built from it there.                |
-| You open an address shown in the Licence section  | Your browser opens that page, as with any address you type. The installation itself sends nothing.                        |
+| You press **Open** or the action of the notice    | Your browser opens that page in a new tab, as with any address you type. The installation itself sends nothing.           |
 | You connect                                       | What [Connecting Ever Works to Ever Platform](./connection.md#what-connecting-does) describes, and nothing added by this. |
 | Connected, with entitlement documents switched on | The installation reads its signed document from Ever Platform. The member count is not sent for it.                       |
 

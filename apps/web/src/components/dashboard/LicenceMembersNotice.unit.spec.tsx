@@ -89,6 +89,7 @@ describe('LicenceMembersNotice', () => {
     afterEach(() => {
         cleanup();
         vi.useRealTimers();
+        vi.restoreAllMocks();
     });
 
     it('over the licence: the count, what the licence covers and what a member costs', async () => {
@@ -161,13 +162,88 @@ describe('LicenceMembersNotice', () => {
         await hidden();
     });
 
-    it('its link stays inside the installation: no link to an Ever host', async () => {
-        const { container } = renderNotice(over(27, 25));
+    it('its action is a button that opens where members are added, in a new tab', async () => {
+        const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+        renderNotice(over(27, 25));
         await shown();
+
+        const action = screen.getByRole('button', { name: /^Add members/ });
+        expect(action).toBe(screen.getByTestId('licence-members-notice-action'));
+        // Said to a screen reader, not shown: the icon carries it for the eye.
+        expect(action).toHaveAccessibleName(/^Add members ?\(opens in a new tab\)$/);
+        // Nothing is opened until the button is pressed.
+        expect(open).not.toHaveBeenCalled();
+
+        fireEvent.click(action);
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(open).toHaveBeenCalledWith(
+            'https://app.ever.co/o/acme/billing',
+            '_blank',
+            'noopener,noreferrer',
+        );
+    });
+
+    it('with no licence its action opens the list of licences', async () => {
+        const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+        renderNotice(summary());
+        await shown();
+
+        fireEvent.click(screen.getByRole('button', { name: /^See licences/ }));
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(open).toHaveBeenCalledWith(
+            'https://ever.works/pricing',
+            '_blank',
+            'noopener,noreferrer',
+        );
+    });
+
+    it('renders no link to an Ever host: no href, and no attribute with the address', async () => {
+        for (const value of [over(27, 25), summary()]) {
+            const { container } = renderNotice(value);
+            await shown();
+            expect(container.querySelectorAll('[href], [src], [action]')).toHaveLength(0);
+            const attributes = Array.from(container.querySelectorAll('*')).flatMap((el) =>
+                Array.from(el.attributes).map((attribute) => attribute.value),
+            );
+            expect(attributes.filter((text) => /ever\.(co|works)/.test(text))).toEqual([]);
+            cleanup();
+        }
+    });
+
+    it('pressing the action only opens the page: the notice stays and nothing is stored', async () => {
+        vi.spyOn(window, 'open').mockImplementation(() => null);
+        renderNotice(over(27, 25));
+        await shown();
+
+        fireEvent.click(screen.getByTestId('licence-members-notice-action'));
+        expect(screen.getByTestId('licence-members-notice')).toBeInTheDocument();
+        expect(window.localStorage.getItem(licenceNoticeStorageKey('u1'))).toBeNull();
+        // Dismiss is still one press away, and as easy as before.
+        fireEvent.click(screen.getByTestId('licence-members-notice-dismiss'));
+        expect(screen.queryByTestId('licence-members-notice')).toBeNull();
+    });
+
+    it('without an address a browser may open, the action is a link to the Licence section', async () => {
+        const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+        const { container } = renderNotice({
+            ...over(27, 25),
+            links: {
+                connect: '/settings/ever-platform',
+                addMembers: 'javascript:alert(1)',
+                pricing: 'https://ever.works/pricing',
+            },
+        });
+        await shown();
+
+        const action = screen.getByRole('link', { name: 'Add members' });
+        expect(action).toBe(screen.getByTestId('licence-members-notice-action'));
         const hrefs = Array.from(container.querySelectorAll('[href]')).map((el) =>
             el.getAttribute('href'),
         );
         expect(hrefs).toEqual(['/settings/ever-platform#licence']);
+        // A link of this installation: no button, so nothing to open a tab with.
+        expect(screen.queryByRole('button', { name: /Add members/ })).toBeNull();
+        expect(open).not.toHaveBeenCalled();
     });
 
     it('dismiss hides it, for that person, across mounts', async () => {
