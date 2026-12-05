@@ -16,6 +16,7 @@ import {
     fleetAgentExecutionProviderSupportsMountGrants,
 } from '@ever-works/contracts';
 import {
+    FLEET_INSTALLATION_RESYNC_TIMEOUT_MS,
     FleetAgentTaskPlanError,
     FleetAgentTaskPlannerService,
     FleetDelegationScopeRefusedError,
@@ -856,8 +857,82 @@ describe('FleetAgentTaskPlannerService', () => {
         let installationResync: { resyncForUser: jest.Mock };
 
         beforeEach(() => {
+            // Without this the planner answers `null` in the default command mode and never
+            // reaches the push-scope check at all.
+            process.env.FLEET_NODE_AGENT_EXECUTION_MODE = 'model-cli';
             installationResync = { resyncForUser: jest.fn().mockResolvedValue(true) };
             pushCredentials.describeScope.mockResolvedValueOnce(refusal).mockResolvedValue(covered);
+        });
+
+        afterEach(() => {
+            jest.useRealTimers();
+        });
+
+        it('the T-3109 path: the Work already follows the new name, the snapshot still lists the old one', async () => {
+            // followMovedRepository has nothing left to do (the Work was followed on an earlier
+            // run), so only the installation re-sync can make the new name coverable.
+            const sourceRefresh = {
+                followMovedRepository: jest.fn().mockResolvedValue({
+                    changed: false,
+                    previous: 'ever-works/ever-works',
+                    current: 'ever-works/ever-works',
+                }),
+            };
+            pushCredentials.describeScope.mockReset();
+            pushCredentials.describeScope
+                .mockResolvedValueOnce(refusal)
+                .mockResolvedValueOnce(covered);
+
+            await expect(
+                build({ installationResync, sourceRefresh }).plan(payload),
+            ).resolves.toMatchObject({ git: { commit: true, push: true } });
+            expect(sourceRefresh.followMovedRepository).toHaveBeenCalledTimes(1);
+            expect(installationResync.resyncForUser).toHaveBeenCalledWith(USER);
+            expect(pushCredentials.describeScope).toHaveBeenCalledTimes(2);
+        });
+
+        it('a followed move AND a stale snapshot: follow, then re-sync, then allow', async () => {
+            const sourceRefresh = {
+                followMovedRepository: jest.fn().mockResolvedValue({
+                    changed: true,
+                    previous: 'ever-works/ever-works',
+                    current: 'ever-co/works',
+                }),
+            };
+            taskWorkspace.describeFleetWorkspace
+                .mockResolvedValueOnce(workspace)
+                .mockResolvedValue({
+                    ...workspace,
+                    repositoryId: 'ever-co/works',
+                    repoUrl: 'https://github.com/ever-co/works.git',
+                });
+            pushCredentials.describeScope.mockReset();
+            pushCredentials.describeScope
+                .mockResolvedValueOnce(refusal)
+                .mockResolvedValueOnce(refusal)
+                .mockResolvedValueOnce({ ...covered, repositories: ['ever-co/works'] });
+
+            await expect(
+                build({ installationResync, sourceRefresh }).plan(payload),
+            ).resolves.toMatchObject({ git: { commit: true, push: true } });
+            expect(installationResync.resyncForUser).toHaveBeenCalledTimes(1);
+            expect(pushCredentials.describeScope).toHaveBeenCalledTimes(3);
+            expect(pushCredentials.describeScope).toHaveBeenLastCalledWith(USER, [
+                { repositoryId: 'ever-co/works', repoUrl: 'https://github.com/ever-co/works.git' },
+            ]);
+        });
+
+        it('keeps the original refusal when the re-sync hangs (bounded wait)', async () => {
+            jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+            installationResync.resyncForUser.mockReturnValue(new Promise(() => undefined));
+
+            const planned = build({ installationResync }).plan(payload);
+            const verdict = expect(planned).rejects.toThrow(
+                /would push to ever-works\/ever-works, but/,
+            );
+            await jest.advanceTimersByTimeAsync(FLEET_INSTALLATION_RESYNC_TIMEOUT_MS);
+            await verdict;
+            expect(pushCredentials.describeScope).toHaveBeenCalledTimes(1);
         });
 
         it('re-syncs the owner installations once and then allows the run', async () => {

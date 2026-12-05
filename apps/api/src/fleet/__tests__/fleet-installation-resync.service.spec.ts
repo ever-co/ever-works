@@ -3,6 +3,7 @@ jest.mock('../../integrations/github-app/github-app-sync.service', () => ({
     GitHubAppSyncService: class GitHubAppSyncService {},
 }));
 
+import { UnknownElementException } from '@nestjs/core/errors/exceptions/unknown-element.exception';
 import {
     FLEET_INSTALLATION_RESYNC_MIN_INTERVAL_MS,
     FleetInstallationResyncService,
@@ -78,11 +79,51 @@ describe('FleetInstallationResyncService', () => {
     });
 
     it('does nothing when the GitHub App sync service is not in the graph', async () => {
+        // What Nest really does for an absent provider: it THROWS, never returns undefined.
         moduleRef.get.mockImplementation(() => {
-            throw new Error('not found');
+            throw new UnknownElementException('GitHubAppSyncService');
         });
         await expect(build().resyncForUser(USER)).resolves.toBe(false);
         expect(installations.listByCreatedByUserId).not.toHaveBeenCalled();
+    });
+
+    it('returns false (never throws) on any other lookup failure', async () => {
+        moduleRef.get.mockImplementation(() => {
+            throw new Error('wiring fault');
+        });
+        await expect(build().resyncForUser(USER)).resolves.toBe(false);
+        expect(installations.listByCreatedByUserId).not.toHaveBeenCalled();
+    });
+
+    it('shares one running sync between concurrent dispatches (no second GitHub call)', async () => {
+        let finish: (value: unknown) => void = () => undefined;
+        sync.syncInstallation.mockReturnValue(
+            new Promise((resolve) => {
+                finish = resolve;
+            }),
+        );
+        const service = build();
+        const first = service.resyncForUser(USER);
+        const second = service.resyncForUser(USER);
+        // Let both callers reach the installation loop before the sync settles.
+        await new Promise((resolve) => setImmediate(resolve));
+        finish({ repositories: [] });
+
+        await expect(Promise.all([first, second])).resolves.toEqual([true, true]);
+        expect(sync.syncInstallation).toHaveBeenCalledTimes(1);
+    });
+
+    it('syncs only the installations the owner created, each with the owner as the guard', async () => {
+        installations.listByCreatedByUserId.mockResolvedValue([
+            installation('11'),
+            installation('22'),
+        ]);
+        await expect(build().resyncForUser(USER)).resolves.toBe(true);
+        expect(installations.listByCreatedByUserId).toHaveBeenCalledWith(USER);
+        expect(sync.syncInstallation.mock.calls).toEqual([
+            ['11', USER],
+            ['22', USER],
+        ]);
     });
 
     it('returns false when listing the installations fails', async () => {

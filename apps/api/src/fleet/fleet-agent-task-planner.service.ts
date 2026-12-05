@@ -139,6 +139,14 @@ export interface FleetGitHubInstallationResync {
 }
 
 /**
+ * How long a plan waits for that re-sync before it keeps its refusal. The re-sync makes
+ * GitHub calls with no timeout of their own (token mint + paginated repository list), so
+ * a slow GitHub must not hold a dispatch open. A sync still running when this expires
+ * keeps going in the background and fixes the snapshot for the next run.
+ */
+export const FLEET_INSTALLATION_RESYNC_TIMEOUT_MS = 15_000;
+
+/**
  * Chat-template control markers some models treat as out-of-band turn
  * delimiters. Same set the prompt assembler and the cloud task executor
  * strip; Task title/description are user-authored (and, for
@@ -820,13 +828,32 @@ export class FleetAgentTaskPlannerService implements FleetAgentTaskPlanner {
         }
     }
 
-    /** `true` when the owner's installation snapshot was re-read; never throws. */
+    /**
+     * `true` when the owner's installation snapshot was re-read; never throws, and never
+     * waits longer than {@link FLEET_INSTALLATION_RESYNC_TIMEOUT_MS}.
+     */
     private async resyncInstallations(
         userId: string,
         task: { slug?: string | null; id: string },
     ): Promise<boolean> {
+        let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-            const synced = await this.installationResync!.resyncForUser(userId);
+            const synced = await Promise.race([
+                this.installationResync!.resyncForUser(userId),
+                new Promise<'timed-out'>((resolve) => {
+                    timer = setTimeout(
+                        () => resolve('timed-out'),
+                        FLEET_INSTALLATION_RESYNC_TIMEOUT_MS,
+                    );
+                    timer.unref?.();
+                }),
+            ]);
+            if (synced === 'timed-out') {
+                this.logger.warn(
+                    `Task ${task.slug ?? task.id}: the GitHub App installation re-sync did not finish within ${FLEET_INSTALLATION_RESYNC_TIMEOUT_MS} ms; the push-scope refusal stands.`,
+                );
+                return false;
+            }
             if (synced) {
                 this.logger.log(
                     `Task ${task.slug ?? task.id}: no installation covered the push scope; re-synced the GitHub App installations and re-checking.`,
@@ -840,6 +867,8 @@ export class FleetAgentTaskPlannerService implements FleetAgentTaskPlanner {
                 }); the push-scope refusal stands.`,
             );
             return false;
+        } finally {
+            if (timer) clearTimeout(timer);
         }
     }
 

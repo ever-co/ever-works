@@ -1,6 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { GitHubAppInstallationRepository } from '@ever-works/agent/database';
+import { getOptionalProvider } from '@ever-works/agent/utils';
 import type { FleetGitHubInstallationResync } from './fleet-agent-task-planner.service';
 import { GitHubAppSyncService } from '../integrations/github-app/github-app-sync.service';
 
@@ -17,6 +18,10 @@ const MAX_TRACKED_INSTALLATIONS = 1_000;
  * from GitHub, throttled per installation. It never throws: a failure only means the
  * original refusal stands.
  *
+ * Concurrent dispatches share one sync per installation: a caller that finds a sync of
+ * the same installation still running waits for it instead of starting a second one (or
+ * giving up while the first one is about to fix the snapshot).
+ *
  * `GitHubAppSyncService` is looked up lazily (`ModuleRef`, non-strict) so the fleet/tasks
  * module graph does not import the GitHub App module; absent, this step does nothing.
  */
@@ -24,6 +29,7 @@ const MAX_TRACKED_INSTALLATIONS = 1_000;
 export class FleetInstallationResyncService implements FleetGitHubInstallationResync {
     private readonly logger = new Logger(FleetInstallationResyncService.name);
     private readonly lastSyncedAt = new Map<string, number>();
+    private readonly inFlight = new Map<string, Promise<boolean>>();
 
     constructor(
         private readonly installations: GitHubAppInstallationRepository,
@@ -31,30 +37,48 @@ export class FleetInstallationResyncService implements FleetGitHubInstallationRe
     ) {}
 
     async resyncForUser(userId: string): Promise<boolean> {
+        if (!userId || !this.moduleRef) return false;
         let sync: GitHubAppSyncService | undefined;
         try {
-            sync = this.moduleRef?.get(GitHubAppSyncService, { strict: false });
-        } catch {
-            sync = undefined;
+            sync = getOptionalProvider<GitHubAppSyncService>(this.moduleRef, GitHubAppSyncService);
+        } catch (error) {
+            this.logger.warn(
+                `GitHub App sync service could not be resolved for a re-sync: ${
+                    error instanceof Error ? error.message : String(error)
+                }`,
+            );
+            return false;
         }
-        if (!sync || !userId) return false;
+        if (!sync) return false;
 
-        let synced = false;
+        const pending: Promise<boolean>[] = [];
         try {
             const owned = await this.installations.listByCreatedByUserId(userId);
             for (const installation of owned) {
                 if (installation.deletedAt || installation.suspendedAt) continue;
-                if (!this.claimSlot(installation.installationId)) continue;
-                try {
-                    const result = await sync.syncInstallation(installation.installationId, userId);
-                    if (result) synced = true;
-                } catch (error) {
-                    this.logger.warn(
-                        `GitHub App installation ${installation.installationId} re-sync failed: ${
-                            error instanceof Error ? error.message : String(error)
-                        }`,
-                    );
+                const installationId = installation.installationId;
+                const running = this.inFlight.get(installationId);
+                if (running) {
+                    pending.push(running);
+                    continue;
                 }
+                if (!this.claimSlot(installationId)) continue;
+                const run = sync
+                    .syncInstallation(installationId, userId)
+                    .then(
+                        (result) => Boolean(result),
+                        (error: unknown) => {
+                            this.logger.warn(
+                                `GitHub App installation ${installationId} re-sync failed: ${
+                                    error instanceof Error ? error.message : String(error)
+                                }`,
+                            );
+                            return false;
+                        },
+                    )
+                    .finally(() => this.inFlight.delete(installationId));
+                this.inFlight.set(installationId, run);
+                pending.push(run);
             }
         } catch (error) {
             this.logger.warn(
@@ -63,7 +87,8 @@ export class FleetInstallationResyncService implements FleetGitHubInstallationRe
                 }`,
             );
         }
-        return synced;
+        const results = await Promise.all(pending);
+        return results.some(Boolean);
     }
 
     /** Take this installation's slot when its window has passed; the slot is spent even if the sync fails. */
