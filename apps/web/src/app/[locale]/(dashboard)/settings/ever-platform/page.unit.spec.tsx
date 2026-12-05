@@ -14,7 +14,10 @@ import { render, screen } from '@testing-library/react';
  *   platform admin's status says so, or the person is not a platform admin on a
  *   deployment that has the module);
  * - a failure while loading the link section hides that section ONLY: the
- *   other sections of the page still render.
+ *   other sections of the page still render;
+ * - the licence of a self-hosted installation is a section for its owners and
+ *   administrators even with every module switched off, and no section for
+ *   anyone the API gives no summary to (403, an installation operated by Ever).
  */
 const { ApiResponseError, serverFetch, listOrganizations, notFound } = vi.hoisted(() => {
     class ApiResponseError extends Error {
@@ -62,6 +65,11 @@ vi.mock('@/components/settings/EverPlatformOrganizationLinks', () => ({
         </div>
     ),
 }));
+vi.mock('@/components/settings/EverPlatformLicenceCard', () => ({
+    EverPlatformLicenceCard: ({ summary }: { summary: { state: string } }) => (
+        <div data-testid="licence" data-state={summary.state} />
+    ),
+}));
 vi.mock('@/components/settings/InstallRequestsPanel', () => ({
     InstallRequestsPanel: ({ state }: { state: string }) => (
         <div data-testid="installs" data-state={state} />
@@ -78,6 +86,20 @@ import EverPlatformSettingsPage from './page';
 const STATS = '/instance-stats/status';
 const STATUS = '/ever-connect/status';
 const INSTALLS = '/ever-connect/install-requests';
+const LICENCE = '/ever-connect/licence-summary';
+const licenceSummary = (state: string, selfHosted = true) => ({
+    selfHosted,
+    connected: false,
+    licence: null,
+    members: { used: 3, covered: null },
+    state,
+    connectAction: 'enable_module',
+    links: {
+        connect: '/settings/ever-platform',
+        addMembers: 'https://app.ever.co',
+        pricing: 'https://ever.works/pricing',
+    },
+});
 const linkOf = (id: string) => `/ever-connect/organizations/${id}/link`;
 const ACME = { id: 'org-acme', displayName: 'Acme', slug: 'acme' };
 const BETA = { id: 'org-beta', displayName: 'Beta', slug: 'beta' };
@@ -94,7 +116,9 @@ let answers: Record<string, unknown>;
 const requested = () => serverFetch.mock.calls.map(([endpoint]) => endpoint as string);
 const linkRequests = () => requested().filter((endpoint) => endpoint.endsWith('/link'));
 const sections = () =>
-    ['connection', 'links', 'stats', 'installs'].filter((id) => screen.queryByTestId(id) !== null);
+    ['licence', 'connection', 'links', 'stats', 'installs'].filter(
+        (id) => screen.queryByTestId(id) !== null,
+    );
 
 beforeEach(() => {
     answers = {};
@@ -113,7 +137,49 @@ describe('Settings → Ever Platform page', () => {
         await expect(EverPlatformSettingsPage()).rejects.toThrow('NEXT_NOT_FOUND');
         expect(listOrganizations).not.toHaveBeenCalled();
         expect(linkRequests()).toEqual([]);
-        expect(requested().sort()).toEqual([INSTALLS, STATUS, STATS].sort());
+        expect(requested().sort()).toEqual([INSTALLS, LICENCE, STATUS, STATS].sort());
+    });
+
+    it('a self-hosted installation, its owner or administrator, every module off: the licence alone', async () => {
+        answers[LICENCE] = licenceSummary('not_connected');
+        render(await EverPlatformSettingsPage());
+        expect(sections()).toEqual(['licence']);
+        expect(screen.getByTestId('licence').getAttribute('data-state')).toBe('not_connected');
+        expect(notFound).not.toHaveBeenCalled();
+        // One request for it, and nothing asked about links.
+        expect(requested().filter((endpoint) => endpoint === LICENCE)).toHaveLength(1);
+        expect(listOrganizations).not.toHaveBeenCalled();
+    });
+
+    it('the licence comes first, above the connection', async () => {
+        answers[LICENCE] = licenceSummary('not_connected');
+        answers[STATUS] = statusView(false);
+        answers[INSTALLS] = { requests: [] };
+        const { container } = render(await EverPlatformSettingsPage());
+        expect(sections()).toEqual(['licence', 'connection', 'installs']);
+        expect(container.querySelector('[data-testid]')?.getAttribute('data-testid')).toBe(
+            'licence',
+        );
+    });
+
+    it('a regular member (403) gets no licence section, and with nothing else the page is 404', async () => {
+        answers[LICENCE] = FORBIDDEN();
+        await expect(EverPlatformSettingsPage()).rejects.toThrow('NEXT_NOT_FOUND');
+    });
+
+    it('an installation operated by Ever shows no licence section', async () => {
+        answers[LICENCE] = licenceSummary('cloud', false);
+        answers[STATS] = { enabled: true };
+        render(await EverPlatformSettingsPage());
+        expect(sections()).toEqual(['stats']);
+    });
+
+    it('a licence summary that could not be read hides that section only', async () => {
+        answers[LICENCE] = new ApiResponseError('Bad Gateway', 502);
+        answers[STATS] = { enabled: true };
+        render(await EverPlatformSettingsPage());
+        expect(sections()).toEqual(['stats']);
+        expect(notFound).not.toHaveBeenCalled();
     });
 
     it('statistics only: the statistics section, and still nothing asked about links', async () => {

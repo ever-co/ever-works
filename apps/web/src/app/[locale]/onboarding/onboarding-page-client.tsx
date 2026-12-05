@@ -13,6 +13,7 @@ import type { GitProviderConnectionInfo } from '@/lib/api/plugins-capabilities/g
 import type { PluginDeviceAuthStatus } from '@/lib/api/plugins-capabilities/device-auth';
 import { AnonymousAccountContext } from '@/lib/anonymous/anonymous-account-context';
 import type { SaveAccountStripProps } from '@/lib/anonymous/types';
+import type { ConnectSuggestion } from '@/lib/ever-platform/licence-suggestions';
 
 interface Props {
     initialState: OnboardingStateResponse;
@@ -25,6 +26,8 @@ interface Props {
      * The wizard is a modal here, so the strip goes INSIDE it, where it can be seen and used.
      */
     saveAccountStrip?: SaveAccountStripProps | null;
+    /** A self-hosted installation's optional "Connect to Ever Platform" card (null: no card). */
+    connectSuggestion?: ConnectSuggestion | null;
 }
 
 type Leaving = { readonly to: 'dashboard' } | { readonly to: 'work'; readonly name: string };
@@ -83,6 +86,7 @@ export function OnboardingPageClient(props: Props) {
                     plugins={props.plugins}
                     initialConnections={props.initialConnections}
                     initialDeviceAuthStatuses={props.initialDeviceAuthStatuses}
+                    connectSuggestion={props.connectSuggestion ?? null}
                     onClose={handleClose}
                     onOpenWork={handleOpenWork}
                 />

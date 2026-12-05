@@ -1,0 +1,238 @@
+'use client';
+
+import { useId } from 'react';
+import { useTranslations } from 'next-intl';
+import { toast } from 'sonner';
+import { Copy, ScrollText } from 'lucide-react';
+import {
+    EVER_LICENCE_EXTRA_MEMBER_MONTHLY_USD,
+    EVER_LICENCE_INCLUDED_MEMBERS,
+    everLicenceNoticeOf,
+    type EverLicenceSummaryView,
+} from '@ever-works/contracts';
+import { Button } from '@/components/ui/button';
+import { LicenceNoticeText } from '@/components/dashboard/LicenceNoticeText';
+import { connectionSectionHref } from '@/lib/ever-platform/licence-suggestions';
+import { EverHostLink } from './EverHostLink';
+
+/**
+ * Settings → Ever Platform → Licence, on a self-hosted installation, for its
+ * owners and administrators (`GET /api/ever-connect/licence-summary`; a regular
+ * member gets no summary and the page shows no section).
+ *
+ * **It only informs.** Whether the installation is connected to Ever Platform,
+ * the licence its entitlement document names, and how many members it has next
+ * to how many the licence covers. Nothing on the installation depends on any of
+ * it: there is no key to enter, nothing to confirm and no state in which
+ * something stops working.
+ *
+ * The two addresses on Ever hosts (where members are added, and the list of
+ * licences) are shown as text with a copy button, never as links: a
+ * self-hosted installation renders no link to an Ever host (the egress audit's
+ * browser leg, `tools/egress-audit/README.md`). `EverHostLink` makes them links
+ * on Ever's own hosted app only.
+ */
+export function EverPlatformLicenceCard({ summary }: { summary: EverLicenceSummaryView }) {
+    const t = useTranslations('dashboard.settings.everPlatform.licence');
+    const headingId = useId();
+    const notice = everLicenceNoticeOf(summary);
+    const { used, covered } = summary.members;
+    const { licence } = summary;
+
+    return (
+        <section
+            id="licence"
+            className="space-y-4 scroll-mt-6"
+            aria-labelledby={headingId}
+            data-testid="ever-platform-licence-card"
+            data-state={summary.state}
+        >
+            <div>
+                <h2
+                    id={headingId}
+                    className="text-xl font-semibold text-text dark:text-text-dark flex items-center gap-2"
+                >
+                    <ScrollText className="w-5 h-5" aria-hidden="true" />
+                    {t('title')}
+                </h2>
+                <p className="text-sm text-text-muted dark:text-text-muted-dark mt-1 max-w-3xl">
+                    {t('description')}
+                </p>
+            </div>
+
+            <div className="p-4 rounded-lg border border-border dark:border-border-dark space-y-3">
+                <dl className="grid grid-cols-1 sm:grid-cols-[12rem_1fr] gap-x-4 gap-y-2 text-sm">
+                    <dt className="text-text-muted dark:text-text-muted-dark">{t('connection')}</dt>
+                    <dd
+                        className="text-text dark:text-text-dark"
+                        data-testid="ever-platform-licence-connection"
+                    >
+                        {summary.connected ? t('connected') : t('notConnected')}
+                    </dd>
+
+                    <dt className="text-text-muted dark:text-text-muted-dark">{t('licence')}</dt>
+                    <dd
+                        className="text-text dark:text-text-dark"
+                        data-testid="ever-platform-licence-ids"
+                    >
+                        {licence === null ? (
+                            t('noLicence')
+                        ) : licence.ids.length > 0 ? (
+                            <ul className="space-y-1">
+                                {licence.ids.map((id) => (
+                                    <li key={id} className="font-mono text-xs break-all">
+                                        {id}
+                                    </li>
+                                ))}
+                            </ul>
+                        ) : (
+                            t('subscription')
+                        )}
+                    </dd>
+
+                    {licence !== null && (licence.planCode || licence.tier) ? (
+                        <>
+                            <dt className="text-text-muted dark:text-text-muted-dark">
+                                {t('plan')}
+                            </dt>
+                            <dd
+                                className="text-text dark:text-text-dark"
+                                data-testid="ever-platform-licence-plan"
+                            >
+                                {licence.planCode || licence.tier}
+                            </dd>
+                        </>
+                    ) : null}
+
+                    <dt className="text-text-muted dark:text-text-muted-dark">{t('members')}</dt>
+                    <dd className="text-text dark:text-text-dark">
+                        <span className="tabular-nums" data-testid="ever-platform-licence-members">
+                            {covered === null
+                                ? t('membersOnly', { used })
+                                : t('membersOf', { used, covered })}
+                        </span>
+                        <span className="block text-xs text-text-muted dark:text-text-muted-dark">
+                            {t('membersCounted')}
+                        </span>
+                    </dd>
+
+                    {summary.connected && licence !== null ? (
+                        <>
+                            <dt className="text-text-muted dark:text-text-muted-dark">
+                                {t('addMembers')}
+                            </dt>
+                            <dd>
+                                <EverAddress
+                                    href={summary.links.addMembers}
+                                    label={t('addMembers')}
+                                    testId="ever-platform-licence-add-members"
+                                />
+                            </dd>
+                        </>
+                    ) : null}
+
+                    <dt className="text-text-muted dark:text-text-muted-dark">
+                        {t('seeLicences')}
+                    </dt>
+                    <dd>
+                        <EverAddress
+                            href={summary.links.pricing}
+                            label={t('seeLicences')}
+                            testId="ever-platform-licence-pricing"
+                        />
+                    </dd>
+                </dl>
+
+                {notice !== null ? (
+                    <p
+                        className="text-sm text-text dark:text-text-dark max-w-3xl"
+                        data-testid="ever-platform-licence-note"
+                    >
+                        <LicenceNoticeText notice={notice} />
+                    </p>
+                ) : licence === null ? (
+                    <p
+                        className="text-sm text-text-muted dark:text-text-muted-dark max-w-3xl"
+                        data-testid="ever-platform-licence-hint"
+                    >
+                        {t('licenceHint', {
+                            included: EVER_LICENCE_INCLUDED_MEMBERS,
+                            price: EVER_LICENCE_EXTRA_MEMBER_MONTHLY_USD,
+                        })}
+                    </p>
+                ) : null}
+
+                {summary.connectAction === 'connect' && (
+                    <Button href={connectionSectionHref(summary)} variant="secondary" size="sm">
+                        {t('connect')}
+                    </Button>
+                )}
+                {summary.connectAction === 'enable_module' && (
+                    <p
+                        className="text-sm text-text-muted dark:text-text-muted-dark max-w-3xl"
+                        data-testid="ever-platform-licence-enable-module"
+                    >
+                        {t.rich('enableModule', {
+                            code: (chunks) => <code className="font-mono text-xs">{chunks}</code>,
+                        })}
+                    </p>
+                )}
+                {summary.connectAction === 'ask_admin' && (
+                    <p
+                        className="text-sm text-text-muted dark:text-text-muted-dark max-w-3xl"
+                        data-testid="ever-platform-licence-ask-admin"
+                    >
+                        {t('askAdmin')}
+                    </p>
+                )}
+            </div>
+        </section>
+    );
+}
+
+/**
+ * An address on an Ever host: its text and a copy button here; a link on Ever's
+ * own hosted app. Only `https://` addresses are shown at all.
+ */
+function EverAddress({ href, label, testId }: { href: string; label: string; testId: string }) {
+    const t = useTranslations('dashboard.settings.everPlatform.licence');
+    if (!href.startsWith('https://')) return null;
+    const address = href.slice('https://'.length);
+
+    const copy = async () => {
+        try {
+            await navigator.clipboard.writeText(href);
+            toast.success(t('addressCopied'));
+        } catch {
+            // The address stays selectable on the page.
+        }
+    };
+
+    return (
+        <EverHostLink
+            href={href}
+            testId={`${testId}-link`}
+            fallback={
+                <span className="inline-flex items-center gap-1">
+                    <span
+                        className="font-mono text-xs break-all text-text dark:text-text-dark"
+                        data-testid={testId}
+                    >
+                        {address}
+                    </span>
+                    <button
+                        type="button"
+                        onClick={copy}
+                        className="shrink-0 p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800"
+                        aria-label={t('copyAddress', { address })}
+                        data-testid={`${testId}-copy`}
+                    >
+                        <Copy className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                </span>
+            }
+        >
+            {label}
+        </EverHostLink>
+    );
+}

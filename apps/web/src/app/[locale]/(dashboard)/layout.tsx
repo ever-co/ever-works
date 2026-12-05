@@ -4,6 +4,7 @@ import { DashboardLayoutClient } from './layout-client';
 import { isAppLauncherEnabled } from '@/lib/feature-flags/app-launcher';
 import { authAPI, versionAPI } from '@/lib/api';
 import { healthAPI } from '@/lib/api/health';
+import { everConnectAPI } from '@/lib/api/ever-connect';
 import { getWorkStats } from '@/app/actions/dashboard/works';
 import { pluginsAPI } from '@/lib/api/plugins';
 import { onboardingAPI } from '@/lib/api/onboarding';
@@ -73,6 +74,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
         // panel, the palette entry and the settings tab all get the same answer
         // instead of each asking again.
         appLauncherEnabled,
+        // The licence and the members of a self-hosted installation, for its
+        // owners and administrators only: the members notice and the setup
+        // wizard's "Connect to Ever Platform" card. `null` for everyone else
+        // and on any failure, and then neither is shown.
+        licenceSummary,
     ] = await Promise.all([
         authAPI.getFreshProfile().catch(() => null),
         getWorkStats().catch(() => ({
@@ -95,6 +101,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         // so the control renders with no badge and the shell never degrades.
         changelogAPI.unreadCount().catch(() => null),
         isAppLauncherEnabled(user.id),
+        everConnectAPI.licenceSummaryIfAvailable(),
     ]);
 
     // Platform demo mode: null (and no extra request) unless the profile carries a `demo` block.
@@ -153,6 +160,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             jobRuntimeConfigured={jobRuntimeConfigured}
             demoStrip={demoStrip}
             saveAccountStrip={saveAccountStrip}
+            licenceSummary={licenceSummary}
             changelogUnreadCount={changelogUnreadCount}
             appLauncherEnabled={appLauncherEnabled}
             fleetHubEnabled={isFleetHubEnabled()}

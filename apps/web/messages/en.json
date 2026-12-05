@@ -6542,6 +6542,29 @@
                 }
             },
             "everPlatform": {
+                "licence": {
+                    "title": "Licence",
+                    "description": "Ever Works is free under AGPL. Nothing on this installation depends on a licence or on a connection to Ever Platform, for any number of members. Only its owners and administrators see this section.",
+                    "connection": "Ever Platform",
+                    "connected": "Connected",
+                    "notConnected": "Not connected",
+                    "licence": "Licence",
+                    "noLicence": "No licence",
+                    "subscription": "Subscription",
+                    "plan": "Plan",
+                    "members": "Members",
+                    "membersOf": "{used, number} of {covered, number} members",
+                    "membersOnly": "{used, plural, one {# member} other {# members}}",
+                    "membersCounted": "People and active agents of your workspace",
+                    "addMembers": "Add members",
+                    "seeLicences": "See licences",
+                    "copyAddress": "Copy the address {address}",
+                    "addressCopied": "Address copied",
+                    "licenceHint": "Running it for your business? A licence covers {included, number} members, and ${price, number} per additional member per month.",
+                    "connect": "Connect to Ever Platform",
+                    "enableModule": "Connecting is switched off on this installation. Its operator sets <code>EVER_CONNECT_ENABLED=true</code> for the API and restarts it. The form for a connect code then appears on this page.",
+                    "askAdmin": "A platform administrator of this installation connects it to Ever Platform, on this page."
+                },
                 "installRequests": {
                     "title": "Install requests",
                     "description": "An organization owner can pick a plugin on apps.ever.co and ask for it to be installed into this installation. Nothing is installed until a platform admin approves the request here.",
@@ -13082,6 +13105,15 @@
             "startSession": "Start session",
             "startingSession": "Starting…",
             "startFailed": "Could not start a terminal session for this run."
+        },
+        "licenceNotice": {
+            "overLicence": "You have {used, number} members. Your licence covers {covered, number}.",
+            "overLicenceDetail": "Add {gap, plural, one {# member} other {# members}}: ${price, number} per member per month.",
+            "noLicence": "You have {used, number} members. Free under AGPL.",
+            "noLicenceDetail": "Running it for your business? A licence covers {included, number} members, and ${price, number} per additional member per month.",
+            "addMembers": "Add members",
+            "seeLicences": "See licences",
+            "dismiss": "Dismiss"
         },
         "jobRuntimeBanner": {
             "title": "Background job runtime is not configured.",

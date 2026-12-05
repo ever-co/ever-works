@@ -218,3 +218,62 @@ describe('everConnectAPI.organizationLinks — the Organization link section of 
         await expect(everConnectAPI.organizationLinks(MEMBER)).resolves.toBeNull();
     });
 });
+
+describe('everConnectAPI.licenceSummaryIfAvailable — the licence of a self-hosted installation', () => {
+    const LICENCE = '/ever-connect/licence-summary';
+    const summary = (overrides: Record<string, unknown> = {}) => ({
+        selfHosted: true,
+        connected: false,
+        licence: null,
+        members: { used: 31, covered: null },
+        state: 'not_connected',
+        connectAction: 'connect',
+        links: {
+            connect: '/settings/ever-platform',
+            addMembers: 'https://app.ever.co',
+            pricing: 'https://ever.works/pricing',
+        },
+        ...overrides,
+    });
+
+    it('an owner or administrator of a self-hosted installation: the summary, in one request', async () => {
+        answers[LICENCE] = summary();
+        await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toEqual(summary());
+        expect(requested()).toEqual([LICENCE]);
+    });
+
+    it('works with the Ever Connect module off: the status route is never asked', async () => {
+        answers[LICENCE] = summary({ connectAction: 'enable_module' });
+        await everConnectAPI.licenceSummaryIfAvailable();
+        expect(requested()).not.toContain(STATUS);
+        expect(listOrganizations).not.toHaveBeenCalled();
+    });
+
+    it('a regular member (403), an API without the route (404): nothing to show', async () => {
+        answers[LICENCE] = new ApiResponseError('Forbidden', 403);
+        await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+        delete answers[LICENCE];
+        await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+    });
+
+    it('an installation operated by Ever: nothing to show', async () => {
+        answers[LICENCE] = summary({ selfHosted: false, state: 'cloud' });
+        await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+        // Either signal alone is enough.
+        answers[LICENCE] = summary({ selfHosted: false });
+        await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+        answers[LICENCE] = summary({ state: 'cloud' });
+        await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+    });
+
+    it('a failure or an answer of another shape is "nothing to show", never a throw', async () => {
+        answers[LICENCE] = new ApiResponseError('Bad Gateway', 502);
+        await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+        answers[LICENCE] = new Error('network down');
+        await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+        for (const odd of [null, 'ok', {}, { selfHosted: true, state: 'over' }]) {
+            answers[LICENCE] = odd;
+            await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+        }
+    });
+});
