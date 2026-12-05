@@ -57,7 +57,7 @@
 		"postcss": "^8.5.30",
 		"tailwind-merge": "^3.4.0",
 		"tailwindcss": "^4.2.2",
-		"typescript": "~5.9.3"
+		"typescript": "~7.0.2"
 	},
 	"browserslist": {
 		"production": [

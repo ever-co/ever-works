@@ -30,7 +30,7 @@
 		"test:e2e": "vitest run --config vitest.e2e.config.ts --passWithNoTests"
 	},
 	"dependencies": {
-		"@kubernetes/client-node": "^1.4.0",
+		"@kubernetes/client-node": "^2.0.2",
 		"js-yaml": "^5.5.0"
 	},
 	"peerDependencies": {
@@ -39,8 +39,8 @@
 	"devDependencies": {
 		"@ever-works/plugin": "workspace:*",
 		"@types/node": "^26.6.4",
-		"tsup": "^8.4.0",
-		"typescript": "^5.7.3",
+		"tsup": "^9.0.0",
+		"typescript": "^7.0.2",
 		"vitest": "^5.0.5"
 	},
 	"everworks": {

@@ -33,7 +33,7 @@
 		"test:coverage": "vitest run --coverage"
 	},
 	"dependencies": {
-		"@notionhq/client": "^2.3.0",
+		"@notionhq/client": "^5.34.0",
 		"axios": "^1.20.0"
 	},
 	"peerDependencies": {
@@ -42,8 +42,8 @@
 	"devDependencies": {
 		"@types/node": "^26.6.4",
 		"@ever-works/plugin": "workspace:*",
-		"tsup": "^8.4.0",
-		"typescript": "^5.7.3",
+		"tsup": "^9.0.0",
+		"typescript": "^7.0.2",
 		"vitest": "^5.0.5"
 	},
 	"everworks": {

@@ -38,14 +38,14 @@
 	"dependencies": {
 		"@ever-works/contracts": "workspace:*",
 		"@ever-works/plugin": "workspace:*",
-		"@kubernetes/client-node": "^1.4.0",
+		"@kubernetes/client-node": "^2.0.2",
 		"js-yaml": "^5.5.0"
 	},
 	"devDependencies": {
 		"@types/node": "^26.6.4",
 		"ajv": "^8.18.0",
-		"tsup": "^8.4.0",
-		"typescript": "^5.7.3",
+		"tsup": "^9.0.0",
+		"typescript": "^7.0.2",
 		"vitest": "^5.0.5"
 	}
 }

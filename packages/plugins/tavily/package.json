@@ -30,7 +30,7 @@
 		"test:coverage": "vitest run --coverage"
 	},
 	"dependencies": {
-		"@tavily/core": "^0.5.0"
+		"@tavily/core": "^1.1.0"
 	},
 	"peerDependencies": {
 		"@ever-works/plugin": "workspace:*"
@@ -38,8 +38,8 @@
 	"devDependencies": {
 		"@types/node": "^26.6.4",
 		"@ever-works/plugin": "workspace:*",
-		"tsup": "^8.4.0",
-		"typescript": "^5.7.3",
+		"tsup": "^9.0.0",
+		"typescript": "^7.0.2",
 		"vitest": "^5.0.5"
 	},
 	"everworks": {

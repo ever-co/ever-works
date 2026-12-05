@@ -49,8 +49,8 @@
 		"@types/node": "^26.6.4",
 		"ajv": "^8.18.0",
 		"ajv-formats": "^3.0.1",
-		"tsup": "^8.0.0",
-		"typescript": "^5.9.3",
+		"tsup": "^9.0.0",
+		"typescript": "^7.0.2",
 		"vitest": "^5.0.5"
 	},
 	"everworks": {

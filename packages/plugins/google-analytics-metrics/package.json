@@ -30,7 +30,7 @@
 		"test:coverage": "vitest run --coverage"
 	},
 	"dependencies": {
-		"@google-analytics/data": "^6.1.0"
+		"@google-analytics/data": "^7.3.0"
 	},
 	"peerDependencies": {
 		"@ever-works/plugin": "workspace:*"
@@ -38,8 +38,8 @@
 	"devDependencies": {
 		"@ever-works/plugin": "workspace:*",
 		"@types/node": "^26.6.4",
-		"tsup": "^8.4.0",
-		"typescript": "^5.7.3",
+		"tsup": "^9.0.0",
+		"typescript": "^7.0.2",
 		"vitest": "^5.0.5"
 	},
 	"everworks": {

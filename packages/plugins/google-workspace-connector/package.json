@@ -34,13 +34,13 @@
 	"dependencies": {
 		"@ever-works/contracts": "workspace:*",
 		"@ever-works/plugin": "workspace:*",
-		"@googleapis/calendar": "^15.0.0",
-		"@googleapis/drive": "^20.2.0"
+		"@googleapis/calendar": "^20.2.0",
+		"@googleapis/drive": "^27.1.0"
 	},
 	"devDependencies": {
 		"@types/node": "^26.6.4",
-		"tsup": "^8.0.0",
-		"typescript": "^5.9.3",
+		"tsup": "^9.0.0",
+		"typescript": "^7.0.2",
 		"vitest": "^5.0.5"
 	},
 	"everworks": {

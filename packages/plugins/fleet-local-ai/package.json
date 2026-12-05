@@ -39,11 +39,11 @@
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
-		"@ai-sdk/openai-compatible": "^2.0.87",
+		"@ai-sdk/openai-compatible": "^3.0.100",
 		"@types/node": "^26.6.4",
-		"ai": "^6.0.316",
-		"tsup": "^8.0.0",
-		"typescript": "^5.9.3",
+		"ai": "^7.1.1",
+		"tsup": "^9.0.0",
+		"typescript": "^7.0.2",
 		"vitest": "^5.0.5"
 	},
 	"everworks": {
