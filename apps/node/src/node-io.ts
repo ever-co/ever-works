@@ -23,7 +23,7 @@ import {
 } from './core/boot-retry';
 import { probeModelCliPaths, resolveModelCliPaths, type PathSearchResult } from './core/model-cli-probe';
 import type { ResourceProbe, ResourceSample } from './core/resource-limits';
-import type { DiskProbeIo, DiskVolumeReading } from './core/telemetry-probe';
+import type { DiskProbeIo, DiskVolumeReading, InodeReading } from './core/telemetry-probe';
 import type { HealthProbeIo } from './core/health-probe';
 import type { WakeSender } from './core/link/modules/health';
 import type { NetworkInterfaceMap } from './core/network-identity';
@@ -730,6 +730,20 @@ export function createDiskProbe(): DiskProbeIo {
 				};
 				const sane = Object.values(reading).every((value) => Number.isFinite(value) && value >= 0);
 				return sane && reading.totalBytes > 0 ? reading : null;
+			} catch {
+				return null;
+			}
+		},
+		// Inode headroom: `ffree` of the same `statfs`. A filesystem with no
+		// inode limit (NTFS, some network and copy-on-write volumes) reports
+		// `files` as 0, which is "not applicable", not "full": null.
+		inodes: async (targetPath: string): Promise<InodeReading | null> => {
+			try {
+				const stats = await fsp.statfs(targetPath);
+				const total = Number(stats.files);
+				const free = Number(stats.ffree);
+				const sane = Number.isFinite(total) && Number.isFinite(free) && total > 0 && free >= 0;
+				return sane ? { free: Math.min(free, total), total } : null;
 			} catch {
 				return null;
 			}

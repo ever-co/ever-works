@@ -41,10 +41,11 @@ import {
 	type SignalSource
 } from '../core/runtime';
 import type { SecretStore } from '../core/secret-store';
-import { formatBytes, type ResourceProbe } from '../core/resource-limits';
+import { formatBytes, inodeFloor, judgeInodeHeadroom, type ResourceProbe } from '../core/resource-limits';
 import type { BootIdentityProbe } from '../core/boot-identity';
 import { createConfigWorkerSafetyGate } from '../core/worker-safety-store';
-import { measureWorkspaceFreeBytes } from '../core/workspaces/disk-headroom';
+import type { InodeReading } from '../core/telemetry-probe';
+import { measureWorkspaceFreeBytes, measureWorkspaceInodes } from '../core/workspaces/disk-headroom';
 import { defaultFleetTaskWorkspaceRoot } from '../core/workspaces/fleet-task-workspace';
 import { scanWorkspaceRoot, type WorkspaceInventory } from '../core/workspaces/workspace-inventory';
 import {
@@ -1813,6 +1814,8 @@ interface HousekeepingReport {
 	workspaceRootSource: HousekeepingRootSource;
 	floor: number | null;
 	freeBytes: number | null;
+	/** Inodes on the workspace volume; null when unreadable or the filesystem has no inode limit. */
+	inodes: InodeReading | null;
 	policy: NodeWorkspaceGcPolicy;
 	workerSessionActive: boolean;
 	inventory: WorkspaceInventory;
@@ -1857,6 +1860,7 @@ async function gatherHousekeeping(deps: CliDeps, options: HousekeepingCommandOpt
 		...(maxCount !== undefined ? { maxCount } : {})
 	});
 	const freeBytes = deps.io.diskProbe ? await measureWorkspaceFreeBytes(deps.io.diskProbe, workspaceRoot) : null;
+	const inodes = deps.io.diskProbe ? await measureWorkspaceInodes(deps.io.diskProbe, workspaceRoot) : null;
 
 	// A worker-session marker means a worker MAY be alive on this config.
 	// Its jobs lease their worktrees, so the reaper still knows which ones
@@ -1885,6 +1889,7 @@ async function gatherHousekeeping(deps: CliDeps, options: HousekeepingCommandOpt
 		workspaceRootSource,
 		floor,
 		freeBytes,
+		inodes,
 		policy,
 		workerSessionActive,
 		inventory,
@@ -1930,6 +1935,16 @@ function printHousekeepingHeader(deps: CliDeps, report: HousekeepingReport, now:
 		);
 	} else {
 		deps.out(`disk free    ${formatBytes(report.freeBytes)} on the workspace volume (${floorText})`);
+	}
+	if (report.inodes) {
+		const lowInodes = judgeInodeHeadroom(report.inodes);
+		const floorText = `floor ${inodeFloor(report.inodes.total).toLocaleString('en-US')}`;
+		const inodeText = `${report.inodes.free.toLocaleString('en-US')} of ${report.inodes.total.toLocaleString('en-US')} free`;
+		deps.out(
+			lowInodes && report.floor !== null
+				? `inodes       ${inodeText} on the workspace volume (${floorText}) — OUT OF INODES: this node will not lease or provision until a \`gc\` frees some`
+				: `inodes       ${inodeText} on the workspace volume (${floorText})`
+		);
 	}
 	deps.out(
 		`workspace gc ${describeWorkspaceGc(report.policy)}${report.inventory.remoteRefreshed ? '' : ' (offline: nothing is removable)'}`
@@ -2005,6 +2020,8 @@ function housekeepingJson(report: HousekeepingReport): Record<string, unknown> {
 		workspaceRootExists: report.inventory.exists,
 		diskFreeBytes: report.freeBytes,
 		minFreeDiskBytes: report.floor,
+		inodesFree: report.inodes?.free ?? null,
+		inodesTotal: report.inodes?.total ?? null,
 		belowFloor: report.floor !== null && report.freeBytes !== null && report.freeBytes < report.floor,
 		workspaceGc: report.policy,
 		remoteRefreshed: report.inventory.remoteRefreshed,

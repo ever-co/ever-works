@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import { dirname } from 'node:path';
-import { detectDiskFreeBytes, type DiskProbeIo } from '../telemetry-probe';
+import { detectDiskFreeBytes, type DiskProbeIo, type InodeReading } from '../telemetry-probe';
 
 /**
  * Free bytes on the volume that will hold the workspace root.
@@ -21,6 +21,26 @@ import { detectDiskFreeBytes, type DiskProbeIo } from '../telemetry-probe';
 export async function measureWorkspaceFreeBytes(probe: DiskProbeIo, rootPath: string): Promise<number | null> {
 	const candidate = await nearestExistingPath(rootPath);
 	return candidate === null ? null : detectDiskFreeBytes(probe, candidate);
+}
+
+/**
+ * Inodes on the volume that will hold the workspace root, read on the same
+ * nearest existing ancestor as the byte reading. Null is "unknown or the
+ * filesystem has no inode limit" and never refuses: bytes are what fail
+ * closed. A probe that throws or answers nonsense is null as well.
+ */
+export async function measureWorkspaceInodes(probe: DiskProbeIo, rootPath: string): Promise<InodeReading | null> {
+	if (!probe.inodes) return null;
+	try {
+		const candidate = await nearestExistingPath(rootPath);
+		if (candidate === null) return null;
+		const reading = await probe.inodes(candidate);
+		if (!reading || !Number.isFinite(reading.free) || !Number.isFinite(reading.total)) return null;
+		if (reading.total <= 0 || reading.free < 0) return null;
+		return { free: Math.floor(reading.free), total: Math.floor(reading.total) };
+	} catch {
+		return null;
+	}
 }
 
 /**

@@ -29,10 +29,10 @@ import type {
 	WorkspaceHandle,
 	WorkspacePublishFence
 } from '@ever-works/plugin';
-import { formatBytes } from '../resource-limits';
+import { formatBytes, judgeInodeHeadroom } from '../resource-limits';
 import type { DiskProbeIo } from '../telemetry-probe';
 import { effectiveMinFreeDiskBytes } from '../types';
-import { measureWorkspaceFreeBytes } from './disk-headroom';
+import { measureWorkspaceFreeBytes, measureWorkspaceInodes } from './disk-headroom';
 import type { FetchCredentialProvider, ScopedFetchCredential } from './fetch-credential';
 import { PushCredentialError, type PushCredentialProvider, type ScopedPushCredential } from './push-credential';
 import { removeRunEnvFiles, sweepStaleRunEnvFiles, writeRunEnvFiles, type RunEnvFileWrite } from './run-env-files';
@@ -630,13 +630,26 @@ export async function assertWorkspaceDiskHeadroom(
 			)} floor cannot be checked. Run \`ever-works-node doctor\` on this node.`
 		);
 	}
-	if (free >= minFreeDiskBytes) return;
-	throw new FleetTaskWorkspaceError(
-		'disk-low',
-		`Refusing to provision: ${formatBytes(free)} free on the workspace volume (${targetPath}), below the ${formatBytes(
-			minFreeDiskBytes
-		)} floor. Run \`ever-works-node doctor\` on this node.`
-	);
+	if (free < minFreeDiskBytes) {
+		throw new FleetTaskWorkspaceError(
+			'disk-low',
+			`Refusing to provision: ${formatBytes(free)} free on the workspace volume (${targetPath}), below the ${formatBytes(
+				minFreeDiskBytes
+			)} floor. Run \`ever-works-node doctor\` on this node.`
+		);
+	}
+	// Bytes are fine; the volume can still be out of INODES (a few hundred
+	// checkouts do it) and `git worktree add` then fails with ENOSPC at
+	// 3 GB free. An unreadable or inode-less volume admits: only the byte
+	// reading fails closed.
+	const lowInodes = judgeInodeHeadroom(await measureWorkspaceInodes(diskProbe, targetPath));
+	throwIfCancelled(signal);
+	if (lowInodes) {
+		throw new FleetTaskWorkspaceError(
+			'disk-low',
+			`Refusing to provision: workspace filesystem is out of inodes (${lowInodes.free} free, below the ${lowInodes.floor} floor) on the workspace volume (${targetPath}). Run \`ever-works-node doctor\` on this node.`
+		);
+	}
 }
 
 /**
