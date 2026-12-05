@@ -22,15 +22,27 @@ for a linked Organization.
 
 The connection is off by default and nothing is sent until you connect.
 
+**Connecting is optional.** A self-hosted installation works in full without
+it, for any number of members, and nothing in Ever Works waits for it. The
+installation only suggests it, to its owners and administrators: one optional
+card in the setup wizard and the Licence section of Settings. See
+[Licence and members on a self-hosted installation](./licence-and-members.md).
+
 ## Turning it on
 
 | Variable                       | Default               | Meaning                                                                                                          |
 | ------------------------------ | --------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `EVER_CONNECT_ENABLED`         | unset (off)           | `true` loads the module. Unset or anything else: no route, no timer, no request.                                 |
+| `EVER_CONNECT_ENABLED`         | unset (off)           | `true` loads the module. Unset or anything else: none of its routes, no timer, no request.                       |
 | `EVER_CONNECT_CODE`            | unset                 | A connect code from app.ever.co (`EVC-XXXX-XXXX-XXXX`), used once at the first start that sees it.               |
 | `EVER_CONNECT_FEED_MODE`       | `longpoll`            | How the event feed is read: `longpoll` (an open request of up to 25 seconds) or `interval` (every 15 minutes).   |
 | `EVER_PLATFORM_API_URL`        | `https://api.ever.co` | The Ever Platform API. `https` only (plain `http` only for a local or private address, such as a test platform). |
 | `PLUGIN_SECRET_ENCRYPTION_KEY` | unset                 | When set, the connect key and the Ever ID sign-in client are stored encrypted. Set it in production.             |
+
+One route under `/api/ever-connect` does not belong to the module and is there
+with the variable unset too: the read-only
+[licence summary](./licence-and-members.md#for-operators) of the installation,
+for its owners and administrators. It reads the installation's own database and
+sends nothing.
 
 Each of the following needs `EVER_CONNECT_ENABLED=true` as well, is off unless
 it is exactly `true`, and does nothing while the installation is not connected:
@@ -71,6 +83,17 @@ also need an interactive session, not an API key):
 
 The install-request routes (`/api/ever-connect/install-requests`) are described in
 [Install requests from apps.ever.co](./install-requests.md).
+
+### Licence and members
+
+The same page has a **Licence** section, for the owners and administrators of a
+self-hosted installation: whether it is connected, the licence it has (the
+certificate ids and the plan), how many members it has next to how many the
+licence covers, and where members are added. It is there with or without the
+connection, and it only informs: no licence key is asked for anywhere, and
+nothing stops working above any number of members. What is counted, the members
+notice and what is sent are described in
+[Licence and members on a self-hosted installation](./licence-and-members.md).
 
 ## What connecting does
 

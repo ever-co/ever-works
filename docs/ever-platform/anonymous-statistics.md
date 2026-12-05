@@ -140,7 +140,7 @@ People and organization admins inside an installation cannot change it: it is a 
 
 Statistics are off unless `EVER_STATS_ENABLED=true`. To switch them on, set `EVER_STATS_ENABLED=true` and restart the API: the module is loaded, the **Ever Platform** settings tab appears, and the first report is sent about a day later (§2).
 
-Unset (the default), empty, `false` or any other value, and the module is not loaded at all: no route, no timer, no request; every `/api/instance-stats/*` route answers 404, and the **Ever Platform** settings tab is not shown. To switch statistics off again, remove the setting or set `EVER_STATS_ENABLED=false` and restart the API.
+Unset (the default), empty, `false` or any other value, and the module is not loaded at all: no route, no timer, no request; every `/api/instance-stats/*` route answers 404, and **Settings → Ever Platform** has no statistics section (the tab itself is shown only to a person it has another section for, such as the [Licence section](./licence-and-members.md) for the owners and administrators of a self-hosted installation). To switch statistics off again, remove the setting or set `EVER_STATS_ENABLED=false` and restart the API.
 
 Set it where the API reads its settings: in `.env.compose` with the Docker Compose files (a `.env` next to them only fills in placeholders of the compose file and never reaches the containers), in `apps/api/.env` when you run the API from source, or in the container or pod environment. A value already in the environment wins over the `.env` file.
 
