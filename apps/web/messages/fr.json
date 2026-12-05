@@ -11329,6 +11329,7 @@
             "modeMarkdown": "Markdown",
             "loading": "Chargement de l’éditeur…",
             "hintRich": "Enregistré en Markdown. Utilisez la barre d’outils ou tapez du Markdown : ## titre, - liste, **gras**.",
+            "hintInline": "Enregistré en Markdown, sur une seule ligne : **gras**, *italique*, `code` et liens.",
             "richUnavailable": "Affiché en Markdown : ce texte contient une mise en forme que l’éditeur enrichi ne peut pas conserver (tableau, image, note de bas de page, liste de tâches ou HTML).",
             "richUnavailableComplex": "Affiché en Markdown : ce texte est trop long ou trop imbriqué pour l’éditeur enrichi.",
             "resizeLabel": "Redimensionner {field}",

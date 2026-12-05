@@ -28,6 +28,7 @@ import { cn } from '@/lib/utils/cn';
 import { useLatestRef } from '@/lib/hooks/use-latest-ref';
 import type { MarkdownFieldVariant } from '@/lib/markdown/markdown-equivalence';
 import { loadRichContent, readEditorMarkdown, richMarkdownExtensions } from './rich-markdown';
+import { MARKDOWN_BLOCK_CLASS } from './markdown-prose';
 
 export interface RichMarkdownEditorProps {
     /** id of the editable element; `labelledBy` names it, the toolbar controls it. */
@@ -213,8 +214,12 @@ export function RichMarkdownEditor({
                 ...(disabled ? { 'aria-disabled': 'true' } : {}),
                 ...(testId ? { 'data-testid': `${testId}-editor` } : {}),
                 class: cn(
-                    'prose prose-sm dark:prose-invert max-w-none flex-1 px-3 py-2',
-                    'text-sm text-text dark:text-text-dark focus:outline-none',
+                    // The detail pages' typography (headings shown two levels
+                    // down, as they render there: `#` reads like an h3).
+                    MARKDOWN_BLOCK_CLASS,
+                    'prose-sm text-sm',
+                    'prose-h1:text-[1.2857em] prose-h2:text-[1em] prose-h3:text-[1em] prose-h4:text-[1em]',
+                    'flex-1 px-3 py-2 focus:outline-none',
                 ),
             },
         },

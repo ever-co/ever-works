@@ -11329,6 +11329,7 @@
             "modeMarkdown": "Markdown",
             "loading": "טוען את העורך…",
             "hintRich": "נשמר כ-Markdown. השתמשו בסרגל הכלים או הקלידו Markdown: ## כותרת, - רשימה, **מודגש**.",
+            "hintInline": "נשמר כ-Markdown בשורה אחת: **מודגש**, *נטוי*, `קוד` וקישורים.",
             "richUnavailable": "מוצג כ-Markdown: בטקסט הזה יש עיצוב שהעורך המעוצב לא יכול לשמור (טבלה, תמונה, הערת שוליים, רשימת משימות או HTML).",
             "richUnavailableComplex": "מוצג כ-Markdown: הטקסט הזה ארוך מדי או מקונן לעומק רב מדי עבור העורך המעוצב.",
             "resizeLabel": "שינוי גודל של {field}",

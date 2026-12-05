@@ -5,7 +5,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { Editor } from '@tiptap/react';
 import { parseDodLines } from '@/components/goals/goal-form-payload';
-import { rendersTheSame, type MarkdownFieldVariant } from '@/lib/markdown/markdown-equivalence';
+import {
+    canonicalMarkdown,
+    rendersTheSame,
+    type MarkdownFieldVariant,
+} from '@/lib/markdown/markdown-equivalence';
 import {
     loadRichContent,
     readEditorMarkdown,
@@ -169,5 +173,87 @@ describe('loadRichContent + readEditorMarkdown (inline)', () => {
     it('refuses what one line of inline formatting cannot show', () => {
         expect(loadRichContent('first\n\nsecond paragraph', 'inline').ok).toBe(false);
         expect(loadRichContent('# A heading', 'inline').ok).toBe(false);
+    });
+});
+
+describe('emphasis Markdown cannot write', () => {
+    /** Select the text `[from, to)` of the first block and toggle a mark on it. */
+    function markRange(
+        editor: Editor,
+        from: number,
+        to: number,
+        mark: 'bold' | 'italic' | 'strike',
+    ) {
+        editor
+            .chain()
+            .setTextSelection({ from: from + 1, to: to + 1 })
+            .toggleMark(mark)
+            .run();
+    }
+
+    it('drops bold on a lone "." glued to a word (tiptap-markdown saved `celebrate.**`)', () => {
+        const editor = open('Then celebrate.');
+        markRange(editor, 14, 15, 'bold');
+        expect(editor.state.doc.firstChild?.textContent).toBe('Then celebrate.');
+        expect(readEditorMarkdown(editor, 'document')).toBe('Then celebrate.');
+    });
+
+    it.each(['italic', 'strike'] as const)('drops %s on punctuation glued to a word', (mark) => {
+        const editor = open('word!');
+        markRange(editor, 4, 5, mark);
+        expect(readEditorMarkdown(editor, 'document')).toBe('word!');
+    });
+
+    it('keeps emphasis with a letter in it, and punctuation set apart by spaces', () => {
+        const editor = open('a word and ! here');
+        markRange(editor, 2, 6, 'bold');
+        markRange(editor, 11, 12, 'bold');
+        const out = readEditorMarkdown(editor, 'document');
+        expect(out).toBe('a **word** and **!** here');
+        expect(rendersTheSame(out, 'a **word** and **!** here', 'document')).toBe(true);
+    });
+
+    it('trims a broken run at its ends instead of dropping it', () => {
+        // `**Ship it. Then (**maybe)` cannot close after "(": the "(" (and the
+        // space before it) lose the bold, "Ship it. Then" keeps it.
+        const editor = open('Ship it. Then (maybe) celebrate!');
+        markRange(editor, 0, 15, 'bold');
+        expect(readEditorMarkdown(editor, 'document')).toBe('**Ship it. Then** (maybe) celebrate!');
+    });
+
+    /** The words the page shows for a Markdown text (text and code, as rendered). */
+    function renderedText(markdown: string): string {
+        const walk = (node: { type: string; value?: unknown; children?: unknown[] }): string =>
+            node.type === 'text' || node.type === 'inlineCode'
+                ? String(node.value)
+                : (node.children ?? [])
+                      .map((child) => walk(child as { type: string; children?: unknown[] }))
+                      .join('');
+        return walk(canonicalMarkdown(markdown));
+    }
+
+    // Every range for bold; for the others, every short range and every range
+    // touching an end (where the delimiters meet punctuation or the text edge).
+    it.each([
+        ['bold', 'Ship it. Then (maybe) celebrate!', true],
+        ['italic', 'Ship it. Then (maybe) celebrate!', false],
+        ['strike', 'Ship it. Then (maybe) celebrate!', false],
+        ['bold', 'Run `pnpm build`, then see [docs](https://ever.works).', false],
+    ] as const)('never leaves a stray delimiter, whatever is marked %s (%j)', (mark, text, all) => {
+        const shown = renderedText(roundTrip(text));
+        const editor = open(text);
+        const start = editor.getJSON();
+        for (let from = 0; from < shown.length; from += 1) {
+            for (let to = from + 1; to <= shown.length; to += 1) {
+                if (!all && to - from > 3 && from !== 0 && to !== shown.length) continue;
+                editor.commands.setContent(start, { emitUpdate: false });
+                markRange(editor, from, to, mark);
+                const out = readEditorMarkdown(editor, 'document');
+                // The page shows the same words: no literal `*` or `~` left over.
+                expect(renderedText(out), `${mark} ${from}..${to}: ${JSON.stringify(out)}`).toBe(
+                    shown,
+                );
+            }
+        }
     });
 });

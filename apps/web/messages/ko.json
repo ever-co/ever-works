@@ -11330,6 +11330,7 @@
             "modeMarkdown": "Markdown",
             "loading": "편집기를 불러오는 중…",
             "hintRich": "Markdown으로 저장됩니다. 도구 모음을 사용하거나 Markdown으로 입력하세요: ## 제목, - 목록, **굵게**.",
+            "hintInline": "한 줄의 Markdown으로 저장됩니다: **굵게**, *기울임꼴*, `코드`, 링크.",
             "richUnavailable": "Markdown으로 표시됨: 이 텍스트에는 서식 있는 편집기가 유지할 수 없는 서식(표, 이미지, 각주, 작업 목록 또는 HTML)이 있습니다.",
             "richUnavailableComplex": "Markdown으로 표시됨: 이 텍스트는 서식 있는 편집기에서 다루기에 너무 길거나 너무 깊이 중첩되어 있습니다.",
             "resizeLabel": "{field} 크기 조정",

@@ -11330,6 +11330,7 @@
             "modeMarkdown": "Markdown",
             "loading": "正在加载编辑器…",
             "hintRich": "以 Markdown 格式保存。可使用工具栏，或直接输入 Markdown：## 标题、- 列表、**粗体**。",
+            "hintInline": "以单行 Markdown 保存：**粗体**、*斜体*、`代码` 和链接。",
             "richUnavailable": "以 Markdown 显示：此文本包含富文本编辑器无法保留的格式（表格、图片、脚注、任务列表或 HTML）。",
             "richUnavailableComplex": "以 Markdown 显示：此文本过长或嵌套过深，富文本编辑器无法处理。",
             "resizeLabel": "调整 {field} 的大小",

@@ -471,7 +471,14 @@ export function MarkdownField({
             ) : null}
 
             <div className="flex items-start justify-between gap-3 text-[11px] text-text-muted dark:text-text-muted-dark">
-                <span id={hintId}>{hint ?? (mode === 'rich' ? t('hintRich') : t('hint'))}</span>
+                <span id={hintId}>
+                    {hint ??
+                        (variant === 'inline'
+                            ? t('hintInline')
+                            : mode === 'rich'
+                              ? t('hintRich')
+                              : t('hint'))}
+                </span>
                 {typeof maxLength === 'number' ? (
                     <span
                         id={counterId}

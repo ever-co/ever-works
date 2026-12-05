@@ -11329,6 +11329,7 @@
             "modeMarkdown": "Markdown",
             "loading": "Cargando el editor…",
             "hintRich": "Se guarda como Markdown. Usa la barra de herramientas o escribe Markdown: ## título, - lista, **negrita**.",
+            "hintInline": "Se guarda como Markdown en una sola línea: **negrita**, *cursiva*, `código` y enlaces.",
             "richUnavailable": "Se muestra como Markdown: este texto tiene un formato que el editor enriquecido no puede conservar (una tabla, imagen, nota al pie, lista de tareas o HTML).",
             "richUnavailableComplex": "Se muestra como Markdown: este texto es demasiado largo o está demasiado anidado para el editor enriquecido.",
             "resizeLabel": "Cambiar el tamaño de {field}",
