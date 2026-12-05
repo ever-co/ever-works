@@ -125,6 +125,20 @@ export interface FleetWorkSourceRefresh {
 }
 
 /**
+ * Injection token for the "re-sync the owner's GitHub App installations" step the planner
+ * runs when no installation covers the push scope (a renamed repository leaves the
+ * snapshot on its old name). Bound to `FleetInstallationResyncService` in `TasksModule`; a
+ * token + structural type so the planner and its unit tests do not load the GitHub App
+ * module graph.
+ */
+export const FLEET_GITHUB_INSTALLATION_RESYNC = Symbol('FLEET_GITHUB_INSTALLATION_RESYNC');
+
+export interface FleetGitHubInstallationResync {
+    /** Resolves `true` when at least one installation snapshot was re-read from GitHub. */
+    resyncForUser(userId: string): Promise<boolean>;
+}
+
+/**
  * Chat-template control markers some models treat as out-of-band turn
  * delimiters. Same set the prompt assembler and the cloud task executor
  * strip; Task title/description are user-authored (and, for
@@ -589,6 +603,13 @@ export class FleetAgentTaskPlannerService implements FleetAgentTaskPlanner {
         @Optional()
         @Inject(FLEET_WORK_SOURCE_REFRESH)
         private readonly sourceRefresh?: FleetWorkSourceRefresh,
+        // A renamed repository leaves the installation snapshot on its old name, which the
+        // push-credential check cannot match. Re-reads the owner's installations from GitHub
+        // (throttled). Bound by TasksModule. Appended LAST + @Optional() per the
+        // positional-spec arity rule: absent, the refusal stands exactly as before.
+        @Optional()
+        @Inject(FLEET_GITHUB_INSTALLATION_RESYNC)
+        private readonly installationResync?: FleetGitHubInstallationResync,
     ) {}
 
     /** APW-08 T43 — the evolve-loop events over the App Works sanitizer (built on first use). */
@@ -799,6 +820,29 @@ export class FleetAgentTaskPlannerService implements FleetAgentTaskPlanner {
         }
     }
 
+    /** `true` when the owner's installation snapshot was re-read; never throws. */
+    private async resyncInstallations(
+        userId: string,
+        task: { slug?: string | null; id: string },
+    ): Promise<boolean> {
+        try {
+            const synced = await this.installationResync!.resyncForUser(userId);
+            if (synced) {
+                this.logger.log(
+                    `Task ${task.slug ?? task.id}: no installation covered the push scope; re-synced the GitHub App installations and re-checking.`,
+                );
+            }
+            return synced;
+        } catch (error) {
+            this.logger.warn(
+                `Task ${task.slug ?? task.id}: could not re-sync the GitHub App installations (${
+                    error instanceof Error ? error.message : String(error)
+                }); the push-scope refusal stands.`,
+            );
+            return false;
+        }
+    }
+
     async plan(payload: AgentTaskExecuteDispatchPayload): Promise<FleetAgentTaskPlan | null> {
         const settings = await this.resolveSettings(payload.userId);
         if (settings.mode !== 'model-cli') {
@@ -927,6 +971,19 @@ export class FleetAgentTaskPlannerService implements FleetAgentTaskPlanner {
                     pushTargets = pushTargetsOf(workspace, writableMounts);
                     scope = await this.pushCredentials.describeScope(payload.userId, pushTargets);
                 }
+            }
+            // The installation snapshot can be stale: a renamed or transferred repository is
+            // still listed under its old name until the installation is synced. Re-read the
+            // owner's installations from GitHub once (throttled per installation) and check
+            // coverage again before refusing. Only the "no covering installation" refusal
+            // qualifies — a missing App configuration is not fixed by a sync.
+            if (
+                !scope.ok &&
+                scope.reason === FLEET_PUSH_CREDENTIAL_UNRESOLVED_REASON &&
+                this.installationResync &&
+                (await this.resyncInstallations(payload.userId, task))
+            ) {
+                scope = await this.pushCredentials.describeScope(payload.userId, pushTargets);
             }
             if (!scope.ok) {
                 throw new FleetAgentTaskPlanError(

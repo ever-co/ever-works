@@ -137,6 +137,7 @@ describe('FleetAgentTaskPlannerService', () => {
             runs?: boolean;
             pushCredentials?: boolean;
             sourceRefresh?: { followMovedRepository: jest.Mock };
+            installationResync?: { resyncForUser: jest.Mock };
         } = {},
     ) =>
         new FleetAgentTaskPlannerService(
@@ -159,6 +160,7 @@ describe('FleetAgentTaskPlannerService', () => {
             undefined,
             undefined,
             opts.sourceRefresh as never,
+            opts.installationResync as never,
         );
 
     beforeEach(() => {
@@ -833,6 +835,95 @@ describe('FleetAgentTaskPlannerService', () => {
                 await expect(build().plan(payload)).rejects.toBeInstanceOf(FleetAgentTaskPlanError);
                 expect(taskWorkspace.describeFleetWorkspace).toHaveBeenCalledTimes(1);
             });
+        });
+    });
+
+    /**
+     * A stale installation snapshot (a renamed repository still listed under its old name)
+     * refused every run until someone re-synced by hand. On the "no covering installation"
+     * refusal the planner re-syncs the owner's installations once, then re-checks coverage.
+     */
+    describe('a stale installation snapshot', () => {
+        const refusal = { ok: false, reason: 'push-scope-unresolved' };
+        const covered = {
+            ok: true,
+            reason: null,
+            installationEntityId: 'inst-entity-1',
+            installationId: '9001',
+            repositoryIds: ['556677'],
+            repositories: ['ever-works/ever-works'],
+        };
+        let installationResync: { resyncForUser: jest.Mock };
+
+        beforeEach(() => {
+            installationResync = { resyncForUser: jest.fn().mockResolvedValue(true) };
+            pushCredentials.describeScope.mockResolvedValueOnce(refusal).mockResolvedValue(covered);
+        });
+
+        it('re-syncs the owner installations once and then allows the run', async () => {
+            await expect(build({ installationResync }).plan(payload)).resolves.toMatchObject({
+                git: { commit: true, push: true },
+            });
+
+            expect(installationResync.resyncForUser).toHaveBeenCalledTimes(1);
+            expect(installationResync.resyncForUser).toHaveBeenCalledWith(USER);
+            expect(pushCredentials.describeScope).toHaveBeenCalledTimes(2);
+        });
+
+        it('refuses when the re-synced snapshot still does not cover the run', async () => {
+            pushCredentials.describeScope.mockReset();
+            pushCredentials.describeScope.mockResolvedValue(refusal);
+
+            await expect(build({ installationResync }).plan(payload)).rejects.toBeInstanceOf(
+                FleetAgentTaskPlanError,
+            );
+            expect(installationResync.resyncForUser).toHaveBeenCalledTimes(1);
+            expect(pushCredentials.describeScope).toHaveBeenCalledTimes(2);
+        });
+
+        it('does not re-check when nothing was re-synced (throttled or no installation)', async () => {
+            installationResync.resyncForUser.mockResolvedValue(false);
+
+            await expect(build({ installationResync }).plan(payload)).rejects.toBeInstanceOf(
+                FleetAgentTaskPlanError,
+            );
+            expect(pushCredentials.describeScope).toHaveBeenCalledTimes(1);
+        });
+
+        it('keeps the original refusal when the re-sync itself throws', async () => {
+            installationResync.resyncForUser.mockRejectedValue(new Error('github down'));
+
+            await expect(build({ installationResync }).plan(payload)).rejects.toThrow(
+                /would push to ever-works\/ever-works, but/,
+            );
+            expect(pushCredentials.describeScope).toHaveBeenCalledTimes(1);
+        });
+
+        it('does not re-sync for a refusal a sync cannot fix (App not configured)', async () => {
+            pushCredentials.describeScope.mockReset();
+            pushCredentials.describeScope.mockResolvedValue({
+                ok: false,
+                reason: 'push-credential-not-configured',
+            });
+
+            await expect(build({ installationResync }).plan(payload)).rejects.toBeInstanceOf(
+                FleetAgentTaskPlanError,
+            );
+            expect(installationResync.resyncForUser).not.toHaveBeenCalled();
+        });
+
+        it('does not re-sync when the run is already covered', async () => {
+            pushCredentials.describeScope.mockReset();
+            pushCredentials.describeScope.mockResolvedValue(covered);
+
+            await build({ installationResync }).plan(payload);
+
+            expect(installationResync.resyncForUser).not.toHaveBeenCalled();
+        });
+
+        it('refuses exactly as before in a graph without the re-sync', async () => {
+            await expect(build().plan(payload)).rejects.toBeInstanceOf(FleetAgentTaskPlanError);
+            expect(pushCredentials.describeScope).toHaveBeenCalledTimes(1);
         });
     });
 
