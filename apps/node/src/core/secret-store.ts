@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import type { Logger } from './logger';
 
 /**
@@ -38,6 +39,13 @@ export const KEYCHAIN_SERVICE = 'ever-works-node';
 export interface SecretStore {
 	/** Human-readable name for logs ("OS keychain", "config file"). */
 	readonly label: string;
+	/**
+	 * True when entries in this store die with the login session that wrote
+	 * them (the Linux kernel session keyring), so a service running in another
+	 * session can never read them back. Such a store must not hold the node's
+	 * only copy of the credential.
+	 */
+	readonly sessionScoped?: boolean;
 	get(account: string): Promise<string | null>;
 	set(account: string, secret: string): Promise<void>;
 	delete(account: string): Promise<void>;
@@ -82,6 +90,33 @@ export const defaultKeyringLoader: KeyringLoader = () => {
 	}
 };
 
+export interface KeychainScopeProbe {
+	platform?: string;
+	env?: Record<string, string | undefined>;
+	/** The current user id (POSIX); decides where the user's D-Bus socket lives. */
+	uid?: number | null;
+	pathExists?: (path: string) => boolean;
+}
+
+/**
+ * True when, on this host, the keyring SDK can only be backed by the kernel
+ * SESSION keyring: Linux with no D-Bus session bus, so no Secret Service to
+ * hold the entry. keyring-rs then files the secret under the keyring of the
+ * login session that ran the command; a systemd unit runs in another session
+ * and reads nothing, and the entry is gone at logout or reboot. macOS and
+ * Windows stores are per-user and persistent.
+ */
+export function isSessionScopedKeychain(probe: KeychainScopeProbe = {}): boolean {
+	const platform = probe.platform ?? process.platform;
+	if (platform !== 'linux') return false;
+	const env = probe.env ?? process.env;
+	if (env.DBUS_SESSION_BUS_ADDRESS?.trim()) return false;
+	const uid = probe.uid === undefined ? (process.getuid?.() ?? null) : probe.uid;
+	if (uid === null) return true;
+	const pathExists = probe.pathExists ?? ((path: string) => existsSync(path));
+	return !pathExists(`/run/user/${uid}/bus`);
+}
+
 /**
  * A {@link SecretStore} backed by the OS credential manager.
  *
@@ -90,9 +125,10 @@ export const defaultKeyringLoader: KeyringLoader = () => {
  * rather than pretending. `createSecretStore` is what turns that into
  * the file fallback.
  */
-export function createKeychainSecretStore(keyring: KeyringModuleLike): SecretStore {
+export function createKeychainSecretStore(keyring: KeyringModuleLike, scope: KeychainScopeProbe = {}): SecretStore {
 	return {
 		label: 'OS keychain',
+		sessionScoped: isSessionScopedKeychain(scope),
 		get: async (account) => {
 			try {
 				const value = new keyring.Entry(KEYCHAIN_SERVICE, account).getPassword();
@@ -127,6 +163,8 @@ export interface ResolveSecretStoreOptions {
 	logger?: Logger;
 	/** Set to skip the keychain entirely (operator override / tests). */
 	disabled?: boolean;
+	/** Host facts for the session-keyring check; tests only. */
+	scope?: KeychainScopeProbe;
 }
 
 /**
@@ -146,7 +184,7 @@ export function resolveSecretStore(options: ResolveSecretStoreOptions = {}): Sec
 		options.logger?.warn(FILE_FALLBACK_WARNING);
 		return null;
 	}
-	return createKeychainSecretStore(keyring);
+	return createKeychainSecretStore(keyring, options.scope);
 }
 
 /** Env var an operator sets to force the file fallback. */

@@ -379,6 +379,8 @@ export interface LoadConfigOptions {
 	logger?: Logger;
 	/** Clock for the stray-temp sweep. */
 	now?: () => number;
+	/** `process.platform`; used only when a recovered credential is written back. */
+	platform?: string;
 }
 
 /**
@@ -461,6 +463,8 @@ export async function loadConfig(
 	}
 
 	if (!options.secrets) {
+		const healed = await recoverSecretFromBackup(fs, filePath, config, options);
+		if (healed) return healed;
 		options.logger?.error(
 			'This node stored its credential in the OS keychain, but no keychain is available now. ' +
 				'Re-run `ever-works-node enroll` to re-issue a credential.'
@@ -469,6 +473,8 @@ export async function loadConfig(
 	}
 	const secret = await options.secrets.get(config.nodeId);
 	if (!secret) {
+		const healed = await recoverSecretFromBackup(fs, filePath, config, options);
+		if (healed) return healed;
 		options.logger?.error(
 			`No credential for node ${config.nodeId} in the ${options.secrets.label}. ` +
 				'Re-run `ever-works-node enroll` to re-issue one.'
@@ -479,12 +485,58 @@ export async function loadConfig(
 	return { ...config, secret };
 }
 
+/**
+ * A keychain-backed config whose credential cannot be read back: when the
+ * last-good copy still holds an inline credential for the SAME node, use it
+ * and put it back in the config file (`secretStorage: 'file'`), which every
+ * process running as this user can read. Null when there is nothing to
+ * recover; never throws (a failed write-back still returns the credential
+ * for this run).
+ */
+async function recoverSecretFromBackup(
+	fs: ConfigFileSystem,
+	filePath: string,
+	config: NodeConfig,
+	options: LoadConfigOptions
+): Promise<NodeConfig | null> {
+	const backup = await readBackup(fs, filePath);
+	if (!backup || backup.nodeId !== config.nodeId || backup.secretStorage !== 'file' || !backup.secret) {
+		return null;
+	}
+	options.logger?.protect(backup.secret);
+	options.logger?.warn(
+		`The ${options.secrets?.label ?? 'OS keychain'} has no credential for node ${config.nodeId}; ` +
+			`recovered it from the last good copy ${configBackupPath(filePath)} and wrote it back to ${filePath}.`
+	);
+	const healed: NodeConfig = { ...config, secret: backup.secret, secretStorage: 'file' };
+	try {
+		await saveConfig(fs, filePath, healed, {
+			secrets: null,
+			...(options.platform ? { platform: options.platform } : {}),
+			...(options.logger ? { logger: options.logger } : {})
+		});
+	} catch (error) {
+		const detail = error instanceof Error ? error.message : String(error);
+		options.logger?.warn(`Could not write the recovered credential back to ${filePath}: ${detail}`);
+	}
+	return healed;
+}
+
 export interface SaveConfigOptions {
 	/** `process.platform`; decides chmod (POSIX) vs ACL (win32). */
 	platform?: string;
 	/** OS keychain. When present the secret NEVER reaches the file. */
 	secrets?: SecretStore | null;
 	logger?: Logger;
+	/**
+	 * Let this save move a credential that is stored in the file into the
+	 * keychain. Off by default: a config already on `secretStorage: 'file'`
+	 * stays there, because that is the store the service reads, and a CLI
+	 * command (`policy`, `pause`) run from another session must not change it.
+	 * `enroll` (a new config) and an explicit operator flag are the only
+	 * callers that set it.
+	 */
+	moveToKeychain?: boolean;
 }
 
 /**
@@ -504,20 +556,39 @@ export async function saveConfig(
 ): Promise<void> {
 	let stored: NodeConfig = { ...config, secretStorage: 'file' };
 
-	if (options.secrets && config.secret) {
-		try {
-			await options.secrets.set(config.nodeId, config.secret);
-			// Only now is it safe to drop the secret from the file: if the
-			// keychain write had failed we would have persisted a config
-			// pointing at a credential that does not exist anywhere.
-			stored = { ...config, secret: '', secretStorage: 'keychain' };
-		} catch (error) {
-			const detail = error instanceof Error ? error.message : String(error);
+	// A credential already in the file stays there unless the caller asked to
+	// move it: the service reads the file, and a keychain written from this
+	// shell may be invisible to it.
+	const keepFile = config.secretStorage === 'file' && options.moveToKeychain !== true;
+	if (options.secrets && config.secret && !keepFile) {
+		const store = options.secrets;
+		if (store.sessionScoped) {
 			options.logger?.warn(
-				`Could not store the node credential in the ${options.secrets.label} (${options.logger.redact(
-					detail
-				)}); falling back to the config file.`
+				`The ${store.label} on this host is tied to this login session (no Secret Service is running), ` +
+					'so the service could not read a credential stored in it; keeping the credential in the config file.'
 			);
+		} else {
+			try {
+				await store.set(config.nodeId, config.secret);
+				// Only a credential that reads back is safe to drop from the file: a
+				// store that accepts the write but cannot return it (a session-scoped
+				// backend) would leave a config pointing at nothing.
+				if ((await store.get(config.nodeId)) === config.secret) {
+					stored = { ...config, secret: '', secretStorage: 'keychain' };
+				} else {
+					await store.delete(config.nodeId).catch(() => undefined);
+					options.logger?.warn(
+						`The ${store.label} accepted the node credential but could not read it back; keeping it in the config file.`
+					);
+				}
+			} catch (error) {
+				const detail = error instanceof Error ? error.message : String(error);
+				options.logger?.warn(
+					`Could not store the node credential in the ${store.label} (${options.logger.redact(
+						detail
+					)}); falling back to the config file.`
+				);
+			}
 		}
 	}
 
