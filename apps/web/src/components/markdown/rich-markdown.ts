@@ -16,6 +16,7 @@ import {
     isParseableMarkdown,
     markdownLines,
     rendersTheSame,
+    restoreAngleBrackets,
     type MarkdownFieldVariant,
 } from '@/lib/markdown/markdown-equivalence';
 
@@ -175,9 +176,9 @@ export function readEditorMarkdown(editor: Editor, variant: MarkdownFieldVariant
     if (variant === 'document') return markdown;
     // One line, as the API keeps it. The page renders it as block Markdown, so
     // a leading `\#` or `1\.` keeps its escape here.
-    if (variant === 'inline') return joinLines(markdown);
+    if (variant === 'inline') return restoreAngleBrackets(joinLines(markdown), 'inline');
     // Paragraphs come out separated by a blank line; a criterion is one line.
-    return markdownLines(markdown).map(unescapeLineStart).join('\n');
+    return restoreAngleBrackets(markdownLines(markdown).map(unescapeLineStart).join('\n'), 'lines');
 }
 
 /**
