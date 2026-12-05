@@ -301,7 +301,11 @@ export function GoalDetailClient({
                 </Link>
 
                 <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
-                    <div className="flex items-start gap-3 min-w-0 flex-1">
+                    {/* A real flex basis (not flex-1's 0%): with 0% the row never wraps, so the
+                        shrink-0 actions kept their full width and squeezed the title and the
+                        description into a one-word column whenever the page was narrow (Ever SI
+                        panel open at 100% zoom). With 22rem the actions drop to their own line. */}
+                    <div className="flex items-start gap-3 min-w-0 flex-[1_1_22rem]">
                         <div className="shrink-0 w-10 h-10 rounded-xl bg-info/10 border border-info/20 flex items-center justify-center">
                             <Gauge className="w-5 h-5 text-info" />
                         </div>
