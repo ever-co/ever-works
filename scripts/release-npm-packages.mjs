@@ -263,7 +263,7 @@ export function workspaceRange(spec, version) {
  * @param {string} ctx.version      version to publish
  * @param {Map<string,string>} ctx.releaseVersions  name → version for every package in this release
  * @param {Set<string>} ctx.workspaceNames          every package name in the monorepo
- * @param {string} ctx.repositoryUrl                e.g. https://github.com/ever-co/ever-works
+ * @param {string} ctx.repositoryUrl                e.g. https://github.com/ever-co/works
  * @param {string} ctx.directory                    package dir relative to the repo root (posix)
  */
 export function buildPublishManifest(pkg, ctx) {
@@ -755,7 +755,7 @@ export async function githubVisibility(names) {
 async function main() {
 	const opts = parseArgs(process.argv.slice(2));
 	const env = process.env;
-	const repository = env.GITHUB_REPOSITORY ?? 'ever-co/ever-works';
+	const repository = env.GITHUB_REPOSITORY ?? 'ever-co/works';
 	const repositoryUrl = `${env.GITHUB_SERVER_URL ?? 'https://github.com'}/${repository}`;
 	const provenance = opts.provenance && env.GITHUB_ACTIONS === 'true' && Boolean(env.ACTIONS_ID_TOKEN_REQUEST_URL);
 	const selected = opts.registries.map((id) => REGISTRIES[id]);
