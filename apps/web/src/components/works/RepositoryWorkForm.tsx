@@ -10,7 +10,8 @@ import { useRouter } from '@/i18n/navigation';
 import { cn } from '@/lib/utils/cn';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Textarea } from '@/components/ui/textarea';
+import { MarkdownField, isOverMarkdownLimit } from '@/components/markdown/MarkdownField';
+import { WORK_DESCRIPTION_MAX_LENGTH } from './work-description';
 import {
     canonicalRepositoryUrl,
     isCanonicalWorkSlug,
@@ -91,7 +92,12 @@ export function RepositoryWorkForm({ gitProvider, initialRepositoryUrl }: Reposi
     // 400. Check it the same way the URL field is checked.
     const slugInvalid = slug.trim().length > 0 && !isCanonicalWorkSlug(slug);
     const canSubmit =
-        !isPending && Boolean(parsed) && name.trim().length > 0 && isCanonicalWorkSlug(slug);
+        !isPending &&
+        Boolean(parsed) &&
+        name.trim().length > 0 &&
+        isCanonicalWorkSlug(slug) &&
+        // The field shows its own "too long" message.
+        !isOverMarkdownLimit(description.trim(), WORK_DESCRIPTION_MAX_LENGTH);
 
     const submit = () => {
         if (!parsed) {
@@ -190,16 +196,19 @@ export function RepositoryWorkForm({ gitProvider, initialRepositoryUrl }: Reposi
                     variant="form"
                 />
 
-                <Textarea
+                <MarkdownField
+                    id="repo-work-description"
+                    variant="inline"
                     label={t('descriptionLabel')}
                     name="description"
                     value={description}
-                    onChange={(e) => {
-                        setDescription(e.target.value);
+                    onChange={(next) => {
+                        setDescription(next);
                         setDescriptionDirty(true);
                     }}
+                    maxLength={WORK_DESCRIPTION_MAX_LENGTH}
                     rows={3}
-                    variant="form"
+                    data-testid="repo-work-description"
                 />
             </div>
 

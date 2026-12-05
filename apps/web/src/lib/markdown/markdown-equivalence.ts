@@ -186,7 +186,12 @@ export function markdownLines(text: string): string[] {
         .filter((line) => line.length > 0);
 }
 
-export type MarkdownFieldVariant = 'document' | 'lines';
+/**
+ * `document`: block Markdown (a description). `lines`: one inline-Markdown
+ * item per line (Definition-of-Done criteria). `inline`: one line of Markdown
+ * (a Work's description, which the API keeps on one line).
+ */
+export type MarkdownFieldVariant = 'document' | 'lines' | 'inline';
 
 /**
  * May this text go through the parsers at all? The same pre-check the renderer

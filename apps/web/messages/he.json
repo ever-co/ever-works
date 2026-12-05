@@ -5596,8 +5596,6 @@
                     "markdown": "תוכן (Markdown, רשות)",
                     "markdownPlaceholder": "# כותרת\n\nתיאור מפורט. תומך ב-Markdown בסגנון GitHub.",
                     "markdownHelp": "גוף מפורט לדף הפרטים של הפריט. כשריק, משתמש בטיוטה שנבנית משם + תיאור + כתובת URL. תומך ב-Markdown בסגנון GitHub.",
-                    "showPreview": "הצגת תצוגה מקדימה",
-                    "hidePreview": "הסתר תצוגה מקדימה",
                     "updateWithPR": "צור בקשת משיכה",
                     "updateWithPRHelp": "שלח שינויים כבקשת משיכה במקום מחויב ישיר",
                     "cancel": "בטל",

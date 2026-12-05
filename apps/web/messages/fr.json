@@ -5596,8 +5596,6 @@
                     "markdown": "Contenu (Markdown, optionnel)",
                     "markdownPlaceholder": "# Titre\n\nDescription longue. Prend en charge le Markdown de style GitHub.",
                     "markdownHelp": "Corps long pour la page de détail de l'élément. Lorsqu'il est vide, un ébauche construite à partir du nom + description + URL source est utilisée. Prend en charge le Markdown de style GitHub.",
-                    "showPreview": "Aperçu",
-                    "hidePreview": "Masquer l'aperçu",
                     "updateWithPR": "Créer une demande de tirage",
                     "updateWithPRHelp": "Soumettre les modifications sous forme de demande de tirage au lieu d’un commit direct",
                     "cancel": "Annuler",

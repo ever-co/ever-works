@@ -10,9 +10,13 @@ import {
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
+import { MarkdownField, isOverMarkdownLimit } from '@/components/markdown/MarkdownField';
 import type { ProvisionSummary } from '@/lib/api/ever-connect-provision';
 import { ROUTES } from '@/lib/constants';
 import { everConnectProvisionFailureKey } from '../provision-fragment';
+
+/** The Mission description's API limit (`@MaxLength(10000)`). */
+const MISSION_GOAL_MAX_LENGTH = 10000;
 
 export interface ProvisionTemplateOption {
     slug: string;
@@ -86,6 +90,8 @@ export function ProvisionConfirmClient({
         const idempotencyKey = key.current;
         const title = missionTitle.trim();
         const goal = missionGoal.trim();
+        // The field shows its own "too long" message.
+        if (staffs && isOverMarkdownLimit(goal, MISSION_GOAL_MAX_LENGTH)) return;
         startSend(async () => {
             const result = await confirmProvisionCompany(
                 {
@@ -220,19 +226,16 @@ export function ProvisionConfirmClient({
                                 onChange={(event) => setMissionTitle(event.target.value)}
                             />
                         </div>
-                        <div className="space-y-1">
-                            <label htmlFor="provision-mission-goal" className={LABEL_CLASS}>
-                                {t('missionGoal')}
-                            </label>
-                            <textarea
-                                id="provision-mission-goal"
-                                className={INPUT_CLASS}
-                                value={missionGoal}
-                                maxLength={10000}
-                                rows={3}
-                                onChange={(event) => setMissionGoal(event.target.value)}
-                            />
-                        </div>
+                        {/* Becomes the first Mission's Markdown description. */}
+                        <MarkdownField
+                            id="provision-mission-goal"
+                            label={t('missionGoal')}
+                            value={missionGoal}
+                            onChange={setMissionGoal}
+                            maxLength={MISSION_GOAL_MAX_LENGTH}
+                            rows={4}
+                            data-testid="provision-mission-goal"
+                        />
                     </>
                 ) : null}
                 <Button type="submit" disabled={isSending || !name.trim()} fullWidth>

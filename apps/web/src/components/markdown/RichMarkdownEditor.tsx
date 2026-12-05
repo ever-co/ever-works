@@ -252,7 +252,7 @@ export function RichMarkdownEditor({
         editor.view.dispatch(tr);
     }, [editor, value, variant, onUnavailableRef]);
 
-    const actions = variant === 'lines' ? INLINE_ACTIONS : DOCUMENT_ACTIONS;
+    const actions = variant === 'document' ? DOCUMENT_ACTIONS : INLINE_ACTIONS;
     const active = useEditorState({
         editor,
         selector: ({ editor: current }) =>

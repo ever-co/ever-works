@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Target } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { MarkdownField, isOverMarkdownLimit } from '@/components/markdown/MarkdownField';
 import { useRouter } from '@/i18n/navigation';
 import { ROUTES } from '@/lib/constants';
 import { requestAppChangeAction } from '@/app/actions/dashboard/app-changes';
@@ -110,8 +111,11 @@ export function NewMissionForm({
     const trimmedSchedule = schedule.trim();
     const scheduleMissing = type === 'scheduled' && trimmedSchedule.length === 0;
     const templateMissing = appTemplate !== null && !templateInputsComplete(templateValue);
+    // The field shows its own "too long" message; the form only refuses to send.
+    const descriptionTooLong = isOverMarkdownLimit(trimmedDescription, MAX_DESCRIPTION_LENGTH);
     const canSubmit =
         trimmedDescription.length >= MIN_DESCRIPTION_LENGTH &&
+        !descriptionTooLong &&
         !scheduleMissing &&
         !templateMissing &&
         !isSubmitting;
@@ -123,6 +127,7 @@ export function NewMissionForm({
             setError(t('minLength'));
             return;
         }
+        if (descriptionTooLong) return;
         if (scheduleMissing) {
             setError(t('scheduleRequired'));
             return;
@@ -205,31 +210,18 @@ export function NewMissionForm({
                     />
                 </div>
 
-                <div>
-                    <label
-                        htmlFor="new-mission-description"
-                        className="block text-xs text-text-secondary dark:text-text-secondary-dark mb-1"
-                    >
-                        {t('descriptionLabel')}
-                    </label>
-                    <textarea
-                        id="new-mission-description"
-                        value={description}
-                        onChange={(e) => setDescription(e.target.value)}
-                        rows={6}
-                        autoFocus
-                        maxLength={MAX_DESCRIPTION_LENGTH}
-                        placeholder={t('descriptionPlaceholder')}
-                        aria-describedby="new-mission-description-hint"
-                        className="w-full rounded-md border border-border/60 dark:border-border-dark/60 bg-card dark:bg-card-primary-dark p-3 text-sm text-text dark:text-text-dark"
-                    />
-                    <p
-                        id="new-mission-description-hint"
-                        className="mt-1 text-xs text-text-muted dark:text-text-muted-dark"
-                    >
-                        {t('descriptionHint')}
-                    </p>
-                </div>
+                <MarkdownField
+                    id="new-mission-description"
+                    label={t('descriptionLabel')}
+                    value={description}
+                    onChange={setDescription}
+                    rows={6}
+                    autoFocus
+                    maxLength={MAX_DESCRIPTION_LENGTH}
+                    placeholder={t('descriptionPlaceholder')}
+                    hint={t('descriptionHint')}
+                    data-testid="new-mission-description"
+                />
 
                 <div>
                     <label

@@ -5596,8 +5596,6 @@
                     "markdown": "Contenido (Markdown, opcional)",
                     "markdownPlaceholder": "# Encabezado\n\nDescripción en formato largo. Soporta Markdown con sabor a GitHub.",
                     "markdownHelp": "Cuerpo en formato largo para la página de detalles del elemento. Cuando está vacío, se usa un stub construido a partir de nombre + descripción + URL de origen. Soporta Markdown con sabor a GitHub.",
-                    "showPreview": "Vista previa",
-                    "hidePreview": "Ocultar vista previa",
                     "updateWithPR": "Crear solicitud de extracción",
                     "updateWithPRHelp": "Envía los cambios como una solicitud de extracción en lugar de un commit directo",
                     "cancel": "Cancelar",

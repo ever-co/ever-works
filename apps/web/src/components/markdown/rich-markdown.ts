@@ -1,4 +1,12 @@
-import { Editor, generateJSON, type AnyExtension, type JSONContent } from '@tiptap/react';
+import {
+    Editor,
+    Extension,
+    Node,
+    generateJSON,
+    type AnyExtension,
+    type JSONContent,
+} from '@tiptap/react';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -21,7 +29,7 @@ import {
  * without the extensions Markdown cannot write (underline) or that would
  * change a document nobody edited (trailing node).
  *
- * Two variants:
+ * Three variants:
  *  - `document`: a record's Markdown description. Single newlines are soft
  *    breaks (`breaks: false`), as on the detail pages, which render without
  *    `remark-breaks`; pasted Markdown is formatted.
@@ -29,7 +37,46 @@ import {
  *    by `parseDodLines`). Each line is one paragraph of INLINE Markdown, as the
  *    Goal page renders a criterion: Enter starts the next criterion, and no
  *    block (list, heading, quote, code block) can be made.
+ *  - `inline`: one paragraph (a Work's description, which the API keeps on one
+ *    line: `sanitizeDescription` removes newlines). Inline formatting only;
+ *    Enter adds nothing and a pasted text joins onto the line.
  */
+
+/** A document of exactly one paragraph (the `inline` variant). */
+const SingleParagraphDocument = Node.create({
+    name: 'doc',
+    topNode: true,
+    content: 'paragraph',
+});
+
+/** `inline`: Enter and a pasted line break never start a second paragraph. */
+const SingleLine = Extension.create({
+    name: 'markdownFieldSingleLine',
+    addKeyboardShortcuts() {
+        return { Enter: () => true, 'Shift-Enter': () => true, 'Mod-Enter': () => true };
+    },
+    addProseMirrorPlugins() {
+        return [
+            new Plugin({
+                key: new PluginKey('markdownFieldSingleLine'),
+                props: {
+                    // A pasted text joins onto the line as plain text.
+                    handlePaste: (view, event) => {
+                        const text = event.clipboardData?.getData('text/plain');
+                        if (!text) return false;
+                        view.dispatch(view.state.tr.insertText(joinLines(text)).scrollIntoView());
+                        return true;
+                    },
+                },
+            }),
+        ];
+    },
+});
+
+/** Every run of whitespace with a line break in it becomes one space. */
+function joinLines(text: string): string {
+    return text.replace(/\s*[\r\n]+\s*/g, ' ').trim();
+}
 
 export interface RichMarkdownOptions {
     variant: MarkdownFieldVariant;
@@ -40,13 +87,15 @@ export function richMarkdownExtensions({
     variant,
     placeholder,
 }: RichMarkdownOptions): AnyExtension[] {
-    const lines = variant === 'lines';
+    const inlineOnly = variant !== 'document';
     return [
+        ...(variant === 'inline' ? [SingleParagraphDocument, SingleLine] : []),
         StarterKit.configure({
             link: false,
             underline: false,
             trailingNode: false,
-            ...(lines
+            ...(variant === 'inline' ? { document: false } : {}),
+            ...(inlineOnly
                 ? {
                       blockquote: false,
                       bulletList: false,
@@ -72,7 +121,7 @@ export function richMarkdownExtensions({
             linkify: false,
             // A pasted Markdown text is formatted; in a `lines` field the
             // browser's plain-text paste already makes one paragraph per line.
-            transformPastedText: !lines,
+            transformPastedText: !inlineOnly,
             transformCopiedText: false,
         }),
     ];
@@ -105,8 +154,15 @@ export function editorContentFor(
 ): string | JSONContent {
     if (variant === 'document') return value;
     const md = markdownStorage(editor).parser?.md;
+    const inline = (text: string) => (md ? md.renderInline(text) : escapeHtml(text));
+    if (variant === 'inline') {
+        return generateJSON(
+            `<p>${inline(joinLines(value))}</p>`,
+            editor.extensionManager.extensions,
+        );
+    }
     const html = markdownLines(value)
-        .map((line) => `<p>${md ? md.renderInline(line) : escapeHtml(line)}</p>`)
+        .map((line) => `<p>${inline(line)}</p>`)
         .join('');
     return generateJSON(html || '<p></p>', editor.extensionManager.extensions);
 }
@@ -115,6 +171,9 @@ export function editorContentFor(
 export function readEditorMarkdown(editor: Editor, variant: MarkdownFieldVariant): string {
     const markdown = markdownStorage(editor).getMarkdown?.() ?? '';
     if (variant === 'document') return markdown;
+    // One line, as the API keeps it. The page renders it as block Markdown, so
+    // a leading `\#` or `1\.` keeps its escape here.
+    if (variant === 'inline') return joinLines(markdown);
     // Paragraphs come out separated by a blank line; a criterion is one line.
     return markdownLines(markdown).map(unescapeLineStart).join('\n');
 }

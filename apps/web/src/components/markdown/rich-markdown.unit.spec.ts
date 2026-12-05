@@ -146,3 +146,28 @@ describe('unescapeLineStart', () => {
         expect(unescapeLineStart('a \\- b')).toBe('a \\- b');
     });
 });
+
+describe('loadRichContent + readEditorMarkdown (inline)', () => {
+    it('keeps a one-line brief with its inline formatting, byte for byte', () => {
+        const brief = 'A **curated** list of `tools`, ~~old~~ and [links](https://ever.works)';
+        expect(roundTrip(brief, 'inline')).toBe(brief);
+    });
+
+    it('stays one paragraph: Enter adds none', () => {
+        const editor = open('one', 'inline');
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+        editor.commands.enter();
+        editor.commands.insertContent(' two');
+        expect(editor.state.doc.childCount).toBe(1);
+        expect(readEditorMarkdown(editor, 'inline')).toBe('one two');
+    });
+
+    it('joins a soft line break onto the line (the page shows a space there)', () => {
+        expect(roundTrip('a\nb', 'inline')).toBe('a b');
+    });
+
+    it('refuses what one line of inline formatting cannot show', () => {
+        expect(loadRichContent('first\n\nsecond paragraph', 'inline').ok).toBe(false);
+        expect(loadRichContent('# A heading', 'inline').ok).toBe(false);
+    });
+});

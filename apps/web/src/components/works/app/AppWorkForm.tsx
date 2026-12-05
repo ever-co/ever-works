@@ -17,7 +17,8 @@ import { useRouter } from '@/i18n/navigation';
 import { cn } from '@/lib/utils/cn';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Textarea } from '@/components/ui/textarea';
+import { MarkdownField, isOverMarkdownLimit } from '@/components/markdown/MarkdownField';
+import { WORK_DESCRIPTION_MAX_LENGTH } from '../work-description';
 import {
     canonicalRepositoryUrl,
     isCanonicalWorkSlug,
@@ -305,7 +306,9 @@ export function AppWorkForm({
         targetOk &&
         !promptsIncomplete &&
         name.trim().length > 0 &&
-        isCanonicalWorkSlug(slug);
+        isCanonicalWorkSlug(slug) &&
+        // The field shows its own "too long" message.
+        !isOverMarkdownLimit(description.trim(), WORK_DESCRIPTION_MAX_LENGTH);
 
     const submit = async () => {
         if (!preview || !mode || !canSubmit || inFlight.current) return;
@@ -610,16 +613,19 @@ export function AppWorkForm({
                                     data-testid="app-work-slug"
                                 />
                             </div>
-                            <Textarea
+                            <MarkdownField
+                                id="app-work-description"
+                                variant="inline"
                                 label={t('descriptionLabel')}
                                 name="description"
                                 value={description}
-                                onChange={(event) => {
-                                    setDescription(event.target.value);
+                                onChange={(next) => {
+                                    setDescription(next);
                                     setDescriptionDirty(true);
                                 }}
+                                maxLength={WORK_DESCRIPTION_MAX_LENGTH}
                                 rows={2}
-                                variant="form"
+                                data-testid="app-work-description"
                             />
                         </>
                     )}

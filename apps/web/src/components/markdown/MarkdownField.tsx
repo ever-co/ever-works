@@ -65,6 +65,8 @@ export interface MarkdownFieldProps {
      * `document` (the default): a Markdown description. `lines`: one item per
      * line (Definition-of-Done criteria): the rich editor makes each line one
      * paragraph of inline formatting, and the value stays one item per line.
+     * `inline`: one line of inline formatting, for a text the API keeps on
+     * one line (a Work's description).
      */
     variant?: MarkdownFieldVariant;
     /**

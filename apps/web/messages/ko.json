@@ -5522,8 +5522,6 @@
                     "markdown": "Content (Markdown, optional)",
                     "markdownPlaceholder": "# Heading\n\nLong-form description. Supports GitHub-Flavoured Markdown.",
                     "markdownHelp": "Long-form body for the item detail page. When empty, a stub built from name + description + source URL is used. Supports GitHub-Flavoured Markdown.",
-                    "showPreview": "Preview",
-                    "hidePreview": "Hide preview",
                     "updateWithPR": "풀 리퀘스트 생성",
                     "updateWithPRHelp": "직접 커밋 대신 풀 리퀘스트로 변경 사항 제출",
                     "cancel": "취소",

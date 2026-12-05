@@ -18,7 +18,8 @@ import {
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { MarkdownField } from '@/components/markdown/MarkdownField';
+import { MarkdownField, isOverMarkdownLimit } from '@/components/markdown/MarkdownField';
+
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useRouter } from '@/i18n/navigation';
@@ -39,6 +40,9 @@ import type { MergePolicyOverride } from '@ever-works/contracts';
 import { SearchableSelect, type SearchableSelectOption } from '@/components/ui/searchable-select';
 import { PluginModelSelect } from '@/components/plugins/form/PluginModelSelect';
 import type { Agent, AgentIdleBehavior, AgentPermissions } from '@/lib/api/agents';
+
+/** `UpdateAgentDto.capabilities` @MaxLength. */
+const CAPABILITIES_MAX_LENGTH = 5000;
 
 const permissionLabels: Array<{ key: keyof AgentPermissions; label: string }> = [
     { key: 'canCreateAgents', label: 'Create agents' },
@@ -216,6 +220,8 @@ export function AgentSettingsClient({
     };
 
     const save = () => {
+        // The capabilities field shows its own "too long" message.
+        if (isOverMarkdownLimit(capabilities.trim(), CAPABILITIES_MAX_LENGTH)) return;
         startSaving(async () => {
             try {
                 const normalizedCadence = heartbeatCadence.trim();
@@ -424,7 +430,7 @@ export function AgentSettingsClient({
                     id="agent-settings-capabilities"
                     label="Capabilities"
                     rows={6}
-                    maxLength={5000}
+                    maxLength={CAPABILITIES_MAX_LENGTH}
                     value={capabilities}
                     onChange={setCapabilities}
                     data-testid="agent-settings-capabilities"

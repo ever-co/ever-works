@@ -5596,8 +5596,6 @@
                     "markdown": "المحتوى (Markdown، اختياري)",
                     "markdownPlaceholder": "# العنوان\n\nوصف مفصل. يدعم Markdown بأسلوب GitHub.",
                     "markdownHelp": "الجسم المفصل لصفحة تفاصيل العنصر. عند تركه فارغًا، يتم استخدام بُنية مُهملة مبنية من الاسم + الوصف + عنوان URL المصدر. يدعم Markdown بأسلوب GitHub.",
-                    "showPreview": "معاينة",
-                    "hidePreview": "إخفاء المعاينة",
                     "updateWithPR": "إنشاء طلب سحب",
                     "updateWithPRHelp": "إرسال التغييرات كطلب سحب بدلاً من الالتزام المباشر",
                     "cancel": "إلغاء",

@@ -5596,8 +5596,6 @@
                     "markdown": "Inhalt (Markdown, optional)",
                     "markdownPlaceholder": "# Überschrift\n\nAusführliche Beschreibung. Unterstützt GitHub-Flavored Markdown.",
                     "markdownHelp": "Ausführlicher Hauptinhalt für die Detailseite des Elements. Wenn leer, wird ein Stumpf aus Name, Beschreibung und Quell-URL verwendet. Unterstützt GitHub-Flavored Markdown.",
-                    "showPreview": "Vorschau",
-                    "hidePreview": "Vorschau ausblenden",
                     "updateWithPR": "Pull Request erstellen",
                     "updateWithPRHelp": "Änderungen als Pull Request einreichen statt direkt committen",
                     "cancel": "Abbrechen",
