@@ -76,8 +76,10 @@ const helperCrateDir = path.join(here, 'native', 'ever-works-screen');
  * `repository.url` against the repository that builds the package; `ever-co/works` outside CI.
  */
 const RELEASE_REPOSITORY = process.env.GITHUB_REPOSITORY?.trim() || 'ever-co/works';
-/** `https://github.com/<owner>/<repo>`, on the server the build runs against. */
-const REPOSITORY_URL = `${process.env.GITHUB_SERVER_URL?.trim() || 'https://github.com'}/${RELEASE_REPOSITORY}`;
+/** The GitHub server the build runs against, without a trailing slash. */
+const SERVER_URL = (process.env.GITHUB_SERVER_URL?.trim() || 'https://github.com').replace(/\/+$/, '');
+/** `https://github.com/<owner>/<repo>`. */
+const REPOSITORY_URL = `${SERVER_URL}/${RELEASE_REPOSITORY}`;
 /** The global `src/core/screen/helper/helper-manifest.ts` reads the baked manifest from. */
 const HELPER_MANIFEST_GLOBAL = '__EVER_WORKS_SCREEN_HELPER_MANIFEST__';
 

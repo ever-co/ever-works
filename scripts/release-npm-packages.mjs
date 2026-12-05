@@ -729,8 +729,9 @@ function parseArgs(argv) {
 export async function githubVisibility(names) {
 	// GitHub Packages files an npm package under the account its scope names
 	// (`@ever-works/x` → `ever-works`), not under the org that hosts the
-	// repository: the platform repo moved to ever-co/ever-works on 2026-11-05
-	// while the packages stayed under ever-works.
+	// repository: the platform repo moved to the ever-co org on 2026-11-05
+	// (as ever-co/ever-works, renamed ever-co/works on 2026-12-05) while the
+	// packages stayed under ever-works.
 	const fallbackOwner =
 		process.env.GITHUB_REPOSITORY_OWNER ?? process.env.GITHUB_REPOSITORY?.split('/')[0] ?? 'ever-works';
 	const privateOnes = [];
