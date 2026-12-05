@@ -31,6 +31,15 @@ Variables prefixed with `NEXT_PUBLIC_` are exposed to the browser. All other var
 | `WEB_URL`         | Full URL of the web application        | `string`  | `http://localhost:3000`                       | Yes      |
 | `ALLOWED_ORIGINS` | CORS allowed origins (comma-separated) | `string`  | `http://localhost:3000,http://localhost:3001` | Yes      |
 
+The API and MCP HTTP servers also read two optional keep-alive settings (see [Keep-alive behind the ingress](./devops/kubernetes.md#keep-alive-behind-the-ingress)):
+
+| Variable                     | Description                                                                            | Type     | Default | Required |
+| ---------------------------- | -------------------------------------------------------------------------------------- | -------- | ------- | -------- |
+| `HTTP_KEEP_ALIVE_TIMEOUT_MS` | Idle-socket timeout; keep it above the proxy's upstream keep-alive (60 s). 1 to 600000 | `number` | `65000` | No       |
+| `HTTP_HEADERS_TIMEOUT_MS`    | Header read timeout; must be greater than the keep-alive timeout. 1 to 600000          | `number` | `66000` | No       |
+
+An invalid value is ignored with a startup warning and the default is used.
+
 ## Platform Secrets (API)
 
 | Variable                  | Description                                                                 | Type                   | Default | Required |
