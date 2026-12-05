@@ -756,8 +756,10 @@ export async function githubVisibility(names) {
 async function main() {
 	const opts = parseArgs(process.argv.slice(2));
 	const env = process.env;
-	const repository = env.GITHUB_REPOSITORY ?? 'ever-co/works';
-	const repositoryUrl = `${env.GITHUB_SERVER_URL ?? 'https://github.com'}/${repository}`;
+	// Normalised the same way as apps/node/build.js, so both name the same repository.url.
+	const repository = env.GITHUB_REPOSITORY?.trim() || 'ever-co/works';
+	const serverUrl = (env.GITHUB_SERVER_URL?.trim() || 'https://github.com').replace(/\/+$/, '');
+	const repositoryUrl = `${serverUrl}/${repository}`;
 	const provenance = opts.provenance && env.GITHUB_ACTIONS === 'true' && Boolean(env.ACTIONS_ID_TOKEN_REQUEST_URL);
 	const selected = opts.registries.map((id) => REGISTRIES[id]);
 

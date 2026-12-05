@@ -72,8 +72,8 @@ const helperOutDir = path.join(here, 'dist-screen-helper');
 const helperCrateDir = path.join(here, 'native', 'ever-works-screen');
 /**
  * The repository whose GitHub release hosts the helper by default (the published manifest's `repository`).
- * Read from `GITHUB_REPOSITORY` like `scripts/release-npm-packages.mjs` does, because npm provenance checks
- * `repository.url` against the repository that builds the package; `ever-co/works` outside CI.
+ * Read from `GITHUB_REPOSITORY` and normalised exactly as `scripts/release-npm-packages.mjs` does, because npm
+ * provenance checks `repository.url` against the repository that builds the package; `ever-co/works` outside CI.
  */
 const RELEASE_REPOSITORY = process.env.GITHUB_REPOSITORY?.trim() || 'ever-co/works';
 /** The GitHub server the build runs against, without a trailing slash. */
