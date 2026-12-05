@@ -218,6 +218,13 @@ describe('MarkdownField — Markdown mode', () => {
         expect(screen.getByTestId('field-textarea').getAttribute('aria-invalid')).toBe('true');
     });
 
+    it('counts the trimmed text, as the forms save it', () => {
+        render(<Harness initial={'abcde\n\n  '} maxLength={5} />);
+        expect(screen.getByTestId('field-counter').textContent).toBe('counter:{"count":5,"max":5}');
+        expect(screen.queryByTestId('field-error')).toBeNull();
+        expect(isOverMarkdownLimit('abcde \n', 5)).toBe(false);
+    });
+
     it('submits the value under `name` with a surrounding form', () => {
         render(<Harness initial="**x**" name="description" />);
         const hidden = document.querySelector(

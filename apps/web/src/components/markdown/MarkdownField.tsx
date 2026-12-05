@@ -40,9 +40,13 @@ const DRAG_MAX_VIEWPORT_SHARE = 0.8;
 const KEY_STEP_PX = 24;
 const KEY_PAGE_PX = 96;
 
-/** `true` when a `MarkdownField` value is over its `maxLength` (counted like the API counts it). */
+/**
+ * `true` when a `MarkdownField` value is over its `maxLength`: the trimmed
+ * text (what the forms save), counted like the API counts it. The field's
+ * counter counts the same way, so the two never disagree.
+ */
 export function isOverMarkdownLimit(value: string, maxLength: number): boolean {
-    return validatorLength(value) > maxLength;
+    return validatorLength(value.trim()) > maxLength;
 }
 
 /** The tallest a drag or a key may make the box: all of its content, or most of the window if that is more. */
@@ -158,8 +162,9 @@ export function MarkdownField({
     const noteId = `${baseId}-note`;
     const errorId = `${baseId}-error`;
 
-    // Counted like the API's `@MaxLength` (an emoji is one character, not two).
-    const length = validatorLength(value);
+    // Counted like the API's `@MaxLength` (an emoji is one character, not
+    // two), on the trimmed text every form saves.
+    const length = validatorLength(value.trim());
     const overLimit = typeof maxLength === 'number' && length > maxLength;
     const invalid = Boolean(error) || overLimit;
     // The caller's message first; over the limit, the field says so itself.
