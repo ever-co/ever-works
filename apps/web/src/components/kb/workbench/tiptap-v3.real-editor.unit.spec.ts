@@ -160,6 +160,32 @@ describe('Tiptap 3 workbench editor (real, unmocked)', () => {
         expect(markdownOf(editor).startsWith('**Ask** now')).toBe(true);
     });
 
+    it('keeps a bold range that has a mention inside it (the mention writes its own token)', () => {
+        const editor = makeEditor('Ask now');
+        editor
+            .chain()
+            .setTextSelection(4)
+            .insertContent([
+                { type: 'kbWorkbenchMention', attrs: { id: 'a1', label: 'Ana', kind: 'agent' } },
+                { type: 'text', text: ' ' },
+            ])
+            .run();
+        const end = editor.state.doc.content.size - 1;
+        editor.chain().setTextSelection({ from: 1, to: end }).toggleMark('bold').run();
+        const out = markdownOf(editor);
+        // Emphasis kept on the words around the mention, and no `*` left as text.
+        expect(out).toContain('**Ask');
+        expect(renderedWords(out)).not.toContain('*');
+    });
+
+    it('a document swap (`emitUpdate: false`) is not repaired: loading is not an edit', () => {
+        const editor = makeEditor('first');
+        const before = editor.state.doc;
+        editor.commands.setContent('**Bold** start and _it_.', { emitUpdate: false });
+        expect(editor.state.doc.eq(before)).toBe(false);
+        expect(markdownOf(editor)).toBe('**Bold** start and *it*.');
+    });
+
     it('loading a document is still not an edit', () => {
         const onUpdate = vi.fn();
         makeEditor('**Bold** start, _it_ and ~~gone~~.', onUpdate);

@@ -71,6 +71,44 @@ function trim(tr: Transaction, run: EmphasisRun, head: number, tail: number): Tr
     return tr;
 }
 
+/**
+ * The ranges of `state.doc` the user's own changes touched: the replaced
+ * content of every step and the range of every mark step (a mark step moves
+ * no position, so its step map is empty). A change made with `preventUpdate`
+ * (loading a document, `setContent(…, { emitUpdate: false })`) is not an
+ * edit and is left alone, so loading never changes a document.
+ */
+function touchedRanges(transactions: readonly Transaction[]): { from: number; to: number }[] {
+    const ranges: { from: number; to: number }[] = [];
+    transactions.forEach((tr, index) => {
+        if (!tr.docChanged || tr.getMeta('preventUpdate')) return;
+        tr.steps.forEach((step, stepIndex) => {
+            let from: number | null = null;
+            let to: number | null = null;
+            step.getMap().forEach((_oldStart, _oldEnd, newStart, newEnd) => {
+                from = from === null ? newStart : Math.min(from, newStart);
+                to = to === null ? newEnd : Math.max(to, newEnd);
+            });
+            const bounds = step as unknown as { from?: unknown; to?: unknown };
+            if (from === null && typeof bounds.from === 'number' && typeof bounds.to === 'number') {
+                from = bounds.from;
+                to = bounds.to;
+            }
+            if (from === null || to === null) return;
+            // Into this transaction's final document, then through the later ones.
+            const rest = tr.mapping.slice(stepIndex + 1);
+            let start = rest.map(from, -1);
+            let end = rest.map(to, 1);
+            for (const later of transactions.slice(index + 1)) {
+                start = later.mapping.map(start, -1);
+                end = later.mapping.map(end, 1);
+            }
+            ranges.push({ from: start, to: end });
+        });
+    });
+    return ranges;
+}
+
 /** The plugin, given the editor's Markdown serializer. */
 export function representableEmphasisPlugin(serialize: (doc: ProseMirrorNode) => string): Plugin {
     // Paragraphs already known to write out right (nodes are immutable, so an
@@ -87,15 +125,28 @@ export function representableEmphasisPlugin(serialize: (doc: ProseMirrorNode) =>
     return new Plugin({
         key: new PluginKey('representableEmphasis'),
         appendTransaction: (transactions, _oldState, state) => {
-            if (!transactions.some((tr) => tr.docChanged)) return null;
+            const ranges = touchedRanges(transactions);
+            if (ranges.length === 0) return null;
             const fix = state.tr;
-            state.doc.descendants((block, pos) => {
-                if (!block.isTextblock) return true;
-                if (fine.has(block)) return false;
+            const size = state.doc.content.size;
+            // Only the paragraphs the change touched: the work per keystroke
+            // does not grow with the document.
+            const touched = new Map<number, ProseMirrorNode>();
+            for (const range of ranges) {
+                const from = Math.max(0, Math.min(range.from, size));
+                const to = Math.max(from, Math.min(range.to, size));
+                state.doc.nodesBetween(from, to, (node, pos) => {
+                    if (!node.isTextblock) return true;
+                    touched.set(pos, node);
+                    return false;
+                });
+            }
+            touched.forEach((block, pos) => {
+                if (fine.has(block)) return;
                 const runs = runsIn(block, pos + 1, state.schema);
                 if (runs.length === 0) {
                     fine.add(block);
-                    return false;
+                    return;
                 }
                 // What the paragraph shows with no emphasis at all: the words
                 // the emphasis must not change.
@@ -104,7 +155,7 @@ export function representableEmphasisPlugin(serialize: (doc: ProseMirrorNode) =>
                 const expected = wordsOf(bare.doc.nodeAt(pos) as ProseMirrorNode);
                 if (wordsOf(block) === expected) {
                     fine.add(block);
-                    return false;
+                    return;
                 }
                 const passes = (trial: Transaction) =>
                     wordsOf(trial.doc.nodeAt(pos) as ProseMirrorNode) === expected;
@@ -115,7 +166,7 @@ export function representableEmphasisPlugin(serialize: (doc: ProseMirrorNode) =>
                         for (let head = 0; head <= cut; head += 1) {
                             if (passes(trim(state.tr, run, head, cut - head))) {
                                 trim(fix, run, head, cut - head);
-                                return false;
+                                return;
                             }
                         }
                     }
@@ -124,11 +175,10 @@ export function representableEmphasisPlugin(serialize: (doc: ProseMirrorNode) =>
                 for (const run of runs) {
                     if (passes(state.tr.removeMark(run.from, run.to, run.type))) {
                         fix.removeMark(run.from, run.to, run.type);
-                        return false;
+                        return;
                     }
                 }
                 for (const run of runs) fix.removeMark(run.from, run.to, run.type);
-                return false;
             });
             // Part of the user's own step: one undo takes both back.
             return fix.docChanged ? fix : null;
