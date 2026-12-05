@@ -11,6 +11,7 @@ import Typography from '@tiptap/extension-typography';
 import { Markdown } from 'tiptap-markdown';
 import { WorkbenchWikilinkExtension } from './extensions/wikilink-suggestion';
 import { createWorkbenchMentionExtension } from './extensions/mention-suggestion';
+import { RepresentableEmphasis, renderedWords } from '@/components/markdown/representable-emphasis';
 
 const noopRenderer = () => ({
     onStart: () => undefined,
@@ -41,6 +42,7 @@ function makeEditor(content: string, onUpdate?: () => void): Editor {
             Placeholder.configure({ placeholder: 'Write…' }),
             Typography,
             Markdown.configure({ html: false, breaks: true, transformPastedText: true }),
+            RepresentableEmphasis,
             WorkbenchWikilinkExtension.configure({ workId: 'w1', render: noopRenderer }),
             createWorkbenchMentionExtension({ workId: 'w1', render: noopRenderer }),
         ],
@@ -91,5 +93,76 @@ describe('Tiptap 3 workbench editor (real, unmocked)', () => {
         expect(markdownOf(editor)).toBe('second doc');
         editor.commands.setContent('third doc');
         expect(onUpdate).toHaveBeenCalledTimes(1);
+    });
+
+    /** Select `[from, to)` of the first paragraph's text and toggle a mark on it. */
+    function markRange(
+        editor: Editor,
+        from: number,
+        to: number,
+        mark: 'bold' | 'italic' | 'strike',
+    ) {
+        editor
+            .chain()
+            .setTextSelection({ from: from + 1, to: to + 1 })
+            .toggleMark(mark)
+            .run();
+    }
+
+    // tiptap-markdown 0.9 wrote a stray delimiter for emphasis Markdown cannot
+    // express as shown; `RepresentableEmphasis` trims or drops it instead.
+    it('bolding the final "." of a sentence saves no stray `**`', () => {
+        const editor = makeEditor('Then celebrate.');
+        markRange(editor, 14, 15, 'bold');
+        expect(markdownOf(editor)).toBe('Then celebrate.');
+    });
+
+    it('trims emphasis at the start of the text instead of skipping the fix', () => {
+        const editor = makeEditor('Ship it. Then (maybe) celebrate!');
+        markRange(editor, 0, 15, 'bold');
+        expect(markdownOf(editor)).toBe('**Ship it. Then** (maybe) celebrate!');
+    });
+
+    it.each(['bold', 'italic', 'strike'] as const)(
+        'never saves a stray delimiter, whatever is marked %s',
+        (mark) => {
+            const text = 'Ship it. Then (maybe) celebrate!';
+            const editor = makeEditor(text);
+            const start = editor.getJSON();
+            for (let from = 0; from < text.length; from += 1) {
+                for (let to = from + 1; to <= text.length; to += 1) {
+                    if (mark !== 'bold' && to - from > 3 && from !== 0 && to !== text.length)
+                        continue;
+                    editor.commands.setContent(start, { emitUpdate: false });
+                    markRange(editor, from, to, mark);
+                    const out = markdownOf(editor);
+                    expect(
+                        renderedWords(out),
+                        `${mark} ${from}..${to}: ${JSON.stringify(out)}`,
+                    ).toBe(text);
+                }
+            }
+        },
+    );
+
+    it('keeps emphasis next to a mention (the mention writes its own token)', () => {
+        const editor = makeEditor('Ask now');
+        editor
+            .chain()
+            .setTextSelection(editor.state.doc.content.size - 1)
+            .insertContent([
+                { type: 'text', text: ' ' },
+                { type: 'kbWorkbenchMention', attrs: { id: 'a1', label: 'Ana', kind: 'agent' } },
+                { type: 'text', text: ' ' },
+            ])
+            .run();
+        markRange(editor, 0, 3, 'bold');
+        expect(markdownOf(editor).startsWith('**Ask** now')).toBe(true);
+    });
+
+    it('loading a document is still not an edit', () => {
+        const onUpdate = vi.fn();
+        makeEditor('**Bold** start, _it_ and ~~gone~~.', onUpdate);
+        expect(onUpdate).not.toHaveBeenCalled();
     });
 });
