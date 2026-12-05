@@ -15,6 +15,9 @@ const sidebars: SidebarsConfig = {
 		// Install requests from apps.ever.co — a plugin an organization owner picked,
 		// installed only once a platform admin approves it in Ever Works.
 		'ever-platform/install-requests',
+		// Licence and members on a self-hosted installation — what its owners and
+		// administrators are shown, that nothing is blocked, and what is sent.
+		'ever-platform/licence-and-members',
 		'monorepo-structure',
 		{
 			type: 'category',
