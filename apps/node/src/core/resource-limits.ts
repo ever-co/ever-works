@@ -176,7 +176,7 @@ export function admitByResourceLimits(
  */
 export function judgeDiskFloor(
 	limits: Pick<NodeResourceLimits, 'minFreeDiskBytes'>,
-	sample: Pick<ResourceSample, 'diskFreeBytes'> | null | undefined
+	sample: Pick<ResourceSample, 'diskFreeBytes' | 'diskInodes'> | null | undefined
 ): AdmissionDecision | null {
 	const floor = effectiveMinFreeDiskBytes(limits);
 	if (typeof floor !== 'number' || !sample) return null;

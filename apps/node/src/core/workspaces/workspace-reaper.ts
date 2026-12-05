@@ -499,6 +499,22 @@ async function removeWorktree(
 		const status = await gitOutput(HARDENED_DIRTY_STATUS_ARGS, record.path, deps.signal, hardening);
 		if (status === null) return { ok: false, reason: 'working tree state could not be re-read' };
 		if (status.trim().length > 0) return { ok: false, reason: 'uncommitted changes appeared' };
+		// Rule 6, re-proven live. A run that committed and did not push since
+		// the scan leaves a clean tree, so `git status` above cannot see it,
+		// and a branch still open on the remote no longer keeps the worktree.
+		// The next provision's `worktree add -B` would reset the local branch
+		// to the remote one, leaving that commit in a reflog only.
+		const unpushed = await gitOutput(
+			['rev-list', '--count', 'HEAD', '--not', '--remotes'],
+			record.path,
+			deps.signal
+		);
+		if (unpushed === null || !/^\d+$/.test(unpushed.trim())) {
+			return { ok: false, reason: 'unpushed commit count could not be re-read' };
+		}
+		if (Number(unpushed.trim()) > 0) {
+			return { ok: false, reason: `${unpushed.trim()} commit(s) not on any remote appeared` };
+		}
 		// Neither of these is visible to `git status` — the node's own
 		// exclude rules hide them — so both are re-proven here, live.
 		const excluded = await hasFleetExcludedOutput(record.path);

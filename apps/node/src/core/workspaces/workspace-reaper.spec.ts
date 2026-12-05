@@ -697,6 +697,24 @@ describe('workspace reaper — real Git worktrees and a real remote', { timeout:
 		expect(existsSync(descriptor.path)).toBe(false);
 	});
 
+	it('keeps an open-branch worktree that gained an unpushed commit after the scan', async () => {
+		const rootPath = freshRoot();
+		const descriptor = await provisionAt(rootPath, 'task-late', 'ever/repo-late', 'task/late', OLD);
+		commitIn(descriptor.path, 'pushed.txt');
+		git(descriptor.path, 'push', originUrl, 'HEAD:refs/heads/task/late');
+		const { plan } = await scanAndPlan(rootPath);
+		expect(plan.remove).toHaveLength(1);
+
+		// A run commits between the scan and the removal, and its publish is
+		// withheld: the tree is clean, so only a live re-count can see it.
+		commitIn(descriptor.path, 'committed-after-scan.txt');
+
+		const result = await runWorkspaceReap(plan, { now: () => NOW });
+		expect(result.removed).toHaveLength(0);
+		expect(result.kept.map((verdict) => verdict.reason)).toContain('1 commit(s) not on any remote appeared');
+		expect(existsSync(join(descriptor.path, 'committed-after-scan.txt'))).toBe(true);
+	});
+
 	it('names a merged branch as merged', async () => {
 		const rootPath = freshRoot();
 		const descriptor = await provisionAt(rootPath, 'task-m', 'ever/repo-m', 'task/m', OLD);
