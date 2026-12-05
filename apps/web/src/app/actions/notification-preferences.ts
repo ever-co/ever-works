@@ -22,7 +22,26 @@ async function ensureAuth(): Promise<void> {
     }
 }
 
+/**
+ * Refresh the notification settings page after a write that only that page
+ * shows (resets and mutes). The dashboard layout shows no notification
+ * preference, so the whole layout does not need to be revalidated.
+ *
+ * Any `revalidatePath` call in a server action makes Next.js re-render the
+ * page the caller is on, dashboard layout included, into the action's
+ * response, whatever path it names. A row save of the matrix therefore calls
+ * nothing here: see {@link setNotificationEventTargets}.
+ */
 function revalidateNotificationSettings(): void {
+    revalidatePath(ROUTES.DASHBOARD_SETTINGS_NOTIFICATIONS);
+}
+
+/**
+ * The profile time zone is read beyond this page (Settings -> Profile, the
+ * activity and runs views, the Home summary), so a write that can change it
+ * still refreshes every page under the layout.
+ */
+function revalidateTimeZoneReaders(): void {
     revalidatePath('/', 'layout');
 }
 
@@ -58,6 +77,14 @@ export async function loadNotificationMatrix(): Promise<
  * Goes through the matrix write, which stores the choice with the matrix
  * marker: only a choice made here may leave the bell or every external target
  * out. The generic per-event write keeps its original meaning for other callers.
+ *
+ * Nothing is revalidated: the matrix keeps each row's saved targets itself
+ * while it is mounted and reads the matrix again on mount (a page brought
+ * back by Back or Forward comes from the router's cache), and no other page
+ * shows them. A revalidation would make the response wait for a re-render of
+ * the whole settings page and dashboard layout; on a busy server that can
+ * outlive the row's save timeout (`MATRIX_SAVE_TIMEOUT_MS`), after which the
+ * row reverts and says the save failed although it was stored.
  */
 export async function setNotificationEventTargets(
     eventKey: string,
@@ -69,7 +96,6 @@ export async function setNotificationEventTargets(
             eventKey,
             targetIds,
         );
-        revalidateNotificationSettings();
         return { success: true, data: { targetIds: subscription?.channelIds ?? targetIds } };
     } catch (error) {
         return { success: false, error: errorMessage(error, 'Failed to save') };
@@ -103,7 +129,7 @@ export async function setNotificationQuietHours(input: {
     await ensureAuth();
     try {
         await notificationPreferencesAPI.setQuietHours(input);
-        revalidateNotificationSettings();
+        revalidateTimeZoneReaders();
         return { success: true };
     } catch (error) {
         return { success: false, error: errorMessage(error, 'Failed to save quiet hours') };
@@ -143,7 +169,7 @@ export async function setProfileTimezone(
             quietHoursEnd: preference?.quietHoursEnd ?? null,
             timezone: zone,
         });
-        revalidateNotificationSettings();
+        revalidateTimeZoneReaders();
         return { success: true, data: { timezone: zone } };
     } catch (error) {
         return { success: false, error: errorMessage(error, 'Failed to save your time zone') };

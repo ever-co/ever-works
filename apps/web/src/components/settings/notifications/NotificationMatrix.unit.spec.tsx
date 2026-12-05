@@ -138,7 +138,9 @@ describe('NotificationMatrix', () => {
             data: { targetIds: ids },
         }));
         loadMatrix.mockReset();
-        loadMatrix.mockResolvedValue({ success: true, data: matrix() });
+        // The read on mount answers only in the tests that say so; elsewhere the page keeps
+        // the matrix it was rendered with.
+        loadMatrix.mockReturnValue(new Promise(() => undefined));
     });
 
     afterEach(() => {
@@ -309,7 +311,9 @@ describe('NotificationMatrix', () => {
             ),
         };
         loadMatrix.mockResolvedValue({ success: true, data: fresh });
+        loadMatrix.mockReturnValueOnce(new Promise(() => undefined)); // the read on mount
         render(<NotificationMatrix initialMatrix={matrix()} />);
+        expect(box('Generation failed → Email').getAttribute('aria-checked')).toBe('false');
 
         const visibility = vi.spyOn(document, 'visibilityState', 'get');
         visibility.mockReturnValue('hidden');
@@ -323,9 +327,101 @@ describe('NotificationMatrix', () => {
             await vi.advanceTimersByTimeAsync(0);
         });
 
-        expect(loadMatrix).toHaveBeenCalledTimes(1);
+        expect(loadMatrix).toHaveBeenCalledTimes(2);
         expect(box('Generation failed → Email').getAttribute('aria-checked')).toBe('true');
         visibility.mockRestore();
+    });
+
+    it('reads the matrix once on mount, so a page restored by Back shows what was saved since', async () => {
+        const base = matrix();
+        const fresh: NotificationMatrixDto = {
+            ...base,
+            events: base.events.map((e) =>
+                e.key === 'generation_error'
+                    ? { ...e, selectedTargets: ['in-app', 'email'], explicit: true }
+                    : e,
+            ),
+        };
+        loadMatrix.mockResolvedValue({ success: true, data: fresh });
+        render(<NotificationMatrix initialMatrix={base} />);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+
+        expect(loadMatrix).toHaveBeenCalledTimes(1);
+        expect(box('Generation failed → Email').getAttribute('aria-checked')).toBe('true');
+
+        // The row now saves from the server's list, not the one the page was rendered with.
+        fireEvent.click(box('Generation failed → In-app'));
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(400);
+        });
+        expect(setTargets).toHaveBeenCalledWith('generation_error', ['email']);
+    });
+
+    it('keeps a row changed before the read on mount answers, and still saves it', async () => {
+        const base = matrix();
+        const fresh: NotificationMatrixDto = {
+            ...base,
+            events: base.events.map((e) =>
+                e.key === 'generation_error' || e.key === 'agent_run_finished'
+                    ? { ...e, selectedTargets: ['in-app', 'email'], explicit: true }
+                    : e,
+            ),
+        };
+        let answer: (value: unknown) => void = () => undefined;
+        loadMatrix.mockReturnValue(
+            new Promise((resolve) => {
+                answer = resolve;
+            }),
+        );
+        render(<NotificationMatrix initialMatrix={base} />);
+        fireEvent.click(box('Generation failed → In-app'));
+        await act(async () => {
+            answer({ success: true, data: fresh });
+            await vi.advanceTimersByTimeAsync(0);
+        });
+
+        // The untouched row takes the server's value; the touched one keeps the click.
+        expect(box('Agent run finished → Email').getAttribute('aria-checked')).toBe('true');
+        expect(box('Generation failed → In-app').getAttribute('aria-checked')).toBe('false');
+        expect(box('Generation failed → Email').getAttribute('aria-checked')).toBe('false');
+
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(400);
+        });
+        expect(setTargets).toHaveBeenCalledTimes(1);
+        expect(setTargets).toHaveBeenCalledWith('generation_error', []);
+    });
+
+    it('reverts a row changed before the read on mount answers to the stored value when its save fails', async () => {
+        setTargets.mockImplementation(async () => ({ success: false, error: 'boom' }));
+        const base = matrix();
+        const fresh: NotificationMatrixDto = {
+            ...base,
+            events: base.events.map((e) =>
+                e.key === 'generation_error'
+                    ? { ...e, selectedTargets: ['in-app', 'email'], explicit: true }
+                    : e,
+            ),
+        };
+        let answer: (value: unknown) => void = () => undefined;
+        loadMatrix.mockReturnValue(
+            new Promise((resolve) => {
+                answer = resolve;
+            }),
+        );
+        render(<NotificationMatrix initialMatrix={base} />);
+        fireEvent.click(box('Generation failed → In-app'));
+        await act(async () => {
+            answer({ success: true, data: fresh });
+            await vi.advanceTimersByTimeAsync(400);
+        });
+
+        // Back to what the server stores, not to the list the page was first rendered with.
+        expect(screen.getByText("Couldn't save")).toBeTruthy();
+        expect(box('Generation failed → In-app').getAttribute('aria-checked')).toBe('true');
+        expect(box('Generation failed → Email').getAttribute('aria-checked')).toBe('true');
     });
 
     describe('quiet hours — urgent events opt-in', () => {

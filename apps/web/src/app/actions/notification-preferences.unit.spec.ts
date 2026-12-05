@@ -27,7 +27,9 @@ const {
 vi.mock('next/cache', () => ({ revalidatePath: revalidatePathMock }));
 vi.mock('next/navigation', () => ({ redirect: redirectMock }));
 vi.mock('@/lib/auth', () => ({ getAuthFromCookie: getAuthFromCookieMock }));
-vi.mock('@/lib/constants', () => ({ ROUTES: { AUTH_LOGIN: '/login' } }));
+vi.mock('@/lib/constants', () => ({
+    ROUTES: { AUTH_LOGIN: '/login', DASHBOARD_SETTINGS_NOTIFICATIONS: '/settings/notifications' },
+}));
 vi.mock('@/lib/api/notification-preferences', () => ({
     notificationPreferencesAPI: {
         setEventSubscription: setEventSubscriptionMock,
@@ -111,7 +113,9 @@ describe('notification matrix server actions', () => {
 
         await setNotificationEventTargets('generation_error', []);
         expect(setMatrixEventTargetsMock).toHaveBeenLastCalledWith('generation_error', []);
-        expect(revalidatePathMock).toHaveBeenCalledWith('/', 'layout');
+        // A row save revalidates nothing: any revalidation makes the response wait for a
+        // re-render of the whole page, and the matrix already holds the saved row.
+        expect(revalidatePathMock).not.toHaveBeenCalled();
         // Never through the generic per-event write, which stores no matrix marker.
         expect(setEventSubscriptionMock).not.toHaveBeenCalled();
     });
@@ -135,6 +139,8 @@ describe('notification matrix server actions', () => {
         });
         expect(resetMatrixMock).toHaveBeenCalledTimes(1);
         expect(resetMatrixMock).toHaveBeenCalledWith(undefined);
+        expect(revalidatePathMock).toHaveBeenCalledTimes(1);
+        expect(revalidatePathMock).toHaveBeenCalledWith('/settings/notifications');
     });
 
     it('loads the matrix, and reports a load failure without throwing', async () => {
@@ -154,8 +160,11 @@ describe('notification matrix server actions', () => {
             quietHoursEnd: '07:00',
             timezone: 'UTC',
         });
+        // Quiet hours carry the profile time zone, which pages beyond this one read.
+        expect(revalidatePathMock).toHaveBeenLastCalledWith('/', 'layout');
         await expect(unmuteNotificationCategory('agent')).resolves.toEqual({ success: true });
         expect(unmuteCategoryMock).toHaveBeenCalledWith('agent');
+        expect(revalidatePathMock).toHaveBeenLastCalledWith('/settings/notifications');
     });
 
     it('forwards the urgent quiet-hours opt-in when it is named', async () => {
