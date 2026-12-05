@@ -92,6 +92,19 @@ only file that imports the Stripe SDK. It uses:
   (`automatic_tax` + `customer_update` + `tax_id_collection`); `mode: setup`
   deliberately does not, because saving a card charges nothing. The
   pay-as-you-go subscription carries `automatic_tax` too.
+- **Plan metadata** — a plan checkout stamps Ever Works' own keys
+  (`ever_works_kind`, `ever_works_user_id`, `ever_works_plan_code`,
+  `ever_works_reference_id`, and `ever_works_licence=perpetual-commercial` on
+  the one-time licence) and, next to them, the keys every Ever product shares
+  in the one Stripe account: `ever_product=works`, `ever_hosting` (`cloud` |
+  `selfhosted`) and `ever_tier` (`starter` for Free, `small_business` for Pro,
+  `enterprise` for Enterprise / Unlimited). A subscription checkout puts the
+  three on the session and the subscription, and adds `ever_interval`
+  (`monthly` | `annual`) on the subscription; the one-time licence gets the
+  three on its payment intent only. Ever Platform reads them there to match
+  the sale to one of its plans. Ever Works reads only its own keys, so they
+  change nothing it grants, and subscriptions sold before they were added
+  carry only the `ever_works_*` ones.
 - **PaymentIntents (off-session)** — threshold auto-recharge.
 - **Subscriptions** — plans, and one usage-only subscription per owner for
   pay-as-you-go (`billing_thresholds.amount_gte = $50` for mid-cycle
