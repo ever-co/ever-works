@@ -2103,6 +2103,7 @@ export function createNodeRuntime(config: NodeConfig, io: NodeIo, options: Creat
 			options.workspaceProvisioner ??
 			new FleetTaskWorkspaceProvisioner({
 				rootPath: workspaceRoot,
+				...(io.logger ? { logger: io.logger } : {}),
 				...(io.diskProbe ? { diskProbe: io.diskProbe } : {}),
 				minFreeDiskBytes: effectiveMinFreeDiskBytes(limits)
 			});
@@ -2175,10 +2176,13 @@ export function createNodeRuntime(config: NodeConfig, io: NodeIo, options: Creat
 										...(io.logger ? { logger: io.logger } : {})
 									})
 								: null;
-							if (!fetchCredentials) return workspaceProvisioner.provision(taskId, spec, provisionSignal);
+							if (!fetchCredentials) {
+								return workspaceProvisioner.provision(taskId, spec, provisionSignal, { jobId: job.id });
+							}
 							try {
 								return await workspaceProvisioner.provision(taskId, spec, provisionSignal, {
-									fetchCredentials
+									fetchCredentials,
+									jobId: job.id
 								});
 							} finally {
 								// Success, a failed fetch, a refused claim and a

@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import {
+	PROVISION_FAILURE_CAUSES,
+	classifyProvisionFailure,
+	describeProvisionFailureCause
+} from './provision-failure-cause';
+
+const withCode = (message: string, code: string): Error => Object.assign(new Error(message), { code });
+
+describe('classifyProvisionFailure', () => {
+	it.each([
+		['ENOSPC code', withCode('write failed', 'ENOSPC'), 'disk-full'],
+		['EDQUOT code', withCode('write failed', 'EDQUOT'), 'disk-full'],
+		['git write error', new Error('fetch failed: fatal: write error: No space left on device'), 'disk-full'],
+		['quota text', new Error('fetch failed: Disk quota exceeded'), 'disk-full'],
+		['ECONNRESET code', withCode('socket hang up', 'ECONNRESET'), 'network'],
+		['ENOTFOUND code', withCode('getaddrinfo ENOTFOUND github.com', 'ENOTFOUND'), 'network'],
+		['ECONNREFUSED code', withCode('connect failed', 'ECONNREFUSED'), 'network'],
+		[
+			'dns text',
+			new Error("fetch of base ref 'main' failed: fatal: unable to access 'x': Could not resolve host: github.com"),
+			'network'
+		],
+		['hang up', new Error("fetch of base ref 'main' failed: fatal: the remote end hung up unexpectedly"), 'network'],
+		['tls text', new Error('fetch failed: error: SSL connect error'), 'network'],
+		[
+			'403 exit',
+			new Error("fetch of base ref 'main' failed: fatal: unable to access 'x': The requested URL returned error: 403"),
+			'auth-refused'
+		],
+		[
+			'no username',
+			new Error("fetch failed: fatal: could not read Username for 'https://github.com': terminal prompts disabled"),
+			'auth-refused'
+		],
+		['auth failed', new Error('fetch failed: remote: Invalid username or password. Authentication failed'), 'auth-refused'],
+		[
+			'missing remote ref',
+			new Error("fetch of base ref 'nope' failed: fatal: couldn't find remote ref refs/heads/nope"),
+			'ref-not-found'
+		],
+		['ETIMEDOUT code', withCode('connect failed', 'ETIMEDOUT'), 'timeout'],
+		['TimeoutError name', Object.assign(new Error('The operation was aborted'), { name: 'TimeoutError' }), 'timeout'],
+		['timed out text', new Error('fetch of base ref failed: Operation timed out after 600000ms'), 'timeout'],
+		['connection timed out', new Error('fatal: unable to access: Connection timed out'), 'timeout'],
+		['AbortError name', Object.assign(new Error('aborted'), { name: 'AbortError' }), 'cancelled'],
+		[
+			'index.lock',
+			new Error("fatal: Unable to create '/pool/repos/x/index.lock': File exists. Another git process seems to be running"),
+			'repository-cache-corrupt'
+		],
+		['shallow.lock', new Error("Unable to create '/pool/x/shallow.lock': File exists"), 'repository-cache-corrupt'],
+		['bad object', new Error('fatal: bad object 1234abcd'), 'repository-cache-corrupt'],
+		['packfile corrupt', new Error('error: packfile /pool/x.pack is corrupt'), 'repository-cache-corrupt']
+	])('%s -> %s', (_label, error, expected) => {
+		expect(classifyProvisionFailure(error)).toBe(expected);
+	});
+
+	it('maps an aborted signal to cancelled whatever the error says', () => {
+		expect(classifyProvisionFailure(new Error('No space left on device'), { aborted: true })).toBe('cancelled');
+	});
+
+	it('reads a cause chain', () => {
+		const error = new Error('provision failed', { cause: withCode('write', 'ENOSPC') });
+		expect(classifyProvisionFailure(error)).toBe('disk-full');
+	});
+
+	it('survives a cause cycle', () => {
+		const a = new Error('a');
+		const b = new Error('b', { cause: a });
+		(a as { cause?: unknown }).cause = b;
+		expect(classifyProvisionFailure(a)).toBe('unknown');
+	});
+
+	it.each([
+		['plain error', new Error('something odd happened')],
+		['string', 'boom'],
+		['null', null],
+		['undefined', undefined],
+		['object', { message: 'x' }],
+		['filesystem permission', new Error("unable to access '/pool/.git/config': Permission denied")]
+	])('unknown: %s', (_label, error) => {
+		expect(classifyProvisionFailure(error)).toBe('unknown');
+	});
+
+	it('treats an otherwise unclassifiable failure with a withheld credential as auth-refused, and nothing else', () => {
+		expect(classifyProvisionFailure(new Error('odd'), { fetchWithheld: true })).toBe('auth-refused');
+		expect(classifyProvisionFailure(withCode('write', 'ENOSPC'), { fetchWithheld: true })).toBe('disk-full');
+	});
+
+	it('only ever returns a literal from the fixed vocabulary', () => {
+		const token = 'ghs_secretTokenSentinel0123456789abcdef';
+		for (const message of [`odd ${token}`, `fatal: bad object ${token}`, `403 ${token}`]) {
+			const cause = classifyProvisionFailure(new Error(message));
+			expect(PROVISION_FAILURE_CAUSES).toContain(cause);
+			expect(describeProvisionFailureCause(cause)).not.toContain(token);
+		}
+	});
+});
