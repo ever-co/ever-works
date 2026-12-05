@@ -52,9 +52,16 @@ import {
  *      fleet's own excluded `.ever-works` — `git status` cannot see either
  *      of those, so rule 5 is not a proof without them;
  *   6. no commit on HEAD that is not reachable from a remote ref;
- *   7. the remote was reachable, AND the branch is gone from it or merged
- *      into its default branch — a branch still open there stays;
+ *   7. the remote was reachable (an offline scan never removes);
  *   8. unused for longer than the max age.
+ *
+ * A branch that is still on the remote — open, or of unknown merge state —
+ * is NOT a reason to keep a checkout: rule 6 already proved every commit in
+ * it is on a remote ref, and a re-run re-provisions from that branch. Task
+ * branches are never deleted, so treating "still open" as a keep meant a
+ * node's worktrees were never reaped at all and its inodes ran out. The
+ * branch state only orders the count budget: a checkout whose branch is
+ * gone or merged goes before one whose branch is still open.
  *
  * Unknown always means keep. An offline scan therefore never removes.
  * The count budget only ever chooses AMONG worktrees that already pass
@@ -148,7 +155,7 @@ export function planWorkspaceReap(
 	};
 	// Safe = passes every rule EXCEPT age. Age (and the count budget) only
 	// ever chooses among these.
-	const safe: Array<{ record: WorkspaceRecord; age: number }> = [];
+	const safe: Candidate[] = [];
 	for (const repository of inventory.repositories) {
 		for (const record of repository.worktrees) {
 			const unsafe = whyUnsafe(record, policy, activeBindings);
@@ -156,10 +163,10 @@ export function planWorkspaceReap(
 				plan.keep.push({ record, reason: unsafe });
 				continue;
 			}
-			safe.push({ record, age: now - (record.lastUsedAt as number) });
+			safe.push({ record, age: now - (record.lastUsedAt as number), open: isBranchOpen(record) });
 		}
 	}
-	const young: Array<{ record: WorkspaceRecord; age: number }> = [];
+	const young: Candidate[] = [];
 	for (const candidate of safe) {
 		if (candidate.age > policy.maxAgeMs) {
 			plan.remove.push({
@@ -174,7 +181,11 @@ export function planWorkspaceReap(
 	const total = plan.remove.length + plan.keep.length + young.length;
 	if (policy.maxCount !== null && total - plan.remove.length > policy.maxCount) {
 		let excess = total - plan.remove.length - policy.maxCount;
-		for (const candidate of [...young].sort((left, right) => right.age - left.age)) {
+		// Tie-breaker: a branch still open on the remote goes last; within each
+		// group the least recently used goes first.
+		const byBudgetOrder = (left: Candidate, right: Candidate) =>
+			Number(left.open) - Number(right.open) || right.age - left.age;
+		for (const candidate of [...young].sort(byBudgetOrder)) {
 			if (excess <= 0) break;
 			plan.remove.push({
 				record: candidate.record,
@@ -262,11 +273,6 @@ function whyUnsafe(
 	if (record.unpushedCount === 'unknown') return 'unpushed commit count unknown';
 	if (record.unpushedCount > 0) return `${record.unpushedCount} commit(s) not on any remote`;
 	if (record.remoteBranch === 'unknown') return 'remote state unknown (offline or unreachable)';
-	if (record.remoteBranch === 'present' && record.mergedIntoDefault !== true) {
-		return record.mergedIntoDefault === false
-			? 'branch still open on the remote'
-			: 'branch still on the remote (merge state unknown)';
-	}
 	if (policy.requireUsageRecord && !record.hasUsageRecord) {
 		return 'no usage record while a worker session may be active';
 	}
@@ -274,10 +280,21 @@ function whyUnsafe(
 	return null;
 }
 
+interface Candidate {
+	record: WorkspaceRecord;
+	age: number;
+	/** The branch is still on the remote and not merged (or not known to be). */
+	open: boolean;
+}
+
+function isBranchOpen(record: WorkspaceRecord): boolean {
+	return record.remoteBranch === 'present' && record.mergedIntoDefault !== true;
+}
+
 function eligibleWhy(record: WorkspaceRecord): string {
-	return record.remoteBranch === 'absent'
-		? 'clean, branch gone from the remote'
-		: 'clean, merged into the default branch';
+	if (record.remoteBranch === 'absent') return 'clean, branch gone from the remote';
+	if (isBranchOpen(record)) return 'clean, every commit is on the remote (branch still open there)';
+	return 'clean, merged into the default branch';
 }
 
 // ---------------------------------------------------------------------------
@@ -482,6 +499,22 @@ async function removeWorktree(
 		const status = await gitOutput(HARDENED_DIRTY_STATUS_ARGS, record.path, deps.signal, hardening);
 		if (status === null) return { ok: false, reason: 'working tree state could not be re-read' };
 		if (status.trim().length > 0) return { ok: false, reason: 'uncommitted changes appeared' };
+		// Rule 6, re-proven live. A run that committed and did not push since
+		// the scan leaves a clean tree, so `git status` above cannot see it,
+		// and a branch still open on the remote no longer keeps the worktree.
+		// The next provision's `worktree add -B` would reset the local branch
+		// to the remote one, leaving that commit in a reflog only.
+		const unpushed = await gitOutput(
+			['rev-list', '--count', 'HEAD', '--not', '--remotes'],
+			record.path,
+			deps.signal
+		);
+		if (unpushed === null || !/^\d+$/.test(unpushed.trim())) {
+			return { ok: false, reason: 'unpushed commit count could not be re-read' };
+		}
+		if (Number(unpushed.trim()) > 0) {
+			return { ok: false, reason: `${unpushed.trim()} commit(s) not on any remote appeared` };
+		}
 		// Neither of these is visible to `git status` — the node's own
 		// exclude rules hide them — so both are re-proven here, live.
 		const excluded = await hasFleetExcludedOutput(record.path);

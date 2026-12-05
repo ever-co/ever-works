@@ -34,7 +34,7 @@ import {
 } from './resource-limits';
 import type { DiskProbeIo } from './telemetry-probe';
 import { applyNodeLimitCeiling, clampResourceLimits, type NodeLimitCeiling, type NodeResourceLimits } from './types';
-import { measureWorkspaceFreeBytes } from './workspaces/disk-headroom';
+import { measureWorkspaceFreeBytes, measureWorkspaceInodes } from './workspaces/disk-headroom';
 import type { WorkerSafetyGate } from './worker-safety-store';
 import { bootRetryBudgetMs, formatSeconds, OWNER_ONLY_ACL_RETRY_POLICY } from './boot-retry';
 
@@ -1513,10 +1513,14 @@ export class WorkerLoop {
 			// unreadable reading, and a node that leases on it only defers the
 			// job later, burning its attempt budget (review AO-11).
 			sample.diskFreeBytes = await measureWorkspaceFreeBytes(this.diskProbe!, this.workspacePath!);
+			// Same volume, same refusal as the provisioner: a node out of
+			// inodes must not lease work it will only defer.
+			sample.diskInodes = await measureWorkspaceInodes(this.diskProbe!, this.workspacePath!);
 		} else {
 			// Not sampled on this poll. Cleared explicitly so a host probe
 			// that happens to carry the field cannot make the floor speak.
 			delete sample.diskFreeBytes;
+			delete sample.diskInodes;
 		}
 		const decision = admitByResourceLimits(this.limits, sample);
 		// Judged from the SAMPLE, not from `decision`: `admitByResourceLimits`

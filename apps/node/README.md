@@ -414,6 +414,13 @@ switch the control off on a host whose `statfs` cannot answer. The heartbeat's `
 with the same measurement as the gates (the nearest existing ancestor of the root), so a node that has
 never provisioned still reports a figure to compare the floor against.
 
+The same two gates also check **inodes** on the workspace volume (`statfs` `ffree`): a volume with a few
+hundred checkouts of 10–17k files each can be out of inodes with gigabytes free, and `git worktree add`
+then fails with "No space left on device". Below the smaller of 200 000 free inodes and 5% of the volume's
+inodes the node refuses with "workspace filesystem is out of inodes (N free …)" and `doctor` prints an
+`inodes` line. A volume that reports no inode limit, or a reading that cannot be taken, admits (only the
+byte reading fails closed); `--no-disk-floor` switches this check off with the byte floor.
+
 **What the platform sees (EW-803).** The heartbeat also reports the floor in force
 (`minFreeDiskBytes`; `null` when `--no-disk-floor` is set), what the last sweep retained
 (`workspaceCount`, `workspaceBytes`) and when it ran and what it took (`lastReclaimAt`,
@@ -435,8 +442,10 @@ gc` runs the same reaper by hand. It removes a Task worktree only when it can **
    `.mounts` is a plain directory (not a junction someone put there), and `.ever-works/` — the
    owner-question channel — is empty or absent;
 5. no commit on `HEAD` is missing from every remote-tracking ref;
-6. the remote was reachable, **and** the branch is gone from it or merged into its default branch — a
-   branch still open on the remote keeps the worktree, however old;
+6. the remote was reachable. A branch still on the remote does **not** keep a worktree once it is older than
+   the max age: rule 5 already proved every commit is on the remote, and a re-run re-provisions from that
+   branch. (Task branches are never deleted, so keeping them would never reap anything.) An open branch
+   only sorts last when `--workspace-max-count` has to trim younger worktrees;
 7. it was last provisioned longer ago than `--workspace-max-age` (default **14 days**, persisted by
    `enroll` and by `start`, which differs from the process-only ceilings on purpose:
    `install-service.ps1` re-applies `start` flags on every re-install). An optional
