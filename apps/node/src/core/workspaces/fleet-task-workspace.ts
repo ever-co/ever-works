@@ -33,9 +33,11 @@ import type { Logger } from '../logger';
 import { formatBytes, judgeInodeHeadroom } from '../resource-limits';
 import type { DiskProbeIo } from '../telemetry-probe';
 import { effectiveMinFreeDiskBytes } from '../types';
-import { measureWorkspaceFreeBytes, measureWorkspaceInodes } from './disk-headroom';
+import { classifyDiskFull, measureWorkspaceFreeBytes, measureWorkspaceInodes } from './disk-headroom';
+import { recordProvisionedRepositories, type ProvisionedRepositories } from './provisioned-repositories';
 import {
 	classifyProvisionFailure,
+	describeDiskFull,
 	describeProvisionFailureCause,
 	type ProvisionFailureCause
 } from './provision-failure-cause';
@@ -558,6 +560,13 @@ export interface FleetTaskWorkspaceProvisionerOptions {
 	 * Mirrors `NodeResourceLimits.minFreeDiskBytes` exactly.
 	 */
 	readonly minFreeDiskBytes?: number | null;
+	/**
+	 * Called when the headroom gate refuses, before the refusal stands: reap
+	 * the least recently used safe worktrees until the volume is back above
+	 * its floors (`createWorkspacePressureReclaimer`). The gate is then read
+	 * once more. Absent = the gate refuses as it always did.
+	 */
+	readonly reclaimUnderPressure?: (signal?: AbortSignal) => Promise<unknown>;
 	/** Liveness oracle for the pid in a lease file; tests inject one. */
 	readonly isProcessAlive?: (pid: number) => boolean;
 	/**
@@ -685,6 +694,10 @@ export class FleetTaskWorkspaceProvisioner {
 	private readonly readOriginUrl: (workspacePath: string, signal?: AbortSignal) => Promise<string>;
 	private readonly diskProbe: DiskProbeIo | undefined;
 	private readonly minFreeDiskBytes: number | null;
+	private readonly reclaimUnderPressure: ((signal?: AbortSignal) => Promise<unknown>) | undefined;
+	/** What this node has been asked to provision; see provisioned-repositories.ts. */
+	private repositoryRegistry: ProvisionedRepositories | null | undefined;
+	private repositoryRegistryWrites: Promise<unknown> = Promise.resolve();
 	private readonly isProcessAlive: (pid: number) => boolean;
 	private readonly now: () => number;
 	private readonly logger: Pick<Logger, 'warn'> | undefined;
@@ -715,6 +728,7 @@ export class FleetTaskWorkspaceProvisioner {
 		this.readOriginUrl = options.readOriginUrl ?? inspectGitOrigin;
 		this.diskProbe = options.diskProbe;
 		this.minFreeDiskBytes = effectiveMinFreeDiskBytes({ minFreeDiskBytes: options.minFreeDiskBytes });
+		this.reclaimUnderPressure = options.reclaimUnderPressure;
 		this.isProcessAlive = options.isProcessAlive ?? defaultIsProcessAlive;
 		this.now = options.now ?? (() => Date.now());
 		this.logger = options.logger;
@@ -1077,7 +1091,40 @@ export class FleetTaskWorkspaceProvisioner {
 	/** @see assertWorkspaceDiskHeadroom — the shared gate, so every writer refuses on the same evidence. */
 	private async assertDiskHeadroom(signal?: AbortSignal): Promise<void> {
 		throwIfCancelled(signal);
-		await assertWorkspaceDiskHeadroom(this.diskProbe, this.minFreeDiskBytes, this.rootPath, signal);
+		try {
+			await assertWorkspaceDiskHeadroom(this.diskProbe, this.minFreeDiskBytes, this.rootPath, signal);
+		} catch (error) {
+			if (
+				!this.reclaimUnderPressure ||
+				!(error instanceof FleetTaskWorkspaceError) ||
+				error.code !== 'disk-low'
+			) {
+				throw error;
+			}
+			// Below a floor: free what is provably safe to free, then ask once
+			// more. A reap that cannot run (offline, nothing eligible, a
+			// failure) leaves the original refusal standing.
+			await this.reclaimUnderPressure(signal).catch(() => undefined);
+			throwIfCancelled(signal);
+			await assertWorkspaceDiskHeadroom(this.diskProbe, this.minFreeDiskBytes, this.rootPath, signal);
+		}
+	}
+
+	/** Remember that this repository was just asked for (best effort, serialised, throttled). */
+	private noteProvisionedRepository(repoUrl: string): Promise<void> {
+		this.repositoryRegistryWrites = this.repositoryRegistryWrites.then(async () => {
+			const updated = await recordProvisionedRepositories(
+				this.rootPath,
+				[repoUrl],
+				this.now(),
+				this.repositoryRegistry
+			);
+			if (updated) this.repositoryRegistry = updated;
+		});
+		return this.repositoryRegistryWrites.then(
+			() => undefined,
+			() => undefined
+		);
 	}
 
 	/**
@@ -1172,6 +1219,7 @@ export class FleetTaskWorkspaceProvisioner {
 		const expectedPath = resolve(repositoryRoot, 'worktrees', bindingKey);
 		await prepareRepositoryRoot(this.rootPath, repositoryRoot);
 		throwIfCancelled(signal);
+		await this.noteProvisionedRepository(spec.repoUrl);
 		await assertExistingWorkspacePathSafe(expectedPath, repositoryRoot, signal);
 		// A REUSED worktree is leased before the provider touches it, so the
 		// reaper — in this process or another — cannot remove it between the
@@ -1241,9 +1289,15 @@ export class FleetTaskWorkspaceProvisioner {
 				knownValues: [spec.repositoryId, spec.repoUrl, spec.baseRef, spec.branch]
 			});
 			this.logProvisionFailure(cause, spec, options.jobId);
+			// A full disk says WHAT is full: bytes and inodes need different
+			// remedies, and git's own text cannot tell them apart.
+			const full =
+				cause === 'disk-full'
+					? `: ${describeDiskFull(await classifyDiskFull(this.diskProbe, this.rootPath).catch(() => 'bytes' as const))}`
+					: '';
 			throw new FleetTaskWorkspaceError(
 				'provision-failed',
-				`Git fetch or workspace provisioning failed for repository '${spec.repositoryId}' at '${spec.baseRef}'${describeFetchAuthorization(fetch, fetchNote.withheld)}${describeProvisionFailureCause(cause)}`
+				`Git fetch or workspace provisioning failed for repository '${spec.repositoryId}' at '${spec.baseRef}'${describeFetchAuthorization(fetch, fetchNote.withheld)}${full}${describeProvisionFailureCause(cause)}`
 			);
 		}
 		if (fetch.credential && fetchNote.withheld !== null) {

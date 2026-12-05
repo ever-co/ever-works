@@ -421,6 +421,25 @@ inodes the node refuses with "workspace filesystem is out of inodes (N free …)
 `inodes` line. A volume that reports no inode limit, or a reading that cannot be taken, admits (only the
 byte reading fails closed); `--no-disk-floor` switches this check off with the byte floor.
 
+**Reaping under pressure.** A volume below either floor does not wait for the max age. At the first lease
+poll after start, before each lease is refused for disk, and before each provision, the node reaps the
+**least recently used** worktrees that pass the same proof as the reaper below (no unpushed commit —
+re-read live right before removal — no lease, no pending intent, no link out of the root), one at a time,
+and stops as soon as both floors hold again. Worktrees of a repository the node no longer provisions go
+first. It logs what it removed and why; if nothing is eligible it leaves the refusal standing and does
+not rescan for ten minutes. `doctor --json` reports `inodesBelowFloor` beside `belowFloor`.
+
+**Repositories that are no longer provisioned.** The node keeps `.provisioned-repositories.json` in the
+workspace root: the repository URLs its provisions asked for, with the time of the last one (no
+credentials). A pool whose remote no provision has asked for in 7 days — the old pool of a renamed
+repository — stops waiting for the max age: its worktrees are reaped as soon as they pass the safety
+proof, and the emptied pool with them. Nothing is orphaned until the node has been recording for 7
+days, or while nothing at all was provisioned in that time.
+
+**A full disk names what is full.** When `git` fails with ENOSPC / EDQUOT, the run error says
+`workspace filesystem full (bytes)` or `workspace filesystem full (inodes)`, decided by a `statfs` read
+after the failure; the words come from a fixed vocabulary, never from `git`'s output.
+
 **What the platform sees (EW-803).** The heartbeat also reports the floor in force
 (`minFreeDiskBytes`; `null` when `--no-disk-floor` is set), what the last sweep retained
 (`workspaceCount`, `workspaceBytes`) and when it ran and what it took (`lastReclaimAt`,

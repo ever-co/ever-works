@@ -170,3 +170,17 @@ export function classifyProvisionFailure(
 export function describeProvisionFailureCause(cause: ProvisionFailureCause): string {
 	return ` (cause: ${cause})`;
 }
+
+/** What a `disk-full` failure ran out of. */
+export const DISK_FULL_KINDS = ['bytes', 'inodes'] as const;
+
+export type DiskFullKind = (typeof DISK_FULL_KINDS)[number];
+
+/**
+ * The run-message clause for a full workspace volume, from a fixed
+ * vocabulary: the kind comes from a `statfs` reading, never from the
+ * provider's text.
+ */
+export function describeDiskFull(kind: DiskFullKind): string {
+	return `workspace filesystem full (${kind})`;
+}

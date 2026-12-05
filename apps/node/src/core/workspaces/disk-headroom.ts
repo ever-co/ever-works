@@ -1,6 +1,8 @@
 import { promises as fs } from 'node:fs';
 import { dirname } from 'node:path';
+import { judgeInodeHeadroom } from '../resource-limits';
 import { detectDiskFreeBytes, type DiskProbeIo, type InodeReading } from '../telemetry-probe';
+import type { DiskFullKind } from './provision-failure-cause';
 
 /**
  * Free bytes on the volume that will hold the workspace root.
@@ -66,4 +68,17 @@ export async function nearestExistingPath(rootPath: string): Promise<string | nu
 			candidate = parent;
 		}
 	}
+}
+
+/**
+ * Which resource a `disk-full` failure (ENOSPC / EDQUOT) ran out of, read
+ * from the volume AFTER the failure: out of inodes when its free inodes are
+ * below the inode floor (the same judgement the lease gate and `doctor`
+ * use), bytes otherwise. No probe, an unreadable volume or a filesystem
+ * without an inode limit all answer `bytes` — the long-standing meaning of
+ * "no space left" — so the answer is always one of the two literals.
+ */
+export async function classifyDiskFull(probe: DiskProbeIo | undefined, rootPath: string): Promise<DiskFullKind> {
+	if (!probe) return 'bytes';
+	return judgeInodeHeadroom(await measureWorkspaceInodes(probe, rootPath)) ? 'inodes' : 'bytes';
 }

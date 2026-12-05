@@ -565,6 +565,12 @@ export interface WorkerLoopOptions {
 	diskProbe?: DiskProbeIo;
 	/** The workspace ROOT whose volume `diskProbe` measures. */
 	workspacePath?: string;
+	/**
+	 * Reap the least recently used safe worktrees when the volume is below a
+	 * floor, called before a lease is refused for it (workspace-pressure.ts).
+	 * Absent = a full volume only refuses, as it always did.
+	 */
+	reclaimWorkspace?: () => Promise<unknown>;
 	client: JobLeaseCapableClient;
 	/** Max jobs in flight on this node at once. */
 	concurrency?: number;
@@ -1487,6 +1493,13 @@ export class WorkerLoop {
 	 * CPU/memory keeps holding for its own probe; a null floor takes no
 	 * reading at all.
 	 */
+	private async sampleDisk(sample: ResourceSample): Promise<void> {
+		sample.diskFreeBytes = await measureWorkspaceFreeBytes(this.diskProbe!, this.workspacePath!);
+		// Same volume, same refusal as the provisioner: a node out of
+		// inodes must not lease work it will only defer.
+		sample.diskInodes = await measureWorkspaceInodes(this.diskProbe!, this.workspacePath!);
+	}
+
 	private async checkResourceAdmission(): Promise<AdmissionDecision> {
 		const wantsHost = this.resourceProbe !== undefined && hasAdmissionCeilings(this.limits);
 		const wantsDisk = this.diskProbe !== undefined && this.workspacePath !== undefined && hasDiskFloor(this.limits);
@@ -1512,10 +1525,15 @@ export class WorkerLoop {
 			// to null, and null now REFUSES: the provisioner refuses the same
 			// unreadable reading, and a node that leases on it only defers the
 			// job later, burning its attempt budget (review AO-11).
-			sample.diskFreeBytes = await measureWorkspaceFreeBytes(this.diskProbe!, this.workspacePath!);
-			// Same volume, same refusal as the provisioner: a node out of
-			// inodes must not lease work it will only defer.
-			sample.diskInodes = await measureWorkspaceInodes(this.diskProbe!, this.workspacePath!);
+			await this.sampleDisk(sample);
+			// Below a floor: free what is provably safe to free BEFORE refusing
+			// (the first poll after start included), then read the volume again.
+			// The reclaimer is a no-op when the volume is fine or the reading is
+			// unknown, and rate-limits itself when nothing is eligible.
+			if (this.options.reclaimWorkspace && judgeDiskFloor(this.limits, sample)) {
+				await this.options.reclaimWorkspace().catch(() => undefined);
+				await this.sampleDisk(sample);
+			}
 		} else {
 			// Not sampled on this poll. Cleared explicitly so a host probe
 			// that happens to carry the field cannot make the floor speak.

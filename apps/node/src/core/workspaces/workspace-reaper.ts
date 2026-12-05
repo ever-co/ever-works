@@ -18,6 +18,7 @@ import {
 	removeMountLink,
 	samePath
 } from './fleet-task-workspace';
+import { loadOrphanedPools } from './provisioned-repositories';
 import { HARDENED_DIRTY_STATUS_ARGS, statusHardeningEnv } from './status-hardening';
 import {
 	FLEET_WORKSPACE_INTENTS_DIR,
@@ -94,6 +95,12 @@ export interface WorkspaceReapPolicy {
 	 * its own jobs always lease.
 	 */
 	requireUsageRecord?: boolean;
+	/**
+	 * Pools (by path) whose repository no provision has asked for lately — see
+	 * `findOrphanedPools`. Their worktrees and the pool itself no longer wait
+	 * for the max age; every safety rule still applies in full.
+	 */
+	orphanedPools?: ReadonlySet<string>;
 	/** Plan only; the executor performs no write at all. */
 	dryRun?: boolean;
 }
@@ -163,12 +170,22 @@ export function planWorkspaceReap(
 				plan.keep.push({ record, reason: unsafe });
 				continue;
 			}
-			safe.push({ record, age: now - (record.lastUsedAt as number), open: isBranchOpen(record) });
+			safe.push({
+				record,
+				age: now - (record.lastUsedAt as number),
+				open: isBranchOpen(record),
+				orphan: record.poolPath !== null && policy.orphanedPools?.has(record.poolPath) === true
+			});
 		}
 	}
 	const young: Candidate[] = [];
 	for (const candidate of safe) {
-		if (candidate.age > policy.maxAgeMs) {
+		if (candidate.orphan) {
+			plan.remove.push({
+				record: candidate.record,
+				reason: `${eligibleWhy(candidate.record)}; its repository is no longer provisioned by this node (unused for ${describeAge(candidate.age)})`
+			});
+		} else if (candidate.age > policy.maxAgeMs) {
 			plan.remove.push({
 				record: candidate.record,
 				reason: `${eligibleWhy(candidate.record)}; unused for ${describeAge(candidate.age)}`
@@ -224,6 +241,11 @@ export function planWorkspaceReap(
 				plan.keepPools.push({
 					pool,
 					reason: `${pool.unpushedCount} commit(s) on local refs not on any remote`
+				});
+			} else if (policy.orphanedPools?.has(pool.path)) {
+				plan.removePools.push({
+					pool,
+					reason: 'no worktree registered; its repository is no longer provisioned by this node'
 				});
 			} else if (pool.lastUsedAt === null) {
 				plan.keepPools.push({ pool, reason: 'last use unknown' });
@@ -285,6 +307,8 @@ interface Candidate {
 	age: number;
 	/** The branch is still on the remote and not merged (or not known to be). */
 	open: boolean;
+	/** The worktree's pool belongs to a repository the node no longer provisions. */
+	orphan: boolean;
 }
 
 function isBranchOpen(record: WorkspaceRecord): boolean {
@@ -310,6 +334,12 @@ export interface WorkspaceReapDeps {
 	signal?: AbortSignal;
 	/** Also delete pools this run emptied (default true). */
 	removeEmptiedPools?: boolean;
+	/**
+	 * Asked before every removal; true ends the run and everything not yet
+	 * removed is kept. How a pressure reap stops the moment the volume is
+	 * back above its floors, instead of emptying the node.
+	 */
+	shouldStop?: () => Promise<boolean>;
 }
 
 export interface WorkspaceReapResult {
@@ -362,9 +392,16 @@ export async function runWorkspaceReap(
 	const poolHadKeep = new Set<string>();
 	for (const verdict of plan.keep) if (verdict.record.poolPath) poolHadKeep.add(verdict.record.poolPath);
 
+	let stopped = false;
 	for (const verdict of plan.remove) {
 		if (deps.signal?.aborted) {
 			result.kept.push({ record: verdict.record, reason: 'reaper stopped before this workspace' });
+			continue;
+		}
+		if (stopped || (await deps.shouldStop?.())) {
+			stopped = true;
+			result.kept.push({ record: verdict.record, reason: STOPPED_REASON });
+			if (verdict.record.poolPath) poolHadKeep.add(verdict.record.poolPath);
 			continue;
 		}
 		const outcome = await removeWorktree(verdict.record, { plugin, isProcessAlive, now, signal: deps.signal });
@@ -399,6 +436,11 @@ export async function runWorkspaceReap(
 	for (const verdict of poolCandidates) {
 		if (deps.signal?.aborted) {
 			result.keptPools.push({ pool: verdict.pool, reason: 'reaper stopped before this pool' });
+			continue;
+		}
+		if (stopped || (await deps.shouldStop?.())) {
+			stopped = true;
+			result.keptPools.push({ pool: verdict.pool, reason: STOPPED_REASON });
 			continue;
 		}
 		// In the provider's queue for this pool (as `teardown` above is): a
@@ -439,6 +481,8 @@ export async function runWorkspaceReap(
 	}
 	return result;
 }
+
+const STOPPED_REASON = 'the workspace volume is back above its floors';
 
 type RemovalOutcome = { ok: true } | { ok: false; reason: string; error?: boolean };
 
@@ -742,7 +786,15 @@ export function startWorkspaceReaperTimer(options: WorkspaceReaperTimerOptions):
 		inFlight = (async () => {
 			try {
 				const inventory = await scan(options.rootPath, { refreshRemote: true, now });
-				const plan = planWorkspaceReap(inventory, options.policy, now(), options.activeBindings?.());
+				// Pools of a repository the node no longer provisions do not wait
+				// for the max age (the safety proof still applies to each one).
+				const orphanedPools = await loadOrphanedPools(options.rootPath, inventory, now());
+				const plan = planWorkspaceReap(
+					inventory,
+					{ ...options.policy, orphanedPools },
+					now(),
+					options.activeBindings?.()
+				);
 				const result = await reap(plan, { logger: options.logger, now });
 				try {
 					options.onResult?.(result);
