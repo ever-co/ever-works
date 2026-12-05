@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Users, X } from 'lucide-react';
+import { ExternalLink, Users, X } from 'lucide-react';
 import type { EverLicenceSummaryView } from '@ever-works/contracts';
 import { Link, usePathname } from '@/i18n/navigation';
 import {
@@ -11,8 +11,12 @@ import {
     licenceSectionHref,
     visibleLicenceNotice,
 } from '@/lib/ever-platform/licence-suggestions';
+import { everPageUrl, openEverPage } from '@/lib/ever-platform/open-ever-page';
 import { setStored, useStored } from '@/lib/ever-platform/use-stored';
 import { LicenceNoticeText } from './LicenceNoticeText';
+
+/** The notice's one action reads as a link, whether it is a button or a link. */
+const ACTION = 'underline underline-offset-2 hover:no-underline';
 
 /** Where an owner or an administrator manages the installation and its people. */
 const ADMIN_AREA = ['/settings', '/admin', '/teams'];
@@ -37,9 +41,14 @@ export function isAdminArea(pathname: string): boolean {
  *   nothing renders.
  * - Dismissing it is kept in this browser, per person. It returns no sooner
  *   than 30 days later, and only when the gap has grown.
- * - Its link stays inside this installation (the Licence section of Settings →
- *   Ever Platform, which has the addresses): a self-hosted installation renders
- *   no link to an Ever host.
+ * - Its one action is a button that opens Ever's page in a new tab
+ *   (`openEverPage`): where members are added for a licence that covers too
+ *   few, the list of licences with no licence. It is not a link: a self-hosted
+ *   installation renders no link to an Ever host. Where the summary carries no
+ *   address a browser may open, the action is a link to the Licence section of
+ *   Settings → Ever Platform instead, inside this installation.
+ * - The action looks as it did as a link, and Dismiss stays the same one
+ *   press: neither weighs more than before.
  *
  * Nothing renders until `localStorage` has been read (`useStored`), so a person
  * who dismissed it never sees it flash, and the server render and the first
@@ -67,6 +76,12 @@ export function LicenceMembersNotice({
         setStored(licenceNoticeStorageKey(userId), dismissedLicenceNotice(notice));
     };
 
+    const actionLabel = notice.kind === 'over_licence' ? t('addMembers') : t('seeLicences');
+    // Ever's page for this notice, or `null`: not an address a browser may open.
+    const everPage = everPageUrl(
+        notice.kind === 'over_licence' ? summary.links?.addMembers : summary.links?.pricing,
+    );
+
     return (
         <div
             role="status"
@@ -84,13 +99,26 @@ export function LicenceMembersNotice({
                     leadClassName="font-medium"
                     detailClassName="text-text-secondary dark:text-text-secondary-dark"
                 />{' '}
-                <Link
-                    href={licenceSectionHref(summary)}
-                    data-testid="licence-members-notice-action"
-                    className="underline underline-offset-2 hover:no-underline"
-                >
-                    {notice.kind === 'over_licence' ? t('addMembers') : t('seeLicences')}
-                </Link>
+                {everPage !== null ? (
+                    <button
+                        type="button"
+                        onClick={() => openEverPage(everPage)}
+                        data-testid="licence-members-notice-action"
+                        className={`inline-flex cursor-pointer items-center gap-1 ${ACTION}`}
+                    >
+                        {actionLabel}
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                        <span className="sr-only">{t('opensInNewTab')}</span>
+                    </button>
+                ) : (
+                    <Link
+                        href={licenceSectionHref(summary)}
+                        data-testid="licence-members-notice-action"
+                        className={ACTION}
+                    >
+                        {actionLabel}
+                    </Link>
+                )}
             </p>
             <button
                 type="button"

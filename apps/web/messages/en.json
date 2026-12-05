@@ -13115,6 +13115,7 @@
             "noLicenceDetail": "Running it for your business? A licence covers {included, number} members, and ${price, number} per additional member per month.",
             "addMembers": "Add members",
             "seeLicences": "See licences",
+            "opensInNewTab": "(opens in a new tab)",
             "dismiss": "Dismiss"
         },
         "jobRuntimeBanner": {
