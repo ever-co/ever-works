@@ -133,6 +133,25 @@ describe('loadRichContent + readEditorMarkdown (lines)', () => {
         expect(readEditorMarkdown(editor, 'lines')).toBe('first\nsecond');
     });
 
+    it('an edit to one criterion leaves a < or > in the others as written', () => {
+        const editor = open(
+            'Latency < 200 ms\nA -> B mapping\n`a<b` stays code\nDocs updated',
+            'lines',
+        );
+        editor.view.dispatch(editor.state.tr.insertText(' now', editor.state.doc.content.size - 1));
+        const out = readEditorMarkdown(editor, 'lines');
+        expect(out).toBe('Latency < 200 ms\nA -> B mapping\n`a<b` stays code\nDocs updated now');
+        expect(parseDodLines(out).map((c) => c.text)).toEqual(out.split('\n'));
+    });
+
+    it('writes a typed < and > as they are, but keeps a tag-like < escaped', () => {
+        const editor = open('', 'lines');
+        editor.view.dispatch(editor.state.tr.insertText('p95 < 200 ms, x > y, keep <b> as text'));
+        expect(readEditorMarkdown(editor, 'lines')).toBe(
+            'p95 < 200 ms, x > y, keep &lt;b> as text',
+        );
+    });
+
     it('refuses an image in a criterion (the editor has none)', () => {
         expect(loadRichContent('![x](https://x.com/x.png) shown', 'lines').ok).toBe(false);
     });
@@ -164,6 +183,12 @@ describe('loadRichContent + readEditorMarkdown (inline)', () => {
         editor.commands.insertContent(' two');
         expect(editor.state.doc.childCount).toBe(1);
         expect(readEditorMarkdown(editor, 'inline')).toBe('one two');
+    });
+
+    it('writes a typed < and > as they are (the description is also the repository description)', () => {
+        const editor = open('', 'inline');
+        editor.view.dispatch(editor.state.tr.insertText('Tools for A -> B, p95 < 200 ms'));
+        expect(readEditorMarkdown(editor, 'inline')).toBe('Tools for A -> B, p95 < 200 ms');
     });
 
     it('joins a soft line break onto the line (the page shows a space there)', () => {

@@ -37,6 +37,7 @@ interface MdNode {
     align?: (string | null)[] | null;
     identifier?: string;
     label?: string | null;
+    position?: { start: { offset?: number }; end: { offset?: number } };
 }
 
 type Canonical = { type: string; [key: string]: unknown };
@@ -230,4 +231,55 @@ export function rendersTheSame(
     return (
         JSON.stringify(canonicalMarkdown(original)) === JSON.stringify(canonicalMarkdown(rewritten))
     );
+}
+
+/** A `<` followed by one of these could open raw HTML, a comment or an autolink. */
+const OPENS_TAG = /^[A-Za-z/!?]/;
+
+function restoreAngleBracketsIn(markdown: string, variant: 'lines' | 'inline'): string {
+    if (!markdown.includes('&lt;') && !markdown.includes('&gt;')) return markdown;
+    const processor = variant === 'lines' ? inlineProcessor : blockProcessor;
+    const tree = processor.parse(markdown) as unknown as MdNode;
+    const ranges: Array<[number, number]> = [];
+    const collect = (node: MdNode) => {
+        const start = node.position?.start.offset;
+        const end = node.position?.end.offset;
+        if (node.type === 'text' && start !== undefined && end !== undefined) {
+            ranges.push([start, end]);
+        }
+        node.children?.forEach(collect);
+    };
+    collect(tree);
+    ranges.sort((a, b) => a[0] - b[0]);
+    let out = '';
+    let last = 0;
+    for (const [start, end] of ranges) {
+        const text = markdown.slice(start, end);
+        out += markdown.slice(last, start);
+        out += text.replace(/&lt;|&gt;/g, (entity, index: number) => {
+            if (entity === '&gt;') return '>';
+            return OPENS_TAG.test(text.slice(index + entity.length)) ? entity : '<';
+        });
+        last = end;
+    }
+    out += markdown.slice(last);
+    return out !== markdown && rendersTheSame(markdown, out, variant) ? out : markdown;
+}
+
+/**
+ * The rich editor's Markdown writer (`tiptap-markdown`) writes EVERY `<` and
+ * `>` of a text as `&lt;` / `&gt;`, so one edit rewrote every criterion that
+ * had one (`Latency < 200 ms` became `Latency &lt; 200 ms`). The page shows
+ * both alike, but these one-line texts are also read as written: a
+ * criterion's text fills the Goal page's rename box, and a Work's
+ * description becomes its repository description. In text (never in code),
+ * the character comes back unless a `<` could open a tag, and the result is
+ * kept only when it still renders the same.
+ */
+export function restoreAngleBrackets(markdown: string, variant: 'lines' | 'inline'): string {
+    if (variant === 'inline') return restoreAngleBracketsIn(markdown, 'inline');
+    return markdown
+        .split('\n')
+        .map((line) => restoreAngleBracketsIn(line, 'lines'))
+        .join('\n');
 }

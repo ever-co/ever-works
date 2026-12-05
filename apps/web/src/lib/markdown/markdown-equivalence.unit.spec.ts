@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { isParseableMarkdown, markdownLines, rendersTheSame } from './markdown-equivalence';
+import {
+    isParseableMarkdown,
+    markdownLines,
+    rendersTheSame,
+    restoreAngleBrackets,
+} from './markdown-equivalence';
 
 describe('rendersTheSame (document)', () => {
     it.each([
@@ -35,6 +40,22 @@ describe('rendersTheSame (document)', () => {
         ['text changed', 'hello', 'help'],
     ])('detects %s', (_name, original, rewritten) => {
         expect(rendersTheSame(original, rewritten, 'document')).toBe(false);
+    });
+});
+
+describe('restoreAngleBrackets', () => {
+    it.each([
+        ['lines', 'a &lt; b and c &gt; d', 'a < b and c > d'],
+        ['lines', 'keep &lt;b&gt; as text', 'keep &lt;b> as text'],
+        ['lines', 'code `&lt;` stays', 'code `&lt;` stays'],
+        ['lines', 'x &lt; 1\ny &gt; 2', 'x < 1\ny > 2'],
+        ['inline', 'A -&gt; B, p95 &lt; 200', 'A -> B, p95 < 200'],
+        ['inline', '&gt; not a quote', '&gt; not a quote'],
+        ['inline', 'see [a &lt; b](https://x.com)', 'see [a < b](https://x.com)'],
+    ] as const)('%s: %j becomes %j', (variant, markdown, expected) => {
+        const out = restoreAngleBrackets(markdown, variant);
+        expect(out).toBe(expected);
+        expect(rendersTheSame(markdown, out, variant)).toBe(true);
     });
 });
 
