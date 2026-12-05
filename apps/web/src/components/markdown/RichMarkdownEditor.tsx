@@ -42,6 +42,8 @@ export interface RichMarkdownEditorProps {
     variant: MarkdownFieldVariant;
     placeholder?: string;
     disabled?: boolean;
+    /** Announced on the editable element (a contenteditable has no native `required`). */
+    required?: boolean;
     autoFocus?: boolean;
     invalid?: boolean;
     onBlur?: () => void;
@@ -172,6 +174,7 @@ export function RichMarkdownEditor({
     variant,
     placeholder,
     disabled = false,
+    required = false,
     autoFocus = false,
     invalid = false,
     onBlur,
@@ -210,6 +213,7 @@ export function RichMarkdownEditor({
                 'aria-multiline': 'true',
                 'aria-labelledby': labelledBy,
                 ...(describedBy ? { 'aria-describedby': describedBy } : {}),
+                ...(required ? { 'aria-required': 'true' } : {}),
                 ...(invalid ? { 'aria-invalid': 'true' } : {}),
                 ...(disabled ? { 'aria-disabled': 'true' } : {}),
                 ...(testId ? { 'data-testid': `${testId}-editor` } : {}),

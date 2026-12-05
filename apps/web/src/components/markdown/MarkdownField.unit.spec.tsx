@@ -60,6 +60,13 @@ describe('MarkdownField — rich text (the default)', () => {
         expect(onValue).not.toHaveBeenCalled();
     });
 
+    it('announces required on the rich editor too (a contenteditable has no native `required`)', async () => {
+        render(<Harness initial="" required />);
+        const { element } = await richEditor();
+        expect(element.getAttribute('aria-required')).toBe('true');
+        expect(element.getAttribute('aria-labelledby')).toBeTruthy();
+    });
+
     it('switches to Markdown and back without changing a byte', async () => {
         const onValue = vi.fn();
         render(<Harness initial={DOC} onValue={onValue} />);

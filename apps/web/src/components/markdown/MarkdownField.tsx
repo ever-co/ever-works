@@ -396,6 +396,7 @@ export function MarkdownField({
                             variant={variant}
                             placeholder={placeholder}
                             disabled={disabled}
+                            required={required}
                             autoFocus={autoFocus}
                             invalid={invalid}
                             onBlur={onBlur}
