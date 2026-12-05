@@ -8,3 +8,6 @@ export * from './installs.js';
 // The connection to Ever Platform as Settings → Ever Platform shows it: the
 // connection, an Organization's link and the separately switched parts.
 export * from './connection.js';
+// The licence and the members of a self-hosted installation: the summary an
+// owner or administrator reads, and the rules of the members notice.
+export * from './licence.js';

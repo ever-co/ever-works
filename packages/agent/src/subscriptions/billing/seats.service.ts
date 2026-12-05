@@ -243,9 +243,14 @@ export class SeatsService {
         return this.getSeats(userId);
     }
 
-    // ── internals ─────────────────────────────────────────────────────
-
-    private async countUsage(ownerUserId: string): Promise<{ members: number; agents: number }> {
+    /**
+     * How many people and active agents the owner's Tenant has: the count
+     * behind `used`. Read-only and never gated, so it answers the same with
+     * subscriptions disabled. The licence summary of a self-hosted
+     * installation shows this number to its owners and administrators; it
+     * refuses nothing (see `assertSeatAvailable`, a no-op there).
+     */
+    async countUsage(ownerUserId: string): Promise<{ members: number; agents: number }> {
         const user = await this.userRepository.findById(ownerUserId);
         const tenantId = user?.tenantId ?? null;
         if (!tenantId) {
@@ -263,6 +268,8 @@ export class SeatsService {
         const members = Math.max(1, distinctMembers);
         return { members, agents };
     }
+
+    // ── internals ─────────────────────────────────────────────────────
 
     private seatsIncludedOf(plan: { seatsIncluded?: number | null }): number | null {
         const value = plan.seatsIncluded;
