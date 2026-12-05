@@ -18,7 +18,7 @@ import {
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { MarkdownEditor } from '@/components/markdown/MarkdownEditor';
+import { MarkdownField } from '@/components/markdown/MarkdownField';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useRouter } from '@/i18n/navigation';
@@ -418,9 +418,9 @@ export function AgentSettingsClient({
                         onChange={(event) => setTitle(event.target.value)}
                     />
                 </div>
-                {/* Markdown with Write / Preview; the Agent page renders it.
+                {/* Rich text or Markdown, saved as Markdown; the Agent page renders it.
                     5000 = `UpdateAgentDto.capabilities` @MaxLength. */}
-                <MarkdownEditor
+                <MarkdownField
                     id="agent-settings-capabilities"
                     label="Capabilities"
                     rows={6}

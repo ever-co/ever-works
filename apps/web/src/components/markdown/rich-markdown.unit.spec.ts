@@ -1,0 +1,148 @@
+// A REAL headless Tiptap editor (no mocks): the Markdown that goes into the
+// rich editor must come back out meaning the same, and what it cannot keep
+// must be refused before it is ever loaded.
+
+import { afterEach, describe, expect, it } from 'vitest';
+import { Editor } from '@tiptap/react';
+import { parseDodLines } from '@/components/goals/goal-form-payload';
+import { rendersTheSame, type MarkdownFieldVariant } from '@/lib/markdown/markdown-equivalence';
+import {
+    loadRichContent,
+    readEditorMarkdown,
+    richMarkdownExtensions,
+    unescapeLineStart,
+} from './rich-markdown';
+
+const editors: Editor[] = [];
+
+afterEach(() => {
+    while (editors.length) editors.pop()?.destroy();
+});
+
+/** Load a value the way the field does, and read it back. */
+function open(value: string, variant: MarkdownFieldVariant = 'document'): Editor {
+    const loaded = loadRichContent(value, variant);
+    if (!loaded.ok) throw new Error(`not loadable: ${loaded.reason}`);
+    const editor = new Editor({
+        extensions: richMarkdownExtensions({ variant }),
+        content: loaded.doc,
+    });
+    editors.push(editor);
+    return editor;
+}
+
+function roundTrip(value: string, variant: MarkdownFieldVariant = 'document'): string {
+    return readEditorMarkdown(open(value, variant), variant);
+}
+
+const DOCUMENTS = [
+    '# Launch plan\n\nShip **v2** with _care_, `code`, ~~old~~ and a [link](https://ever.works "Ever").',
+    '## Steps\n\n1. one\n2. two\n   - nested\n   - more\n3. three\n\n> A quote\n> over two lines',
+    '```ts\nconst answer: number = 42;\n```\n\nAfter the code.\n\n---\n\nEnd.',
+    '* star bullets\n* second\n\nSetext\n======\n\nref [docs][1]\n\n[1]: https://docs.ever.works',
+    'line one\nline two (a soft break)\n\nhard  \nbreak and a\\\nbackslash break',
+    'Emoji 🚀, ampersand &, a lone < sign, 1. not a list start, snake_case_name and a * star',
+    '3. starts at three\n4. four\n\n##### Small heading\n\n<https://auto.link>',
+];
+
+describe('loadRichContent + readEditorMarkdown (document)', () => {
+    it.each(DOCUMENTS)('keeps what %j renders as', (markdown) => {
+        const out = roundTrip(markdown);
+        expect(rendersTheSame(markdown, out, 'document')).toBe(true);
+    });
+
+    it.each(DOCUMENTS)('is stable: a second pass writes the same text (%j)', (markdown) => {
+        const once = roundTrip(markdown);
+        expect(roundTrip(once)).toBe(once);
+    });
+
+    it('normalizes harmlessly: dash bullets, star emphasis, ATX headings', () => {
+        expect(roundTrip('* a\n* b\n\n_it_\n\nT\n=')).toBe('- a\n- b\n\n*it*\n\n# T');
+    });
+
+    it.each([
+        ['a table', '| a | b |\n|---|:-:|\n| 1 | 2 |'],
+        ['an image', 'Look: ![diagram](https://x.com/d.png)'],
+        ['a task list', '- [ ] todo\n- [x] done'],
+        ['a footnote', 'Claim[^1]\n\n[^1]: Source'],
+        ['inline HTML', 'Press <kbd>Ctrl</kbd>'],
+        ['an HTML block', '<details>\n<summary>More</summary>\n\nHidden\n</details>'],
+        ['an HTML comment', '<!-- keep me -->\nText'],
+    ])('refuses %s (it would be lost)', (_name, markdown) => {
+        expect(loadRichContent(markdown, 'document')).toEqual({ ok: false, reason: 'unsupported' });
+    });
+
+    it('refuses what is too deep or too long to parse safely', () => {
+        expect(loadRichContent('- '.repeat(2000), 'document')).toEqual({
+            ok: false,
+            reason: 'complex',
+        });
+    });
+
+    it('opens an empty value', () => {
+        expect(loadRichContent('', 'document').ok).toBe(true);
+        expect(roundTrip('')).toBe('');
+    });
+
+    it('writes an edit back as Markdown', () => {
+        const editor = open('Intro');
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+        editor.commands.insertContent([
+            { type: 'text', text: ' and ' },
+            { type: 'text', text: 'bold', marks: [{ type: 'bold' }] },
+        ]);
+        editor.commands.enter();
+        editor.commands.toggleBulletList();
+        editor.commands.insertContent('item');
+        expect(readEditorMarkdown(editor, 'document')).toBe('Intro and **bold**\n\n- item');
+    });
+});
+
+describe('loadRichContent + readEditorMarkdown (lines)', () => {
+    const CRITERIA =
+        'Tests pass on **CI**\n\n`pnpm build` is green\n1. Numbered on purpose\n- dashed\n# hashed\nSee [spec](https://x.com/spec)';
+
+    it('keeps every criterion, one per line, as the Goal form parses them', () => {
+        const out = roundTrip(CRITERIA, 'lines');
+        expect(rendersTheSame(CRITERIA, out, 'lines')).toBe(true);
+        expect(parseDodLines(out).map((c) => c.text)).toEqual([
+            'Tests pass on **CI**',
+            '`pnpm build` is green',
+            '1. Numbered on purpose',
+            '- dashed',
+            '# hashed',
+            'See [spec](https://x.com/spec)',
+        ]);
+    });
+
+    it('makes each criterion one paragraph (no lists or headings)', () => {
+        const editor = open('1. a\n- b\n# c', 'lines');
+        expect(editor.state.doc.childCount).toBe(3);
+        editor.state.doc.forEach((node) => expect(node.type.name).toBe('paragraph'));
+    });
+
+    it('writes a new criterion when Enter is pressed', () => {
+        const editor = open('first', 'lines');
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+        editor.commands.enter();
+        editor.commands.insertContent('second');
+        expect(readEditorMarkdown(editor, 'lines')).toBe('first\nsecond');
+    });
+
+    it('refuses an image in a criterion (the editor has none)', () => {
+        expect(loadRichContent('![x](https://x.com/x.png) shown', 'lines').ok).toBe(false);
+    });
+});
+
+describe('unescapeLineStart', () => {
+    it('drops the block-start escapes a one-line criterion does not need', () => {
+        expect(unescapeLineStart('1\\. a')).toBe('1. a');
+        expect(unescapeLineStart('\\- a')).toBe('- a');
+        expect(unescapeLineStart('\\+ a')).toBe('+ a');
+        expect(unescapeLineStart('\\> a')).toBe('> a');
+        expect(unescapeLineStart('\\## a')).toBe('## a');
+        // `*` opens emphasis inline too: its escape stays.
+        expect(unescapeLineStart('\\*a\\*')).toBe('\\*a\\*');
+        expect(unescapeLineStart('a \\- b')).toBe('a \\- b');
+    });
+});

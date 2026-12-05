@@ -15,7 +15,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { MarkdownEditor } from '@/components/markdown/MarkdownEditor';
+import { MarkdownField } from '@/components/markdown/MarkdownField';
 
 /** What a save answers: a refusal carries the API's reason, shown in the dialog. */
 export type RecordEditResult = { ok: true } | { ok: false; error: string };
@@ -223,7 +223,7 @@ export function RecordEditDialog({
                             ) : null}
                         </div>
 
-                        <MarkdownEditor
+                        <MarkdownField
                             id={descriptionId}
                             label={t('descriptionLabel')}
                             value={descriptionDraft}

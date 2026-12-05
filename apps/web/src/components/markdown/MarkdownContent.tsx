@@ -17,6 +17,7 @@ import remarkGfm from 'remark-gfm';
 import rehypeSanitize from 'rehype-sanitize';
 import { cn } from '@/lib/utils/cn';
 import { resolveMarkdownHref, resolveMarkdownImageSrc } from '@/lib/markdown/markdown-links';
+import { remarkInlineOnly } from '@/lib/markdown/markdown-inline-only';
 import {
     assessInlineMarkdownText,
     assessMarkdownText,
@@ -272,38 +273,6 @@ const REMARK_PLUGINS: Options['remarkPlugins'] = [
     remarkGfm,
     [remarkRenderBudget, BLOCK_TREE_BUDGETS],
 ];
-
-/**
- * Every block construct the tokenizer knows, by its micromark name. The
- * inline variant switches them off, so a criterion is ONE paragraph of inline
- * Markdown: a table, list, heading, quote or code block in it is never built
- * (building a table there took 233 ms per criterion in the PR #3137 review).
- */
-const BLOCK_CONSTRUCTS = [
-    'blockQuote',
-    'codeFenced',
-    'codeIndented',
-    'definition',
-    'headingAtx',
-    'htmlFlow',
-    'list',
-    'setextUnderline',
-    'thematicBreak',
-    'table',
-    'tasklistCheck',
-    'gfmFootnoteDefinition',
-    'gfmFootnoteCall',
-    'gfmPotentialFootnoteCall',
-];
-
-/** remark plugin: inline Markdown only (see {@link BLOCK_CONSTRUCTS}). */
-function remarkInlineOnly(this: { data(): unknown }) {
-    const data = this.data() as { micromarkExtensions?: unknown[] };
-    data.micromarkExtensions = [
-        ...(data.micromarkExtensions ?? []),
-        { disable: { null: BLOCK_CONSTRUCTS } },
-    ];
-}
 
 const INLINE_REMARK_PLUGINS: Options['remarkPlugins'] = [
     remarkGfm,
