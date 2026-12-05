@@ -69,9 +69,14 @@ on the same page. Where the connection is switched off (`EVER_CONNECT_ENABLED` i
 section says how the operator switches it on instead. **Disconnect** is in the connection section of
 the same page.
 
-The two addresses on Ever hosts are shown as text with a copy button, not as links. A self-hosted
+The two addresses on Ever hosts are shown as text. Next to each, **Open** opens it in a new tab, and
+a copy button copies it, for when you open it from another computer. Neither is a link: a self-hosted
 installation renders no link to an Ever host, so that opening a page of your installation never
-contacts one.
+contacts one. Your browser contacts the Ever host when you press **Open**, not before.
+
+At most one button of the section is filled, the step its state suggests: **Connect to Ever
+Platform** where you can connect, **Open** next to Add members when the installation has more members
+than the licence covers, **Open** next to See licences on a connected installation with no licence.
 
 ### The members notice
 

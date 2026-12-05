@@ -3,7 +3,7 @@
 import { useId } from 'react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { Copy, ScrollText } from 'lucide-react';
+import { Copy, ExternalLink, ScrollText } from 'lucide-react';
 import {
     EVER_LICENCE_EXTRA_MEMBER_MONTHLY_USD,
     EVER_LICENCE_INCLUDED_MEMBERS,
@@ -13,7 +13,11 @@ import {
 import { Button } from '@/components/ui/button';
 import { LicenceNoticeText } from '@/components/dashboard/LicenceNoticeText';
 import { connectionSectionHref } from '@/lib/ever-platform/licence-suggestions';
+import { everPageUrl, openEverPage } from '@/lib/ever-platform/open-ever-page';
 import { EverHostLink } from './EverHostLink';
+
+/** The outline of a button that is not the section's one filled button. */
+const OUTLINE = 'border border-border dark:border-border-dark';
 
 /**
  * Settings → Ever Platform → Licence, on a self-hosted installation, for its
@@ -27,10 +31,18 @@ import { EverHostLink } from './EverHostLink';
  * something stops working.
  *
  * The two addresses on Ever hosts (where members are added, and the list of
- * licences) are shown as text with a copy button, never as links: a
- * self-hosted installation renders no link to an Ever host (the egress audit's
- * browser leg, `tools/egress-audit/README.md`). `EverHostLink` makes them links
- * on Ever's own hosted app only.
+ * licences) are shown as text, each with **Open**, a button that opens it in a
+ * new tab (`openEverPage`), and a small copy button for a person who opens it
+ * from another computer. Neither is a link: a self-hosted installation renders
+ * no link to an Ever host (the egress audit's browser leg,
+ * `tools/egress-audit/README.md`). `EverHostLink` makes them links on Ever's
+ * own hosted app only.
+ *
+ * At most one button of the section is filled, the step its state suggests:
+ * **Connect to Ever Platform** where the person can connect, **Open** next to
+ * "Add members" with more members than the licence covers, **Open** next to
+ * "See licences" on a connected installation with no licence. The others are
+ * outlined.
  */
 export function EverPlatformLicenceCard({ summary }: { summary: EverLicenceSummaryView }) {
     const t = useTranslations('dashboard.settings.everPlatform.licence');
@@ -38,6 +50,10 @@ export function EverPlatformLicenceCard({ summary }: { summary: EverLicenceSumma
     const notice = everLicenceNoticeOf(summary);
     const { used, covered } = summary.members;
     const { licence } = summary;
+    // `null`: not an address a browser may open, so its row is left out.
+    const addMembersUrl =
+        summary.connected && licence !== null ? everPageUrl(summary.links.addMembers) : null;
+    const pricingUrl = everPageUrl(summary.links.pricing);
 
     return (
         <section
@@ -116,31 +132,37 @@ export function EverPlatformLicenceCard({ summary }: { summary: EverLicenceSumma
                         </span>
                     </dd>
 
-                    {summary.connected && licence !== null ? (
+                    {addMembersUrl !== null ? (
                         <>
-                            <dt className="text-text-muted dark:text-text-muted-dark">
+                            <dt className="text-text-muted dark:text-text-muted-dark sm:self-center">
                                 {t('addMembers')}
                             </dt>
                             <dd>
                                 <EverAddress
-                                    href={summary.links.addMembers}
+                                    url={addMembersUrl}
                                     label={t('addMembers')}
                                     testId="ever-platform-licence-add-members"
+                                    filled={summary.state === 'over'}
                                 />
                             </dd>
                         </>
                     ) : null}
 
-                    <dt className="text-text-muted dark:text-text-muted-dark">
-                        {t('seeLicences')}
-                    </dt>
-                    <dd>
-                        <EverAddress
-                            href={summary.links.pricing}
-                            label={t('seeLicences')}
-                            testId="ever-platform-licence-pricing"
-                        />
-                    </dd>
+                    {pricingUrl !== null ? (
+                        <>
+                            <dt className="text-text-muted dark:text-text-muted-dark sm:self-center">
+                                {t('seeLicences')}
+                            </dt>
+                            <dd>
+                                <EverAddress
+                                    url={pricingUrl}
+                                    label={t('seeLicences')}
+                                    testId="ever-platform-licence-pricing"
+                                    filled={summary.state === 'no_licence'}
+                                />
+                            </dd>
+                        </>
+                    ) : null}
                 </dl>
 
                 {notice !== null ? (
@@ -191,17 +213,30 @@ export function EverPlatformLicenceCard({ summary }: { summary: EverLicenceSumma
 }
 
 /**
- * An address on an Ever host: its text and a copy button here; a link on Ever's
- * own hosted app. Only `https://` addresses are shown at all.
+ * An address on an Ever host (`url`: what `everPageUrl` accepted). Here:
+ * **Open** (a button that opens it in a new tab), then its text and a small
+ * copy button. A link on Ever's own hosted app.
+ *
+ * `filled`: this is the step the section's state suggests, so its **Open** is
+ * the section's one filled button; otherwise it is outlined.
  */
-function EverAddress({ href, label, testId }: { href: string; label: string; testId: string }) {
+function EverAddress({
+    url,
+    label,
+    testId,
+    filled,
+}: {
+    url: string;
+    label: string;
+    testId: string;
+    filled: boolean;
+}) {
     const t = useTranslations('dashboard.settings.everPlatform.licence');
-    if (!href.startsWith('https://')) return null;
-    const address = href.slice('https://'.length);
+    const address = url.slice('https://'.length);
 
     const copy = async () => {
         try {
-            await navigator.clipboard.writeText(href);
+            await navigator.clipboard.writeText(url);
             toast.success(t('addressCopied'));
         } catch {
             // The address stays selectable on the page.
@@ -210,25 +245,41 @@ function EverAddress({ href, label, testId }: { href: string; label: string; tes
 
     return (
         <EverHostLink
-            href={href}
+            href={url}
             testId={`${testId}-link`}
             fallback={
-                <span className="inline-flex items-center gap-1">
-                    <span
-                        className="font-mono text-xs break-all text-text dark:text-text-dark"
-                        data-testid={testId}
+                // Open first, so the buttons of the two rows sit in one column
+                // whatever the length of the addresses.
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <Button
+                        variant={filled ? 'secondary' : 'ghost'}
+                        size="sm"
+                        className={filled ? undefined : OUTLINE}
+                        onClick={() => openEverPage(url)}
+                        aria-label={t('openAddress', { address })}
+                        data-testid={`${testId}-open`}
                     >
-                        {address}
+                        {t('open')}
+                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    </Button>
+                    <span className="inline-flex min-w-0 items-center gap-1">
+                        <span
+                            className="min-w-0 font-mono text-xs break-all text-text dark:text-text-dark"
+                            data-testid={testId}
+                        >
+                            {address}
+                        </span>
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 shrink-0 p-0"
+                            onClick={copy}
+                            aria-label={t('copyAddress', { address })}
+                            data-testid={`${testId}-copy`}
+                        >
+                            <Copy className="w-3 h-3" aria-hidden="true" />
+                        </Button>
                     </span>
-                    <button
-                        type="button"
-                        onClick={copy}
-                        className="shrink-0 p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800"
-                        aria-label={t('copyAddress', { address })}
-                        data-testid={`${testId}-copy`}
-                    >
-                        <Copy className="w-3 h-3" aria-hidden="true" />
-                    </button>
                 </span>
             }
         >

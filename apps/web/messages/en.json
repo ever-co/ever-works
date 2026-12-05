@@ -6558,6 +6558,8 @@
                     "membersCounted": "People and active agents of your workspace",
                     "addMembers": "Add members",
                     "seeLicences": "See licences",
+                    "open": "Open",
+                    "openAddress": "Open {address} in a new tab",
                     "copyAddress": "Copy the address {address}",
                     "addressCopied": "Address copied",
                     "licenceHint": "Running it for your business? A licence covers {included, number} members, and ${price, number} per additional member per month.",

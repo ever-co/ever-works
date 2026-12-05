@@ -20,7 +20,7 @@ import { EverPlatformLicenceCard } from './EverPlatformLicenceCard';
 /**
  * Settings → Ever Platform → Licence: what each state of a self-hosted
  * installation shows. The card informs and suggests; it has no field to fill
- * in and no link to an Ever host.
+ * in and no link to an Ever host: an address on one is opened from a button.
  */
 function summary(overrides: Partial<EverLicenceSummaryView> = {}): EverLicenceSummaryView {
     return {
@@ -70,10 +70,14 @@ function renderCard(value: EverLicenceSummaryView) {
 
 const text = (testId: string) => screen.getByTestId(testId).textContent;
 
+/** The filled style of the button component; an outlined button has none of it. */
+const isFilled = (element: HTMLElement) => element.className.includes('bg-button-primary');
+
 describe('EverPlatformLicenceCard', () => {
     afterEach(() => {
         cleanup();
         toastSuccess.mockClear();
+        vi.restoreAllMocks();
     });
 
     it('not connected, a platform administrator: the count, no licence, and Connect to Ever Platform', () => {
@@ -174,10 +178,92 @@ describe('EverPlatformLicenceCard', () => {
                 container.querySelectorAll('[href], [src], [action]'),
             ).map((el) => el.getAttribute('href') ?? el.getAttribute('src') ?? '');
             expect(references.filter((ref) => /ever\.(co|works)/.test(ref))).toEqual([]);
+            // No attribute at all carries an address on an Ever host with its
+            // scheme: the address is text, and what its buttons are called.
+            const attributes = Array.from(container.querySelectorAll('*')).flatMap((el) =>
+                Array.from(el.attributes).map((attribute) => attribute.value),
+            );
+            expect(
+                attributes.filter((value) => /https?:\/\/\S*ever\.(co|works)/.test(value)),
+            ).toEqual([]);
             // No licence key, no code, nothing to enter.
             expect(container.querySelectorAll('input, textarea, select, form')).toHaveLength(0);
             cleanup();
         }
+    });
+
+    it('Open is a button that opens the address in a new tab', () => {
+        const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+        renderCard(licensed(27, 25, 'over'));
+
+        const addMembers = screen.getByRole('button', {
+            name: 'Open app.ever.co/o/acme/billing in a new tab',
+        });
+        expect(addMembers).toBe(screen.getByTestId('ever-platform-licence-add-members-open'));
+        expect(addMembers).toHaveTextContent('Open');
+        expect(addMembers).not.toHaveAttribute('href');
+        // Nothing is opened until the button is pressed.
+        expect(open).not.toHaveBeenCalled();
+
+        fireEvent.click(addMembers);
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(open).toHaveBeenLastCalledWith(
+            'https://app.ever.co/o/acme/billing',
+            '_blank',
+            'noopener,noreferrer',
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Open ever.works/pricing in a new tab' }),
+        );
+        expect(open).toHaveBeenCalledTimes(2);
+        expect(open).toHaveBeenLastCalledWith(
+            'https://ever.works/pricing',
+            '_blank',
+            'noopener,noreferrer',
+        );
+    });
+
+    it('at most one filled button: the step the state suggests', () => {
+        const addMembersOpen = () => screen.getByTestId('ever-platform-licence-add-members-open');
+        const pricingOpen = () => screen.getByTestId('ever-platform-licence-pricing-open');
+
+        // Not connected, and this person can connect: Connect to Ever Platform.
+        renderCard(summary());
+        expect(isFilled(screen.getByRole('link', { name: 'Connect to Ever Platform' }))).toBe(true);
+        expect(isFilled(pricingOpen())).toBe(false);
+        cleanup();
+
+        // Not connected, and connecting is someone else's step: none.
+        renderCard(summary({ connectAction: 'ask_admin' }));
+        expect(isFilled(pricingOpen())).toBe(false);
+        cleanup();
+
+        // Connected with no licence: See licences.
+        renderCard(summary({ connected: true, state: 'no_licence', connectAction: 'none' }));
+        expect(isFilled(pricingOpen())).toBe(true);
+        cleanup();
+
+        // More members than the licence covers: Add members.
+        renderCard(licensed(27, 25, 'over'));
+        expect(isFilled(addMembersOpen())).toBe(true);
+        expect(isFilled(pricingOpen())).toBe(false);
+        cleanup();
+
+        // A licence that covers everyone: none.
+        renderCard(licensed(18, 25, 'covered'));
+        expect(isFilled(addMembersOpen())).toBe(false);
+        expect(isFilled(pricingOpen())).toBe(false);
+    });
+
+    it('Copy stays the smaller of the two: an icon with a name, never filled', () => {
+        renderCard(licensed(27, 25, 'over'));
+        const copy = screen.getByRole('button', {
+            name: 'Copy the address app.ever.co/o/acme/billing',
+        });
+        expect(copy).toBe(screen.getByTestId('ever-platform-licence-add-members-copy'));
+        expect(copy.textContent).toBe('');
+        expect(isFilled(copy)).toBe(false);
     });
 
     it('an address is copied whole, with its scheme', async () => {
@@ -193,16 +279,25 @@ describe('EverPlatformLicenceCard', () => {
         await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://ever.works/pricing'));
     });
 
-    it('an address that is not https is not shown at all', () => {
-        renderCard(
-            summary({
-                links: {
-                    connect: '/settings/ever-platform',
-                    addMembers: 'https://app.ever.co',
-                    pricing: 'javascript:alert(1)',
-                },
-            }),
-        );
-        expect(screen.queryByTestId('ever-platform-licence-pricing')).toBeNull();
+    it('an address that is not https is not shown at all: no text, no button, no row', () => {
+        const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+        renderCard({
+            ...licensed(27, 25, 'over'),
+            links: {
+                connect: '/settings/ever-platform',
+                addMembers: 'http://app.ever.co/o/acme/billing',
+                pricing: 'javascript:alert(1)',
+            },
+        });
+        for (const row of ['ever-platform-licence-add-members', 'ever-platform-licence-pricing']) {
+            expect(screen.queryByTestId(row)).toBeNull();
+            expect(screen.queryByTestId(`${row}-open`)).toBeNull();
+            expect(screen.queryByTestId(`${row}-copy`)).toBeNull();
+        }
+        // The rows' labels go with them (the note below still says what to do).
+        expect(screen.queryByText('Add members')).toBeNull();
+        expect(screen.queryByText('See licences')).toBeNull();
+        expect(screen.getByTestId('ever-platform-licence-note')).toBeInTheDocument();
+        expect(open).not.toHaveBeenCalled();
     });
 });
