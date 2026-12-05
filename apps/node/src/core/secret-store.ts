@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import type { Logger } from './logger';
 
 /**
@@ -46,6 +46,14 @@ export interface SecretStore {
 	 * only copy of the credential.
 	 */
 	readonly sessionScoped?: boolean;
+	/**
+	 * Asked right after a successful write: true when the entry for `account`
+	 * landed in the Linux kernel keyring (keyutils) rather than a Secret
+	 * Service. `@napi-rs/keyring` falls back to keyutils whenever no Secret
+	 * Service answers, even with a D-Bus session bus running, and files the
+	 * entry under the session keyring of the shell that wrote it.
+	 */
+	heldInKernelKeyring?(account: string): Promise<boolean>;
 	get(account: string): Promise<string | null>;
 	set(account: string, secret: string): Promise<void>;
 	delete(account: string): Promise<void>;
@@ -96,6 +104,33 @@ export interface KeychainScopeProbe {
 	/** The current user id (POSIX); decides where the user's D-Bus socket lives. */
 	uid?: number | null;
 	pathExists?: (path: string) => boolean;
+	/** The text of `/proc/keys` (Linux), or null when it cannot be read. */
+	readKernelKeys?: () => string | null;
+}
+
+function readProcKeys(): string | null {
+	try {
+		return readFileSync('/proc/keys', 'utf8');
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * True when the kernel keyring holds the keyutils entry the keyring SDK files
+ * for `account`. `/proc/keys` lists every key this user can view, one per line,
+ * with its description (`keyring-rs:<account>@<service>` in `@napi-rs/keyring`
+ * 1.x, `keyring:<account>@<service>` in 2.x) but never its value. On Linux,
+ * a list that cannot be read counts as true: nothing then
+ * proves the entry reached a store a service in another session can read.
+ */
+export function isInKernelKeyring(account: string, probe: KeychainScopeProbe = {}): boolean {
+	const platform = probe.platform ?? process.platform;
+	if (platform !== 'linux') return false;
+	const keys = (probe.readKernelKeys ?? readProcKeys)();
+	if (keys === null) return true;
+	const description = `${account}@${KEYCHAIN_SERVICE}`;
+	return keys.split('\n').some((line) => line.includes(description));
 }
 
 /**
@@ -129,6 +164,7 @@ export function createKeychainSecretStore(keyring: KeyringModuleLike, scope: Key
 	return {
 		label: 'OS keychain',
 		sessionScoped: isSessionScopedKeychain(scope),
+		heldInKernelKeyring: async (account) => isInKernelKeyring(account, scope),
 		get: async (account) => {
 			try {
 				const value = new keyring.Entry(KEYCHAIN_SERVICE, account).getPassword();

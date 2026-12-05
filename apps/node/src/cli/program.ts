@@ -303,7 +303,11 @@ export function parseIntervalSeconds(raw: string | undefined): number | undefine
 	return ms;
 }
 
-function loadOptions(deps: CliDeps): { secrets?: SecretStore | null; logger: typeof deps.io.logger } {
+function loadOptions(deps: CliDeps): {
+	secrets?: SecretStore | null;
+	logger: typeof deps.io.logger;
+	platform: string;
+} {
 	return { secrets: deps.secrets ?? null, logger: deps.io.logger, platform: deps.platform };
 }
 
@@ -886,11 +890,7 @@ export async function runStart(deps: CliDeps, options: StartCommandOptions): Pro
 			// The quarantine disables ALL leasing on this machine: the management lane runs
 			// machine-level jobs (runners, virtual computers, usage scans) and stops with it.
 			haltManagementLane?.();
-			const current =
-				(await loadConfig(deps.fs, deps.configPath, {
-					secrets: deps.secrets ?? null,
-					logger: deps.io.logger
-				}).catch(() => null)) ?? config;
+			const current = (await loadConfig(deps.fs, deps.configPath, loadOptions(deps)).catch(() => null)) ?? config;
 			await saveConfig(
 				deps.fs,
 				deps.configPath,
@@ -1399,7 +1399,9 @@ export async function runPolicy(deps: CliDeps, options: PolicyCommandOptions): P
 	const shell = parsePolicySwitch('--allow-shell-commands', options.allowShellCommands);
 	const restricted = parsePolicySwitch('--restricted-mode', options.restrictedMode);
 	const mcpBridge = parsePolicySwitch('--allow-mcp-bridge', options.allowMcpBridge);
-	if (skip === undefined && shell === undefined && restricted === undefined && mcpBridge === undefined) {
+	// `--move-credential-to-keychain` on its own still saves: it is a change too.
+	const moveOnly = options.moveCredentialToKeychain === true;
+	if (skip === undefined && shell === undefined && restricted === undefined && mcpBridge === undefined && !moveOnly) {
 		deps.out(`policy       ${describeExecutionPolicy(current)}`);
 		deps.out(
 			'Change it with `ever-works-node policy --allow-skip-permissions on|off --allow-shell-commands on|off --restricted-mode on|off --allow-mcp-bridge on|off`.'

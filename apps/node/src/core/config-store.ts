@@ -419,8 +419,10 @@ async function readBackup(fs: ConfigFileSystem, filePath: string): Promise<NodeC
  *
  * A config that exists but is EMPTY, unreadable or not valid JSON (a torn
  * write) is recovered from the last-good copy {@link configBackupPath}, with
- * a WARN naming it. Reading never writes: the next save rewrites the config
- * from what was recovered. A MISSING config is never recovered, since that
+ * a WARN naming it. Reading does not write it: the next save rewrites the
+ * config from what was recovered. (The one write is the credential recovery
+ * below, which puts a credential the keychain lost back in the file.) A
+ * MISSING config is never recovered, since that
  * is what unenrolling (or deleting it by hand) means. Temp files a killed
  * write left beside the config are never read; stale ones are removed.
  */
@@ -456,8 +458,13 @@ export async function loadConfig(
 		return null;
 	}
 	if (config.secretStorage !== 'keychain') {
+		// A save no longer moves a file credential on its own (the service reads
+		// the file), so the hint names the explicit way when a keychain exists.
 		options.logger?.warn(
-			`Node credential is stored in ${filePath}. Install \`@napi-rs/keyring\` to move it into the OS keychain.`
+			options.secrets
+				? `Node credential is stored in ${filePath}. Run \`ever-works-node policy --move-credential-to-keychain\` ` +
+						`to move it into the ${options.secrets.label} (only where the node service can read it).`
+				: `Node credential is stored in ${filePath}. Install \`@napi-rs/keyring\` to move it into the OS keychain.`
 		);
 		return config;
 	}
@@ -512,7 +519,9 @@ async function recoverSecretFromBackup(
 	try {
 		await saveConfig(fs, filePath, healed, {
 			secrets: null,
-			...(options.platform ? { platform: options.platform } : {}),
+			// The credential goes back on disk: without the real platform a
+			// Windows host would get a chmod, not the owner-only ACL.
+			platform: options.platform ?? process.platform,
 			...(options.logger ? { logger: options.logger } : {})
 		});
 	} catch (error) {
@@ -562,24 +571,30 @@ export async function saveConfig(
 	const keepFile = config.secretStorage === 'file' && options.moveToKeychain !== true;
 	if (options.secrets && config.secret && !keepFile) {
 		const store = options.secrets;
+		const sessionWarning =
+			`The ${store.label} on this host is tied to this login session (no Secret Service is running), ` +
+			'so the service could not read a credential stored in it; keeping the credential in the config file.';
 		if (store.sessionScoped) {
-			options.logger?.warn(
-				`The ${store.label} on this host is tied to this login session (no Secret Service is running), ` +
-					'so the service could not read a credential stored in it; keeping the credential in the config file.'
-			);
+			options.logger?.warn(sessionWarning);
 		} else {
 			try {
 				await store.set(config.nodeId, config.secret);
 				// Only a credential that reads back is safe to drop from the file: a
-				// store that accepts the write but cannot return it (a session-scoped
-				// backend) would leave a config pointing at nothing.
-				if ((await store.get(config.nodeId)) === config.secret) {
-					stored = { ...config, secret: '', secretStorage: 'keychain' };
-				} else {
+				// store that accepts the write but cannot return it would leave a
+				// config pointing at nothing.
+				if ((await store.get(config.nodeId)) !== config.secret) {
 					await store.delete(config.nodeId).catch(() => undefined);
 					options.logger?.warn(
 						`The ${store.label} accepted the node credential but could not read it back; keeping it in the config file.`
 					);
+				} else if (await store.heldInKernelKeyring?.(config.nodeId)) {
+					// It reads back here, but from the kernel session keyring of this
+					// shell (no Secret Service answered): the service, in another
+					// session, would read nothing, and the entry dies at logout.
+					await store.delete(config.nodeId).catch(() => undefined);
+					options.logger?.warn(sessionWarning);
+				} else {
+					stored = { ...config, secret: '', secretStorage: 'keychain' };
 				}
 			} catch (error) {
 				const detail = error instanceof Error ? error.message : String(error);
@@ -750,19 +765,20 @@ export async function restrictConfigFile(
 }
 
 /**
- * Erase every local trace of an enrollment: the keychain entry first
- * (the credential itself), then the files.
+ * Erase every local trace of an enrollment: the last-good copy, then the
+ * keychain entry (the credential itself), then the other files.
  *
- * Deleting the credential before the file is deliberate — a crash
+ * The last-good copy goes FIRST: it may still hold the credential inline,
+ * and `loadConfig` puts such a credential back when the keychain has lost
+ * it, so a crash after the keychain delete must not leave it behind. A
+ * crash right after it leaves an enrolled config (as before).
+ *
+ * Deleting the credential before the config is deliberate — a crash
  * between the two leaves a config whose secret is gone, which reads as
  * "not enrolled" and sends the operator back through `enroll`. The
  * other order would leave a live credential behind with nothing
- * pointing at it.
- *
- * The last-good copy goes BEFORE the config, so a crash between the two
- * leaves an enrolled config (as before), never a missing config beside a
- * copy of it. Temp files a killed save left behind may hold the credential
- * too; however recent, they go with the enrollment.
+ * pointing at it. Temp files a killed save left behind may hold the
+ * credential too; however recent, they go with the enrollment.
  */
 export async function clearConfig(
 	fs: ConfigFileSystem,
@@ -770,6 +786,7 @@ export async function clearConfig(
 	config: NodeConfig | null,
 	options: { secrets?: SecretStore | null } = {}
 ): Promise<void> {
+	await eraseFile(fs, configBackupPath(filePath));
 	if (options.secrets && config?.nodeId) {
 		try {
 			await options.secrets.delete(config.nodeId);
@@ -777,7 +794,6 @@ export async function clearConfig(
 			// Best-effort: a stuck keychain must not block the file removal.
 		}
 	}
-	await eraseFile(fs, configBackupPath(filePath));
 	await sweepStaleTempFiles(fs, filePath, { olderThanMs: 0 });
 	await eraseFile(fs, filePath);
 }
