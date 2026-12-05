@@ -36,8 +36,8 @@
 		"@types/node": "^26.6.4",
 		"@ever-works/plugin": "workspace:*",
 		"@ever-works/contracts": "workspace:*",
-		"tsup": "^8.4.0",
-		"typescript": "^5.7.3",
+		"tsup": "^9.0.0",
+		"typescript": "^7.0.2",
 		"vitest": "^5.0.5"
 	},
 	"everworks": {
