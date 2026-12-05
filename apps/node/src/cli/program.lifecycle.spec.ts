@@ -426,4 +426,24 @@ describe('policy — the machine owner’s local execution policy (control 18)',
 		expect(await runCli(['policy', '--allow-skip-permissions', 'maybe'], h.deps)).not.toBe(EXIT_OK);
 		expect(JSON.parse(h.files.get(CONFIG_PATH) ?? '{}').executionPolicy).toBeUndefined();
 	});
+
+	it('T-3110: leaves a file credential in the file, and moves it only on --move-credential-to-keychain', async () => {
+		const h = harness({ files: { [CONFIG_PATH]: storedConfig } });
+		const keychain = new Map<string, string>();
+		h.deps.secrets = {
+			label: 'OS keychain',
+			get: async (account) => keychain.get(account) ?? null,
+			set: async (account, secret) => void keychain.set(account, secret),
+			delete: async (account) => void keychain.delete(account)
+		};
+
+		expect(await runCli(['policy', '--allow-shell-commands', 'on'], h.deps)).toBe(EXIT_OK);
+		expect(JSON.parse(h.files.get(CONFIG_PATH) ?? '{}')).toMatchObject({ secret: SECRET, secretStorage: 'file' });
+		expect(keychain.size).toBe(0);
+
+		// The flag alone is a change too: it must not fall through to "show the policy".
+		expect(await runCli(['policy', '--move-credential-to-keychain'], h.deps)).toBe(EXIT_OK);
+		expect(JSON.parse(h.files.get(CONFIG_PATH) ?? '{}')).toMatchObject({ secret: '', secretStorage: 'keychain' });
+		expect(keychain.get(NODE_ID)).toBe(SECRET);
+	});
 });

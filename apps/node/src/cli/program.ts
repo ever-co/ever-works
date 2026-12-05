@@ -303,8 +303,12 @@ export function parseIntervalSeconds(raw: string | undefined): number | undefine
 	return ms;
 }
 
-function loadOptions(deps: CliDeps): { secrets?: SecretStore | null; logger: typeof deps.io.logger } {
-	return { secrets: deps.secrets ?? null, logger: deps.io.logger };
+function loadOptions(deps: CliDeps): {
+	secrets?: SecretStore | null;
+	logger: typeof deps.io.logger;
+	platform: string;
+} {
+	return { secrets: deps.secrets ?? null, logger: deps.io.logger, platform: deps.platform };
 }
 
 async function requireConfig(deps: CliDeps): Promise<NodeConfig> {
@@ -548,7 +552,8 @@ export async function runEnroll(deps: CliDeps, options: EnrollCommandOptions): P
 	await saveConfig(deps.fs, deps.configPath, config, {
 		platform: deps.platform,
 		secrets: deps.secrets ?? null,
-		logger: deps.io.logger
+		logger: deps.io.logger,
+		moveToKeychain: true
 	});
 
 	deps.out(`Enrolled as node ${config.nodeId}`);
@@ -885,11 +890,7 @@ export async function runStart(deps: CliDeps, options: StartCommandOptions): Pro
 			// The quarantine disables ALL leasing on this machine: the management lane runs
 			// machine-level jobs (runners, virtual computers, usage scans) and stops with it.
 			haltManagementLane?.();
-			const current =
-				(await loadConfig(deps.fs, deps.configPath, {
-					secrets: deps.secrets ?? null,
-					logger: deps.io.logger
-				}).catch(() => null)) ?? config;
+			const current = (await loadConfig(deps.fs, deps.configPath, loadOptions(deps)).catch(() => null)) ?? config;
 			await saveConfig(
 				deps.fs,
 				deps.configPath,
@@ -1351,6 +1352,8 @@ export function parseConcurrency(raw: string | undefined): number | undefined {
 export interface PauseCommandOptions {
 	/** Skip the API call and only flip the local flag (offline machines). */
 	localOnly?: boolean;
+	/** Also move a credential stored in the config file into the OS keychain. */
+	moveCredentialToKeychain?: boolean;
 }
 
 /** `policy` flags, as commander hands them over: `on` / `off` strings. */
@@ -1359,6 +1362,8 @@ export interface PolicyCommandOptions {
 	allowShellCommands?: string;
 	restrictedMode?: string;
 	allowMcpBridge?: string;
+	/** Also move a credential stored in the config file into the OS keychain. */
+	moveCredentialToKeychain?: boolean;
 }
 
 /** One line: every local execution-policy switch, in words. */
@@ -1394,7 +1399,9 @@ export async function runPolicy(deps: CliDeps, options: PolicyCommandOptions): P
 	const shell = parsePolicySwitch('--allow-shell-commands', options.allowShellCommands);
 	const restricted = parsePolicySwitch('--restricted-mode', options.restrictedMode);
 	const mcpBridge = parsePolicySwitch('--allow-mcp-bridge', options.allowMcpBridge);
-	if (skip === undefined && shell === undefined && restricted === undefined && mcpBridge === undefined) {
+	// `--move-credential-to-keychain` on its own still saves: it is a change too.
+	const moveOnly = options.moveCredentialToKeychain === true;
+	if (skip === undefined && shell === undefined && restricted === undefined && mcpBridge === undefined && !moveOnly) {
 		deps.out(`policy       ${describeExecutionPolicy(current)}`);
 		deps.out(
 			'Change it with `ever-works-node policy --allow-skip-permissions on|off --allow-shell-commands on|off --restricted-mode on|off --allow-mcp-bridge on|off`.'
@@ -1411,7 +1418,12 @@ export async function runPolicy(deps: CliDeps, options: PolicyCommandOptions): P
 		deps.fs,
 		deps.configPath,
 		{ ...config, executionPolicy: next },
-		{ platform: deps.platform, secrets: deps.secrets ?? null, logger: deps.io.logger }
+		{
+			platform: deps.platform,
+			secrets: deps.secrets ?? null,
+			logger: deps.io.logger,
+			moveToKeychain: options.moveCredentialToKeychain === true
+		}
 	);
 	deps.out(`policy       ${describeExecutionPolicy(next)}`);
 	if (next.allowSkipPermissions) {
@@ -1477,7 +1489,12 @@ export async function runPause(deps: CliDeps, paused: boolean, options: PauseCom
 		deps.fs,
 		deps.configPath,
 		{ ...config, paused },
-		{ platform: deps.platform, secrets: deps.secrets ?? null, logger: deps.io.logger }
+		{
+			platform: deps.platform,
+			secrets: deps.secrets ?? null,
+			logger: deps.io.logger,
+			moveToKeychain: options.moveCredentialToKeychain === true
+		}
 	);
 
 	if (options.localOnly === true) {
@@ -2537,6 +2554,10 @@ export function buildProgram(deps: CliDeps): Command {
 		.command('pause')
 		.description('Drain this node: stop taking new work, finish what is already running')
 		.option('--local-only', 'Only set the local flag; do not tell the platform (offline machines)')
+		.option(
+			'--move-credential-to-keychain',
+			'Also move the credential from the config file into the OS keychain (default: leave it where the service reads it)'
+		)
 		.action(async (options: PauseCommandOptions) => {
 			await runPause(deps, true, options);
 		});
@@ -2545,6 +2566,10 @@ export function buildProgram(deps: CliDeps): Command {
 		.command('resume')
 		.description('Take work again after a pause')
 		.option('--local-only', 'Only clear the local flag; do not tell the platform')
+		.option(
+			'--move-credential-to-keychain',
+			'Also move the credential from the config file into the OS keychain (default: leave it where the service reads it)'
+		)
 		.action(async (options: PauseCommandOptions) => {
 			await runPause(deps, false, options);
 		});
@@ -2569,6 +2594,10 @@ export function buildProgram(deps: CliDeps): Command {
 		.option(
 			'--allow-mcp-bridge <on|off>',
 			'Let jobs start the platform MCP bridge (platform tools for the model, run-scoped credential). Default on.'
+		)
+		.option(
+			'--move-credential-to-keychain',
+			'Also move the credential from the config file into the OS keychain (default: leave it where the service reads it)'
 		)
 		.action(async (options: PolicyCommandOptions) => {
 			await runPolicy(deps, options);
