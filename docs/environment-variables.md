@@ -38,7 +38,7 @@ The API and MCP HTTP servers also read two optional keep-alive settings (see [Ke
 | `HTTP_KEEP_ALIVE_TIMEOUT_MS` | Idle-socket timeout; keep it above the proxy's upstream keep-alive (60 s). 1 to 600000 | `number` | `65000` | No       |
 | `HTTP_HEADERS_TIMEOUT_MS`    | Header read timeout; must be greater than the keep-alive timeout. 1 to 600000          | `number` | `66000` | No       |
 
-An invalid value is ignored with a startup warning and the default is used.
+An invalid value is ignored with a startup warning and the default is used. The web image sets `KEEP_ALIVE_TIMEOUT=65000` for the same reason (read by the Next.js standalone server).
 
 ## Platform Secrets (API)
 

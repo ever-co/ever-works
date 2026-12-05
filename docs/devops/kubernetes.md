@@ -388,7 +388,9 @@ ingress-nginx keeps idle connections to its upstreams open for 60 s (`upstream-k
 
 **Rule: the server's keep-alive must stay above the ingress's upstream keep-alive**, so the proxy is always the side that closes an idle connection.
 
-The API (`apps/api`) and the MCP HTTP server (`apps/mcp`) therefore set `keepAliveTimeout` to 65 s and `headersTimeout` to 66 s at boot. Override them with `HTTP_KEEP_ALIVE_TIMEOUT_MS` and `HTTP_HEADERS_TIMEOUT_MS`: both must be positive integers (at most 600000), and the headers timeout must be greater than the keep-alive timeout. An invalid value is ignored with a warning. If you raise `upstream-keepalive-timeout` in the `ingress-nginx-controller` ConfigMap above 60 s, raise `HTTP_KEEP_ALIVE_TIMEOUT_MS` with it. The hosting operator serves no HTTP, so it needs nothing.
+The API (`apps/api`) and the MCP HTTP server (`apps/mcp`) therefore set `keepAliveTimeout` to 65 s and `headersTimeout` to 66 s at boot. Override them with `HTTP_KEEP_ALIVE_TIMEOUT_MS` and `HTTP_HEADERS_TIMEOUT_MS`: both must be positive integers (at most 600000), and the headers timeout must be greater than the keep-alive timeout. An invalid value is ignored with a warning. If you raise `upstream-keepalive-timeout` in the `ingress-nginx-controller` ConfigMap above 60 s, raise `HTTP_KEEP_ALIVE_TIMEOUT_MS` with it. When only the keep-alive timeout is set, the headers timeout becomes keep-alive + 1 s (601000 for a keep-alive of 600000).
+
+The web app (`apps/web`, the Next.js standalone `server.js`) sits behind the same ingress. Its image sets `KEEP_ALIVE_TIMEOUT=65000`, which Next.js applies to its own HTTP server; raise it with the ingress too. The hosting operator serves no HTTP, so it needs nothing.
 
 ## Troubleshooting
 

@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import type { Server } from 'node:http';
 import { securityHeaders } from './security-headers.js';
 import { applyHttpKeepAliveTimeouts } from './http-keep-alive.js';
 
@@ -49,7 +50,7 @@ async function bootstrap() {
 
 	// Behind the same ingress as the API: keep the server's keep-alive above the
 	// proxy's 60 s upstream keep-alive so a reused idle socket is never reset.
-	applyHttpKeepAliveTimeouts(app.getHttpServer());
+	applyHttpKeepAliveTimeouts(app.getHttpServer() as Server);
 
 	await app.listen(config.httpPort);
 
