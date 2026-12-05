@@ -151,14 +151,23 @@ describe('LicenceSummaryService.summary — the states', () => {
             { SUBSCRIPTIONS_ENABLED: 'true' },
             { DEMO: 'true' },
         ]) {
-            const { service } = build({ members: 400, connection: 'active', document: paid() });
-            const summary = await service.summary('operator', env);
+            const built = build({ members: 400, connection: 'active', document: paid() });
+            const summary = await built.service.summary('operator', env);
             expect(summary).toMatchObject({
                 selfHosted: false,
+                connected: false,
+                licence: null,
+                members: { used: 0, covered: null },
                 state: 'cloud',
                 connectAction: 'none',
             });
             expect(everLicenceNoticeOf(summary)).toBeNull();
+            // The dashboard asks on every page: nothing is counted or read for it.
+            expect(built.users.findById).not.toHaveBeenCalled();
+            expect(built.seats.resolveBillingOwner).not.toHaveBeenCalled();
+            expect(built.seats.countUsage).not.toHaveBeenCalled();
+            expect(built.connection?.connection).not.toHaveBeenCalled();
+            expect(built.entitlements?.instanceLicence).not.toHaveBeenCalled();
         }
     });
 
@@ -392,8 +401,27 @@ describe('who may read the summary — owners and administrators only', () => {
         }
     });
 
+    it("on an installation operated by Ever the guard reads nobody's role", async () => {
+        const { service, users, tenants, members } = build();
+        jest.spyOn(service, 'isEverOperated').mockReturnValue(true);
+        const guard = new LicenceAudienceGuard(service);
+        for (const user of [{ userId: 'member' }, { userId: 'owner' }, { userId: 'visitor' }]) {
+            await expect(guard.canActivate(contextOf(user))).resolves.toBe(true);
+        }
+        expect(users.findById).not.toHaveBeenCalled();
+        expect(tenants.findById).not.toHaveBeenCalled();
+        expect(members.listAdministeredOrganizationIds).not.toHaveBeenCalled();
+        // A request with no person behind it is still refused.
+        for (const user of [{}, undefined]) {
+            await expect(guard.canActivate(contextOf(user))).rejects.toBeInstanceOf(
+                ForbiddenException,
+            );
+        }
+    });
+
     it('the guard answers 403 to everyone else, and to a request with no person', async () => {
         const { service } = build();
+        jest.spyOn(service, 'isEverOperated').mockReturnValue(false);
         const guard = new LicenceAudienceGuard(service);
         await expect(guard.canActivate(contextOf({ userId: 'operator' }))).resolves.toBe(true);
         await expect(guard.canActivate(contextOf({ userId: 'owner' }))).resolves.toBe(true);

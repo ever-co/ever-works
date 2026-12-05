@@ -92,6 +92,27 @@ function isLicenceSummary(value: unknown): value is EverLicenceSummaryView {
     );
 }
 
+/**
+ * An installation operated by Ever answers `cloud` to everyone, always. The
+ * dashboard layout asks on every page, so the answer is remembered in this
+ * server process and the API is not asked again until it has aged out. An
+ * installation does not change who operates it while it runs; the hour only
+ * bounds how long a stale answer could hide a suggestion.
+ */
+const EVER_OPERATED_MEMO_MS = 60 * 60 * 1000;
+let everOperatedUntil = 0;
+
+function isEverOperatedAnswer(value: unknown): boolean {
+    if (!value || typeof value !== 'object') return false;
+    const summary = value as Partial<EverLicenceSummaryView>;
+    return summary.selfHosted === false || summary.state === 'cloud';
+}
+
+/** Forgets the remembered `cloud` answer (tests). */
+export function forgetEverOperatedAnswer(): void {
+    everOperatedUntil = 0;
+}
+
 const linkPath = (organizationId: string) =>
     `${BASE}/organizations/${encodeURIComponent(organizationId)}/link`;
 
@@ -130,13 +151,19 @@ export const everConnectAPI = {
      * installation is operated by Ever (`state: 'cloud'`), or the answer could not
      * be read. **Never throws**: a suggestion must never be what breaks a page.
      *
-     * One request per render, however many places ask (React `cache`).
+     * One request per render, however many places ask (React `cache`), and none
+     * at all for an hour once the API has said Ever operates the installation.
      */
     licenceSummaryIfAvailable: cache(async (): Promise<EverLicenceSummaryView | null> => {
+        if (Date.now() < everOperatedUntil) return null;
         try {
             const summary = await serverFetch<unknown>(`${BASE}/licence-summary`, {
                 cache: 'no-store',
             });
+            if (isEverOperatedAnswer(summary)) {
+                everOperatedUntil = Date.now() + EVER_OPERATED_MEMO_MS;
+                return null;
+            }
             return isLicenceSummary(summary) ? summary : null;
         } catch {
             return null;

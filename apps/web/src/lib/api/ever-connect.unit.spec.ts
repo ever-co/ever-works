@@ -38,7 +38,7 @@ vi.mock('./teams', () => ({
     teamsAPI: { listOrganizations: (...args: unknown[]) => listOrganizations(...args) },
 }));
 
-import { everConnectAPI, type EverConnectAccess } from './ever-connect';
+import { everConnectAPI, forgetEverOperatedAnswer, type EverConnectAccess } from './ever-connect';
 
 const STATUS = '/ever-connect/status';
 const linkOf = (id: string) => `/ever-connect/organizations/${id}/link`;
@@ -71,6 +71,7 @@ const admin = (linkCodes: boolean): EverConnectAccess => ({
 
 beforeEach(() => {
     answers = {};
+    forgetEverOperatedAnswer();
     serverFetch.mockReset().mockImplementation(async (endpoint: string) => {
         if (!(endpoint in answers)) throw new ApiResponseError('Not Found', 404);
         const answer = answers[endpoint];
@@ -260,10 +261,37 @@ describe('everConnectAPI.licenceSummaryIfAvailable — the licence of a self-hos
         answers[LICENCE] = summary({ selfHosted: false, state: 'cloud' });
         await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
         // Either signal alone is enough.
+        forgetEverOperatedAnswer();
         answers[LICENCE] = summary({ selfHosted: false });
         await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+        forgetEverOperatedAnswer();
         answers[LICENCE] = summary({ state: 'cloud' });
         await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+    });
+
+    it('an installation operated by Ever is asked once, not on every page', async () => {
+        vi.useFakeTimers();
+        try {
+            answers[LICENCE] = summary({ selfHosted: false, state: 'cloud' });
+            await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+            await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+            await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+            expect(requested()).toEqual([LICENCE]);
+            // After an hour it asks again, so a stale answer cannot hide a suggestion for long.
+            vi.advanceTimersByTime(60 * 60 * 1000 + 1);
+            await everConnectAPI.licenceSummaryIfAvailable();
+            expect(requested()).toEqual([LICENCE, LICENCE]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('a self-hosted installation is asked on every render: nothing is remembered', async () => {
+        answers[LICENCE] = summary();
+        await everConnectAPI.licenceSummaryIfAvailable();
+        answers[LICENCE] = new ApiResponseError('Forbidden', 403);
+        await everConnectAPI.licenceSummaryIfAvailable();
+        expect(requested()).toEqual([LICENCE, LICENCE]);
     });
 
     it('a failure or an answer of another shape is "nothing to show", never a throw', async () => {
