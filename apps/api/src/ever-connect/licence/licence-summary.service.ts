@@ -21,6 +21,21 @@ import { isEverOperatedInstall } from './licence-install';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
+/** The whole answer on an installation operated by Ever: the web app shows nothing for it. */
+const CLOUD_SUMMARY: EverLicenceSummaryView = Object.freeze({
+    selfHosted: false,
+    connected: false,
+    licence: null,
+    members: Object.freeze({ used: 0, covered: null }),
+    state: 'cloud',
+    connectAction: 'none',
+    links: Object.freeze({
+        connect: EVER_PLATFORM_SETTINGS_PATH,
+        addMembers: everPlatformBillingUrl(null),
+        pricing: EVER_WORKS_LICENCES_URL,
+    }),
+});
+
 /** The tiers of an entitlement document that are a licence (`free` is the community floor). */
 const LICENSED_TIERS: ReadonlySet<string> = new Set(['paid', 'bundle', 'included']);
 
@@ -79,8 +94,16 @@ export class LicenceSummaryService {
         return administered.length > 0;
     }
 
+    /** Whether Ever operates this installation: then the summary is `cloud` and nothing is read. */
+    isEverOperated(env: Env = process.env): boolean {
+        return isEverOperatedInstall(env);
+    }
+
     async summary(userId: string, env: Env = process.env): Promise<EverLicenceSummaryView> {
         const cloud = isEverOperatedInstall(env);
+        // The dashboard asks on every page: on an installation operated by Ever
+        // the answer is always the same, so nothing is counted or read for it.
+        if (cloud) return CLOUD_SUMMARY;
         const [user, used, connected, document] = await Promise.all([
             this.users.findById(userId),
             this.membersUsed(userId),
