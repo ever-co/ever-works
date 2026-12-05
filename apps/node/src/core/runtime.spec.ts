@@ -583,7 +583,11 @@ describe('createNodeRuntime', () => {
 			// provider. It is asked lazily, per repository, and this double
 			// never asks — so no request is made here (the `fetchFn` above
 			// would throw on one) and the run completes exactly as before.
-			{ fetchCredentials: expect.objectContaining({ credentialFor: expect.any(Function) }) }
+			// The job id only labels the warn line a failed fetch logs.
+			{
+				fetchCredentials: expect.objectContaining({ credentialFor: expect.any(Function) }),
+				jobId: 'job-workspace-1'
+			}
 		);
 		expect(completedBodies).toHaveLength(1);
 		expect(completedBodies[0]).toMatchObject({ success: true, result: { workspace: descriptor } });

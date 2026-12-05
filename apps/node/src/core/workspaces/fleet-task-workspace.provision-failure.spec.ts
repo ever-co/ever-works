@@ -52,7 +52,9 @@ describe('FleetTaskWorkspaceProvisioner — a failed fetch records a classified 
 
 		expect(error).toMatchObject({ code: 'provision-failed' });
 		// The start of the message is what existing matchers key on.
-		expect(error.message.startsWith(`Git fetch or workspace provisioning failed for repository '${REPO}' at 'develop'`)).toBe(true);
+		expect(
+			error.message.startsWith(`Git fetch or workspace provisioning failed for repository '${REPO}' at 'develop'`)
+		).toBe(true);
 		expect(error.message.endsWith(` (cause: ${cause})`)).toBe(true);
 		expect(error.message).not.toContain(TOKEN);
 
@@ -62,6 +64,18 @@ describe('FleetTaskWorkspaceProvisioner — a failed fetch records a classified 
 			`Fleet workspace fetch/provision failed (cause: ${cause}) repository=${REPO} ref=develop job=job-123`
 		);
 		expect(JSON.stringify(entries)).not.toContain(TOKEN);
+	});
+
+	it('does not read a cause out of the base ref or branch name', async () => {
+		const { provisioner } = setup(
+			new Error(
+				"fetch of base ref 'fix/timeout-retry' failed: fatal: unable to access 'x': Could not resolve host: github.com"
+			)
+		);
+		const error = (await provisioner
+			.provision('task-cause-5', { ...spec, baseRef: 'fix/timeout-retry', branch: 'task/forbidden-words' })
+			.catch((caught: unknown) => caught)) as Error;
+		expect(error.message.endsWith(' (cause: network)')).toBe(true);
 	});
 
 	it('passes the line through the logger redaction', async () => {

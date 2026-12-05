@@ -18,35 +18,55 @@ describe('classifyProvisionFailure', () => {
 		['ECONNREFUSED code', withCode('connect failed', 'ECONNREFUSED'), 'network'],
 		[
 			'dns text',
-			new Error("fetch of base ref 'main' failed: fatal: unable to access 'x': Could not resolve host: github.com"),
+			new Error(
+				"fetch of base ref 'main' failed: fatal: unable to access 'x': Could not resolve host: github.com"
+			),
 			'network'
 		],
-		['hang up', new Error("fetch of base ref 'main' failed: fatal: the remote end hung up unexpectedly"), 'network'],
+		[
+			'hang up',
+			new Error("fetch of base ref 'main' failed: fatal: the remote end hung up unexpectedly"),
+			'network'
+		],
 		['tls text', new Error('fetch failed: error: SSL connect error'), 'network'],
 		[
 			'403 exit',
-			new Error("fetch of base ref 'main' failed: fatal: unable to access 'x': The requested URL returned error: 403"),
+			new Error(
+				"fetch of base ref 'main' failed: fatal: unable to access 'x': The requested URL returned error: 403"
+			),
 			'auth-refused'
 		],
 		[
 			'no username',
-			new Error("fetch failed: fatal: could not read Username for 'https://github.com': terminal prompts disabled"),
+			new Error(
+				"fetch failed: fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+			),
 			'auth-refused'
 		],
-		['auth failed', new Error('fetch failed: remote: Invalid username or password. Authentication failed'), 'auth-refused'],
+		[
+			'auth failed',
+			new Error('fetch failed: remote: Invalid username or password. Authentication failed'),
+			'auth-refused'
+		],
 		[
 			'missing remote ref',
 			new Error("fetch of base ref 'nope' failed: fatal: couldn't find remote ref refs/heads/nope"),
 			'ref-not-found'
 		],
 		['ETIMEDOUT code', withCode('connect failed', 'ETIMEDOUT'), 'timeout'],
-		['TimeoutError name', Object.assign(new Error('The operation was aborted'), { name: 'TimeoutError' }), 'timeout'],
+		[
+			'TimeoutError name',
+			Object.assign(new Error('The operation was aborted'), { name: 'TimeoutError' }),
+			'timeout'
+		],
 		['timed out text', new Error('fetch of base ref failed: Operation timed out after 600000ms'), 'timeout'],
 		['connection timed out', new Error('fatal: unable to access: Connection timed out'), 'timeout'],
 		['AbortError name', Object.assign(new Error('aborted'), { name: 'AbortError' }), 'cancelled'],
 		[
 			'index.lock',
-			new Error("fatal: Unable to create '/pool/repos/x/index.lock': File exists. Another git process seems to be running"),
+			new Error(
+				"fatal: Unable to create '/pool/repos/x/index.lock': File exists. Another git process seems to be running"
+			),
 			'repository-cache-corrupt'
 		],
 		['shallow.lock', new Error("Unable to create '/pool/x/shallow.lock': File exists"), 'repository-cache-corrupt'],
@@ -86,6 +106,48 @@ describe('classifyProvisionFailure', () => {
 	it('treats an otherwise unclassifiable failure with a withheld credential as auth-refused, and nothing else', () => {
 		expect(classifyProvisionFailure(new Error('odd'), { fetchWithheld: true })).toBe('auth-refused');
 		expect(classifyProvisionFailure(withCode('write', 'ENOSPC'), { fetchWithheld: true })).toBe('disk-full');
+	});
+
+	describe("the run's own identifiers never decide the cause", () => {
+		const dns =
+			"fatal: unable to access 'https://github.com/acme/timeout-tools.git/': Could not resolve host: github.com";
+		it.each([
+			[
+				'a base ref named after a timeout',
+				"fetch of base ref 'fix/timeout-retry' failed: fatal: Could not resolve host: github.com",
+				['fix/timeout-retry'],
+				'network'
+			],
+			[
+				'a base ref with an auth word',
+				"fetch of base ref 'feature/forbidden-words' failed: fatal: Could not resolve host: github.com",
+				['feature/forbidden-words'],
+				'network'
+			],
+			[
+				'a repository URL with a timeout word',
+				`fetch of base ref 'main' failed: ${dns}`,
+				['https://github.com/acme/timeout-tools.git', 'acme/timeout-tools', 'main'],
+				'network'
+			],
+			[
+				'a task branch echoed by worktree add',
+				"worktree add failed: Preparing worktree (new branch 'task/fix-corrupt-pack-index-1234')\nfatal: something odd",
+				['task/fix-corrupt-pack-index-1234'],
+				'unknown'
+			]
+		])('%s', (_label, message, knownValues, expected) => {
+			expect(classifyProvisionFailure(new Error(message), { knownValues })).toBe(expected);
+		});
+
+		it('blanks whole tokens only, so a short ref cannot hide a real signal', () => {
+			const timedOut = new Error("fetch of base ref 'time' failed: fatal: Connection timed out");
+			expect(classifyProvisionFailure(timedOut, { knownValues: ['time'] })).toBe('timeout');
+			const refMissing = new Error(
+				"fetch of base ref 'nope' failed: fatal: couldn't find remote ref refs/heads/nope"
+			);
+			expect(classifyProvisionFailure(refMissing, { knownValues: ['nope'] })).toBe('ref-not-found');
+		});
 	});
 
 	it('only ever returns a literal from the fixed vocabulary', () => {

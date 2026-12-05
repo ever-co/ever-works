@@ -80,6 +80,32 @@ function errorText(error: unknown): string {
 	return parts.join('\n').slice(0, MAX_MATCHED_CHARS);
 }
 
+/** Characters a ref, repository id or URL is made of: a known value is blanked only as a whole token. */
+const TOKEN_CHAR = '[A-Za-z0-9._-]';
+
+/**
+ * Blank the run's OWN identifiers out of the text before it is matched.
+ *
+ * Git echoes them back: the provider's label names the base ref
+ * (`fetch of base ref '<ref>' failed`), `worktree add` prints the task
+ * branch (`Preparing worktree (new branch '<branch>')`), and a transport
+ * error quotes the remote URL. A branch, ref or repository called
+ * `fix/timeout-retry` or `acme/forbidden-words` must not turn a DNS failure
+ * into `timeout` or `auth-refused`. Whole tokens only, so a short ref such
+ * as `time` never eats the `timed out` a real timeout prints.
+ */
+function maskKnownValues(text: string, values: readonly string[] | undefined): string {
+	if (!values || values.length === 0) return text;
+	let masked = text;
+	const distinct = [...new Set(values.filter((value) => typeof value === 'string' && value.length >= 2))];
+	// Longest first: a repository URL is blanked before the id inside it.
+	for (const value of distinct.sort((a, b) => b.length - a.length)) {
+		const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+		masked = masked.replace(new RegExp(`(?<!${TOKEN_CHAR})${escaped}(?!${TOKEN_CHAR})`, 'gi'), ' ');
+	}
+	return masked;
+}
+
 /** The error and its `cause` chain, outermost first. */
 function chain(error: unknown): unknown[] {
 	const out: unknown[] = [];
@@ -105,16 +131,20 @@ function chain(error: unknown): unknown[] {
  * `fetchWithheld` is the existing "scoped credential was withheld" signal:
  * when a failure is otherwise unclassifiable and the credential was
  * withheld, the credential is the most useful thing to look at.
+ *
+ * `knownValues` are the run's own identifiers (repository id and URL, base
+ * ref, task branch): they are blanked before matching, see
+ * {@link maskKnownValues}.
  */
 export function classifyProvisionFailure(
 	error: unknown,
-	options: { aborted?: boolean; fetchWithheld?: boolean } = {}
+	options: { aborted?: boolean; fetchWithheld?: boolean; knownValues?: readonly string[] } = {}
 ): ProvisionFailureCause {
 	if (options.aborted) return 'cancelled';
 	const links = chain(error);
 	const codes = links.map(errorCode);
 	const names = links.map(errorName);
-	const text = links.map(errorText).join('\n');
+	const text = maskKnownValues(links.map(errorText).join('\n'), options.knownValues);
 
 	if (codes.some((code) => code !== null && DISK_FULL_CODES.has(code)) || DISK_FULL_TEXT.test(text)) {
 		return 'disk-full';

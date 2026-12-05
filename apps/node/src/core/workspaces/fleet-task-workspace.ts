@@ -1223,7 +1223,10 @@ export class FleetTaskWorkspaceProvisioner {
 			// one place a credential could ride out on), so the clauses added
 			// here are authored in this module from fixed vocabularies. The
 			// cause is CLASSIFIED from the error, never copied from it.
-			const cause = classifyProvisionFailure(error, { fetchWithheld: fetchNote.withheld !== null });
+			const cause = classifyProvisionFailure(error, {
+				fetchWithheld: fetchNote.withheld !== null,
+				knownValues: [spec.repositoryId, spec.repoUrl, spec.baseRef, spec.branch]
+			});
 			this.logProvisionFailure(cause, spec, options.jobId);
 			throw new FleetTaskWorkspaceError(
 				'provision-failed',
