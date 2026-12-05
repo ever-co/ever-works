@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('next-intl', () => ({
@@ -33,6 +33,12 @@ function fillDescription() {
         target: { value: 'A sufficiently long idea description for the form.' },
     });
 }
+
+import { MARKDOWN_FIELD_MODE_STORAGE_KEY } from '@/lib/markdown/use-markdown-field-mode';
+
+// These specs type into the Markdown source of `MarkdownField`; the rich
+// editor has its own spec (`markdown/MarkdownField.unit.spec.tsx`).
+beforeEach(() => window.localStorage.setItem(MARKDOWN_FIELD_MODE_STORAGE_KEY, 'markdown'));
 
 describe('NewIdeaForm — double-submit guard', () => {
     it('a rapid double submit creates exactly ONE idea and locks the button', async () => {

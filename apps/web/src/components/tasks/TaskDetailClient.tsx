@@ -9,7 +9,7 @@ import { Link, useRouter } from '@/i18n/navigation';
 import { ROUTES } from '@/lib/constants';
 import { cn } from '@/lib/utils/cn';
 import { CollapsibleMarkdown } from '@/components/markdown/CollapsibleMarkdown';
-import { MarkdownEditor } from '@/components/markdown/MarkdownEditor';
+import { MarkdownField } from '@/components/markdown/MarkdownField';
 // Priority dot/tone — shared so the detail rail and the New Task form
 // picker cannot drift apart. Labels stay in the `tasksPage.priority`
 // i18n namespace.
@@ -508,9 +508,9 @@ export function TaskDetailClient({
                         </div>
                         {editingDesc ? (
                             <div className="space-y-2">
-                                {/* Write / Preview, rendered by the same Markdown
-                                    renderer as the read view below. */}
-                                <MarkdownEditor
+                                {/* Rich text or Markdown, saved as Markdown and rendered
+                                    by the same renderer as the read view below. */}
+                                <MarkdownField
                                     id={`task-${task.id}-description`}
                                     label={t('description')}
                                     hideLabel

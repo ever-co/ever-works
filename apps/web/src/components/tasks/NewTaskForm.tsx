@@ -6,6 +6,7 @@ import { ChevronDown, ChevronRight, ListChecks } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import type { TaskAcceptanceCheck, TaskExtraRepo } from '@ever-works/contracts';
 import { Button } from '@/components/ui/button';
+import { MarkdownField } from '@/components/markdown/MarkdownField';
 import { Select } from '@/components/ui/select';
 import { cn } from '@/lib/utils/cn';
 import { useRouter } from '@/i18n/navigation';
@@ -549,34 +550,27 @@ export function NewTaskForm({ createTask }: { createTask: CreateTaskFn }) {
                         className="w-full rounded-md border border-border/60 dark:border-border-dark/60 bg-card dark:bg-card-primary-dark px-3 h-9 text-sm text-text dark:text-text-dark"
                     />
                 </div>
-                <div>
-                    <label className="block text-xs text-text-secondary mb-1">
-                        {mode === 'template' ? t('featureDescription') : t('description')}
-                    </label>
-                    <textarea
-                        value={description}
-                        onChange={(e) => setDescription(e.target.value)}
-                        rows={5}
-                        placeholder={t('descriptionPlaceholder')}
-                        aria-invalid={descriptionTooLong ? true : undefined}
-                        aria-describedby={
-                            descriptionTooLong ? 'new-task-description-too-long' : undefined
-                        }
-                        className="w-full rounded-md border border-border/60 dark:border-border-dark/60 bg-card dark:bg-card-primary-dark p-3 text-sm text-text dark:text-text-dark"
-                    />
-                    {descriptionTooLong ? (
-                        <p
-                            id="new-task-description-too-long"
-                            className="mt-1 text-[11px] text-danger"
-                            data-testid="new-task-description-too-long"
-                        >
-                            {t('descriptionTooLong', {
-                                max: TASK_TEMPLATE_DESCRIPTION_MAX_LENGTH,
-                                count: descriptionLength,
-                            })}
-                        </p>
-                    ) : null}
-                </div>
+                <MarkdownField
+                    id="new-task-description"
+                    label={mode === 'template' ? t('featureDescription') : t('description')}
+                    value={description}
+                    onChange={setDescription}
+                    rows={5}
+                    placeholder={t('descriptionPlaceholder')}
+                    // Only the template endpoint caps it (8000); a blank Task's has no limit.
+                    maxLength={
+                        mode === 'template' ? TASK_TEMPLATE_DESCRIPTION_MAX_LENGTH : undefined
+                    }
+                    error={
+                        descriptionTooLong
+                            ? t('descriptionTooLong', {
+                                  max: TASK_TEMPLATE_DESCRIPTION_MAX_LENGTH,
+                                  count: descriptionLength,
+                              })
+                            : null
+                    }
+                    data-testid="new-task-description"
+                />
                 <div>
                     <label className="block text-xs text-text-secondary mb-1">{t('work')}</label>
                     <WorkSelect
