@@ -52,6 +52,13 @@ describe('restoreAngleBrackets', () => {
         ['inline', 'A -&gt; B, p95 &lt; 200', 'A -> B, p95 < 200'],
         ['inline', '&gt; not a quote', '&gt; not a quote'],
         ['inline', 'see [a &lt; b](https://x.com)', 'see [a < b](https://x.com)'],
+        [
+            'lines',
+            'x &lt;/script&gt; &lt;img src=x onerror=alert(1)&gt;',
+            'x &lt;/script> &lt;img src=x onerror=alert(1)>',
+        ],
+        // `<http://x.com>` would be an autolink: the escaped form is kept.
+        ['inline', 'see &lt;http://x.com&gt;', 'see &lt;http://x.com&gt;'],
     ] as const)('%s: %j becomes %j', (variant, markdown, expected) => {
         const out = restoreAngleBrackets(markdown, variant);
         expect(out).toBe(expected);

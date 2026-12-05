@@ -267,6 +267,24 @@ function restoreAngleBracketsIn(markdown: string, variant: 'lines' | 'inline'): 
 }
 
 /**
+ * Criteria already restored. The editor reads the whole value back on every
+ * keystroke, but an edit changes one line: the others are not parsed again
+ * (each line with a `<` or `>` costs three parses).
+ */
+const restoredLines = new Map<string, string>();
+const RESTORED_LINES_MAX = 256;
+
+function restoreLine(line: string): string {
+    if (!line.includes('&lt;') && !line.includes('&gt;')) return line;
+    const known = restoredLines.get(line);
+    if (known !== undefined) return known;
+    const restored = restoreAngleBracketsIn(line, 'lines');
+    if (restoredLines.size >= RESTORED_LINES_MAX) restoredLines.clear();
+    restoredLines.set(line, restored);
+    return restored;
+}
+
+/**
  * The rich editor's Markdown writer (`tiptap-markdown`) writes EVERY `<` and
  * `>` of a text as `&lt;` / `&gt;`, so one edit rewrote every criterion that
  * had one (`Latency < 200 ms` became `Latency &lt; 200 ms`). The page shows
@@ -278,8 +296,5 @@ function restoreAngleBracketsIn(markdown: string, variant: 'lines' | 'inline'): 
  */
 export function restoreAngleBrackets(markdown: string, variant: 'lines' | 'inline'): string {
     if (variant === 'inline') return restoreAngleBracketsIn(markdown, 'inline');
-    return markdown
-        .split('\n')
-        .map((line) => restoreAngleBracketsIn(line, 'lines'))
-        .join('\n');
+    return markdown.split('\n').map(restoreLine).join('\n');
 }
