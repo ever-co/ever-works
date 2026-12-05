@@ -107,7 +107,8 @@ function renderWizard(connectSuggestion?: ConnectSuggestion | null) {
 }
 
 const onWelcome = () => screen.findByText('Welcome to Ever Works');
-const onNextStep = () => screen.findByText('Your AI choice');
+// The step's own heading (the side navigation names the step too).
+const onNextStep = () => screen.findByRole('heading', { name: 'Your AI choice' });
 
 beforeEach(() => {
     window.localStorage.clear();

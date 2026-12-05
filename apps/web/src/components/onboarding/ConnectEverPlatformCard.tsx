@@ -1,14 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
     connectCardStorageKey,
-    readStored,
-    writeStored,
     type ConnectSuggestion,
 } from '@/lib/ever-platform/licence-suggestions';
+import { setStored, useStored } from '@/lib/ever-platform/use-stored';
 
 /**
  * Both buttons get the same outline, so neither reads as the answer the setup
@@ -39,22 +38,21 @@ export interface ConnectEverPlatformCardProps {
  * stays where it was; that page has the form for a connect code, or says how
  * the operator switches connecting on.
  *
- * Hidden until `localStorage` has been read, so a person who answered "Not
- * now" never sees it flash.
+ * Hidden until `localStorage` has been read (`useStored`), so a person who
+ * answered "Not now" never sees it flash.
  */
 export function ConnectEverPlatformCard({ suggestion, onNotNow }: ConnectEverPlatformCardProps) {
-    const userId = suggestion?.userId ?? null;
-    const [shown, setShown] = useState(false);
+    const key = connectCardStorageKey(suggestion?.userId ?? '');
+    const stored = useStored(key);
+    // Hides it at once even where the browser refuses to store anything.
+    const [closed, setClosed] = useState(false);
 
-    useEffect(() => {
-        setShown(userId !== null && readStored(connectCardStorageKey(userId)) !== '1');
-    }, [userId]);
-
-    if (!suggestion || !shown) return null;
+    // `undefined`: the browser's storage has not been read yet.
+    if (!suggestion || stored === undefined || stored === '1' || closed) return null;
 
     const notNow = () => {
-        writeStored(connectCardStorageKey(suggestion.userId), '1');
-        setShown(false);
+        setClosed(true);
+        setStored(key, '1');
         onNotNow();
     };
 

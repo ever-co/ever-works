@@ -1,18 +1,17 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Users, X } from 'lucide-react';
-import type { EverLicenceNotice, EverLicenceSummaryView } from '@ever-works/contracts';
+import type { EverLicenceSummaryView } from '@ever-works/contracts';
 import { Link, usePathname } from '@/i18n/navigation';
 import {
     dismissedLicenceNotice,
     licenceNoticeStorageKey,
     licenceSectionHref,
-    readStored,
     visibleLicenceNotice,
-    writeStored,
 } from '@/lib/ever-platform/licence-suggestions';
+import { setStored, useStored } from '@/lib/ever-platform/use-stored';
 import { LicenceNoticeText } from './LicenceNoticeText';
 
 /** Where an owner or an administrator manages the installation and its people. */
@@ -42,9 +41,9 @@ export function isAdminArea(pathname: string): boolean {
  *   Ever Platform, which has the addresses): a self-hosted installation renders
  *   no link to an Ever host.
  *
- * Same hydration gating as `JobRuntimeDegradedBanner`: nothing renders until
- * `localStorage` has been read, so a person who dismissed it never sees it
- * flash.
+ * Nothing renders until `localStorage` has been read (`useStored`), so a person
+ * who dismissed it never sees it flash, and the server render and the first
+ * client render agree.
  */
 export function LicenceMembersNotice({
     summary,
@@ -55,17 +54,17 @@ export function LicenceMembersNotice({
 }) {
     const t = useTranslations('dashboard.licenceNotice');
     const pathname = usePathname();
-    const [notice, setNotice] = useState<EverLicenceNotice | null>(null);
+    const stored = useStored(licenceNoticeStorageKey(userId));
+    // Hides it at once even where the browser refuses to store anything.
+    const [closed, setClosed] = useState(false);
 
-    useEffect(() => {
-        setNotice(visibleLicenceNotice(summary, readStored(licenceNoticeStorageKey(userId))));
-    }, [summary, userId]);
-
+    // `undefined`: the browser's storage has not been read yet.
+    const notice = stored === undefined || closed ? null : visibleLicenceNotice(summary, stored);
     if (!summary || !notice || !isAdminArea(pathname)) return null;
 
     const dismiss = () => {
-        writeStored(licenceNoticeStorageKey(userId), dismissedLicenceNotice(notice));
-        setNotice(null);
+        setClosed(true);
+        setStored(licenceNoticeStorageKey(userId), dismissedLicenceNotice(notice));
     };
 
     return (
