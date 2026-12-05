@@ -64,6 +64,12 @@ function renderDialog(overrides: { open?: boolean } = {}) {
     return { ...utils, onOpenChange, onSaved };
 }
 
+import { MARKDOWN_FIELD_MODE_STORAGE_KEY } from '@/lib/markdown/use-markdown-field-mode';
+
+// These specs type into the Markdown source of `MarkdownField`; the rich
+// editor has its own spec (`markdown/MarkdownField.unit.spec.tsx`).
+beforeEach(() => window.localStorage.setItem(MARKDOWN_FIELD_MODE_STORAGE_KEY, 'markdown'));
+
 describe('MissionEditDialog', () => {
     beforeEach(() => {
         updateDetails.mockReset();
@@ -89,17 +95,20 @@ describe('MissionEditDialog', () => {
         expect((screen.getByTestId('mission-edit-save') as HTMLButtonElement).disabled).toBe(true);
     });
 
-    it('toggles a rendered preview of the draft', () => {
+    it('shows the draft formatted in the rich editor and back, unchanged', async () => {
         renderDialog();
+        const draft = '## Goal\n\n- ship\n- measure';
         fireEvent.change(screen.getByTestId('mission-edit-description-textarea'), {
-            target: { value: '- [x] ship\n- [ ] measure' },
+            target: { value: draft },
         });
-        fireEvent.click(screen.getByTestId('mission-edit-description-tab-preview'));
-        const preview = screen.getByTestId('mission-edit-description-preview');
-        expect(preview.hidden).toBe(false);
-        expect(preview.querySelectorAll('input[type="checkbox"]')).toHaveLength(2);
-        fireEvent.click(screen.getByTestId('mission-edit-description-tab-write'));
-        expect(screen.getByTestId('mission-edit-description-preview').hidden).toBe(true);
+        fireEvent.click(screen.getByTestId('mission-edit-description-mode-rich'));
+        const editor = await screen.findByTestId('mission-edit-description-editor');
+        expect(editor.querySelector('h2')?.textContent).toBe('Goal');
+        expect(editor.querySelectorAll('li')).toHaveLength(2);
+        fireEvent.click(screen.getByTestId('mission-edit-description-mode-markdown'));
+        expect(
+            (screen.getByTestId('mission-edit-description-textarea') as HTMLTextAreaElement).value,
+        ).toBe(draft);
     });
 
     it('saves trimmed values through updateMissionDetailsAction, then closes, toasts and refreshes', async () => {

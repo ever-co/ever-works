@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { Link, useRouter } from '@/i18n/navigation';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { MarkdownField, isOverMarkdownLimit } from '@/components/markdown/MarkdownField';
 import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils/cn';
@@ -22,6 +23,9 @@ import {
 import { WorkSelect } from '@/components/tasks/WorkSelect';
 import { createGoalAction } from './actions';
 import { buildCreateGoalPayload, validateGoalFormFields } from './goal-form-payload';
+
+/** `CreateGoalDto.description` @MaxLength. */
+const GOAL_DESCRIPTION_MAX_LENGTH = 10000;
 
 const COMPARATORS: GoalComparator[] = ['gte', 'lte'];
 const WINDOWS: GoalWindow[] = ['day', 'week', 'month', 'total', 'point'];
@@ -130,6 +134,8 @@ export function GoalForm() {
             toast.error(t(problem));
             return;
         }
+        // The description field shows its own "too long" message.
+        if (isOverMarkdownLimit(description.trim(), GOAL_DESCRIPTION_MAX_LENGTH)) return;
 
         let params: Record<string, unknown> | undefined;
         if (isMetric) {
@@ -214,16 +220,16 @@ export function GoalForm() {
                     maxLength={200}
                     placeholder={t('fields.titlePlaceholder')}
                 />
-                <div>
-                    <label className={fieldLabel}>{t('fields.description')}</label>
-                    <Textarea
-                        value={description}
-                        onChange={(e) => setDescription(e.target.value)}
-                        rows={3}
-                        maxLength={10000}
-                        placeholder={t('fields.descriptionPlaceholder')}
-                    />
-                </div>
+                <MarkdownField
+                    id="goal-description"
+                    label={t('fields.description')}
+                    value={description}
+                    onChange={setDescription}
+                    rows={6}
+                    maxLength={GOAL_DESCRIPTION_MAX_LENGTH}
+                    placeholder={t('fields.descriptionPlaceholder')}
+                    data-testid="goal-description"
+                />
                 <div>
                     <label className={fieldLabel} htmlFor="goal-kind">
                         {t('fields.goalKind')}
@@ -355,13 +361,17 @@ export function GoalForm() {
                     <h2 className="text-sm font-semibold text-text dark:text-text-dark">
                         {t('sections.definitionOfDone')}
                     </h2>
-                    <Textarea
+                    {/* One criterion per line (`parseDodLines`): the rich
+                        editor makes each line one paragraph of inline Markdown. */}
+                    <MarkdownField
+                        id="goal-dod-text"
+                        variant="lines"
                         label={t('fields.dodCriteria')}
                         value={dodText}
-                        onChange={(e) => setDodText(e.target.value)}
+                        onChange={setDodText}
                         rows={5}
                         placeholder={t('fields.dodCriteriaPlaceholder')}
-                        helperText={t('fields.dodCriteriaHint')}
+                        hint={t('fields.dodCriteriaHint')}
                         data-testid="goal-dod-text"
                     />
                 </section>

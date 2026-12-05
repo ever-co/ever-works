@@ -6,7 +6,7 @@ import { Save, Settings, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { MarkdownEditor } from '@/components/markdown/MarkdownEditor';
+import { MarkdownField, isOverMarkdownLimit } from '@/components/markdown/MarkdownField';
 import { useRouter } from '@/i18n/navigation';
 import { ROUTES } from '@/lib/constants';
 import { deleteTeamAction, updateTeamAction } from '@/app/actions/dashboard/teams';
@@ -83,6 +83,8 @@ export function TeamSettingsClient({ org, team, teams, agents }: TeamSettingsCli
     const handleSave = async () => {
         const trimmedName = name.trim();
         if (!trimmedName || isSubmitting) return;
+        // The field shows its own "too long" message.
+        if (isOverMarkdownLimit(description.trim(), TEAM_DESCRIPTION_MAX_LENGTH)) return;
         setIsSubmitting(true);
         try {
             const input: UpdateTeamInput = {
@@ -168,8 +170,8 @@ export function TeamSettingsClient({ org, team, teams, agents }: TeamSettingsCli
                     </div>
                 </div>
 
-                {/* Markdown with Write / Preview; the Team page renders it. */}
-                <MarkdownEditor
+                {/* Rich text or Markdown, saved as Markdown; the Team page renders it. */}
+                <MarkdownField
                     id="team-settings-description"
                     label={t('settings.descriptionLabel')}
                     value={description}

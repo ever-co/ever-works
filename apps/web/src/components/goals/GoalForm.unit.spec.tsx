@@ -121,6 +121,12 @@ function clickCreate() {
  * witness for — the payload handed to the server action for a delivery
  * Goal carries NO metric key, while the metric payload is unchanged.
  */
+import { MARKDOWN_FIELD_MODE_STORAGE_KEY } from '@/lib/markdown/use-markdown-field-mode';
+
+// These specs type into the Markdown source of `MarkdownField`; the rich
+// editor has its own spec (`markdown/MarkdownField.unit.spec.tsx`).
+beforeEach(() => window.localStorage.setItem(MARKDOWN_FIELD_MODE_STORAGE_KEY, 'markdown'));
+
 describe('GoalForm — kind switch', () => {
     beforeEach(() => {
         vi.clearAllMocks();

@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Lightbulb } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { MarkdownField, isOverMarkdownLimit } from '@/components/markdown/MarkdownField';
 import { useRouter } from '@/i18n/navigation';
 import { ROUTES } from '@/lib/constants';
 import type { CreateIdeaInput, WorkProposal } from '@/lib/api/work-proposals';
@@ -38,7 +39,10 @@ export function NewIdeaForm({ createIdea }: { createIdea: CreateIdeaFn }) {
     const [error, setError] = useState<string | null>(null);
 
     const trimmedDescription = description.trim();
-    const canSubmit = trimmedDescription.length >= MIN_DESCRIPTION_LENGTH && !isSubmitting;
+    // The field shows its own "too long" message; the form only refuses to send.
+    const descriptionTooLong = isOverMarkdownLimit(trimmedDescription, MAX_DESCRIPTION_LENGTH);
+    const canSubmit =
+        trimmedDescription.length >= MIN_DESCRIPTION_LENGTH && !descriptionTooLong && !isSubmitting;
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -47,6 +51,7 @@ export function NewIdeaForm({ createIdea }: { createIdea: CreateIdeaFn }) {
             setError(t('minLength'));
             return;
         }
+        if (descriptionTooLong) return;
         setError(null);
         setIsSubmitting(true);
         const trimmedTitle = title.trim();
@@ -101,31 +106,18 @@ export function NewIdeaForm({ createIdea }: { createIdea: CreateIdeaFn }) {
                         className="w-full rounded-md border border-border/60 dark:border-border-dark/60 bg-card dark:bg-card-primary-dark px-3 h-9 text-sm text-text dark:text-text-dark"
                     />
                 </div>
-                <div>
-                    <label
-                        htmlFor="new-idea-description"
-                        className="block text-xs text-text-secondary dark:text-text-secondary-dark mb-1"
-                    >
-                        {t('descriptionLabel')}
-                    </label>
-                    <textarea
-                        id="new-idea-description"
-                        value={description}
-                        onChange={(e) => setDescription(e.target.value)}
-                        rows={6}
-                        autoFocus
-                        maxLength={MAX_DESCRIPTION_LENGTH}
-                        placeholder={t('descriptionPlaceholder')}
-                        aria-describedby="new-idea-description-hint"
-                        className="w-full rounded-md border border-border/60 dark:border-border-dark/60 bg-card dark:bg-card-primary-dark p-3 text-sm text-text dark:text-text-dark"
-                    />
-                    <p
-                        id="new-idea-description-hint"
-                        className="mt-1 text-xs text-text-muted dark:text-text-muted-dark"
-                    >
-                        {t('descriptionHint')}
-                    </p>
-                </div>
+                <MarkdownField
+                    id="new-idea-description"
+                    label={t('descriptionLabel')}
+                    value={description}
+                    onChange={setDescription}
+                    rows={6}
+                    autoFocus
+                    maxLength={MAX_DESCRIPTION_LENGTH}
+                    placeholder={t('descriptionPlaceholder')}
+                    hint={t('descriptionHint')}
+                    data-testid="new-idea-description"
+                />
                 {error && (
                     <p className="text-xs text-danger" role="alert">
                         {error}

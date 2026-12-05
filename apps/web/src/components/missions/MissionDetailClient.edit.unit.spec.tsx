@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 vi.mock('next-intl', () => ({
@@ -68,6 +68,12 @@ function mkMission(overrides: Partial<Mission> = {}): Mission {
         ...overrides,
     };
 }
+
+import { MARKDOWN_FIELD_MODE_STORAGE_KEY } from '@/lib/markdown/use-markdown-field-mode';
+
+// These specs type into the Markdown source of `MarkdownField`; the rich
+// editor has its own spec (`markdown/MarkdownField.unit.spec.tsx`).
+beforeEach(() => window.localStorage.setItem(MARKDOWN_FIELD_MODE_STORAGE_KEY, 'markdown'));
 
 describe('MissionDetailClient — Markdown description and Edit', () => {
     it('renders the description as Markdown, not one plain paragraph', () => {

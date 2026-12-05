@@ -29,10 +29,16 @@ import type {
 	WorkspaceHandle,
 	WorkspacePublishFence
 } from '@ever-works/plugin';
+import type { Logger } from '../logger';
 import { formatBytes, judgeInodeHeadroom } from '../resource-limits';
 import type { DiskProbeIo } from '../telemetry-probe';
 import { effectiveMinFreeDiskBytes } from '../types';
 import { measureWorkspaceFreeBytes, measureWorkspaceInodes } from './disk-headroom';
+import {
+	classifyProvisionFailure,
+	describeProvisionFailureCause,
+	type ProvisionFailureCause
+} from './provision-failure-cause';
 import type { FetchCredentialProvider, ScopedFetchCredential } from './fetch-credential';
 import { PushCredentialError, type PushCredentialProvider, type ScopedPushCredential } from './push-credential';
 import { removeRunEnvFiles, sweepStaleRunEnvFiles, writeRunEnvFiles, type RunEnvFileWrite } from './run-env-files';
@@ -124,6 +130,11 @@ export interface FleetTaskWorkspaceProvisionOptions {
 	 * claim on the job — fails the provision with `fetch-credential`.
 	 */
 	fetchCredentials?: FetchCredentialProvider;
+	/**
+	 * The fleet job this provision belongs to. Used ONLY to label the one
+	 * warn line a failed fetch logs; absent, the line simply omits it.
+	 */
+	jobId?: string;
 }
 
 /** What {@link FleetTaskWorkspaceProvisioner.finalize} reports back to the executor. */
@@ -560,6 +571,11 @@ export interface FleetTaskWorkspaceProvisionerOptions {
 	readonly verifyWorktreePointer?: (worktreePath: string) => Promise<void>;
 	/** Wall clock for the usage/lease stamps; tests inject one. */
 	readonly now?: () => number;
+	/**
+	 * Where a failed fetch/provision records its classified cause. The node's
+	 * logger redacts every line it emits; the line carries no provider text.
+	 */
+	readonly logger?: Pick<Logger, 'warn'>;
 }
 
 interface HeldLease {
@@ -671,6 +687,7 @@ export class FleetTaskWorkspaceProvisioner {
 	private readonly minFreeDiskBytes: number | null;
 	private readonly isProcessAlive: (pid: number) => boolean;
 	private readonly now: () => number;
+	private readonly logger: Pick<Logger, 'warn'> | undefined;
 	/** Leases this process holds, keyed by the worktree's normalized canonical path. */
 	private readonly leases = new Map<string, HeldLease>();
 	/**
@@ -700,6 +717,27 @@ export class FleetTaskWorkspaceProvisioner {
 		this.minFreeDiskBytes = effectiveMinFreeDiskBytes({ minFreeDiskBytes: options.minFreeDiskBytes });
 		this.isProcessAlive = options.isProcessAlive ?? defaultIsProcessAlive;
 		this.now = options.now ?? (() => Date.now());
+		this.logger = options.logger;
+	}
+
+	/**
+	 * One warn line per failed fetch/provision, so the cause outlives the run
+	 * view. Carries the classified cause and identifiers only — never the
+	 * provider's text — and goes through the logger, which redacts.
+	 */
+	private logProvisionFailure(
+		cause: ProvisionFailureCause,
+		spec: { repositoryId: string; baseRef: string },
+		jobId: string | undefined
+	): void {
+		try {
+			const job = jobId && /^[A-Za-z0-9._:-]{1,80}$/.test(jobId) ? ` job=${jobId}` : '';
+			this.logger?.warn(
+				`Fleet workspace fetch/provision failed (cause: ${cause}) repository=${spec.repositoryId} ref=${spec.baseRef}${job}`
+			);
+		} catch {
+			// A logging failure must never replace the real error.
+		}
 	}
 
 	/** Bindings this process currently holds a lease on (in-flight jobs). */
@@ -1195,11 +1233,17 @@ export class FleetTaskWorkspaceProvisioner {
 				);
 			}
 			// The provider's own text never reaches this message (it is the
-			// one place a credential could ride out on), so the clause added
-			// here is authored in this module from two fixed vocabularies.
+			// one place a credential could ride out on), so the clauses added
+			// here are authored in this module from fixed vocabularies. The
+			// cause is CLASSIFIED from the error, never copied from it.
+			const cause = classifyProvisionFailure(error, {
+				fetchWithheld: fetchNote.withheld !== null,
+				knownValues: [spec.repositoryId, spec.repoUrl, spec.baseRef, spec.branch]
+			});
+			this.logProvisionFailure(cause, spec, options.jobId);
 			throw new FleetTaskWorkspaceError(
 				'provision-failed',
-				`Git fetch or workspace provisioning failed for repository '${spec.repositoryId}' at '${spec.baseRef}'${describeFetchAuthorization(fetch, fetchNote.withheld)}`
+				`Git fetch or workspace provisioning failed for repository '${spec.repositoryId}' at '${spec.baseRef}'${describeFetchAuthorization(fetch, fetchNote.withheld)}${describeProvisionFailureCause(cause)}`
 			);
 		}
 		if (fetch.credential && fetchNote.withheld !== null) {
