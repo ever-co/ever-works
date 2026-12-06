@@ -47,7 +47,12 @@ async function* chunks(...items: ChatCompletionChunk[]): AsyncGenerator<ChatComp
 }
 
 function textChunk(model: string, content: string): ChatCompletionChunk {
-    return { id: 'c1', created: 1, model, choices: [{ index: 0, delta: { content } }] };
+    return {
+        id: 'c1',
+        created: 1,
+        model,
+        choices: [{ index: 0, delta: { content }, finishReason: null }],
+    };
 }
 
 function provider(id: string, model: string): jest.Mocked<IAiProviderPlugin> {
