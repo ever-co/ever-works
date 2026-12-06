@@ -11151,7 +11151,8 @@
         "works": {
             "slug": {
                 "required": "Slug gerekli",
-                "format": "Slug sadece küçük harfler, sayılar ve tirelerden oluşmalı"
+                "format": "Slug sadece küçük harfler, sayılar ve tirelerden oluşmalı",
+                "maxLength": "Slug en fazla {max} karakter olabilir. Kısaltın."
             },
             "name": {
                 "required": "İsim gerekli",

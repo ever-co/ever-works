@@ -11150,7 +11150,8 @@
         "works": {
             "slug": {
                 "required": "Slug ist erforderlich",
-                "format": "Slug darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten"
+                "format": "Slug darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten",
+                "maxLength": "Der Slug darf höchstens {max} Zeichen lang sein. Kürze ihn."
             },
             "name": {
                 "required": "Name ist erforderlich",

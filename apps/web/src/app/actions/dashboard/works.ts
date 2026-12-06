@@ -64,7 +64,13 @@ import { revalidatePath } from 'next/cache';
 import { ROUTES } from '@/lib/constants';
 import { redirect } from 'next/navigation';
 import { sanitizeName, sanitizeDescription, sanitizePrompt } from '@/lib/utils/sanitize';
-import { isValidWorkSlug, workSlugFromName } from '@/lib/works/work-slug.shared';
+import {
+    TYPED_WORK_SLUG_MAX_LENGTH,
+    isValidWorkSlug,
+    isWorkSlugTooLong,
+    workKindNamesRepositoriesAfterSlug,
+    workSlugFromName,
+} from '@/lib/works/work-slug.shared';
 import { getDisabledWorkKinds } from '@/lib/feature-flags/work-kinds';
 import { isHiddenWhenDisabled } from '@/lib/work-kinds/flag-gated-kinds';
 import { ApiResponseError, serverMutation } from '@/lib/api/server-api';
@@ -202,6 +208,20 @@ const getCreateWorkSchema = async () => {
     // copy — the target owner. Checked here so the form gets the message before
     // the round-trip; the API's validation pipe says the same thing.
     return createWorkSchema
+        .superRefine((data, ctx) => {
+            // The API's slug rule has no length cap, so a slug over 92 characters
+            // was accepted and the create failed late, at repository creation
+            // (`<slug>-website` past GitHub's 100). Only for the kinds whose new
+            // repositories are named after the slug: a Repository or App Work
+            // keeps the name of the repository it registers or forks.
+            if (workKindNamesRepositoriesAfterSlug(data.kind) && isWorkSlugTooLong(data.slug)) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['slug'],
+                    message: t('slug.maxLength', { max: TYPED_WORK_SLUG_MAX_LENGTH }),
+                });
+            }
+        })
         .superRefine((data, ctx) => {
             if (data.kind !== 'app') return;
             if (!data.repositoryUrl) {
@@ -607,6 +627,13 @@ export async function createWorkWithAI(request: AIWorkOptions) {
                 z
                     .string()
                     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, t('slug.format'))
+                    // Every kind this path creates names its repositories after
+                    // the slug, so the form's cap holds here too: the chat tools
+                    // and a hand-made request reach this action without the form.
+                    .max(
+                        TYPED_WORK_SLUG_MAX_LENGTH,
+                        t('slug.maxLength', { max: TYPED_WORK_SLUG_MAX_LENGTH }),
+                    )
                     .optional(),
             ),
         gitProvider: z.string().optional(),
@@ -685,8 +712,10 @@ export async function createWorkWithAI(request: AIWorkOptions) {
         }
         // The AI details slugify the name with an ASCII-only rule too, so a
         // name with no Latin letters came back as '' / '-' and the create
-        // failed with "invalid generated data". Fall back to the name's slug.
-        if (!isValidWorkSlug(workDetails.slug)) {
+        // failed with "invalid generated data". Fall back to the name's slug,
+        // also for an AI slug too long to name a repository (a typed one was
+        // already held to the cap above).
+        if (!isValidWorkSlug(workDetails.slug) || isWorkSlugTooLong(workDetails.slug)) {
             workDetails = { ...workDetails, slug: workSlugFromName(validation.data.name) };
         }
 

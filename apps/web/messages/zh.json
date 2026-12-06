@@ -11151,7 +11151,8 @@
         "works": {
             "slug": {
                 "required": "Slug 必填",
-                "format": "Slug 只能包含小写字母、数字和连字符"
+                "format": "Slug 只能包含小写字母、数字和连字符",
+                "maxLength": "Slug 最多只能有 {max} 个字符，请缩短。"
             },
             "name": {
                 "required": "名称必填",

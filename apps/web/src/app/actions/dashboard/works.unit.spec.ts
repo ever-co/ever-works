@@ -989,3 +989,147 @@ describe('a kind switched off by its flag is refused (works-store)', () => {
         expect(getDisabledWorkKindsMock).not.toHaveBeenCalled();
     });
 });
+
+/**
+ * A slug becomes the names of the Work's new repositories (`<slug>-website`
+ * is the longest), and GitHub refuses a repository name over 100 characters.
+ * The Create form holds a typed slug to 92; the server actions did not, so the
+ * chat tools and a hand-made request got a late failure at repository creation.
+ */
+describe('a typed slug is held to the length a repository name allows (92)', () => {
+    const SLUG_92 = `${'a'.repeat(45)}-${'b'.repeat(46)}`;
+    const SLUG_93 = `${SLUG_92}c`;
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        getAuthFromCookieMock.mockResolvedValue({ id: 'user-1', username: 'qa-user' });
+        workAPICreateMock.mockResolvedValue({ work: { id: 'work-1', slug: 'k8s-operators' } });
+        itemsGenerateMock.mockResolvedValue({});
+        getStateMock.mockResolvedValue(onboardingStateWith('ever-works-git'));
+        getCatalogMock.mockResolvedValue(catalogWithEverWorksGit(true));
+        getDisabledWorkKindsMock.mockImplementation(async () => new Set<string>());
+    });
+
+    afterEach(() => {
+        vi.resetModules();
+    });
+
+    it('createWorkWithAI refuses a 93-character slug before anything is created', async () => {
+        expect(SLUG_93).toHaveLength(93);
+        const { createWorkWithAI } = await import('./works');
+
+        const result = await createWorkWithAI({ ...AI_REQUEST, slug: SLUG_93 });
+
+        expect(result.success).toBe(false);
+        expect(result.error).toBe('slug.maxLength:{"max":92}');
+        expect(workAPICreateMock).not.toHaveBeenCalled();
+        expect(itemsGenerateMock).not.toHaveBeenCalled();
+    });
+
+    it('createWorkWithAI keeps a 92-character slug', async () => {
+        expect(SLUG_92).toHaveLength(92);
+        const { createWorkWithAI } = await import('./works');
+
+        const result = await createWorkWithAI({ ...AI_REQUEST, slug: SLUG_92 });
+
+        expect(result.success).toBe(true);
+        expect(workAPICreateMock.mock.calls[0]![0]).toMatchObject({ slug: SLUG_92 });
+    });
+
+    it("createWorkWithAI falls back to the name's slug when the AI proposes one too long", async () => {
+        generateDetailsMock.mockResolvedValue({
+            name: 'K8s Operators',
+            slug: SLUG_93,
+            description: 'desc',
+            keywords: [],
+            categories: [],
+        });
+        const { createWorkWithAI } = await import('./works');
+
+        const result = await createWorkWithAI({ ...AI_REQUEST, providers: { ai: 'openai' } });
+
+        expect(result.success).toBe(true);
+        expect(generateDetailsMock).toHaveBeenCalledTimes(1);
+        expect(workAPICreateMock.mock.calls[0]![0]).toMatchObject({ slug: 'k8s-operators' });
+    });
+
+    it('createWork refuses a 93-character slug for a kind whose repositories are named after it', async () => {
+        const { createWork } = await import('./works');
+
+        for (const kind of [undefined, 'website', 'directory'] as const) {
+            const result = await createWork({
+                slug: SLUG_93,
+                name: 'K8s Operators',
+                description: 'A directory of open-source Kubernetes database operators.',
+                organization: false,
+                ...(kind ? { kind } : {}),
+            });
+
+            expect(result.success).toBe(false);
+            expect(result.error).toBe('slug.maxLength:{"max":92}');
+        }
+        expect(workAPICreateMock).not.toHaveBeenCalled();
+    });
+
+    it('createWork keeps a 92-character slug', async () => {
+        const { createWork } = await import('./works');
+
+        const result = await createWork({
+            slug: SLUG_92,
+            name: 'K8s Operators',
+            description: 'A directory of open-source Kubernetes database operators.',
+            organization: false,
+        });
+
+        expect(result.success).toBe(true);
+        expect(workAPICreateMock.mock.calls[0]![0]).toMatchObject({ slug: SLUG_92 });
+    });
+
+    it('createWork does not cap a Repository Work, whose repository keeps its own name', async () => {
+        checkGitProviderConnectionMock.mockResolvedValue({
+            success: true,
+            connected: true,
+            username: 'qa-user',
+            organizations: [],
+        });
+        const { createWork } = await import('./works');
+
+        const result = await createWork({
+            slug: SLUG_93,
+            name: 'Platform',
+            description: 'The platform monorepo.',
+            organization: false,
+            gitProvider: 'github',
+            kind: 'repo',
+            repositoryUrl: 'https://github.com/ever-works/ever-works',
+        });
+
+        expect(result.success).toBe(true);
+        expect(workAPICreateMock.mock.calls[0]![0]).toMatchObject({ slug: SLUG_93, kind: 'repo' });
+    });
+
+    it('createWork does not cap an App Work, whose linked or forked repository keeps its own name', async () => {
+        checkGitProviderConnectionMock.mockResolvedValue({
+            success: true,
+            connected: true,
+            username: 'me',
+            organizations: [],
+        });
+        const { createWork } = await import('./works');
+
+        const result = await createWork({
+            slug: SLUG_93,
+            name: 'Tasks App',
+            description: 'acme/tasks-app',
+            organization: false,
+            gitProvider: 'github',
+            kind: 'app',
+            repositoryUrl: 'https://github.com/acme/tasks-app',
+            repositoryMode: 'fork',
+            targetOwner: 'my-org',
+        });
+
+        expect(result.success).toBe(true);
+        expect(workAPICreateMock.mock.calls[0]![0]).toMatchObject({ slug: SLUG_93, kind: 'app' });
+    });
+});
