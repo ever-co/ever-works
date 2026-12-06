@@ -403,7 +403,8 @@ describe('SiteImageWaitService', () => {
     });
 
     it('redeploys from the image label alone when it names the waited data commit: no commit status read', async () => {
-        const { add, service, github, deployService, readImageLabels, work, rows } = build();
+        const { add, service, github, gitFacade, deployService, readImageLabels, work, rows } =
+            build();
         await add();
         // GitHub keeps at most 1000 statuses per commit and context: past that, the status still names an older build
         github.getCommitStatus.mockResolvedValue(built(OLDER));
@@ -417,6 +418,7 @@ describe('SiteImageWaitService', () => {
             password: PULL_TOKEN,
         });
         expect(github.getCommitStatus).not.toHaveBeenCalled();
+        expect(gitFacade.getLatestCommit).not.toHaveBeenCalled(); // the waited commit itself: no data read
         expect(deployService.deploy).toHaveBeenCalledWith(WORK_ID, 'owner-1', {
             triggerSource: 'data-change',
         });
