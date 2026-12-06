@@ -105,9 +105,9 @@ export type AppBuildSettingsError = 'labelInvalid' | 'memoryRequired' | 'memoryR
 /**
  * The `settings` body for the PATCH, or the first field problem.
  *
- * - No label clears all three runner keys with `null` (the API deletes a key sent as `null`):
- *   the schema's "no larger runner" is the ABSENCE of the keys, and a `0` memory would fail the
- *   schema's minimum.
+ * - No label clears all three runner keys with `null` (the API deletes a key sent as `null`), so
+ *   an absent key reads as the schema default (0, "no larger runner"). The schema accepts a `0`
+ *   too; the floors (8 GiB, 2 vCPU) bind every other value.
  * - A label needs a memory (the schema's `allOf`: "the memory check cannot run without it");
  *   vCPU is optional and informational.
  * - `attestations` is sent only for a public repository: on a private one the plugin ignores it,

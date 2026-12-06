@@ -380,10 +380,47 @@ describe('github-actions-build — the plan §4.4 limits, through the platform v
 		expect(messages()).toContain('/largerRunnerVcpu must be >= 2');
 	});
 
+	it('accepts every default as saved: a blank label and the runner numbers 0 ("not set")', () => {
+		// The floors used to sit on the properties themselves and the label
+		// pattern required a character, so the defaults '' / 0 / 0 failed
+		// "must match pattern" / "must be >= 8" / "must be >= 2" and a form that
+		// sends the defaults could not be saved.
+		const valid = validate({ ...GITHUB_ACTIONS_BUILD_SETTING_DEFAULTS }) as boolean;
+		expect({ valid, errors: messages() }).toEqual({ valid: true, errors: [] });
+		expect(validate({ largerRunnerLabel: '' }) as boolean).toBe(true);
+		expect(validate({ largerRunnerMemoryGiB: 0 }) as boolean).toBe(true);
+		expect(validate({ largerRunnerVcpu: 0 }) as boolean).toBe(true);
+	});
+
+	it('keeps the floors for every value but 0, and below 0 nothing is valid', () => {
+		expect(validate({ largerRunnerMemoryGiB: 1 }) as boolean).toBe(false);
+		expect(messages()).toContain('/largerRunnerMemoryGiB must be >= 8');
+		expect(validate({ largerRunnerVcpu: 1 }) as boolean).toBe(false);
+		expect(messages()).toContain('/largerRunnerVcpu must be >= 2');
+		expect(validate({ largerRunnerMemoryGiB: -8 }) as boolean).toBe(false);
+		expect(messages()).toContain('/largerRunnerMemoryGiB must be >= 0');
+		expect(validate({ largerRunnerVcpu: -2 }) as boolean).toBe(false);
+		expect(messages()).toContain('/largerRunnerVcpu must be >= 0');
+	});
+
+	it('refuses a label whose memory is 0 ("no larger runner")', () => {
+		expect(validate({ largerRunnerLabel: 'ubuntu-latest-8-cores', largerRunnerMemoryGiB: 0 }) as boolean).toBe(
+			false
+		);
+		expect(messages()).toContain('/largerRunnerMemoryGiB must be >= 8');
+		expect(
+			validate({
+				largerRunnerLabel: 'ubuntu-latest-8-cores',
+				largerRunnerMemoryGiB: 8,
+				largerRunnerVcpu: 0
+			}) as boolean
+		).toBe(true);
+	});
+
 	it('refuses a label outside the plan §4.4 charset', () => {
 		const invalid = validate({ largerRunnerLabel: 'ubuntu latest', largerRunnerMemoryGiB: 32 }) as boolean;
 		expect(invalid).toBe(false);
-		expect(messages()).toContain('/largerRunnerLabel must match pattern "^[A-Za-z0-9._-]{1,64}$"');
+		expect(messages()).toContain('/largerRunnerLabel must match pattern "^(?:[A-Za-z0-9._-]{1,64})?$"');
 		expect(validate({ largerRunnerLabel: 'x'.repeat(65), largerRunnerMemoryGiB: 32 }) as boolean).toBe(false);
 	});
 
