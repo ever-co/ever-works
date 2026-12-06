@@ -48,6 +48,7 @@ describe('GitHubAppSyncService', () => {
             listForInstallation: jest.fn(),
             replaceForInstallation: jest.fn(),
             findById: jest.fn(),
+            renameByGithubRepoId: jest.fn().mockResolvedValue(1),
         };
         const sourceRepoAnalyzerService = {
             analyzeRepository: jest.fn(),
@@ -78,6 +79,8 @@ describe('GitHubAppSyncService', () => {
             gitHubAppService,
             gitHubAppInstallationRepository,
             gitHubAppInstallationRepoRepository,
+            sourceRepoAnalyzerService,
+            workImportService,
             workRepository,
             onboardingService,
         };
@@ -220,6 +223,46 @@ describe('GitHubAppSyncService', () => {
         } as any);
 
         expect(result).toBeNull();
+    });
+
+    it('onboards with GitHub’s repository id, keeping the snapshot row uuid in auth only', async () => {
+        const {
+            service,
+            gitHubAppInstallationRepository,
+            gitHubAppInstallationRepoRepository,
+            gitHubAppService,
+            sourceRepoAnalyzerService,
+            workImportService,
+        } = createService();
+        gitHubAppInstallationRepository.findByInstallationId.mockResolvedValue({
+            id: 'installation-row-1',
+            installationId: '12345',
+            createdByUserId: 'user-1',
+            targetType: 'Organization',
+        });
+        gitHubAppInstallationRepoRepository.findById.mockResolvedValue({
+            id: 'repo-row-uuid-1',
+            installationEntityId: 'installation-row-1',
+            githubRepoId: '556677',
+            owner: 'acme',
+            repo: 'directory-data',
+            fullName: 'acme/directory-data',
+        });
+        gitHubAppService.createInstallationAccessToken.mockResolvedValue('token');
+        sourceRepoAnalyzerService.analyzeRepository.mockResolvedValue({
+            detectedType: 'data_repo',
+        });
+        workImportService.onboardLinkedRepository.mockResolvedValue({ status: 'success' });
+
+        // The second argument is the snapshot row's uuid, as the controller passes it.
+        await service.onboardInstallationRepository('12345', 'repo-row-uuid-1', {
+            id: 'user-1',
+        } as any);
+
+        const [input] = workImportService.onboardLinkedRepository.mock.calls[0];
+        expect(input.repositoryId).toBe('556677');
+        expect(input.repositoryId).not.toBe('repo-row-uuid-1');
+        expect(input.auth.installationRepositoryId).toBe('repo-row-uuid-1');
     });
 
     it('does not sync suspended installations', async () => {
@@ -378,6 +421,120 @@ describe('GitHubAppSyncService', () => {
 
             expect(gitHubAppInstallationRepository.findByInstallationId).not.toHaveBeenCalled();
             expect(onboardingService.claimForRecordedInstaller).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('handleWebhook — repository renamed / transferred', () => {
+        const body = (action: string) => ({
+            action,
+            repository: {
+                id: 556677,
+                name: 'works',
+                full_name: 'ever-co/works',
+                owner: { login: 'ever-co' },
+            },
+            installation: { id: 172541419 },
+        });
+
+        it('updates the snapshot rows by repository id on a rename', async () => {
+            const { service, gitHubAppInstallationRepoRepository, gitHubAppService } =
+                createService();
+
+            await service.handleWebhook('repository', body('renamed') as any, {
+                appSecretVerified: true,
+            });
+
+            expect(gitHubAppInstallationRepoRepository.renameByGithubRepoId).toHaveBeenCalledWith(
+                '556677',
+                {
+                    owner: 'ever-co',
+                    repo: 'works',
+                    fullName: 'ever-co/works',
+                },
+            );
+            // A rename needs no GitHub read.
+            expect(gitHubAppService.listInstallationRepositories).not.toHaveBeenCalled();
+        });
+
+        it('updates by id and re-syncs the delivering installation on a transfer', async () => {
+            const {
+                service,
+                gitHubAppInstallationRepoRepository,
+                gitHubAppInstallationRepository,
+                gitHubAppService,
+            } = createService();
+            gitHubAppInstallationRepository.findByInstallationId.mockResolvedValue({
+                id: 'inst-1',
+                installationId: '172541419',
+                accountLogin: 'ever-co',
+            });
+            gitHubAppService.listInstallationRepositories.mockResolvedValue([]);
+            gitHubAppInstallationRepoRepository.replaceForInstallation.mockResolvedValue([]);
+
+            await service.handleWebhook('repository', body('transferred') as any, {
+                appSecretVerified: true,
+            });
+
+            expect(gitHubAppInstallationRepoRepository.renameByGithubRepoId).toHaveBeenCalledWith(
+                '556677',
+                expect.objectContaining({ fullName: 'ever-co/works' }),
+            );
+            expect(gitHubAppService.listInstallationRepositories).toHaveBeenCalledWith('172541419');
+        });
+
+        it('falls back to re-syncing the installation when the row update fails', async () => {
+            const {
+                service,
+                gitHubAppInstallationRepoRepository,
+                gitHubAppInstallationRepository,
+                gitHubAppService,
+            } = createService();
+            gitHubAppInstallationRepoRepository.renameByGithubRepoId.mockRejectedValue(
+                new Error('duplicate key'),
+            );
+            gitHubAppInstallationRepository.findByInstallationId.mockResolvedValue({
+                id: 'inst-1',
+                installationId: '172541419',
+                accountLogin: 'ever-co',
+            });
+            gitHubAppService.listInstallationRepositories.mockResolvedValue([]);
+            gitHubAppInstallationRepoRepository.replaceForInstallation.mockResolvedValue([]);
+
+            await expect(
+                service.handleWebhook('repository', body('renamed') as any, {
+                    appSecretVerified: true,
+                }),
+            ).resolves.toBeUndefined();
+
+            expect(gitHubAppService.listInstallationRepositories).toHaveBeenCalledTimes(1);
+        });
+
+        it.each(['created', 'deleted', 'edited', 'publicized', 'archived'])(
+            'ignores the %s action',
+            async (action) => {
+                const { service, gitHubAppInstallationRepoRepository } = createService();
+
+                await service.handleWebhook('repository', body(action) as any);
+
+                expect(
+                    gitHubAppInstallationRepoRepository.renameByGithubRepoId,
+                ).not.toHaveBeenCalled();
+            },
+        );
+
+        it('ignores a payload without a repository id or a full name', async () => {
+            const { service, gitHubAppInstallationRepoRepository } = createService();
+
+            await service.handleWebhook('repository', {
+                action: 'renamed',
+                repository: { name: 'works', full_name: 'ever-co/works' },
+            } as any);
+            await service.handleWebhook('repository', {
+                action: 'renamed',
+                repository: { id: 1, name: 'works' },
+            } as any);
+
+            expect(gitHubAppInstallationRepoRepository.renameByGithubRepoId).not.toHaveBeenCalled();
         });
     });
 

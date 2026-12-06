@@ -541,7 +541,7 @@ describe('GitHubWebhookDispatcherService', () => {
             installation: { id: 4242 },
         };
 
-        it.each(['installation', 'installation_repositories', 'push'])(
+        it.each(['installation', 'installation_repositories', 'repository', 'push'])(
             'refuses to run App sync for a %s delivery verified with a per-install secret',
             async (eventName) => {
                 const { dispatcher, appSync } = createDispatcher();

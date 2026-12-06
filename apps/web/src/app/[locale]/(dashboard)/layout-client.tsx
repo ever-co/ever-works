@@ -64,6 +64,9 @@ import { SaveAccountStrip } from '@/components/anonymous/SaveAccountStrip';
 import { AnonymousAccountContext } from '@/lib/anonymous/anonymous-account-context';
 import type { SaveAccountStripProps } from '@/lib/anonymous/types';
 import { JobRuntimeDegradedBanner } from '@/components/dashboard/JobRuntimeDegradedBanner';
+import { LicenceMembersNotice } from '@/components/dashboard/LicenceMembersNotice';
+import { connectSuggestionOf } from '@/lib/ever-platform/licence-suggestions';
+import type { EverLicenceSummaryView } from '@ever-works/contracts';
 import { ScrollTopOnNavigate } from '@/components/dashboard/ScrollTopOnNavigate';
 import { FleetHubFlagProvider } from '@/components/fleet/FleetHubFlagProvider';
 
@@ -100,6 +103,12 @@ interface DashboardLayoutClientProps {
      * saved; null = no strip (registered, demo). Also the anonymous-account context's value.
      */
     saveAccountStrip?: SaveAccountStripProps | null;
+    /**
+     * The licence and the members of a self-hosted installation, read for its
+     * owners and administrators only; null = nothing to suggest (a regular
+     * member, an installation operated by Ever, or the summary was not read).
+     */
+    licenceSummary?: EverLicenceSummaryView | null;
     /** What's new (AW-14) — unread product changelog entries; null = unknown (no badge). */
     changelogUnreadCount?: number | null;
     /**
@@ -168,6 +177,7 @@ export function DashboardLayoutClient({
     jobRuntimeConfigured = null,
     demoStrip = null,
     saveAccountStrip = null,
+    licenceSummary = null,
     changelogUnreadCount = null,
     appLauncherEnabled = false,
     fleetHubEnabled = false,
@@ -544,6 +554,7 @@ export function DashboardLayoutClient({
                                 plugins={onboardingPlugins}
                                 initialConnections={initialOnboardingConnections}
                                 initialDeviceAuthStatuses={initialOnboardingDeviceAuthStatuses}
+                                connectSuggestion={connectSuggestionOf(licenceSummary, user.id)}
                                 onClose={closeOnboarding}
                             />
 
@@ -742,6 +753,10 @@ export function DashboardLayoutClient({
                                         <HelpCenterProvider onOpenTarget={openHelpArticle}>
                                             <JobRuntimeDegradedBanner
                                                 configured={jobRuntimeConfigured}
+                                            />
+                                            <LicenceMembersNotice
+                                                summary={licenceSummary}
+                                                userId={user.id}
                                             />
                                             <div className="flex-1 mx-auto w-full px-4 @sm/main:px-6 @3xl/main:px-8 py-6 @3xl/main:py-8 max-w-full @5xl/main:max-w-7xl">
                                                 <ChatPanelProvider

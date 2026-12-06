@@ -36,7 +36,10 @@ test.describe('Work create — full UI wizard', () => {
         // doesn't carry the name/description/submit triple this spec relies on).
         await page.goto('/en/works/new?mode=manual', { waitUntil: 'domcontentloaded' });
         await page.waitForTimeout(2_000);
+        // Inside <main>: the sidebar renders before it and has its own "Create" menu
+        // button (e12a73afc), which an unscoped `.first()` would pick instead of the form's.
         const submit = page
+            .locator('main#main-content')
             .getByRole('button', { name: /create|next|continue|save|submit/i })
             .first();
         if (!(await submit.isVisible({ timeout: 5_000 }).catch(() => false))) {
@@ -121,7 +124,11 @@ test.describe('Work create — full UI wizard', () => {
         //
         // The aftermath IS the contract now: the user must still be on the form, with
         // their input intact, next to the "Connect" control that resolves the error.
-        const submit = page.getByRole('button', { name: /generate|create|save|submit/i }).first();
+        // Inside <main>, so the sidebar's "Create" menu button is not the match (see above).
+        const submit = page
+            .locator('main#main-content')
+            .getByRole('button', { name: /generate|create|save|submit/i })
+            .first();
         if (await submit.isVisible({ timeout: 5_000 }).catch(() => false)) {
             await submit.click({ timeout: 8_000 }).catch(() => undefined);
 

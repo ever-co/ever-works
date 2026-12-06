@@ -86,6 +86,13 @@ export interface CommandRunOptions {
 	 * status command must never be able to sit at a prompt.
 	 */
 	closeStdin?: boolean;
+	/**
+	 * Write this text to the child's stdin, then close it (so it implies
+	 * `closeStdin`). The fenced VM's Hyper-V backend sends its PowerShell
+	 * script and parameters this way, so nothing it runs elevated is ever
+	 * read from a file another user could have planted or swapped.
+	 */
+	input?: string;
 }
 
 export interface CommandRunner {

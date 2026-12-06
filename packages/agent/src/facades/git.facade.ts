@@ -23,6 +23,7 @@ import type {
     TransferRepoOptions,
     TransferRepoResult,
     GitRepositoryWithPermissions,
+    GitRepositoryIdentity,
     ListRepositoriesOptions,
     ListPullRequestsOptions,
     GitCommitFilesInput,
@@ -851,6 +852,60 @@ export class GitFacadeService implements IGitFacade {
         return requestOptions
             ? plugin.getRepository(owner, repo, token, requestOptions)
             : plugin.getRepository(owner, repo, token);
+    }
+
+    /**
+     * The provider's own identity of `owner/repo` — its stable id and its CURRENT
+     * `owner/name` — read with the credential the Work already uses (the same
+     * resolution {@link getRepository} runs).
+     *
+     * A provider that follows rename and transfer redirects reports the RESOLVED
+     * name, so a name that differs from `owner/repo` means the request was
+     * redirected to the repository's new home. `null` when the provider cannot
+     * answer (no such repository, no access, or a plugin without the optional
+     * `getRepositoryIdentity`); a rate limit or transport failure throws.
+     */
+    async getRepositoryIdentity(
+        owner: string,
+        repo: string,
+        options: GitFacadeOptions,
+    ): Promise<GitRepositoryIdentity | null> {
+        const { plugin, token } = await this.resolvePluginAndToken(options);
+        if (typeof plugin.getRepositoryIdentity !== 'function') return null;
+        return plugin.getRepositoryIdentity(owner, repo, token);
+    }
+
+    /**
+     * {@link getRepositoryIdentity}, read with ONE named GitHub App installation
+     * instead of the credential the Work stores. For the refresh that follows a
+     * repository to another owner's installation.
+     *
+     * `installationId` must come from a platform row the caller already checked
+     * for ownership, never from a request. The ownership rule is checked again
+     * here, so this never mints for an installation `userId` does not control:
+     * `null` when that installation is missing, deleted, suspended or created by
+     * another user, the App has no credentials, the provider cannot answer, or
+     * GitHub says no such repository / no access; a rate limit or transport
+     * failure throws.
+     */
+    async getRepositoryIdentityViaInstallation(
+        owner: string,
+        repo: string,
+        input: { userId: string; installationId: string },
+    ): Promise<GitRepositoryIdentity | null> {
+        if (!input.userId || !input.installationId || !owner || !repo) return null;
+        const installation = await this.gitHubAppInstallationRepository.findByInstallationId(
+            input.installationId,
+        );
+        if (!installation || installation.deletedAt || installation.suspendedAt) return null;
+        if (!installation.createdByUserId || installation.createdByUserId !== input.userId) {
+            return null;
+        }
+        const token = await this.createGitHubAppInstallationToken(installation.installationId);
+        if (!token) return null;
+        const plugin = await this.resolvePlugin('github', input.userId);
+        if (typeof plugin.getRepositoryIdentity !== 'function') return null;
+        return plugin.getRepositoryIdentity(owner, repo, token);
     }
 
     async listRepositories(

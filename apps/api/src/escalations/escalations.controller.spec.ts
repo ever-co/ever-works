@@ -103,4 +103,16 @@ describe('EscalationsController', () => {
         }
         expect(service.resolve).not.toHaveBeenCalled();
     });
+
+    // AI-relay credential (slice a): a relay token is the person's id, but an AI acting for them.
+    it('refuses a resolve from an MCP or assistant relay token', async () => {
+        for (const authMethod of ['mcp-relay', 'assistant-relay']) {
+            await expect(
+                controller.resolve({ userId: 'u1', authMethod } as AuthenticatedUser, 'e1', {
+                    note: 'x',
+                }),
+            ).rejects.toMatchObject({ status: 403 });
+        }
+        expect(service.resolve).not.toHaveBeenCalled();
+    });
 });

@@ -6,11 +6,14 @@ import { Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
+import { MarkdownField, isOverMarkdownLimit } from '@/components/markdown/MarkdownField';
 import { useRouter } from '@/i18n/navigation';
 import { ROUTES } from '@/lib/constants';
 import { createTeamAction } from '@/app/actions/dashboard/teams';
 import type { CreateTeamInput, Team, TeamsOrganization } from '@/lib/api/teams';
+
+/** `CreateTeamDto.description` @MaxLength. */
+const TEAM_DESCRIPTION_MAX_LENGTH = 4000;
 
 const SELECT_CLASSES =
     'w-full rounded-md border border-border/60 dark:border-border-dark/60 bg-card dark:bg-card-primary-dark px-3 h-9 text-sm text-text dark:text-text-dark';
@@ -45,6 +48,8 @@ export function NewTeamDialog({ org, teams, agents }: NewTeamDialogProps) {
     const handleSubmit = async () => {
         const trimmedName = name.trim();
         if (!trimmedName || isSubmitting) return;
+        // The field shows its own "too long" message.
+        if (isOverMarkdownLimit(description.trim(), TEAM_DESCRIPTION_MAX_LENGTH)) return;
         setIsSubmitting(true);
         try {
             const input: CreateTeamInput = { name: trimmedName };
@@ -89,13 +94,15 @@ export function NewTeamDialog({ org, teams, agents }: NewTeamDialogProps) {
                     data-testid="team-create-name"
                 />
 
-                <Textarea
+                <MarkdownField
+                    id="team-create-description"
                     label={t('newDialog.descriptionLabel')}
-                    variant="form"
                     value={description}
-                    onChange={(event) => setDescription(event.target.value)}
+                    onChange={setDescription}
                     placeholder={t('newDialog.descriptionPlaceholder')}
-                    rows={3}
+                    maxLength={TEAM_DESCRIPTION_MAX_LENGTH}
+                    rows={5}
+                    data-testid="team-create-description"
                 />
 
                 <div>

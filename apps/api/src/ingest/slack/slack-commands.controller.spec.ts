@@ -17,7 +17,6 @@ jest.mock('../../auth/decorators/public.decorator', () => ({
 }));
 
 import {
-    SLACK_COMMAND_ACK_BUDGET_MS,
     SLACK_COMMAND_ACK_TEXT,
     SLACK_COMMAND_NOT_CONNECTED_TEXT,
     SlackCommandsController,
@@ -192,12 +191,12 @@ describe('SlackCommandsController (POST /api/ingest/slack/commands)', () => {
             );
             const { req, timestamp, signature } = signedRequest();
 
-            const startedAt = Date.now();
+            // The chat work never settles, so a receiver that awaited it would never
+            // return, and this test would fail on its own timeout. No wall-clock bound
+            // on top: it measured the runner as much as the receiver (see the next test).
             const result = await controller.receiveCommand(req as any, signature, timestamp);
-            const elapsed = Date.now() - startedAt;
 
             expect(result.text).toBe(SLACK_COMMAND_ACK_TEXT);
-            expect(elapsed).toBeLessThan(SLACK_COMMAND_ACK_BUDGET_MS);
             // Guard against the budget silently being met by doing nothing:
             // the work really was started, it just was not awaited.
             expect(bridge.handleSlashCommand).toHaveBeenCalledTimes(1);

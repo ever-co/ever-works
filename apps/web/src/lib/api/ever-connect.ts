@@ -1,5 +1,7 @@
 import 'server-only';
+import { cache } from 'react';
 import type {
+    EverLicenceSummaryView,
     EverPlatformConnectionStatusView,
     EverPlatformOrganizationLinkView,
 } from '@ever-works/contracts';
@@ -18,6 +20,11 @@ import { teamsAPI } from './teams';
  *   owner, or a member whose role in the Organization is `admin` or `owner`).
  *   These routes exist only with `EVER_CONNECT_LINK_CODES_ENABLED=true` as
  *   well.
+ *
+ * - The licence summary (`licenceSummaryIfAvailable`): the owners and the
+ *   administrators of an installation read it; everyone else gets 403. This one
+ *   route is there whether or not `EVER_CONNECT_ENABLED` is set: it only reads
+ *   the installation's own database and asks Ever Platform nothing.
  *
  * A connect code or a link code travels in a request body only, never in a URL,
  * and no answer carries one.
@@ -72,6 +79,40 @@ function linkCodesPossible(access: EverConnectAccess): boolean {
     return true;
 }
 
+/** A summary the page can show: a self-hosted installation with a member count. */
+function isLicenceSummary(value: unknown): value is EverLicenceSummaryView {
+    if (!value || typeof value !== 'object') return false;
+    const summary = value as Partial<EverLicenceSummaryView>;
+    return (
+        summary.selfHosted === true &&
+        typeof summary.state === 'string' &&
+        summary.state !== 'cloud' &&
+        typeof summary.members?.used === 'number' &&
+        typeof summary.links?.connect === 'string'
+    );
+}
+
+/**
+ * An installation operated by Ever answers `cloud` to everyone, always. The
+ * dashboard layout asks on every page, so the answer is remembered in this
+ * server process and the API is not asked again until it has aged out. An
+ * installation does not change who operates it while it runs; the hour only
+ * bounds how long a stale answer could hide a suggestion.
+ */
+const EVER_OPERATED_MEMO_MS = 60 * 60 * 1000;
+let everOperatedUntil = 0;
+
+function isEverOperatedAnswer(value: unknown): boolean {
+    if (!value || typeof value !== 'object') return false;
+    const summary = value as Partial<EverLicenceSummaryView>;
+    return summary.selfHosted === false || summary.state === 'cloud';
+}
+
+/** Forgets the remembered `cloud` answer (tests). */
+export function forgetEverOperatedAnswer(): void {
+    everOperatedUntil = 0;
+}
+
 const linkPath = (organizationId: string) =>
     `${BASE}/organizations/${encodeURIComponent(organizationId)}/link`;
 
@@ -102,6 +143,32 @@ export const everConnectAPI = {
             return { kind: 'unknown' };
         }
     },
+    /**
+     * The licence and the members of this installation, for the Licence section
+     * of Settings → Ever Platform, the members notice and the card of the setup
+     * wizard. `null` whenever there is nothing to show: the person is not an
+     * owner or an administrator (403), the API is older than the route (404), the
+     * installation is operated by Ever (`state: 'cloud'`), or the answer could not
+     * be read. **Never throws**: a suggestion must never be what breaks a page.
+     *
+     * One request per render, however many places ask (React `cache`), and none
+     * at all for an hour once the API has said Ever operates the installation.
+     */
+    licenceSummaryIfAvailable: cache(async (): Promise<EverLicenceSummaryView | null> => {
+        if (Date.now() < everOperatedUntil) return null;
+        try {
+            const summary = await serverFetch<unknown>(`${BASE}/licence-summary`, {
+                cache: 'no-store',
+            });
+            if (isEverOperatedAnswer(summary)) {
+                everOperatedUntil = Date.now() + EVER_OPERATED_MEMO_MS;
+                return null;
+            }
+            return isLicenceSummary(summary) ? summary : null;
+        } catch {
+            return null;
+        }
+    }),
     connect: (code: string) =>
         serverMutation<EverPlatformConnectionStatusView['connection']>({
             endpoint: `${BASE}/connect`,

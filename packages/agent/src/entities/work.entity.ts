@@ -129,6 +129,18 @@ export function normalizeCreateWorkKind(value?: string | null): WorkKind | undef
 export type WorkStatus = 'draft' | 'active' | 'registered' | 'archived';
 
 /**
+ * Work pause — true when the Work is paused (`pausedAt` set). Every
+ * autonomous start point keyed on a Work asks this before starting anything.
+ */
+export function isWorkPaused(
+    work: { pausedAt?: Date | string | number | null } | null | undefined,
+): boolean {
+    // Absent (a row written before the column, or a partial select) reads as
+    // running — the opposite would stop every Work on deploy.
+    return work?.pausedAt !== undefined && work?.pausedAt !== null;
+}
+
+/**
  * Whether a Work should provision and maintain the browsable repository
  * published to its git provider (the "{provider} Repository";
  * `RepositoryRole` `work`).
@@ -244,6 +256,26 @@ export class Work {
      */
     @Column({ type: 'varchar', length: 32, default: 'active' })
     status: WorkStatus;
+
+    /**
+     * Work pause — non-null means paused: no autonomous start point keyed on
+     * this Work starts anything new (scheduled item updates, source
+     * validation, data-repository sync, template auto-update, an App Work's
+     * upstream sync, dispatch of this Work's Tasks). Work already running is
+     * left to finish. Orthogonal to `status` (a paused Work is still
+     * `active`), and `NULL` — every row written before the column existed —
+     * reads as "not paused". Resolve through `isWorkPaused()`.
+     */
+    @TimestampColumn({ nullable: true })
+    pausedAt?: Date | null;
+
+    /** Who pressed Pause. Null while running. */
+    @Column({ type: 'uuid', nullable: true })
+    pausedByUserId?: string | null;
+
+    /** The optional note from the pause dialog (at most 500 characters). */
+    @Column({ type: 'varchar', length: 500, nullable: true })
+    pauseReason?: string | null;
 
     // EW-655 (Tenants & Organizations Phase 3) — Tier A tenant scope.
     // organizationId already exists from earlier work (below); tenantId

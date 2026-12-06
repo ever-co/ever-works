@@ -77,7 +77,10 @@ function renderOnce(md: string): boolean {
  * regression that slows ORDINARY rendering (a pass quadratic in the length of
  * a description, the 10,000-character reference its worst case) would raise
  * every budget with it. ~33 units idle; the fastest of three reference renders
- * stayed under ~1.2 s with the machine twenty times slower.
+ * stayed under ~1.2 s of wall clock with the machine twenty times slower. It is
+ * held in this thread's CPU time (`calibrate`), which a wait does not raise: a
+ * render made quadratic in the length of the description (every line prefix
+ * parsed again) read 2.7 s of CPU time on a developer machine (2026-12-01).
  */
 const BUDGET_UNITS = 12;
 const GOAL_PAGE_BUDGET_UNITS = 20;
@@ -102,6 +105,17 @@ function largestAccepted(generate: Generator, accepts: (md: string) => boolean):
     }
     return low;
 }
+
+/**
+ * Wall-clock allowance for one construct: the search above parses up to ~40
+ * texts as large as the size limit before the three timed renders. The budgets
+ * compare the machine with itself, but the web suite's `testTimeout` (30 s,
+ * `vitest.config.ts`) is wall clock: in `lint-and-test`, where turbo runs every
+ * package's tests at once in one pod, "prose paragraphs" and "paragraphs" ran
+ * past it (stage CI, round 31, a 1,283 s web run) with no assertion failing. A
+ * hang still fails.
+ */
+const SEARCH_TIMEOUT_MS = 120_000;
 
 beforeAll(() => {
     // The first render pays for loading the parser; time the inputs, not that.
@@ -400,20 +414,24 @@ const CONSTRUCTS: Array<[string, Generator]> = [
 ];
 
 describe('each construct at, just under and just over its limit', () => {
-    it.each(CONSTRUCTS)('%s', (_name, generate) => {
-        const limit = largestAccepted(generate, acceptsBlock);
-        expect(limit).toBeGreaterThan(0);
+    it.each(CONSTRUCTS)(
+        '%s',
+        (_name, generate) => {
+            const limit = largestAccepted(generate, acceptsBlock);
+            expect(limit).toBeGreaterThan(0);
 
-        for (const n of [limit - 1, limit].filter((value) => value > 0)) {
-            const { ms, budgetMs, fallback } = renderBlock(generate(n));
-            expect(fallback).toBe(false);
-            expect(ms).toBeLessThan(budgetMs);
-        }
+            for (const n of [limit - 1, limit].filter((value) => value > 0)) {
+                const { ms, budgetMs, fallback } = renderBlock(generate(n));
+                expect(fallback).toBe(false);
+                expect(ms).toBeLessThan(budgetMs);
+            }
 
-        const over = renderBlock(generate(limit + 1));
-        expect(over.fallback).toBe(true);
-        expect(over.ms).toBeLessThan(over.budgetMs);
-    });
+            const over = renderBlock(generate(limit + 1));
+            expect(over.fallback).toBe(true);
+            expect(over.ms).toBeLessThan(over.budgetMs);
+        },
+        SEARCH_TIMEOUT_MS,
+    );
 
     it('a full 10,000-character Mission description renders as Markdown, under an absolute ceiling', () => {
         // Sections of prose, lists, code and a table: the Mission/Goal maximum
@@ -421,7 +439,7 @@ describe('each construct at, just under and just over its limit', () => {
         expect(MISSION_DESCRIPTION).toHaveLength(10000);
         const { fallback } = renderBlock(MISSION_DESCRIPTION);
         expect(fallback).toBe(false);
-        // Not in units of itself: the fastest of three renders, in milliseconds.
+        // Not in units of itself: the fastest of three renders, in ms of CPU time.
         expect(budget.calibrate()).toBeLessThan(REFERENCE_CEILING_MS);
     });
 });
@@ -440,37 +458,41 @@ const INLINE_CONSTRUCTS: Array<[string, Generator]> = [
 ];
 
 describe('a Goal page: 50 Definition-of-Done criteria at the inline limit', () => {
-    it.each(INLINE_CONSTRUCTS)('%s', (_name, generate) => {
-        const limit = largestAccepted(generate, acceptsInline);
-        expect(limit).toBeGreaterThan(0);
-        const criterion = generate(limit);
+    it.each(INLINE_CONSTRUCTS)(
+        '%s',
+        (_name, generate) => {
+            const limit = largestAccepted(generate, acceptsInline);
+            expect(limit).toBeGreaterThan(0);
+            const criterion = generate(limit);
 
-        const renderPage = () => {
-            const { container } = render(
-                <ul>
-                    {Array.from({ length: 50 }, (_, i) => (
-                        <li key={i}>
-                            {/* memo() is per instance: each of the 50 parses its own text. */}
-                            <MarkdownInline content={criterion} />
-                        </li>
-                    ))}
-                </ul>,
-            );
-            const page = {
-                fallbacks: container.querySelectorAll('[data-markdown-fallback]').length,
-                blocks: container.querySelector('table,ul ul,blockquote,pre,h1,h2,h3'),
+            const renderPage = () => {
+                const { container } = render(
+                    <ul>
+                        {Array.from({ length: 50 }, (_, i) => (
+                            <li key={i}>
+                                {/* memo() is per instance: each of the 50 parses its own text. */}
+                                <MarkdownInline content={criterion} />
+                            </li>
+                        ))}
+                    </ul>,
+                );
+                const page = {
+                    fallbacks: container.querySelectorAll('[data-markdown-fallback]').length,
+                    blocks: container.querySelector('table,ul ul,blockquote,pre,h1,h2,h3'),
+                };
+                cleanup();
+                return page;
             };
-            cleanup();
-            return page;
-        };
-        const { value, ms, budgetMs } = budget.measure(GOAL_PAGE_BUDGET_UNITS, renderPage);
-        expect(value.fallbacks).toBe(0);
-        expect(value.blocks).toBeNull();
-        expect(ms).toBeLessThan(budgetMs);
+            const { value, ms, budgetMs } = budget.measure(GOAL_PAGE_BUDGET_UNITS, renderPage);
+            expect(value.fallbacks).toBe(0);
+            expect(value.blocks).toBeNull();
+            expect(ms).toBeLessThan(budgetMs);
 
-        // One step over the limit: plain text, never parsed.
-        const over = render(<MarkdownInline content={generate(limit + 1)} />);
-        expect(over.container.querySelector('[data-markdown-fallback]')).not.toBeNull();
-        cleanup();
-    });
+            // One step over the limit: plain text, never parsed.
+            const over = render(<MarkdownInline content={generate(limit + 1)} />);
+            expect(over.container.querySelector('[data-markdown-fallback]')).not.toBeNull();
+            cleanup();
+        },
+        SEARCH_TIMEOUT_MS,
+    );
 });

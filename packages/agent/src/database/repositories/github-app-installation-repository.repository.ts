@@ -68,6 +68,40 @@ export class GitHubAppInstallationRepoRepository {
             .getMany();
     }
 
+    /**
+     * Every installation snapshot row for the GitHub repository with this numeric
+     * id. An id is an identity (a name is not: it changes on rename and transfer),
+     * and it is global across the deployment — the caller filters by who controls
+     * the installation. An empty id matches nothing (TypeORM would drop an
+     * `undefined` where-value and answer for SOME row).
+     */
+    async findByGithubRepoId(
+        githubRepoId: string,
+    ): Promise<GitHubAppInstallationRepositoryEntity[]> {
+        if (!githubRepoId) return [];
+        return this.repository.find({
+            where: { githubRepoId },
+            order: { createdAt: 'DESC' },
+        });
+    }
+
+    /**
+     * Bring every snapshot row of one GitHub repository up to its new name, keyed by
+     * the numeric repository id (a name changes on rename and transfer; the id does
+     * not). Returns how many rows were updated. An empty id matches nothing.
+     */
+    async renameByGithubRepoId(
+        githubRepoId: string,
+        names: { owner: string; repo: string; fullName: string },
+    ): Promise<number> {
+        if (!githubRepoId) return 0;
+        const result = await this.repository.update(
+            { githubRepoId },
+            { owner: names.owner, repo: names.repo, fullName: names.fullName },
+        );
+        return result.affected ?? 0;
+    }
+
     async replaceForInstallation(
         installationEntityId: string,
         repositories: GitHubAppRepositoryRecord[],

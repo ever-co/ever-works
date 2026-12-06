@@ -28,6 +28,19 @@ describe('AnthropicManagedAgentsClient — base URL normalisation', () => {
 		constructedWith.length = 0;
 	});
 
+	/** CPU time of `run` on this thread, in ms: best of up to three (as `packages/agent/test/cpu-time.ts`). */
+	function cpuMs(run: () => unknown, ceilingMs: number): number {
+		let best = Number.POSITIVE_INFINITY;
+		for (let attempt = 0; attempt < 3; attempt += 1) {
+			const before = process.threadCpuUsage();
+			run();
+			const used = process.threadCpuUsage(before);
+			best = Math.min(best, (used.user + used.system) / 1000);
+			if (best < ceilingMs || best >= 4 * ceilingMs) break;
+		}
+		return best;
+	}
+
 	/**
 	 * CodeQL js/polynomial-redos. Trailing slashes used to be stripped with `/\/+$/`, which
 	 * backtracks quadratically over a run of `/` that is not at the end: every `/` restarts a
@@ -40,12 +53,10 @@ describe('AnthropicManagedAgentsClient — base URL normalisation', () => {
 	it('normalises a base URL with a long inner run of "/" in linear time', () => {
 		const hostile = `https://api.example.com${'/'.repeat(200_000)}x`;
 
-		const started = performance.now();
-		const baseURL = baseUrlFor(hostile);
-		const elapsedMs = performance.now() - started;
-
+		let baseURL: unknown;
+		const ceilingMs = 2_000;
+		expect(cpuMs(() => (baseURL = baseUrlFor(hostile)), ceilingMs)).toBeLessThan(ceilingMs);
 		expect(baseURL).toBe(hostile);
-		expect(elapsedMs).toBeLessThan(2_000);
 	});
 
 	// The rewrite must answer exactly what the two regexes answered.

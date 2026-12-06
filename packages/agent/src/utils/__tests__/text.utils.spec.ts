@@ -1,4 +1,5 @@
 import { slugifyText, stripHtmlTags, trimEdgeChars, unSlugifyText } from '../text.utils';
+import { cpuMs } from '../../../test/cpu-time';
 
 describe('slugifyText', () => {
     it('lowercases and replaces single spaces with dashes', () => {
@@ -124,12 +125,12 @@ describe('trimEdgeChars', () => {
     it('trims around a long interior run in linear time', () => {
         const value = `-a${'-'.repeat(200_000)}b-`;
 
-        const started = performance.now();
-        const trimmed = trimEdgeChars(value, '-', '-');
-        const elapsedMs = performance.now() - started;
-
+        let trimmed: unknown;
+        const ceilingMs = 2_000;
+        expect(cpuMs(() => (trimmed = trimEdgeChars(value, '-', '-')), ceilingMs)).toBeLessThan(
+            ceilingMs,
+        );
         expect(trimmed).toBe(value.slice(1, -1));
-        expect(elapsedMs).toBeLessThan(2_000);
     });
 });
 
@@ -155,11 +156,9 @@ describe('stripHtmlTags', () => {
     it('strips 200,000 unclosed openers in linear time', () => {
         const value = `${'<'.repeat(200_000)}ok`;
 
-        const started = performance.now();
-        const stripped = stripHtmlTags(value);
-        const elapsedMs = performance.now() - started;
-
+        let stripped: unknown;
+        const ceilingMs = 2_000;
+        expect(cpuMs(() => (stripped = stripHtmlTags(value)), ceilingMs)).toBeLessThan(ceilingMs);
         expect(stripped).toBe(value);
-        expect(elapsedMs).toBeLessThan(2_000);
     });
 });

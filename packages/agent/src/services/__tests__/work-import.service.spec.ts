@@ -1208,6 +1208,93 @@ describe('linked repository roles', () => {
         const [, update] = workRepository.update.mock.calls[0];
         expect(update.sourceRepository).not.toHaveProperty('relatedRepositories');
     });
+
+    describe('GitHub repository id', () => {
+        const linkWithId = (
+            service: WorkImportService,
+            repositoryId?: string,
+            gitProvider = 'github',
+        ) =>
+            (service as any).handleLinkExisting(
+                { id: 'work-1', slug: 'ever-works' },
+                {
+                    sourceUrl: 'https://github.com/ever-works/ever-works-data',
+                    sourceType: ImportSourceTypeEnum.LINK_EXISTING,
+                    name: 'Ever Works',
+                    gitProvider,
+                },
+                { owner: 'ever-works', repo: 'ever-works-data' },
+                user,
+                {
+                    mode: 'github_app_installation',
+                    providerId: 'github',
+                    installationId: '4242',
+                    installationRepositoryId: 'snapshot-row-uuid',
+                    repoFullName: 'ever-works/ever-works-data',
+                },
+                repositoryId,
+            );
+
+        it('records the id it is given, and leaves the snapshot row uuid in auth only', async () => {
+            const { service, workRepository } = createService();
+
+            await linkWithId(service, '556677');
+
+            const [, update] = workRepository.update.mock.calls[0];
+            expect(update.sourceRepository.repositoryId).toBe('556677');
+            expect(update.sourceRepository.auth.installationRepositoryId).toBe('snapshot-row-uuid');
+        });
+
+        it.each([
+            ['no id', undefined],
+            ['a uuid', '3f2b8c1e-6a4d-4c1e-9b7a-0d5e1f2a3b4c'],
+            ['zero', '0'],
+            ['a padded number', ' 5 '],
+            ['text', 'abc'],
+        ])('records nothing for %s', async (_label, value) => {
+            const { service, workRepository } = createService();
+
+            await linkWithId(service, value);
+
+            const [, update] = workRepository.update.mock.calls[0];
+            expect(update.sourceRepository).not.toHaveProperty('repositoryId');
+        });
+
+        it('records nothing for a repository that is not on GitHub', async () => {
+            const { service, workRepository } = createService();
+
+            await linkWithId(service, '556677', 'gitlab');
+
+            const [, update] = workRepository.update.mock.calls[0];
+            expect(update.sourceRepository).not.toHaveProperty('repositoryId');
+        });
+
+        it('onboardLinkedRepository passes the id through to the link', async () => {
+            const { service } = createService();
+            (service as any).workRepository.findByOwnerAndSlug = jest.fn().mockResolvedValue(null);
+            (service as any).workRepository.create = jest
+                .fn()
+                .mockImplementation(async (input) => ({ id: 'work-new', ...input }));
+            (service as any).getWebsiteTemplateIdForNewWork = jest.fn().mockResolvedValue(null);
+            (service as any).recordWorkCreated = jest.fn().mockResolvedValue(undefined);
+            const handleLinkExisting = jest.fn().mockResolvedValue({ status: 'success' });
+            (service as any).handleLinkExisting = handleLinkExisting;
+
+            await service.onboardLinkedRepository(
+                {
+                    sourceUrl: 'https://github.com/ever-works/ever-works-data',
+                    sourceOwner: 'ever-works',
+                    sourceRepo: 'ever-works-data',
+                    name: 'Ever Works',
+                    gitProvider: 'github',
+                    repositoryId: '556677',
+                },
+                user,
+            );
+
+            expect(handleLinkExisting.mock.calls[0][5]).toBe('556677');
+        });
+    });
 });
 
 // An imported Work keeps the kind its source's `.works/works.yml` declares

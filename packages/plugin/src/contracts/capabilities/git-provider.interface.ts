@@ -449,6 +449,14 @@ export interface GitPullRequest {
 	 * not report it".
 	 */
 	readonly headRepoFullName?: string | null;
+	/**
+	 * The commit the head branch pointed at when this read was made. OPTIONAL:
+	 * `undefined` means "this read did not report it". A caller that must read
+	 * file content AS THE PULL REQUEST HAS IT (the AI reviewer) pins to this
+	 * rather than to the branch name, which can move and, for a fork, names a
+	 * branch that is not in the base repository.
+	 */
+	readonly headSha?: string;
 }
 
 export interface GitRepositoryPermissions {

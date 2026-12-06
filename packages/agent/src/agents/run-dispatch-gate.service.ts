@@ -18,6 +18,7 @@ import {
     type RunKillSwitch,
 } from './run-kill-switch';
 import { RUN_PLAN_LIMITS, type RunPlanLimits } from './run-plan-limits';
+import { RUN_WORK_PAUSE, type RunWorkPause } from './run-work-pause';
 import {
     composeRunAdmission,
     DEFAULT_RUN_ADMISSION_CHAIN,
@@ -26,6 +27,7 @@ import {
     QUEUED_REASON_CONCURRENCY,
     QUEUED_REASON_INSUFFICIENT_CREDITS,
     QUEUED_REASON_KILL_SWITCH,
+    QUEUED_REASON_WORK_PAUSED,
     type RunAdmissionMiddleware,
 } from './run-admission-chain';
 
@@ -67,6 +69,13 @@ export { QUEUED_REASON_KILL_SWITCH };
  */
 export { QUEUED_REASON_AGENT_PAUSED };
 
+/**
+ * Work pause — stamped when the WORK PAUSE middleware parks a run because its
+ * Work is paused. Drained by {@link RunDispatchGateService.promoteParkedForWork}
+ * on Resume, and exempt from the stuck-run sweeper.
+ */
+export { QUEUED_REASON_WORK_PAUSED };
+
 /** Upper bound on one `promoteParked` pass, so a clear cannot stampede. */
 export const PROMOTE_PARKED_MAX_PROMOTIONS = 200;
 
@@ -87,6 +96,9 @@ const RELABELLABLE_PARK_REASONS: ReadonlySet<string> = new Set<string>([
     QUEUED_REASON_KILL_SWITCH,
     QUEUED_REASON_AGENT_PAUSED,
     QUEUED_REASON_APP_CHANGES_PAUSED,
+    // Work pause — a resumed Work's run that is still held elsewhere (its
+    // Agent is paused, the Work is saturated) goes to that reason's drain.
+    QUEUED_REASON_WORK_PAUSED,
 ]);
 
 export interface RunDispatchAdmitInput {
@@ -279,6 +291,13 @@ export class RunDispatchGateService {
         @Optional()
         @Inject(RUN_AGENT_BRAKE)
         private readonly agentBrake?: RunAgentBrake,
+        // Work pause — the per-WORK pause. Bound (to WorkPauseBrakeService)
+        // by the agent-side AgentsModule; absent in unit tests and trimmed
+        // installs, where the middleware passes every run through. Same
+        // @Optional() + appended-LAST posture as every seam above.
+        @Optional()
+        @Inject(RUN_WORK_PAUSE)
+        private readonly workPause?: RunWorkPause,
     ) {}
 
     /** Env default today; per-Work override column when it lands. */
@@ -353,6 +372,7 @@ export class RunDispatchGateService {
             ...(this.planLimits ? { planLimits: this.planLimits } : {}),
             ...(this.killSwitch ? { killSwitch: this.killSwitch } : {}),
             ...(this.agentBrake ? { agentBrake: this.agentBrake } : {}),
+            ...(this.workPause ? { workPause: this.workPause } : {}),
         });
     }
 
@@ -446,6 +466,45 @@ export class RunDispatchGateService {
             );
         } catch (err) {
             this.logger.warn(`Dispatch gate: promoteParkedForAgent(${agentId}) failed: ${err}`);
+        }
+        return result;
+    }
+
+    /**
+     * Work pause — release the runs held because a Work was paused, oldest
+     * first, up to `budget` runs, and report how many went out so a Resume
+     * can say so. The same Work-keyed drain every other release uses
+     * ({@link drainForWork}), one promotion per call, until the Work runs dry
+     * or refuses (a run whose Agent is still paused is relabelled
+     * `agent-paused` by the re-admission and waits for that Resume instead).
+     *
+     * Best-effort by contract and never throws: a Resume must succeed even if
+     * the drain hiccups. Runs left behind stay parked and the sweeper's tick
+     * ({@link promoteParked} with `work-paused`) picks them up.
+     */
+    async promoteParkedForWork(
+        workId: string,
+        budget: number = PROMOTE_PARKED_MAX_PROMOTIONS,
+    ): Promise<RunDispatchPromoteResult> {
+        const max = Math.max(0, Math.trunc(budget));
+        const result: RunDispatchPromoteResult = { promoted: 0, works: 0, budgetExhausted: false };
+        if (!workId || max === 0) return result;
+        result.works = 1;
+        try {
+            for (;;) {
+                if (result.promoted >= max) {
+                    result.budgetExhausted = true;
+                    break;
+                }
+                const drained = await this.drainForWork(workId, QUEUED_REASON_WORK_PAUSED);
+                if (!drained.dispatched) break;
+                result.promoted += 1;
+            }
+            this.logger.log(
+                `Dispatch gate: released ${result.promoted} run(s) held for paused Work ${workId}.`,
+            );
+        } catch (err) {
+            this.logger.warn(`Dispatch gate: promoteParkedForWork(${workId}) failed: ${err}`);
         }
         return result;
     }

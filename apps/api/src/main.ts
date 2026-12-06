@@ -31,6 +31,7 @@ import { assertProductionCorsConfig } from './cors-validation';
 import { config as appConfig } from './config/constants';
 import { config as agentConfig } from '@ever-works/agent/config';
 import { resolveTrustProxyHops } from './config/trust-proxy';
+import { applyHttpKeepAliveTimeouts } from './config/http-keep-alive';
 import { FleetPreviewHostHandler } from './fleet/ports/preview-host.handler';
 import { DataSource } from 'typeorm';
 import { assertMigrationsLoaded } from './config/migrations-loaded';
@@ -335,6 +336,12 @@ async function bootstrap() {
     // spec above it describes only the published `/api/integrations/v1`
     // contract, so it is served in production too.
     serveIntegrationOpenApi(app);
+
+    // The ingress keeps idle upstream connections for 60 s while Node closes
+    // idle sockets after 5 s: nginx then reuses a socket Node is closing and a
+    // POST (fleet lease / heartbeat) fails with an intermittent 502. Keep the
+    // server's keep-alive above the proxy's. See `config/http-keep-alive.ts`.
+    applyHttpKeepAliveTimeouts(app.getHttpServer());
 
     await app.listen(process.env.PORT ?? 3100);
 }

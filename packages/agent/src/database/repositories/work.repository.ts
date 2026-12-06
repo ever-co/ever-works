@@ -749,15 +749,19 @@ export class WorkRepository {
      */
     async findWebhookFlushDueWorks(debounceMs: number, limit = 100): Promise<Work[]> {
         const cutoff = Date.now() - debounceMs;
-        return this.repository
-            .createQueryBuilder('work')
-            .leftJoinAndSelect('work.user', 'user')
-            .where('work.githubAppInstalled = :installed', { installed: true })
-            .andWhere('work.pendingSyncRequestedAt IS NOT NULL')
-            .andWhere('work.pendingSyncRequestedAt <= :cutoff', { cutoff })
-            .orderBy('work.pendingSyncRequestedAt', 'ASC')
-            .take(limit)
-            .getMany();
+        return (
+            this.repository
+                .createQueryBuilder('work')
+                .leftJoinAndSelect('work.user', 'user')
+                .where('work.githubAppInstalled = :installed', { installed: true })
+                // Work pause — the request stays pending and flushes once the Work is resumed.
+                .andWhere('work.pausedAt IS NULL')
+                .andWhere('work.pendingSyncRequestedAt IS NOT NULL')
+                .andWhere('work.pendingSyncRequestedAt <= :cutoff', { cutoff })
+                .orderBy('work.pendingSyncRequestedAt', 'ASC')
+                .take(limit)
+                .getMany()
+        );
     }
 
     /**
@@ -771,14 +775,22 @@ export class WorkRepository {
      * acceptable because `syncIntervalMinutes` varies per Work — a
      * portable SQL predicate `(lastPolledAt + interval*60000) <= now`
      * would require dialect-specific date arithmetic.
+     *
+     * Never-polled Works (`lastPolledAt` NULL) come first: Postgres sorts
+     * NULLs LAST in an ASC order, so once more than `limit` polled Works
+     * qualify, a new Work would never reach the in-memory filter and its
+     * data repository would never be synced (seen live on prod, 2026-12-04:
+     * 28 candidates, batch of 25, three new Works never polled).
      */
     async findPollerDueWorks(limit = 100): Promise<Work[]> {
         const candidates = await this.repository
             .createQueryBuilder('work')
             .leftJoinAndSelect('work.user', 'user')
             .where('work.githubAppInstalled = :installed', { installed: false })
+            // Work pause — a paused Work is not polled.
+            .andWhere('work.pausedAt IS NULL')
             .andWhere('work.syncIntervalMinutes > 0')
-            .orderBy('work.lastPolledAt', 'ASC')
+            .orderBy('work.lastPolledAt', 'ASC', 'NULLS FIRST')
             .take(limit)
             .getMany();
 
@@ -1495,7 +1507,8 @@ export class WorkRepository {
      */
     async findWithWebsiteAutoUpdateEnabled(): Promise<Work[]> {
         return this.repository.find({
-            where: { websiteTemplateAutoUpdate: true },
+            // Work pause — a paused Work gets no template update.
+            where: { websiteTemplateAutoUpdate: true, pausedAt: IsNull() },
             relations: ['user'],
         });
     }
@@ -1505,7 +1518,8 @@ export class WorkRepository {
      */
     async findWithCommunityPrEnabled(): Promise<Work[]> {
         return this.repository.find({
-            where: { communityPrEnabled: true },
+            // Work pause — a paused Work's community pull requests wait.
+            where: { communityPrEnabled: true, pausedAt: IsNull() },
             relations: ['user'],
         });
     }
@@ -1515,7 +1529,8 @@ export class WorkRepository {
      */
     async findWithComparisonsEnabled(): Promise<Work[]> {
         return this.repository.find({
-            where: { comparisonsEnabled: true },
+            // Work pause — a paused Work generates no comparisons.
+            where: { comparisonsEnabled: true, pausedAt: IsNull() },
             relations: ['user'],
         });
     }
@@ -1565,6 +1580,9 @@ export class WorkRepository {
             where: {
                 sourceValidationEnabled: true,
                 sourceValidationNextRunAt: LessThanOrEqual(new Date()),
+                // Work pause — skipped in SQL so a paused row never holds a batch
+                // slot; once resumed it is simply overdue and runs on the next tick.
+                pausedAt: IsNull(),
             },
             order: { sourceValidationNextRunAt: 'ASC' },
             take: limit,
@@ -1577,6 +1595,31 @@ export class WorkRepository {
             sourceValidationLastRunAt: new Date(),
             sourceValidationNextRunAt: nextRunAt,
         });
+    }
+
+    /**
+     * Push a due source-validation row's next run forward WITHOUT recording a
+     * run: `sourceValidationLastRunAt` is left alone because nothing ran. Used
+     * when a due work errored or could not be processed, so it stops occupying
+     * a slot in every `findDueSourceValidation` batch.
+     *
+     * A sweep write, like `TaskRepository.deferPrReads`: it keeps `updatedAt`,
+     * or a work that keeps failing would jump to the top of the
+     * updatedAt-ordered Works list and launcher on every retry. It only
+     * touches a row that is still enabled and still due, so an owner who
+     * turned validation off or picked a new cadence while the tick ran keeps
+     * that choice.
+     */
+    async deferSourceValidationRun(id: string, nextRunAt: Date): Promise<void> {
+        const keepUpdatedAt = this.repository.manager.connection.driver.escape('updatedAt');
+        await this.repository.update(
+            {
+                id,
+                sourceValidationEnabled: true,
+                sourceValidationNextRunAt: LessThanOrEqual(new Date()),
+            },
+            { sourceValidationNextRunAt: nextRunAt, updatedAt: () => keepUpdatedAt },
+        );
     }
 
     /**

@@ -568,7 +568,10 @@ export const OPERATION_REGISTRY: OperationSpec[] = [
         confirmationKind: 'privileged',
         params: [id('Task id')],
         body: true,
-        bodyHint: 'body (the message text; an @mention wakes that agent or pings that person).',
+        bodyHint:
+            'body (the message text; an @mention wakes that agent or pings that person). A post from ' +
+            'this chat never answers a question a run is waiting on: to answer it, the person replies ' +
+            'in the Task page or the Inbox.',
     },
     {
         toolName: 'get_task_spend',

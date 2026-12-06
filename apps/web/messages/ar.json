@@ -2056,7 +2056,12 @@
                 "liveNoUrl": "Live.",
                 "deployFailed": "Deployment failed: {outcome}.",
                 "followUpOpened": "Opened follow-up {taskSlug}.",
-                "closedWithoutDeploy": "Closed without deploying."
+                "closedWithoutDeploy": "Closed without deploying.",
+                "answerSent": "Sent to @{slug} as the answer to its question.",
+                "answerSentUnnamed": "Sent to the agent as the answer to its question.",
+                "answerRecorded": "Recorded as your answer to the question, but it did not reach a run. Resume the run to continue.",
+                "answerRoutingFailed": "Saved, but it could not be sent to the run as the answer to the question. Check the question in the Inbox and answer there if it is still open.",
+                "answerTooLong": "Saved, but not sent as the answer to the question: it is longer than {limit} characters. Shorten it and send it again, or answer in the Inbox."
             }
         },
         "skillsPage": {
@@ -2334,7 +2339,7 @@
             },
             "editDialog": {
                 "title": "Edit Mission",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "غيّر العنوان والوصف. يُحفظ الوصف بتنسيق Markdown: استخدم مفتاح التبديل نص منسّق / Markdown لاختيار المحرر، واسحب المربع لتغيير حجمه.",
                 "saved": "Mission updated"
             },
             "guardrails": {
@@ -5591,8 +5596,6 @@
                     "markdown": "المحتوى (Markdown، اختياري)",
                     "markdownPlaceholder": "# العنوان\n\nوصف مفصل. يدعم Markdown بأسلوب GitHub.",
                     "markdownHelp": "الجسم المفصل لصفحة تفاصيل العنصر. عند تركه فارغًا، يتم استخدام بُنية مُهملة مبنية من الاسم + الوصف + عنوان URL المصدر. يدعم Markdown بأسلوب GitHub.",
-                    "showPreview": "معاينة",
-                    "hidePreview": "إخفاء المعاينة",
                     "updateWithPR": "إنشاء طلب سحب",
                     "updateWithPRHelp": "إرسال التغييرات كطلب سحب بدلاً من الالتزام المباشر",
                     "cancel": "إلغاء",
@@ -9469,7 +9472,7 @@
             },
             "editDialog": {
                 "title": "Edit Goal",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "غيّر العنوان والوصف. يُحفظ الوصف بتنسيق Markdown: استخدم مفتاح التبديل نص منسّق / Markdown لاختيار المحرر، واسحب المربع لتغيير حجمه.",
                 "saved": "Goal updated"
             },
             "sections": {
@@ -11319,12 +11322,33 @@
         "markdown": {
             "showMore": "Show more",
             "showLess": "Show less",
-            "write": "Write",
-            "preview": "Preview",
-            "tabsLabel": "{field}: write or preview",
-            "emptyPreview": "Nothing to preview yet.",
             "hint": "Markdown: **bold**, _italic_, lists, `code`, tables and links.",
             "counter": "{count} / {max}",
+            "modeLabel": "{field}: المحرر",
+            "modeRich": "نص منسّق",
+            "modeMarkdown": "Markdown",
+            "loading": "جارٍ تحميل المحرر…",
+            "hintRich": "يُحفظ بصيغة Markdown. استخدم شريط الأدوات أو اكتب Markdown: ## عنوان، - قائمة، **غامق**.",
+            "hintInline": "يُحفظ بصيغة Markdown في سطر واحد: **غامق** و*مائل* و`رمز` وروابط.",
+            "richUnavailable": "معروض بصيغة Markdown: يحتوي هذا النص على تنسيق لا يستطيع المحرر المنسّق الاحتفاظ به (جدول أو صورة أو حاشية أو قائمة مهام أو HTML).",
+            "richUnavailableComplex": "معروض بصيغة Markdown: هذا النص طويل جدًا أو متداخل بعمق كبير بالنسبة إلى المحرر المنسّق.",
+            "resizeLabel": "تغيير حجم {field}",
+            "resizeHint": "اسحب أو استخدم مفاتيح الأسهم لتغيير الحجم؛ انقر نقرًا مزدوجًا لملاءمته مع النص مجددًا.",
+            "toolbarLabel": "التنسيق",
+            "linkPrompt": "عنوان الرابط (https://…)",
+            "tooLong": "طويل جدًا: {count} من {max} حرفًا. اختصره لحفظه.",
+            "toolbar": {
+                "bold": "غامق",
+                "italic": "مائل",
+                "strike": "يتوسطه خط",
+                "code": "رمز مضمّن",
+                "heading": "عنوان",
+                "bulletList": "قائمة نقطية",
+                "orderedList": "قائمة مرقّمة",
+                "blockquote": "اقتباس",
+                "codeBlock": "كتلة رمز",
+                "link": "رابط"
+            },
             "plainTextFallback": "Shown as plain text: this text is too long or too complex to format safely."
         },
         "recordEdit": {

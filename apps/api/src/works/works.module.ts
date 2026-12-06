@@ -16,6 +16,8 @@ import { UploadsModule } from '../uploads/uploads.module';
 // Run orchestration (Wave 4 M3) — AgentsModule exports AgentRunRepository
 // for the per-Work runs-summary endpoint (DatabaseModule does not provide it).
 import { AgentsModule } from '@ever-works/agent/agents';
+import { WorkPauseController } from './work-pause.controller';
+import { WorkPauseService } from './work-pause.service';
 // Wave 7 feature h — the in-platform PR review surface. PrReviewModule
 // supplies the SAME reviewer the GitHub webhook bridge runs, and
 // EventIngestModule supplies IngestedEventRepository so the diff view can
@@ -176,6 +178,8 @@ import { WorkScheduleDispatcherCronService } from './tasks/work-schedule-dispatc
     ],
     providers: [
         CacheEntryRepository,
+        // Work pause — `POST /api/works/:id/pause` and `…/resume`.
+        WorkPauseService,
         // `GET /api/apps-catalog/blueprints` — the create form's catalog tab.
         AppsCatalogBlueprintsService,
         // `GET /api/apps-catalog` (+ `/:id`) — the manifest-backed Apps catalog.
@@ -232,6 +236,8 @@ import { WorkScheduleDispatcherCronService } from './tasks/work-schedule-dispatc
     ],
     controllers: [
         WorksController,
+        // Work pause — two fixed `works/:id/…` segments, no shadowing.
+        WorkPauseController,
         // APW-01 T17 — `POST /api/works/app-source/inspect`, the App source
         // preview the create form and the create path both depend on. Static
         // and three segments deep, so no `works/:id/...` handler can shadow it.

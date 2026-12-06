@@ -33,6 +33,8 @@ import { AgentsService } from './agents.service';
 import { AgentBrakeService } from './agent-brake.service';
 import { AgentHaltService } from './agent-halt.service';
 import { RUN_AGENT_BRAKE } from './run-agent-brake';
+import { RUN_WORK_PAUSE } from './run-work-pause';
+import { WorkPauseBrakeService } from './work-pause-brake.service';
 import { AgentTemplatesService } from './agent-templates.service';
 import { OnboardingRoleSeedingService } from './role-seeding.service';
 import { RosterProvisioningService } from './roster-provisioning.service';
@@ -173,6 +175,10 @@ import {
         // without this line the middleware passes every run through and
         // a paused agent keeps picking work up.
         { provide: RUN_AGENT_BRAKE, useExisting: AgentBrakeService },
+        // Work pause — the per-Work pause the gate asks on every admission, so
+        // every run for a paused Work parks `work-paused` until its Resume.
+        WorkPauseBrakeService,
+        { provide: RUN_WORK_PAUSE, useExisting: WorkPauseBrakeService },
         // Wave 10 — prebuilt agent-template activation (catalog data +
         // ordinary Agent rows; no new persistence concepts).
         AgentTemplatesService,
@@ -258,6 +264,8 @@ import {
         AgentHaltService,
         AgentBrakeService,
         RUN_AGENT_BRAKE,
+        WorkPauseBrakeService,
+        RUN_WORK_PAUSE,
         AgentTemplatesService,
         OnboardingRoleSeedingService,
         RosterProvisioningService,

@@ -100,8 +100,37 @@ async function buildDeps(): Promise<CliDeps> {
 		// Desktop view & control (FL-07): `helper admit` reads the typed word from
 		// a person at this keyboard — only when stdin IS a terminal.
 		arch: process.arch,
-		...(process.stdin.isTTY ? { readLine: readTypedLine } : {})
+		...(process.stdin.isTTY ? { readLine: readTypedLine, readHidden: readHiddenLine } : {})
 	};
+}
+
+/** One line typed at the terminal without echo (FL-21 `vm create`: the enrollment token). */
+async function readHiddenLine(prompt: string): Promise<string | null> {
+	const stdin = process.stdin;
+	process.stdout.write(prompt);
+	return new Promise((resolve) => {
+		let value = '';
+		const wasRaw = stdin.isRaw;
+		stdin.setRawMode?.(true);
+		stdin.resume();
+		stdin.setEncoding('utf8');
+		const done = (result: string | null) => {
+			stdin.off('data', onData);
+			stdin.setRawMode?.(wasRaw);
+			stdin.pause();
+			process.stdout.write('\n');
+			resolve(result);
+		};
+		const onData = (chunk: string) => {
+			for (const ch of chunk) {
+				if (ch === '\r' || ch === '\n') return done(value);
+				if (ch === '\u0003' || ch === '\u0004') return done(null);
+				if (ch === '\u007f' || ch === '\b') value = value.slice(0, -1);
+				else if (ch >= ' ') value += ch;
+			}
+		};
+		stdin.on('data', onData);
+	});
 }
 
 /** One line typed at the terminal (FL-07 `helper admit`). */

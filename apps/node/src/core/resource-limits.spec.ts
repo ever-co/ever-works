@@ -717,4 +717,36 @@ describe('WorkerLoop honours the disk floor', () => {
 		expect(diskProbe.freeBytes).toHaveBeenCalledOnce();
 		await loop.stop();
 	});
+
+	it('starts the pressure reap without waiting on it, so a stop mid-reap is clean (no quarantine)', async () => {
+		const client = recordingClient([[]]);
+		const scheduler = controllableScheduler();
+		const release = vi.fn(async () => undefined);
+		// A scan and reap of a real tree takes minutes: this one never ends.
+		const reclaimWorkspace = vi.fn(() => new Promise<never>(() => undefined));
+		const loop = new WorkerLoop({
+			client,
+			scheduler,
+			limits: clampResourceLimits({ maxConcurrentJobs: 1 }),
+			diskProbe: { freeBytes: () => 190 * MIB },
+			workspacePath: process.cwd(),
+			reclaimWorkspace,
+			leasePollDrainTimeoutMs: 25,
+			safetyGate: {
+				acquire: vi.fn(async () => ({ kind: 'acquired' as const, sessionId: 'session-reap' })),
+				release,
+				inspect: vi.fn(async () => null),
+				clear: vi.fn(async () => undefined)
+			}
+		});
+
+		await loop.start();
+		expect(reclaimWorkspace).toHaveBeenCalledOnce();
+		expect(loop.getState().state).toBe('throttled');
+		expect(client.leaseRequests).toHaveLength(0);
+		await loop.stop();
+
+		expect(loop.getState().state).toBe('stopped');
+		expect(release).toHaveBeenCalledWith('session-reap');
+	});
 });

@@ -41,6 +41,12 @@ vi.mock('@/components/ui/dialog', () => ({
 import { GoalEditDialog } from './GoalEditDialog';
 import type { Goal } from '@/lib/api/goals';
 
+import { MARKDOWN_FIELD_MODE_STORAGE_KEY } from '@/lib/markdown/use-markdown-field-mode';
+
+// These specs type into the Markdown source of `MarkdownField`; the rich
+// editor has its own spec (`markdown/MarkdownField.unit.spec.tsx`).
+beforeEach(() => window.localStorage.setItem(MARKDOWN_FIELD_MODE_STORAGE_KEY, 'markdown'));
+
 describe('GoalEditDialog', () => {
     beforeEach(() => {
         updateDetails.mockReset();

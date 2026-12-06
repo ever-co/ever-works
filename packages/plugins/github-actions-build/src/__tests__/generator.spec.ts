@@ -930,6 +930,19 @@ describe('the embedded verify script', () => {
 		expect(file).not.toContain('          echo last\n\n');
 	});
 
+	/** CPU time of `run` on this thread, in ms: best of up to three (as `packages/agent/test/cpu-time.ts`). */
+	function cpuMs(run: () => unknown, ceilingMs: number): number {
+		let best = Number.POSITIVE_INFINITY;
+		for (let attempt = 0; attempt < 3; attempt += 1) {
+			const before = process.threadCpuUsage();
+			run();
+			const used = process.threadCpuUsage(before);
+			best = Math.min(best, (used.user + used.system) / 1000);
+			if (best < ceilingMs || best >= 4 * ceilingMs) break;
+		}
+		return best;
+	}
+
 	// The complexity guard tests the trim ITSELF, on an input so large that the two
 	// implementations are orders of magnitude apart — never a tight timing of the whole generator.
 	// Two earlier versions of this test timed `generateWorkflow` and both went red on the shared,
@@ -944,14 +957,12 @@ describe('the embedded verify script', () => {
 		const interior = '\n'.repeat(2_000_000);
 		const text = `echo first${interior}echo last\n\n`;
 
-		const started = performance.now();
-		const trimmed = stripTrailingNewlines(text);
-		const elapsedMs = performance.now() - started;
-
+		let trimmed: unknown;
+		const ceilingMs = 2_000;
+		expect(cpuMs(() => (trimmed = stripTrailingNewlines(text)), ceilingMs)).toBeLessThan(ceilingMs);
 		expect(trimmed).toBe(`echo first${interior}echo last`);
 		expect(stripTrailingNewlines('\n\n\n')).toBe('');
 		expect(stripTrailingNewlines('no newline')).toBe('no newline');
-		expect(elapsedMs).toBeLessThan(2_000);
 	});
 });
 

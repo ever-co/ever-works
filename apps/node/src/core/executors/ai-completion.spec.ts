@@ -401,7 +401,9 @@ describe('runAiCompletionJob — bounds', () => {
 
 		expect(failure).toBeInstanceOf(Error);
 		expect((failure as Error).message).toBe('the local AI provider "gpu" did not answer within 50 ms');
-		expect(Date.now() - started).toBeLessThan(5_000);
+		// Wall clock on purpose: the 50 ms ceiling is a real timer, and the alternative is the
+		// job's 600 s. 20 s is far over what a loaded runner adds, and under the test's 30 s.
+		expect(Date.now() - started).toBeLessThan(20_000);
 		assertNothingSecretLogged(log);
 	});
 

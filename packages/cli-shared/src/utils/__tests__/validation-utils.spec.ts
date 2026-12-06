@@ -42,13 +42,32 @@ describe('validateEmail', () => {
 		expect(validateEmail('alice@.example.com').isValid).toBe(false);
 	});
 
+	/** CPU time of `run` on this thread, in ms: best of up to three (as `packages/agent/test/cpu-time.ts`). */
+	function cpuMs(run: () => unknown, ceilingMs: number): number {
+		let best = Number.POSITIVE_INFINITY;
+		for (let attempt = 0; attempt < 3; attempt += 1) {
+			const before = process.threadCpuUsage();
+			run();
+			const used = process.threadCpuUsage(before);
+			best = Math.min(best, (used.user + used.system) / 1000);
+			if (best < ceilingMs || best >= 4 * ceilingMs) break;
+		}
+		return best;
+	}
+
 	it('stays linear on a long run of dots (CodeQL js/polynomial-redos)', () => {
-		const started = Date.now();
-		// Correctness, not speed: the old pattern ACCEPTED an all-dots domain.
-		expect(validateEmail(`a@${'.'.repeat(50_000)}`).isValid).toBe(false);
-		// Speed: the old pattern took seconds here.
-		expect(validateEmail(`a@${'a.'.repeat(25_000)}@`).isValid).toBe(false);
-		expect(Date.now() - started).toBeLessThan(1_000);
+		const emails = [
+			// Correctness, not speed: the old pattern ACCEPTED an all-dots domain.
+			`a@${'.'.repeat(50_000)}`,
+			// Speed: the old pattern takes seconds here (about 6 s of CPU at 75,000; at 25,000 it
+			// stayed under the ceiling, so the case could not catch it).
+			`a@${'a.'.repeat(75_000)}@`
+		];
+		let valid: boolean[] = [];
+		const ceilingMs = 1_000;
+		const check = () => (valid = emails.map((email) => validateEmail(email).isValid));
+		expect(cpuMs(check, ceilingMs)).toBeLessThan(ceilingMs);
+		expect(valid).toEqual([false, false]);
 	});
 });
 

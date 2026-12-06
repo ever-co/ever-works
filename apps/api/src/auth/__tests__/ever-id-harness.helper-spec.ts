@@ -297,6 +297,7 @@ export class TestIdentityProviderPlugin implements IIdentityProviderPlugin {
             maxLifetimeSeconds: number;
             maxAgeSeconds?: number;
             allowedAuthorizedParties?: string[];
+            scopeClaimOptional?: boolean;
         },
     ): Promise<VerifiedAccessTokenClaims> {
         const settings = this.configured();
@@ -310,7 +311,12 @@ export class TestIdentityProviderPlugin implements IIdentityProviderPlugin {
             throw rejection('badAudience');
         const scopes =
             typeof payload.scope === 'string' ? payload.scope.split(/\s+/).filter(Boolean) : [];
-        if (input.requiredScopes.some((scope) => !scopes.includes(scope)))
+        const heldToClientList =
+            input.scopeClaimOptional === true &&
+            payload.scope === undefined &&
+            audiences.length === 1 &&
+            (input.allowedAuthorizedParties?.length ?? 0) > 0;
+        if (!heldToClientList && input.requiredScopes.some((scope) => !scopes.includes(scope)))
             throw rejection('missingScope');
         const iat = Number(payload.iat);
         const exp = Number(payload.exp);
@@ -318,7 +324,12 @@ export class TestIdentityProviderPlugin implements IIdentityProviderPlugin {
         if (exp - iat > input.maxLifetimeSeconds) throw rejection('lifetimeTooLong');
         if (input.maxAgeSeconds !== undefined && iat < now - input.maxAgeSeconds)
             throw rejection('tooOld');
-        const azp = typeof payload.azp === 'string' ? payload.azp : null;
+        const azp =
+            typeof payload.azp === 'string'
+                ? payload.azp
+                : typeof payload.client_id === 'string'
+                  ? payload.client_id
+                  : null;
         if (
             input.allowedAuthorizedParties &&
             (!azp || !input.allowedAuthorizedParties.includes(azp))

@@ -2025,7 +2025,12 @@
                 "liveNoUrl": "Live.",
                 "deployFailed": "Deployment failed: {outcome}.",
                 "followUpOpened": "Opened follow-up {taskSlug}.",
-                "closedWithoutDeploy": "Closed without deploying."
+                "closedWithoutDeploy": "Closed without deploying.",
+                "answerSent": "Sent to @{slug} as the answer to its question.",
+                "answerSentUnnamed": "Sent to the agent as the answer to its question.",
+                "answerRecorded": "Recorded as your answer to the question, but it did not reach a run. Resume the run to continue.",
+                "answerRoutingFailed": "Saved, but it could not be sent to the run as the answer to the question. Check the question in the Inbox and answer there if it is still open.",
+                "answerTooLong": "Saved, but not sent as the answer to the question: it is longer than {limit} characters. Shorten it and send it again, or answer in the Inbox."
             }
         },
         "skillsPage": {
@@ -2303,7 +2308,7 @@
             },
             "editDialog": {
                 "title": "Edit Mission",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Wijzig de titel en de beschrijving. De beschrijving wordt opgeslagen als Markdown: kies de editor met de schakelaar Opgemaakte tekst / Markdown en sleep het vak om het formaat te wijzigen.",
                 "saved": "Mission updated"
             },
             "guardrails": {
@@ -5517,8 +5522,6 @@
                     "markdown": "Content (Markdown, optional)",
                     "markdownPlaceholder": "# Heading\n\nLong-form description. Supports GitHub-Flavoured Markdown.",
                     "markdownHelp": "Long-form body for the item detail page. When empty, a stub built from name + description + source URL is used. Supports GitHub-Flavoured Markdown.",
-                    "showPreview": "Preview",
-                    "hidePreview": "Hide preview",
                     "updateWithPR": "Pull request maken",
                     "updateWithPRHelp": "Dien wijzigingen in als pull request in plaats van directe vastlegging",
                     "cancel": "Annuleren",
@@ -9396,7 +9399,7 @@
             },
             "editDialog": {
                 "title": "Edit Goal",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Wijzig de titel en de beschrijving. De beschrijving wordt opgeslagen als Markdown: kies de editor met de schakelaar Opgemaakte tekst / Markdown en sleep het vak om het formaat te wijzigen.",
                 "saved": "Goal updated"
             },
             "sections": {
@@ -11320,12 +11323,33 @@
         "markdown": {
             "showMore": "Show more",
             "showLess": "Show less",
-            "write": "Write",
-            "preview": "Preview",
-            "tabsLabel": "{field}: write or preview",
-            "emptyPreview": "Nothing to preview yet.",
             "hint": "Markdown: **bold**, _italic_, lists, `code`, tables and links.",
             "counter": "{count} / {max}",
+            "modeLabel": "{field}: editor",
+            "modeRich": "Opgemaakte tekst",
+            "modeMarkdown": "Markdown",
+            "loading": "Editor wordt geladen…",
+            "hintRich": "Opgeslagen als Markdown. Gebruik de werkbalk of typ Markdown: ## kop, - lijst, **vet**.",
+            "hintInline": "Opgeslagen als Markdown, op één regel: **vet**, *cursief*, `code` en links.",
+            "richUnavailable": "Weergegeven als Markdown: deze tekst heeft opmaak die de opmaakeditor niet kan behouden (een tabel, afbeelding, voetnoot, takenlijst of HTML).",
+            "richUnavailableComplex": "Weergegeven als Markdown: deze tekst is te lang of te diep genest voor de opmaakeditor.",
+            "resizeLabel": "Formaat van {field} wijzigen",
+            "resizeHint": "Sleep of gebruik de pijltjestoetsen om het formaat te wijzigen; dubbelklik om het weer aan de tekst aan te passen.",
+            "toolbarLabel": "Opmaak",
+            "linkPrompt": "Linkadres (https://…)",
+            "tooLong": "Te lang: {count} van {max} tekens. Maak het korter om op te slaan.",
+            "toolbar": {
+                "bold": "Vet",
+                "italic": "Cursief",
+                "strike": "Doorhalen",
+                "code": "Inline code",
+                "heading": "Kop",
+                "bulletList": "Opsomming",
+                "orderedList": "Genummerde lijst",
+                "blockquote": "Citaat",
+                "codeBlock": "Codeblok",
+                "link": "Link"
+            },
             "plainTextFallback": "Shown as plain text: this text is too long or too complex to format safely."
         },
         "recordEdit": {

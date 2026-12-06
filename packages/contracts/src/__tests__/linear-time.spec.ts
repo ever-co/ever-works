@@ -18,6 +18,15 @@ function stall(ms: number): void {
 	}
 }
 
+/** Busy for `ms` of this thread's CPU time: work, which a descheduled slice cannot shorten. */
+function burn(ms: number): void {
+	const started = process.threadCpuUsage();
+	for (;;) {
+		const used = process.threadCpuUsage(started);
+		if ((used.user + used.system) / 1000 >= ms) return;
+	}
+}
+
 /** Like the body sanitizer, these read only the first 24,000 characters. */
 const CAP = 24_000;
 
@@ -96,15 +105,25 @@ describe('expectLinearTime with the growth steps skipped', () => {
 		expect([...ran]).toEqual([1_048_576]);
 	});
 
-	it('still fails a run over the ceiling', () => {
+	it('still fails a run over the ceiling, in CPU time', () => {
 		vi.stubEnv(SKIP_GROWTH_ENV, '1');
 		const slow = (text: string): number => {
-			stall(30);
+			burn(30);
 			return text.length;
 		};
 		expect(() => expectLinearTime(build, slow, { size: 4096, ceilingMs: 10 })).toThrow(
-			/one run on 4096 characters took/
+			/one run on 4096 characters took \d+ ms of CPU time/
 		);
+	});
+
+	it('does not count a wait on the wall clock against the ceiling', () => {
+		vi.stubEnv(SKIP_GROWTH_ENV, '1');
+		// 30 ms of wall clock with the thread asleep: what a descheduled run looks like.
+		const waits = (text: string): number => {
+			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30);
+			return text.length;
+		};
+		expectLinearTime(build, waits, { size: 4096, ceilingMs: 10 });
 	});
 
 	it('skips them only on exactly `1`: anything else runs them', () => {

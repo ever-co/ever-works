@@ -16,6 +16,7 @@ import {
     fleetAgentExecutionProviderSupportsMountGrants,
 } from '@ever-works/contracts';
 import {
+    FLEET_INSTALLATION_RESYNC_TIMEOUT_MS,
     FleetAgentTaskPlanError,
     FleetAgentTaskPlannerService,
     FleetDelegationScopeRefusedError,
@@ -136,6 +137,8 @@ describe('FleetAgentTaskPlannerService', () => {
             settings?: boolean;
             runs?: boolean;
             pushCredentials?: boolean;
+            sourceRefresh?: { followMovedRepository: jest.Mock };
+            installationResync?: { resyncForUser: jest.Mock };
         } = {},
     ) =>
         new FleetAgentTaskPlannerService(
@@ -151,6 +154,14 @@ describe('FleetAgentTaskPlannerService', () => {
             opts.settings === false ? undefined : (pluginSettings as never),
             opts.runs === false ? undefined : (runs as never),
             opts.pushCredentials === false ? undefined : (pushCredentials as never),
+            // appRunBriefs, appWorksSink, missions, goals, reviewFeedback — none used here.
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            opts.sourceRefresh as never,
+            opts.installationResync as never,
         );
 
     beforeEach(() => {
@@ -673,6 +684,321 @@ describe('FleetAgentTaskPlannerService', () => {
             await expect(build({ pushCredentials: false }).plan(payload)).resolves.toMatchObject({
                 git: { commit: true, push: true },
             });
+        });
+
+        /**
+         * A linked GitHub repository that was transferred or renamed: GitHub still
+         * answers the stored name (a redirect), so the workspace carries the OLD
+         * `owner/repo` beside the NEW clone URL and no installation row can match
+         * both. Every run on the Work was then refused forever. The planner asks the
+         * platform, once, whether the Work's repository moved and, when the Work
+         * followed it, describes the workspace again and re-checks coverage once.
+         */
+        describe('a Work whose repository moved', () => {
+            const movedWorkspace = {
+                ...workspace,
+                repositoryId: 'ever-jobs/ever-jobs',
+                repoUrl: 'https://github.com/ever-co/ever-jobs.git',
+            };
+            const followedWorkspace = {
+                ...workspace,
+                repositoryId: 'ever-co/ever-jobs',
+                repoUrl: 'https://github.com/ever-co/ever-jobs.git',
+            };
+            const refusal = { ok: false, reason: 'push-scope-unresolved' };
+            const covered = {
+                ok: true,
+                reason: null,
+                installationEntityId: 'inst-entity-1',
+                installationId: '9001',
+                repositoryIds: ['556677'],
+                repositories: ['ever-co/ever-jobs'],
+            };
+            let sourceRefresh: { followMovedRepository: jest.Mock };
+
+            beforeEach(() => {
+                sourceRefresh = {
+                    followMovedRepository: jest.fn().mockResolvedValue({
+                        changed: true,
+                        previous: 'ever-jobs/ever-jobs',
+                        current: 'ever-co/ever-jobs',
+                    }),
+                };
+                taskWorkspace.describeFleetWorkspace
+                    .mockResolvedValueOnce(movedWorkspace)
+                    .mockResolvedValue(followedWorkspace);
+                pushCredentials.describeScope
+                    .mockResolvedValueOnce(refusal)
+                    .mockResolvedValue(covered);
+            });
+
+            it('follows the move, describes the workspace again and passes the coverage check', async () => {
+                await expect(build({ sourceRefresh }).plan(payload)).resolves.toMatchObject({
+                    git: { commit: true, push: true },
+                    workspace: { repositoryId: 'ever-co/ever-jobs' },
+                });
+
+                expect(sourceRefresh.followMovedRepository).toHaveBeenCalledTimes(1);
+                expect(sourceRefresh.followMovedRepository).toHaveBeenCalledWith('work-1', {
+                    trigger: 'dispatch',
+                });
+                expect(taskWorkspace.describeFleetWorkspace).toHaveBeenCalledTimes(2);
+                expect(pushCredentials.describeScope).toHaveBeenCalledTimes(2);
+                expect(pushCredentials.describeScope).toHaveBeenNthCalledWith(2, USER, [
+                    {
+                        repositoryId: 'ever-co/ever-jobs',
+                        repoUrl: 'https://github.com/ever-co/ever-jobs.git',
+                    },
+                ]);
+            });
+
+            it('refuses as before when the Work did not follow anything', async () => {
+                sourceRefresh.followMovedRepository.mockResolvedValue({
+                    changed: false,
+                    previous: 'ever-jobs/ever-jobs',
+                    current: 'ever-jobs/ever-jobs',
+                });
+
+                await expect(build({ sourceRefresh }).plan(payload)).rejects.toThrow(
+                    /would push to ever-jobs\/ever-jobs, but/,
+                );
+                expect(taskWorkspace.describeFleetWorkspace).toHaveBeenCalledTimes(1);
+                expect(pushCredentials.describeScope).toHaveBeenCalledTimes(1);
+            });
+
+            it('refuses as before, with the original reason, when the check itself fails', async () => {
+                sourceRefresh.followMovedRepository.mockRejectedValue(new Error('github down'));
+
+                await expect(build({ sourceRefresh }).plan(payload)).rejects.toBeInstanceOf(
+                    FleetAgentTaskPlanError,
+                );
+                expect(pushCredentials.describeScope).toHaveBeenCalledTimes(1);
+            });
+
+            it('asks once only: a run still uncovered under the new name is refused', async () => {
+                pushCredentials.describeScope.mockReset();
+                pushCredentials.describeScope.mockResolvedValue(refusal);
+
+                await expect(build({ sourceRefresh }).plan(payload)).rejects.toThrow(
+                    /would push to ever-co\/ever-jobs, but/,
+                );
+                expect(sourceRefresh.followMovedRepository).toHaveBeenCalledTimes(1);
+                expect(pushCredentials.describeScope).toHaveBeenCalledTimes(2);
+            });
+
+            it('re-runs the mount-grant refusal on the workspace described under the new name', async () => {
+                // An agent attachment on the repository's OLD name was skipped while it WAS the
+                // primary; under the new primary name it becomes a writable mount, which a
+                // provider that cannot grant a writable root must still refuse.
+                taskWorkspace.describeFleetWorkspace.mockReset();
+                taskWorkspace.describeFleetWorkspace
+                    .mockResolvedValueOnce(movedWorkspace)
+                    .mockResolvedValue({
+                        ...followedWorkspace,
+                        mounts: [
+                            {
+                                repositoryId: 'ever-jobs/ever-jobs',
+                                repoUrl: 'https://github.com/ever-jobs/ever-jobs.git',
+                                baseRef: 'develop',
+                                branch: 'task/task-1-tsk-7',
+                                mountDir: 'old-name',
+                                writable: true,
+                            },
+                        ],
+                    });
+                supportsMountGrants.mockImplementation(() => false);
+                try {
+                    await expect(build({ sourceRefresh }).plan(payload)).rejects.toThrow(
+                        /spans 2 repositories/,
+                    );
+                    expect(sourceRefresh.followMovedRepository).toHaveBeenCalledTimes(1);
+                    expect(pushCredentials.describeScope).toHaveBeenCalledTimes(1);
+                } finally {
+                    supportsMountGrants.mockReset();
+                    supportsMountGrants.mockImplementation(
+                        jest.requireActual('@ever-works/contracts')
+                            .fleetAgentExecutionProviderSupportsMountGrants,
+                    );
+                }
+            });
+
+            it('does not ask when the run is already covered', async () => {
+                pushCredentials.describeScope.mockReset();
+                pushCredentials.describeScope.mockResolvedValue(covered);
+
+                await build({ sourceRefresh }).plan(payload);
+
+                expect(sourceRefresh.followMovedRepository).not.toHaveBeenCalled();
+                expect(taskWorkspace.describeFleetWorkspace).toHaveBeenCalledTimes(1);
+            });
+
+            it('refuses exactly as before in a graph without the refresh', async () => {
+                await expect(build().plan(payload)).rejects.toBeInstanceOf(FleetAgentTaskPlanError);
+                expect(taskWorkspace.describeFleetWorkspace).toHaveBeenCalledTimes(1);
+            });
+        });
+    });
+
+    /**
+     * A stale installation snapshot (a renamed repository still listed under its old name)
+     * refused every run until someone re-synced by hand. On the "no covering installation"
+     * refusal the planner re-syncs the owner's installations once, then re-checks coverage.
+     */
+    describe('a stale installation snapshot', () => {
+        const refusal = { ok: false, reason: 'push-scope-unresolved' };
+        const covered = {
+            ok: true,
+            reason: null,
+            installationEntityId: 'inst-entity-1',
+            installationId: '9001',
+            repositoryIds: ['556677'],
+            repositories: ['ever-works/ever-works'],
+        };
+        let installationResync: { resyncForUser: jest.Mock };
+
+        beforeEach(() => {
+            // Without this the planner answers `null` in the default command mode and never
+            // reaches the push-scope check at all.
+            process.env.FLEET_NODE_AGENT_EXECUTION_MODE = 'model-cli';
+            installationResync = { resyncForUser: jest.fn().mockResolvedValue(true) };
+            pushCredentials.describeScope.mockResolvedValueOnce(refusal).mockResolvedValue(covered);
+        });
+
+        afterEach(() => {
+            jest.useRealTimers();
+        });
+
+        it('the T-3109 path: the Work already follows the new name, the snapshot still lists the old one', async () => {
+            // followMovedRepository has nothing left to do (the Work was followed on an earlier
+            // run), so only the installation re-sync can make the new name coverable.
+            const sourceRefresh = {
+                followMovedRepository: jest.fn().mockResolvedValue({
+                    changed: false,
+                    previous: 'ever-works/ever-works',
+                    current: 'ever-works/ever-works',
+                }),
+            };
+            pushCredentials.describeScope.mockReset();
+            pushCredentials.describeScope
+                .mockResolvedValueOnce(refusal)
+                .mockResolvedValueOnce(covered);
+
+            await expect(
+                build({ installationResync, sourceRefresh }).plan(payload),
+            ).resolves.toMatchObject({ git: { commit: true, push: true } });
+            expect(sourceRefresh.followMovedRepository).toHaveBeenCalledTimes(1);
+            expect(installationResync.resyncForUser).toHaveBeenCalledWith(USER);
+            expect(pushCredentials.describeScope).toHaveBeenCalledTimes(2);
+        });
+
+        it('a followed move AND a stale snapshot: follow, then re-sync, then allow', async () => {
+            const sourceRefresh = {
+                followMovedRepository: jest.fn().mockResolvedValue({
+                    changed: true,
+                    previous: 'ever-works/ever-works',
+                    current: 'ever-co/works',
+                }),
+            };
+            taskWorkspace.describeFleetWorkspace
+                .mockResolvedValueOnce(workspace)
+                .mockResolvedValue({
+                    ...workspace,
+                    repositoryId: 'ever-co/works',
+                    repoUrl: 'https://github.com/ever-co/works.git',
+                });
+            pushCredentials.describeScope.mockReset();
+            pushCredentials.describeScope
+                .mockResolvedValueOnce(refusal)
+                .mockResolvedValueOnce(refusal)
+                .mockResolvedValueOnce({ ...covered, repositories: ['ever-co/works'] });
+
+            await expect(
+                build({ installationResync, sourceRefresh }).plan(payload),
+            ).resolves.toMatchObject({ git: { commit: true, push: true } });
+            expect(installationResync.resyncForUser).toHaveBeenCalledTimes(1);
+            expect(pushCredentials.describeScope).toHaveBeenCalledTimes(3);
+            expect(pushCredentials.describeScope).toHaveBeenLastCalledWith(USER, [
+                { repositoryId: 'ever-co/works', repoUrl: 'https://github.com/ever-co/works.git' },
+            ]);
+        });
+
+        it('keeps the original refusal when the re-sync hangs (bounded wait)', async () => {
+            jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+            installationResync.resyncForUser.mockReturnValue(new Promise(() => undefined));
+
+            const planned = build({ installationResync }).plan(payload);
+            const verdict = expect(planned).rejects.toThrow(
+                /would push to ever-works\/ever-works, but/,
+            );
+            await jest.advanceTimersByTimeAsync(FLEET_INSTALLATION_RESYNC_TIMEOUT_MS);
+            await verdict;
+            expect(pushCredentials.describeScope).toHaveBeenCalledTimes(1);
+        });
+
+        it('re-syncs the owner installations once and then allows the run', async () => {
+            await expect(build({ installationResync }).plan(payload)).resolves.toMatchObject({
+                git: { commit: true, push: true },
+            });
+
+            expect(installationResync.resyncForUser).toHaveBeenCalledTimes(1);
+            expect(installationResync.resyncForUser).toHaveBeenCalledWith(USER);
+            expect(pushCredentials.describeScope).toHaveBeenCalledTimes(2);
+        });
+
+        it('refuses when the re-synced snapshot still does not cover the run', async () => {
+            pushCredentials.describeScope.mockReset();
+            pushCredentials.describeScope.mockResolvedValue(refusal);
+
+            await expect(build({ installationResync }).plan(payload)).rejects.toBeInstanceOf(
+                FleetAgentTaskPlanError,
+            );
+            expect(installationResync.resyncForUser).toHaveBeenCalledTimes(1);
+            expect(pushCredentials.describeScope).toHaveBeenCalledTimes(2);
+        });
+
+        it('does not re-check when nothing was re-synced (throttled or no installation)', async () => {
+            installationResync.resyncForUser.mockResolvedValue(false);
+
+            await expect(build({ installationResync }).plan(payload)).rejects.toBeInstanceOf(
+                FleetAgentTaskPlanError,
+            );
+            expect(pushCredentials.describeScope).toHaveBeenCalledTimes(1);
+        });
+
+        it('keeps the original refusal when the re-sync itself throws', async () => {
+            installationResync.resyncForUser.mockRejectedValue(new Error('github down'));
+
+            await expect(build({ installationResync }).plan(payload)).rejects.toThrow(
+                /would push to ever-works\/ever-works, but/,
+            );
+            expect(pushCredentials.describeScope).toHaveBeenCalledTimes(1);
+        });
+
+        it('does not re-sync for a refusal a sync cannot fix (App not configured)', async () => {
+            pushCredentials.describeScope.mockReset();
+            pushCredentials.describeScope.mockResolvedValue({
+                ok: false,
+                reason: 'push-credential-not-configured',
+            });
+
+            await expect(build({ installationResync }).plan(payload)).rejects.toBeInstanceOf(
+                FleetAgentTaskPlanError,
+            );
+            expect(installationResync.resyncForUser).not.toHaveBeenCalled();
+        });
+
+        it('does not re-sync when the run is already covered', async () => {
+            pushCredentials.describeScope.mockReset();
+            pushCredentials.describeScope.mockResolvedValue(covered);
+
+            await build({ installationResync }).plan(payload);
+
+            expect(installationResync.resyncForUser).not.toHaveBeenCalled();
+        });
+
+        it('refuses exactly as before in a graph without the re-sync', async () => {
+            await expect(build().plan(payload)).rejects.toBeInstanceOf(FleetAgentTaskPlanError);
+            expect(pushCredentials.describeScope).toHaveBeenCalledTimes(1);
         });
     });
 

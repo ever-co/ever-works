@@ -298,7 +298,6 @@ describe('createCommandRunner — a caller`s environment and a closed stdin', ()
 					env[name] = value;
 				}
 			}
-			const startedAt = Date.now();
 			// Windows goes through cmd.exe, which splits an unquoted path at a space.
 			const quoted = (path: string) => (process.platform === 'win32' && /\s/.test(path) ? `"${path}"` : path);
 			const result = await createCommandRunner().run(quoted(process.execPath), [quoted(script)], {
@@ -306,13 +305,14 @@ describe('createCommandRunner — a caller`s environment and a closed stdin', ()
 				closeStdin: true,
 				env
 			});
+			// The script writes only on stdin's `end`: no time-out and its output are the proof
+			// that stdin was ended. (A wall-clock bound on top measured the runner, not the child.)
 			expect(result.timedOut).toBe(false);
 			expect(JSON.parse(result.stdout)).toEqual({
 				granted: 'yes',
 				daemonOnly: null,
 				noCwdSearch: process.platform === 'win32' ? '1' : null
 			});
-			expect(Date.now() - startedAt).toBeLessThan(10_000);
 		} finally {
 			delete process.env.EVER_NODE_IO_DAEMON_ONLY;
 			rmSync(dir, { recursive: true, force: true });

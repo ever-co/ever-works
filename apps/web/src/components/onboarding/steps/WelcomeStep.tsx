@@ -1,6 +1,8 @@
 'use client';
 
 import { Boxes, GitBranch, Rocket } from 'lucide-react';
+import type { ConnectSuggestion } from '@/lib/ever-platform/licence-suggestions';
+import { ConnectEverPlatformCard } from '../ConnectEverPlatformCard';
 
 export interface WelcomeStepProps {
     /**
@@ -11,13 +13,26 @@ export interface WelcomeStepProps {
      * numbering here matches the sidebar.
      */
     readonly upcomingSteps?: ReadonlyArray<string>;
+    /**
+     * A self-hosted installation, for a person who can connect it: the one
+     * optional "Connect to Ever Platform" card. `null` for everyone else.
+     */
+    readonly connectSuggestion?: ConnectSuggestion | null;
+    /** "Not now" on that card: the setup goes on to the next step at once. */
+    readonly onConnectNotNow?: () => void;
 }
 
 /**
  * Welcome step — introduces Ever Works and previews the next steps on one
- * screen. No choices here; just a "Next" call to action.
+ * screen. No choices here; just a "Next" call to action. The optional
+ * "Connect to Ever Platform" card sits above the list of steps, so it is seen
+ * without scrolling; it asks for nothing and "Next" works the same with it.
  */
-export function WelcomeStep({ upcomingSteps = [] }: WelcomeStepProps) {
+export function WelcomeStep({
+    upcomingSteps = [],
+    connectSuggestion = null,
+    onConnectNotNow,
+}: WelcomeStepProps) {
     return (
         <div className="space-y-6 max-w-2xl">
             <div className="flex items-start gap-4">
@@ -74,6 +89,11 @@ export function WelcomeStep({ upcomingSteps = [] }: WelcomeStepProps) {
                     </div>
                 ))}
             </div>
+
+            <ConnectEverPlatformCard
+                suggestion={connectSuggestion}
+                onNotNow={() => onConnectNotNow?.()}
+            />
 
             {upcomingSteps.length > 0 ? (
                 <div className="rounded-xl border border-border dark:border-border-dark bg-surface-secondary/40 dark:bg-surface-secondary-dark/30 p-5">

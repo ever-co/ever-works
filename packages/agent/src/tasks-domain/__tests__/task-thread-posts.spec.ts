@@ -61,6 +61,24 @@ describe('task-thread-posts — the copy', () => {
         }
     });
 
+    it('renders the chat-answer lines (T-3086) with their params', () => {
+        expect(renderTaskThreadPost(taskThreadPost('answerSent', { slug: 'ever-demand' }))).toBe(
+            'Sent to @ever-demand as the answer to its question.',
+        );
+        expect(renderTaskThreadPost(taskThreadPost('answerSentUnnamed'))).toBe(
+            'Sent to the agent as the answer to its question.',
+        );
+        expect(renderTaskThreadPost(taskThreadPost('answerTooLong', { limit: 8000 }))).toContain(
+            'longer than 8000 characters',
+        );
+        expect(renderTaskThreadPost(taskThreadPost('answerRecorded'))).toMatch(
+            /^Recorded as your answer to the question, but it did not reach a run\./,
+        );
+        expect(renderTaskThreadPost(taskThreadPost('answerRoutingFailed'))).toMatch(
+            /^Saved, but it could not be sent to the run.*Inbox/,
+        );
+    });
+
     it('the web copy of record (en.json deliveryPosts) carries exactly these strings', () => {
         const web = EN.dashboard.tasksPage.deliveryPosts;
         for (const [leaf, english] of Object.entries(TASK_THREAD_POST_ENGLISH)) {

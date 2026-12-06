@@ -248,6 +248,7 @@ interface VerifyInput {
 	readonly maxLifetimeSeconds?: number;
 	readonly maxAgeSeconds?: number;
 	readonly allowedAuthorizedParties?: string[];
+	readonly scopeClaimOptional?: boolean;
 }
 
 /** What FR-45's delegated read asks for: the API audience and `apps:read`, no age rule, no `azp` list. */
@@ -273,7 +274,8 @@ const verify = (plugin: OidcIdentityPlugin, token: string, input: VerifyInput): 
 		...(input.maxAgeSeconds === undefined ? {} : { maxAgeSeconds: input.maxAgeSeconds }),
 		...(input.allowedAuthorizedParties === undefined
 			? {}
-			: { allowedAuthorizedParties: input.allowedAuthorizedParties })
+			: { allowedAuthorizedParties: input.allowedAuthorizedParties }),
+		...(input.scopeClaimOptional === undefined ? {} : { scopeClaimOptional: input.scopeClaimOptional })
 	});
 
 /** Sign `claims` with `key`, publish `key`, and answer them from the provider. */
@@ -565,6 +567,114 @@ describe('FR-40 — the exchange: age, authorised party and the exchange scope',
 		const { run } = await tokenCase(validClaims({ scope: EXCHANGE_SCOPE }), { input: delegatedRead() });
 
 		await expectRefusal(run(), 'missingScope');
+	});
+});
+
+/**
+ * What Ever ID (ZITADEL) actually issues, seen live on stage 2026-12-04: the client is in
+ * `client_id` (RFC 9068 §2.2), there is no `azp`, and there is no `scope` claim at all
+ * (custom scopes are dropped at sign-in and refused on a token exchange).
+ */
+describe('ZITADEL-shaped access tokens — `client_id`, and no `scope` claim', () => {
+	const TRUSTED_APP = 'app-ever-co';
+	const zitadelClaims = (overrides: Record<string, unknown> = {}): Record<string, unknown> => {
+		const claims = validClaims({ client_id: TRUSTED_APP, ...overrides });
+		delete claims.azp;
+		if (!('scope' in overrides)) delete claims.scope;
+		return claims;
+	};
+	const trustedWrite = (overrides: VerifyInput = {}): VerifyInput => ({
+		requiredScopes: ['apps:write'],
+		maxLifetimeSeconds: FR45_MAX_LIFETIME_SECONDS,
+		allowedAuthorizedParties: [TRUSTED_APP],
+		scopeClaimOptional: true,
+		...overrides
+	});
+
+	it('reads the authorised party from `client_id` when the token has no `azp`', async () => {
+		const { run } = await tokenCase(zitadelClaims({ scope: EXCHANGE_SCOPE, client_id: LOCAL_CLIENT }), {
+			input: exchange()
+		});
+
+		await expect(run()).resolves.toMatchObject({ authorizedParty: LOCAL_CLIENT });
+	});
+
+	it('refuses an unlisted `client_id` exactly as an unlisted `azp`', async () => {
+		const { run } = await tokenCase(zitadelClaims({ scope: EXCHANGE_SCOPE, client_id: UNLISTED_CLIENT }), {
+			input: exchange()
+		});
+
+		await expectRefusal(run(), 'badAuthorizedParty');
+	});
+
+	it('prefers `azp` over `client_id` when a token carries both', async () => {
+		const { run } = await tokenCase(
+			validClaims({ scope: EXCHANGE_SCOPE, azp: UNLISTED_CLIENT, client_id: LOCAL_CLIENT }),
+			{ input: exchange() }
+		);
+
+		await expectRefusal(run(), 'badAuthorizedParty');
+	});
+
+	it('accepts a scopeless token from a listed client when the caller holds it to the list', async () => {
+		const { run } = await tokenCase(zitadelClaims(), { input: trustedWrite() });
+
+		await expect(run()).resolves.toMatchObject({ authorizedParty: TRUSTED_APP, scopes: [] });
+	});
+
+	it('still refuses a scopeless token from an unlisted client, with badAuthorizedParty', async () => {
+		const { run } = await tokenCase(zitadelClaims({ client_id: UNLISTED_CLIENT }), { input: trustedWrite() });
+
+		await expectRefusal(run(), 'badAuthorizedParty');
+	});
+
+	it('refuses a scopeless token that names no client at all', async () => {
+		const claims = zitadelClaims();
+		delete claims.client_id;
+		const { run } = await tokenCase(claims, { input: trustedWrite() });
+
+		await expectRefusal(run(), 'badAuthorizedParty');
+	});
+
+	it('refuses a scopeless token without the opt-in, with missingScope', async () => {
+		const { run } = await tokenCase(zitadelClaims(), { input: trustedWrite({ scopeClaimOptional: undefined }) });
+
+		await expectRefusal(run(), 'missingScope');
+	});
+
+	it.each([
+		['no list', undefined],
+		['an empty list', []]
+	])('ignores the opt-in without a client list (%s): missingScope, fail-closed', async (_name, list) => {
+		const { run } = await tokenCase(zitadelClaims(), { input: trustedWrite({ allowedAuthorizedParties: list }) });
+
+		await expectRefusal(run(), 'missingScope');
+	});
+
+	it('never excuses a token that carries a `scope` claim without the scope asked for', async () => {
+		const { run } = await tokenCase(zitadelClaims({ scope: 'apps:read' }), { input: trustedWrite() });
+
+		await expectRefusal(run(), 'missingScope');
+	});
+
+	it('an empty `scope` claim is a claim: still held to the scope', async () => {
+		const { run } = await tokenCase(zitadelClaims({ scope: '' }), { input: trustedWrite() });
+
+		await expectRefusal(run(), 'missingScope');
+	});
+
+	it("refuses the listed app's own sign-in token (several audiences), with missingScope", async () => {
+		const { run } = await tokenCase(zitadelClaims({ aud: ['app-ever-co-project', API_AUDIENCE, TRUSTED_APP] }), {
+			input: trustedWrite()
+		});
+
+		await expectRefusal(run(), 'missingScope');
+	});
+
+	it('accepts the exchanged token whose only audience is this API, given as a one-entry array', async () => {
+		const { run } = await tokenCase(zitadelClaims({ aud: [API_AUDIENCE] }), { input: trustedWrite() });
+
+		await expect(run()).resolves.toMatchObject({ authorizedParty: TRUSTED_APP, audience: [API_AUDIENCE] });
 	});
 });
 

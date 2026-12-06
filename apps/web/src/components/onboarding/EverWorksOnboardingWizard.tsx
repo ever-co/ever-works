@@ -42,6 +42,7 @@ import { readPromptHandoff, workKindLabel } from './prompt-handoff';
 import type { StartedWork } from './generation-console';
 import { SaveAccountStrip } from '@/components/anonymous/SaveAccountStrip';
 import { useAnonymousAccount } from '@/lib/anonymous/anonymous-account-context';
+import type { ConnectSuggestion } from '@/lib/ever-platform/licence-suggestions';
 
 export interface EverWorksOnboardingWizardProps {
     readonly open: boolean;
@@ -53,6 +54,12 @@ export interface EverWorksOnboardingWizardProps {
         OAuthConnectionInfo | GitProviderConnectionInfo | null
     >;
     readonly initialDeviceAuthStatuses: Record<string, PluginDeviceAuthStatus | null>;
+    /**
+     * A self-hosted installation, for a person who can connect it to Ever
+     * Platform: the optional card of the Welcome step. `null` (the default)
+     * for everyone else. Never a step of its own, and nothing waits for it.
+     */
+    readonly connectSuggestion?: ConnectSuggestion | null;
     readonly onClose: () => void;
     /**
      * "Open your Work" from the generation console. `href` is where to land
@@ -74,6 +81,7 @@ export function EverWorksOnboardingWizard({
     plugins,
     initialConnections,
     initialDeviceAuthStatuses,
+    connectSuggestion = null,
     onClose,
     onOpenWork,
 }: EverWorksOnboardingWizardProps) {
@@ -376,6 +384,7 @@ export function EverWorksOnboardingWizard({
                                     quickCreate={quickCreate}
                                     kindLabel={workKindLabel(handoffKind)}
                                     runHandlers={runHandlers}
+                                    connectSuggestion={connectSuggestion}
                                     onPluginConnected={(pluginId) =>
                                         void refreshConnections(pluginId)
                                     }
@@ -664,6 +673,7 @@ function StepBody({
     quickCreate,
     kindLabel,
     runHandlers,
+    connectSuggestion,
     onPluginConnected,
 }: {
     step: WizardStep;
@@ -676,6 +686,7 @@ function StepBody({
     quickCreate: (prompt: string) => Promise<QuickCreateStarted>;
     kindLabel?: string;
     runHandlers: RunHandlers;
+    connectSuggestion: ConnectSuggestion | null;
     onPluginConnected: (pluginId: string) => void;
 }) {
     switch (step.kind) {
@@ -683,6 +694,8 @@ function StepBody({
             return (
                 <WelcomeStep
                     upcomingSteps={flow.steps.filter((s) => s.kind !== 'welcome').map(labelForStep)}
+                    connectSuggestion={connectSuggestion}
+                    onConnectNotNow={flow.goNext}
                 />
             );
         case 'ai-choice':

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
+import { cpuMs } from '@/lib/__tests__/cpu-time';
 
 vi.mock('next-intl', () => ({
     useTranslations: () => (key: string) => key,
@@ -154,9 +155,14 @@ describe('MarkdownContent — never throws, never stalls (PR #3137 review B1)', 
     it.each(CRASHERS)(
         '%s: shows the text as plain text with a note, quickly, on the client',
         (_name, md) => {
-            const started = performance.now();
-            const root = renderMd(md);
-            expect(performance.now() - started).toBeLessThan(200);
+            let root = document.body;
+            const ceilingMs = 200;
+            const show = () => {
+                // A retry mounts again: without this `getByTestId` would find two.
+                cleanup();
+                root = renderMd(md);
+            };
+            expect(cpuMs(show, ceilingMs)).toBeLessThan(ceilingMs);
             const fallback = root.querySelector('[data-markdown-fallback]');
             expect(fallback).not.toBeNull();
             expect(fallback?.textContent).toContain('plainTextFallback');
@@ -166,9 +172,10 @@ describe('MarkdownContent — never throws, never stalls (PR #3137 review B1)', 
     );
 
     it.each(CRASHERS)('%s: renders on the server without throwing', (_name, md) => {
-        const started = performance.now();
-        const html = renderToString(<MarkdownContent content={md} />);
-        expect(performance.now() - started).toBeLessThan(200);
+        let html = '';
+        const ceilingMs = 200;
+        const renderHtml = () => (html = renderToString(<MarkdownContent content={md} />));
+        expect(cpuMs(renderHtml, ceilingMs)).toBeLessThan(ceilingMs);
         expect(html).toContain('data-markdown-fallback');
     });
 

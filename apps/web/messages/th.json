@@ -2025,7 +2025,12 @@
                 "liveNoUrl": "Live.",
                 "deployFailed": "Deployment failed: {outcome}.",
                 "followUpOpened": "Opened follow-up {taskSlug}.",
-                "closedWithoutDeploy": "Closed without deploying."
+                "closedWithoutDeploy": "Closed without deploying.",
+                "answerSent": "Sent to @{slug} as the answer to its question.",
+                "answerSentUnnamed": "Sent to the agent as the answer to its question.",
+                "answerRecorded": "Recorded as your answer to the question, but it did not reach a run. Resume the run to continue.",
+                "answerRoutingFailed": "Saved, but it could not be sent to the run as the answer to the question. Check the question in the Inbox and answer there if it is still open.",
+                "answerTooLong": "Saved, but not sent as the answer to the question: it is longer than {limit} characters. Shorten it and send it again, or answer in the Inbox."
             }
         },
         "skillsPage": {
@@ -2303,7 +2308,7 @@
             },
             "editDialog": {
                 "title": "Edit Mission",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "แก้ไขชื่อและคำอธิบาย คำอธิบายจะถูกบันทึกเป็น Markdown: ใช้สวิตช์ ข้อความจัดรูปแบบ / Markdown เพื่อเลือกตัวแก้ไข และลากกล่องเพื่อปรับขนาด",
                 "saved": "Mission updated"
             },
             "guardrails": {
@@ -5517,8 +5522,6 @@
                     "markdown": "Content (Markdown, optional)",
                     "markdownPlaceholder": "# Heading\n\nLong-form description. Supports GitHub-Flavoured Markdown.",
                     "markdownHelp": "Long-form body for the item detail page. When empty, a stub built from name + description + source URL is used. Supports GitHub-Flavoured Markdown.",
-                    "showPreview": "Preview",
-                    "hidePreview": "Hide preview",
                     "updateWithPR": "สร้าง Pull Request",
                     "updateWithPRHelp": "ส่งการเปลี่ยนแปลงเป็น pull request แทนการ commit โดยตรง",
                     "cancel": "ยกเลิก",
@@ -9396,7 +9399,7 @@
             },
             "editDialog": {
                 "title": "Edit Goal",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "แก้ไขชื่อและคำอธิบาย คำอธิบายจะถูกบันทึกเป็น Markdown: ใช้สวิตช์ ข้อความจัดรูปแบบ / Markdown เพื่อเลือกตัวแก้ไข และลากกล่องเพื่อปรับขนาด",
                 "saved": "Goal updated"
             },
             "sections": {
@@ -11320,12 +11323,33 @@
         "markdown": {
             "showMore": "Show more",
             "showLess": "Show less",
-            "write": "Write",
-            "preview": "Preview",
-            "tabsLabel": "{field}: write or preview",
-            "emptyPreview": "Nothing to preview yet.",
             "hint": "Markdown: **bold**, _italic_, lists, `code`, tables and links.",
             "counter": "{count} / {max}",
+            "modeLabel": "{field}: ตัวแก้ไข",
+            "modeRich": "ข้อความจัดรูปแบบ",
+            "modeMarkdown": "Markdown",
+            "loading": "กำลังโหลดตัวแก้ไข…",
+            "hintRich": "บันทึกเป็น Markdown ใช้แถบเครื่องมือหรือพิมพ์ Markdown: ## หัวข้อ, - รายการ, **ตัวหนา**",
+            "hintInline": "บันทึกเป็น Markdown ในบรรทัดเดียว: **ตัวหนา**, *ตัวเอียง*, `โค้ด` และลิงก์",
+            "richUnavailable": "แสดงเป็น Markdown: ข้อความนี้มีการจัดรูปแบบที่ตัวแก้ไขแบบจัดรูปแบบเก็บไว้ไม่ได้ (ตาราง รูปภาพ เชิงอรรถ รายการงาน หรือ HTML)",
+            "richUnavailableComplex": "แสดงเป็น Markdown: ข้อความนี้ยาวเกินไปหรือซ้อนกันลึกเกินไปสำหรับตัวแก้ไขแบบจัดรูปแบบ",
+            "resizeLabel": "ปรับขนาด {field}",
+            "resizeHint": "ลากหรือใช้ปุ่มลูกศรเพื่อปรับขนาด ดับเบิลคลิกเพื่อปรับให้พอดีกับข้อความอีกครั้ง",
+            "toolbarLabel": "การจัดรูปแบบ",
+            "linkPrompt": "ที่อยู่ลิงก์ (https://…)",
+            "tooLong": "ยาวเกินไป: {count} จาก {max} อักขระ ย่อให้สั้นลงเพื่อบันทึก",
+            "toolbar": {
+                "bold": "ตัวหนา",
+                "italic": "ตัวเอียง",
+                "strike": "ขีดฆ่า",
+                "code": "โค้ดในบรรทัด",
+                "heading": "หัวข้อ",
+                "bulletList": "รายการสัญลักษณ์แสดงหัวข้อย่อย",
+                "orderedList": "รายการลำดับเลข",
+                "blockquote": "คำพูดอ้างอิง",
+                "codeBlock": "บล็อกโค้ด",
+                "link": "ลิงก์"
+            },
             "plainTextFallback": "Shown as plain text: this text is too long or too complex to format safely."
         },
         "recordEdit": {

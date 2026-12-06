@@ -3,7 +3,7 @@
 import { useId, useState, useTransition } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { Building2, ExternalLink } from 'lucide-react';
+import { Building2 } from 'lucide-react';
 import {
     normalizeEverPlatformCode,
     type EverPlatformOrganizationLinkView,
@@ -14,6 +14,7 @@ import {
     type EverPlatformActionCode,
 } from '@/app/actions/settings/ever-platform-connection';
 import { Button } from '@/components/ui/button';
+import { EverHostLink } from './EverHostLink';
 // A type only: nothing of the server-side API client reaches the browser.
 import type { EverPlatformOrganizationLinkItem } from '@/lib/api/ever-connect';
 import {
@@ -67,15 +68,11 @@ export function EverPlatformOrganizationLinks({
                 </h2>
                 <p className="text-sm text-text-muted dark:text-text-muted-dark mt-1 max-w-3xl">
                     {t('description')}{' '}
-                    <a
+                    <EverHostLink
                         href={`${EVER_PLATFORM_CONNECTION_DOCS_URL}#linking-an-organization`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 underline"
                     >
                         {t('docsLink')}
-                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                    </a>
+                    </EverHostLink>
                 </p>
             </div>
             <ul className="space-y-3">
@@ -272,15 +269,9 @@ function OrganizationLinkRow({ item }: { item: EverPlatformOrganizationLinkItem 
                     </label>
                     <p className="text-sm text-text-muted dark:text-text-muted-dark max-w-3xl">
                         {t('codeHelp')}{' '}
-                        <a
-                            href={EVER_PLATFORM_APP_URL}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 underline"
-                        >
+                        <EverHostLink href={EVER_PLATFORM_APP_URL} fallback="app.ever.co">
                             app.ever.co
-                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                        </a>
+                        </EverHostLink>
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
                         <input

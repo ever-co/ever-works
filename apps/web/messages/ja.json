@@ -2025,7 +2025,12 @@
                 "liveNoUrl": "Live.",
                 "deployFailed": "Deployment failed: {outcome}.",
                 "followUpOpened": "Opened follow-up {taskSlug}.",
-                "closedWithoutDeploy": "Closed without deploying."
+                "closedWithoutDeploy": "Closed without deploying.",
+                "answerSent": "Sent to @{slug} as the answer to its question.",
+                "answerSentUnnamed": "Sent to the agent as the answer to its question.",
+                "answerRecorded": "Recorded as your answer to the question, but it did not reach a run. Resume the run to continue.",
+                "answerRoutingFailed": "Saved, but it could not be sent to the run as the answer to the question. Check the question in the Inbox and answer there if it is still open.",
+                "answerTooLong": "Saved, but not sent as the answer to the question: it is longer than {limit} characters. Shorten it and send it again, or answer in the Inbox."
             }
         },
         "skillsPage": {
@@ -2303,7 +2308,7 @@
             },
             "editDialog": {
                 "title": "Edit Mission",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "タイトルと説明を変更します。説明は Markdown として保存されます。リッチテキスト / Markdown の切り替えでエディターを選び、ボックスをドラッグしてサイズを変更できます。",
                 "saved": "Mission updated"
             },
             "guardrails": {
@@ -5517,8 +5522,6 @@
                     "markdown": "Content (Markdown, optional)",
                     "markdownPlaceholder": "# Heading\n\nLong-form description. Supports GitHub-Flavoured Markdown.",
                     "markdownHelp": "Long-form body for the item detail page. When empty, a stub built from name + description + source URL is used. Supports GitHub-Flavoured Markdown.",
-                    "showPreview": "Preview",
-                    "hidePreview": "Hide preview",
                     "updateWithPR": "プルリクエストを作成",
                     "updateWithPRHelp": "直接コミットではなくプルリクエストで変更を送信",
                     "cancel": "キャンセル",
@@ -9396,7 +9399,7 @@
             },
             "editDialog": {
                 "title": "Edit Goal",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "タイトルと説明を変更します。説明は Markdown として保存されます。リッチテキスト / Markdown の切り替えでエディターを選び、ボックスをドラッグしてサイズを変更できます。",
                 "saved": "Goal updated"
             },
             "sections": {
@@ -11320,12 +11323,33 @@
         "markdown": {
             "showMore": "Show more",
             "showLess": "Show less",
-            "write": "Write",
-            "preview": "Preview",
-            "tabsLabel": "{field}: write or preview",
-            "emptyPreview": "Nothing to preview yet.",
             "hint": "Markdown: **bold**, _italic_, lists, `code`, tables and links.",
             "counter": "{count} / {max}",
+            "modeLabel": "{field}: エディター",
+            "modeRich": "リッチテキスト",
+            "modeMarkdown": "Markdown",
+            "loading": "エディターを読み込んでいます…",
+            "hintRich": "Markdown として保存されます。ツールバーを使うか Markdown で入力してください: ## 見出し、- リスト、**太字**。",
+            "hintInline": "1 行の Markdown として保存されます: **太字**、*斜体*、`コード`、リンク。",
+            "richUnavailable": "Markdown で表示しています: このテキストにはリッチエディターで保持できない書式（表、画像、脚注、タスクリスト、HTML）が含まれています。",
+            "richUnavailableComplex": "Markdown で表示しています: このテキストはリッチエディターには長すぎるか、入れ子が深すぎます。",
+            "resizeLabel": "{field} のサイズを変更",
+            "resizeHint": "ドラッグまたは矢印キーでサイズを変更できます。ダブルクリックするとテキストに合わせた高さに戻ります。",
+            "toolbarLabel": "書式",
+            "linkPrompt": "リンクのアドレス (https://…)",
+            "tooLong": "長すぎます: {max} 文字中 {count} 文字。保存するには短くしてください。",
+            "toolbar": {
+                "bold": "太字",
+                "italic": "斜体",
+                "strike": "取り消し線",
+                "code": "インラインコード",
+                "heading": "見出し",
+                "bulletList": "箇条書きリスト",
+                "orderedList": "番号付きリスト",
+                "blockquote": "引用",
+                "codeBlock": "コードブロック",
+                "link": "リンク"
+            },
             "plainTextFallback": "Shown as plain text: this text is too long or too complex to format safely."
         },
         "recordEdit": {

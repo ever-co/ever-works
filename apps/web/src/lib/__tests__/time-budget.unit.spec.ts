@@ -22,6 +22,20 @@ function stall(ms: number): void {
     }
 }
 
+/** Busy for `ms` of this thread's CPU time: work, which a descheduled slice cannot shorten. */
+function burn(ms: number): void {
+    const started = process.threadCpuUsage();
+    for (;;) {
+        const used = process.threadCpuUsage(started);
+        if ((used.user + used.system) / 1000 >= ms) return;
+    }
+}
+
+/** `ms` of wall clock with the thread asleep: what a descheduled run looks like. */
+function sleep(ms: number): void {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 /** Like the excerpt, these read only the first 4,096 characters. */
 const CAP = 4096;
 
@@ -107,7 +121,13 @@ describe('relativeBudget', () => {
 
     it('calibrates to the fastest reference timing, for an absolute ceiling', () => {
         let references = 0;
-        const budget = relativeBudget(() => stall(++references === 2 ? 5 : 150));
+        const budget = relativeBudget(() => burn(++references === 2 ? 5 : 150));
+        expect(budget.calibrate()).toBeLessThan(100);
+    });
+
+    it('holds the reference to its ceiling in CPU time: a wait is not counted', () => {
+        // 150 ms of wall clock each, almost none of it CPU.
+        const budget = relativeBudget(() => sleep(150));
         expect(budget.calibrate()).toBeLessThan(100);
     });
 });
@@ -136,15 +156,24 @@ describe('the guards with the growth steps skipped', () => {
         expect([...ran]).toEqual([1_048_576]);
     });
 
-    it('expectLinearTime still fails a run over the ceiling', () => {
+    it('expectLinearTime still fails a run over the ceiling, in CPU time', () => {
         vi.stubEnv(SKIP_GROWTH_ENV, '1');
         const slow = (text: string): number => {
-            stall(30);
+            burn(30);
             return text.length;
         };
         expect(() => expectLinearTime(build, slow, { size: 4096, ceilingMs: 10 })).toThrow(
-            /one run on 4096 characters took/,
+            /one run on 4096 characters took \d+ ms of CPU time/,
         );
+    });
+
+    it('expectLinearTime does not count a wait on the wall clock against the ceiling', () => {
+        vi.stubEnv(SKIP_GROWTH_ENV, '1');
+        const waits = (text: string): number => {
+            sleep(30);
+            return text.length;
+        };
+        expectLinearTime(build, waits, { size: 4096, ceilingMs: 10 });
     });
 
     it('relativeBudget.measure runs the work once and does not judge it against the reference', () => {
@@ -173,7 +202,7 @@ describe('the guards with the growth steps skipped', () => {
         let references = 0;
         const budget = relativeBudget(() => {
             references += 1;
-            stall(1);
+            burn(1);
         });
         expect(budget.calibrate()).toBeGreaterThanOrEqual(1);
         expect(references).toBe(3);

@@ -36,6 +36,7 @@ import {
 import type { CommandRunOptions, CommandRunner } from './capabilities';
 import { buildNodeCheckEnv } from './executors/acceptance-checks';
 import { createCommandRunner } from '../node-io';
+import { cpuMsAsync } from './cpu-time-test-kit';
 
 const NOW = Date.parse('2026-11-10T12:00:00.000Z');
 const HOUR = 60 * 60_000;
@@ -368,19 +369,18 @@ describe('probeAgentAuth', () => {
 			for (const help of [fill('Usage:'), fill('Usage: '), `Usage: ${fill('a ')}`, fill('Usage:\t'), fill(' ')]) {
 				for (const stream of ['stdout', 'stderr'] as const) {
 					const { runner } = tableRunner({ [command]: { [stream]: help } });
-					let fastest = Number.POSITIVE_INFINITY;
-					let answer: AgentAuthProbe | null = null;
-					for (let attempt = 0; attempt < 3; attempt += 1) {
-						const started = performance.now();
-						answer = await probeAgentAuth(
+					// Not narrowed to `null`: it is assigned in the closure below.
+					let answer = null as AgentAuthProbe | null;
+					// CPU time (the runner is a table: nothing here waits), best of up to three runs.
+					const ceilingMs = 50;
+					const probe = async () =>
+						(answer = await probeAgentAuth(
 							runner,
 							provider,
 							provider === 'codex' ? 'codex' : 'claude',
 							POSIX_PROBE
-						);
-						fastest = Math.min(fastest, performance.now() - started);
-					}
-					expect(fastest).toBeLessThan(50);
+						));
+					expect(await cpuMsAsync(probe, ceilingMs)).toBeLessThan(ceilingMs);
 					// None of these is the subcommand's help: the status command is never run.
 					expect(answer?.state).not.toBe('answered');
 				}
@@ -484,16 +484,16 @@ describe('probeAgentAuth through the real command runner', () => {
 		const env = buildNodeCheckEnv([], daemonEnv);
 		expect(Object.keys(env)).not.toContain('EVER_PROBE_DAEMON_ONLY');
 
-		const startedAt = Date.now();
 		const probe = await probeAgentAuth(createCommandRunner(), 'claude-code', executable, {
 			platform: process.platform,
 			env
 		});
+		// Answered on end-of-file, not at the 15 s deadline: the stub prints only once its
+		// `read` returns, and a probe that reaches the deadline is `unanswered`, so this answer
+		// is the proof. (A wall-clock bound on top measured the runner, not the probe.)
 		expect(probe).toEqual(
 			answered({ signedIn: true, method: 'subscription', account: 'owner@example.com (clean, max)' })
 		);
-		// Answered on end-of-file, not at the 15 s deadline.
-		expect(Date.now() - startedAt).toBeLessThan(10_000);
 	}, 30_000);
 
 	it('a CLI without the status subcommand is never started with it', async () => {

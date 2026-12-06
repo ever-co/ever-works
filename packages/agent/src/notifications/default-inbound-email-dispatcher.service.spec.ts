@@ -19,6 +19,7 @@ import {
     EmailMessageRepository,
     EmailConversationRepository,
 } from '@src/database';
+import { cpuMs } from '../../test/cpu-time';
 
 /**
  * EW-670 / T25 — inbound dispatcher coverage: address resolution,
@@ -1141,18 +1142,16 @@ describe('deriveThreadKey', () => {
     // regex trim, `/\s+$/` over an interior whitespace run, needs ~40 s at this
     // size on a dev box. Sized rather than tightly timed: a "< 200 ms" at
     // 50,000 was one scheduler stall on a CPU-throttled CI runner from red
-    // (develop CI, 2026-10-09); 2 s at 200,000 is neither.
+    // (develop CI, 2026-10-09); 2 s at 200,000 is neither. Timed in this
+    // thread's CPU time (`test/cpu-time.ts`), so a stall is not counted at all.
     it.each<[string, string]>([
         ['whitespace before a non-prefix', `${' '.repeat(200_000)}x`],
         ['a prefix, then whitespace, then a partial prefix', `re:${' '.repeat(200_000)}r`],
         ['many prefixes', 're: '.repeat(200_000)],
         ['a prefix word and whitespace with no colon', `re${' '.repeat(200_000)}x`],
     ])('keys a subject of %s in linear time', (_, subject) => {
-        const started = performance.now();
-        deriveThreadKey(subject);
-        const elapsedMs = performance.now() - started;
-
-        expect(elapsedMs).toBeLessThan(2_000);
+        const ceilingMs = 2_000;
+        expect(cpuMs(() => deriveThreadKey(subject), ceilingMs)).toBeLessThan(ceilingMs);
     });
 });
 

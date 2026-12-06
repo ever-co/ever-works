@@ -12,7 +12,11 @@ import {
     QUEUED_REASON_KILL_SWITCH,
     RunDispatchGateService,
 } from './run-dispatch-gate.service';
-import { QUEUED_REASON_APP_CHANGES_PAUSED, QUEUED_REASON_WORK_BUDGET } from './run-admission-chain';
+import {
+    QUEUED_REASON_APP_CHANGES_PAUSED,
+    QUEUED_REASON_WORK_BUDGET,
+    QUEUED_REASON_WORK_PAUSED,
+} from './run-admission-chain';
 import { readAppWorkSwitches } from '../app-works/app-work-switches';
 import { AgentEscalationService } from './agent-escalation.service';
 import { NotificationService } from '../notifications/notification.service';
@@ -154,6 +158,8 @@ export class AgentRunSweeperService {
         } finally {
             await this.releaseWorkBudgetWaits();
             await this.releaseAppChangesWaits();
+            // Work pause — runs held for a Work that has since been resumed.
+            await this.releaseWorkPauseWaits();
         }
     }
 
@@ -188,6 +194,8 @@ export class AgentRunSweeperService {
             QUEUED_REASON_WORK_BUDGET,
             // APW-08 T49 — an App Work run parked by the operator's change switch waits for it.
             QUEUED_REASON_APP_CHANGES_PAUSED,
+            // Work pause — a run held because its Work is paused waits for a person's Resume.
+            QUEUED_REASON_WORK_PAUSED,
         ]);
         // Run steering (Wave 4 M5) — THE hard rule of this plan: a run parked
         // on a human question must NEVER be reaped by a TTL sweep. It is not
@@ -212,7 +220,8 @@ export class AgentRunSweeperService {
                         row.queuedReason === QUEUED_REASON_AGENT_PAUSED ||
                         row.queuedReason === FLEET_JOB_MODEL_USAGE_LIMIT_QUEUED_REASON ||
                         row.queuedReason === QUEUED_REASON_WORK_BUDGET ||
-                        row.queuedReason === QUEUED_REASON_APP_CHANGES_PAUSED)
+                        row.queuedReason === QUEUED_REASON_APP_CHANGES_PAUSED ||
+                        row.queuedReason === QUEUED_REASON_WORK_PAUSED)
                 ),
         );
         const skippedHeld = notAwaiting.length - stuck.length;
@@ -355,6 +364,27 @@ export class AgentRunSweeperService {
         } catch (error) {
             this.logger.warn(
                 `AgentRun sweep: releasing runs parked by the App changes switch failed: ${
+                    error instanceof Error ? error.message : String(error)
+                }`,
+            );
+        }
+    }
+
+    /**
+     * Work pause — the backstop for a Resume whose own release was cut short
+     * (its budget ran out, or the drain hiccuped). The gate re-admits each
+     * `work-paused` run through its chain: a Work still paused re-parks it at
+     * the cost of one primary-key read, a resumed one sends it out.
+     *
+     * Best-effort like every sweeper step: never throws, never fails the tick.
+     */
+    async releaseWorkPauseWaits(): Promise<void> {
+        if (!this.dispatchGate || typeof this.dispatchGate.promoteParked !== 'function') return;
+        try {
+            await this.dispatchGate.promoteParked(QUEUED_REASON_WORK_PAUSED);
+        } catch (error) {
+            this.logger.warn(
+                `AgentRun sweep: releasing runs parked on a paused Work failed: ${
                     error instanceof Error ? error.message : String(error)
                 }`,
             );

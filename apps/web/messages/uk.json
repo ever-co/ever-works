@@ -2025,7 +2025,12 @@
                 "liveNoUrl": "Live.",
                 "deployFailed": "Deployment failed: {outcome}.",
                 "followUpOpened": "Opened follow-up {taskSlug}.",
-                "closedWithoutDeploy": "Closed without deploying."
+                "closedWithoutDeploy": "Closed without deploying.",
+                "answerSent": "Sent to @{slug} as the answer to its question.",
+                "answerSentUnnamed": "Sent to the agent as the answer to its question.",
+                "answerRecorded": "Recorded as your answer to the question, but it did not reach a run. Resume the run to continue.",
+                "answerRoutingFailed": "Saved, but it could not be sent to the run as the answer to the question. Check the question in the Inbox and answer there if it is still open.",
+                "answerTooLong": "Saved, but not sent as the answer to the question: it is longer than {limit} characters. Shorten it and send it again, or answer in the Inbox."
             }
         },
         "skillsPage": {
@@ -2303,7 +2308,7 @@
             },
             "editDialog": {
                 "title": "Edit Mission",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Змініть заголовок і опис. Опис зберігається як Markdown: перемикач «Форматований текст / Markdown» обирає редактор, а перетягування поля змінює його розмір.",
                 "saved": "Mission updated"
             },
             "guardrails": {
@@ -5517,8 +5522,6 @@
                     "markdown": "Content (Markdown, optional)",
                     "markdownPlaceholder": "# Heading\n\nLong-form description. Supports GitHub-Flavoured Markdown.",
                     "markdownHelp": "Long-form body for the item detail page. When empty, a stub built from name + description + source URL is used. Supports GitHub-Flavoured Markdown.",
-                    "showPreview": "Preview",
-                    "hidePreview": "Hide preview",
                     "updateWithPR": "Створити Pull Request",
                     "updateWithPRHelp": "Надішліть зміни як pull request замість прямого коміту",
                     "cancel": "Скасувати",
@@ -9396,7 +9399,7 @@
             },
             "editDialog": {
                 "title": "Edit Goal",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Змініть заголовок і опис. Опис зберігається як Markdown: перемикач «Форматований текст / Markdown» обирає редактор, а перетягування поля змінює його розмір.",
                 "saved": "Goal updated"
             },
             "sections": {
@@ -11320,12 +11323,33 @@
         "markdown": {
             "showMore": "Show more",
             "showLess": "Show less",
-            "write": "Write",
-            "preview": "Preview",
-            "tabsLabel": "{field}: write or preview",
-            "emptyPreview": "Nothing to preview yet.",
             "hint": "Markdown: **bold**, _italic_, lists, `code`, tables and links.",
             "counter": "{count} / {max}",
+            "modeLabel": "{field}: редактор",
+            "modeRich": "Форматований текст",
+            "modeMarkdown": "Markdown",
+            "loading": "Завантаження редактора…",
+            "hintRich": "Зберігається в Markdown. Скористайтеся панеллю інструментів або пишіть у Markdown: ## заголовок, - список, **жирний**.",
+            "hintInline": "Зберігається в Markdown одним рядком: **жирний**, *курсив*, `код` і посилання.",
+            "richUnavailable": "Показано як Markdown: у цьому тексті є форматування, яке візуальний редактор не може зберегти (таблиця, зображення, виноска, список завдань або HTML).",
+            "richUnavailableComplex": "Показано як Markdown: цей текст задовгий або надто глибоко вкладений для візуального редактора.",
+            "resizeLabel": "Змінити розмір поля «{field}»",
+            "resizeHint": "Перетягніть або скористайтеся стрілками, щоб змінити розмір; подвійне клацання знову підганяє його під текст.",
+            "toolbarLabel": "Форматування",
+            "linkPrompt": "Адреса посилання (https://…)",
+            "tooLong": "Задовго: {count} з {max} символів. Скоротіть текст, щоб зберегти.",
+            "toolbar": {
+                "bold": "Жирний",
+                "italic": "Курсив",
+                "strike": "Закреслений",
+                "code": "Код у рядку",
+                "heading": "Заголовок",
+                "bulletList": "Маркований список",
+                "orderedList": "Нумерований список",
+                "blockquote": "Цитата",
+                "codeBlock": "Блок коду",
+                "link": "Посилання"
+            },
             "plainTextFallback": "Shown as plain text: this text is too long or too complex to format safely."
         },
         "recordEdit": {

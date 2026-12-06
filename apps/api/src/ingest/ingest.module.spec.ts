@@ -98,6 +98,7 @@ import { SlackChatBridgeService } from './slack/slack-chat-bridge.service';
 import { GitHubAppModule } from '../integrations/github-app/github-app.module';
 import { GitHubIssueIntakeService } from './github/github-issue-intake.service';
 import { GitHubCheckIntakeService } from './github/github-check-intake.service';
+import { GitHubPrTaskLinkService } from './github/github-pr-task-link.service';
 import { DependabotIncidentSource } from './incidents/dependabot-incident.source';
 import { JiraEventsController } from './jira/jira-events.controller';
 import { JiraIssueBridgeService } from './jira/jira-issue-bridge.service';
@@ -249,6 +250,23 @@ describe('IngestModule (issue + incident intake wiring)', () => {
         ) as unknown[];
         expect(injected[0]).toBe(GitHubWebhookDispatcherService);
         // …and, again, the dispatcher did NOT grow a dependency on it.
+        expect(
+            Reflect.getMetadata('design:paramtypes', GitHubWebhookDispatcherService),
+        ).toHaveLength(4);
+    });
+
+    /**
+     * The PR → Task link is a registered consumer on the same dispatcher: left
+     * out of `providers`, `onModuleInit` never runs and no pull request ever
+     * links; provided twice, every delivery would be handled twice.
+     */
+    it('feeds the PR → Task link from the SAME dispatcher, exactly once', () => {
+        expect(providers().filter((p: unknown) => p === GitHubPrTaskLinkService)).toHaveLength(1);
+        const injected = Reflect.getMetadata(
+            'design:paramtypes',
+            GitHubPrTaskLinkService,
+        ) as unknown[];
+        expect(injected[0]).toBe(GitHubWebhookDispatcherService);
         expect(
             Reflect.getMetadata('design:paramtypes', GitHubWebhookDispatcherService),
         ).toHaveLength(4);

@@ -2165,6 +2165,7 @@ export class GitHubApiService {
 				// APW-09 T1: which repository the head branch lives in — the
 				// fact that makes a tracked upstream pull request provable.
 				headRepoFullName: headRepoFullName(data),
+				...(typeof data.head?.sha === 'string' && data.head.sha ? { headSha: data.head.sha } : {}),
 				...(author ? { author } : {}),
 				...(labels ? { labels } : {})
 			};

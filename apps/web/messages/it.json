@@ -2025,7 +2025,12 @@
                 "liveNoUrl": "Live.",
                 "deployFailed": "Deployment failed: {outcome}.",
                 "followUpOpened": "Opened follow-up {taskSlug}.",
-                "closedWithoutDeploy": "Closed without deploying."
+                "closedWithoutDeploy": "Closed without deploying.",
+                "answerSent": "Sent to @{slug} as the answer to its question.",
+                "answerSentUnnamed": "Sent to the agent as the answer to its question.",
+                "answerRecorded": "Recorded as your answer to the question, but it did not reach a run. Resume the run to continue.",
+                "answerRoutingFailed": "Saved, but it could not be sent to the run as the answer to the question. Check the question in the Inbox and answer there if it is still open.",
+                "answerTooLong": "Saved, but not sent as the answer to the question: it is longer than {limit} characters. Shorten it and send it again, or answer in the Inbox."
             }
         },
         "skillsPage": {
@@ -2303,7 +2308,7 @@
             },
             "editDialog": {
                 "title": "Edit Mission",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Modifica il titolo e la descrizione. La descrizione viene salvata come Markdown: usa l'interruttore Testo formattato / Markdown per scegliere l'editor e trascina il riquadro per ridimensionarlo.",
                 "saved": "Mission updated"
             },
             "guardrails": {
@@ -5517,8 +5522,6 @@
                     "markdown": "Content (Markdown, optional)",
                     "markdownPlaceholder": "# Heading\n\nLong-form description. Supports GitHub-Flavoured Markdown.",
                     "markdownHelp": "Long-form body for the item detail page. When empty, a stub built from name + description + source URL is used. Supports GitHub-Flavoured Markdown.",
-                    "showPreview": "Preview",
-                    "hidePreview": "Hide preview",
                     "updateWithPR": "Crea Pull Request",
                     "updateWithPRHelp": "Invia modifiche come pull request invece di commit diretto",
                     "cancel": "Annulla",
@@ -9396,7 +9399,7 @@
             },
             "editDialog": {
                 "title": "Edit Goal",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Modifica il titolo e la descrizione. La descrizione viene salvata come Markdown: usa l'interruttore Testo formattato / Markdown per scegliere l'editor e trascina il riquadro per ridimensionarlo.",
                 "saved": "Goal updated"
             },
             "sections": {
@@ -11320,12 +11323,33 @@
         "markdown": {
             "showMore": "Show more",
             "showLess": "Show less",
-            "write": "Write",
-            "preview": "Preview",
-            "tabsLabel": "{field}: write or preview",
-            "emptyPreview": "Nothing to preview yet.",
             "hint": "Markdown: **bold**, _italic_, lists, `code`, tables and links.",
             "counter": "{count} / {max}",
+            "modeLabel": "{field}: editor",
+            "modeRich": "Testo formattato",
+            "modeMarkdown": "Markdown",
+            "loading": "Caricamento dell’editor…",
+            "hintRich": "Salvato come Markdown. Usa la barra degli strumenti o scrivi in Markdown: ## titolo, - elenco, **grassetto**.",
+            "hintInline": "Salvato come Markdown su una sola riga: **grassetto**, *corsivo*, `codice` e link.",
+            "richUnavailable": "Mostrato come Markdown: questo testo ha una formattazione che l’editor formattato non può conservare (tabella, immagine, nota a piè di pagina, elenco di attività o HTML).",
+            "richUnavailableComplex": "Mostrato come Markdown: questo testo è troppo lungo o troppo annidato per l’editor formattato.",
+            "resizeLabel": "Ridimensiona {field}",
+            "resizeHint": "Trascina o usa i tasti freccia per ridimensionare; fai doppio clic per adattarlo di nuovo al testo.",
+            "toolbarLabel": "Formattazione",
+            "linkPrompt": "Indirizzo del link (https://…)",
+            "tooLong": "Troppo lungo: {count} di {max} caratteri. Accorcialo per salvare.",
+            "toolbar": {
+                "bold": "Grassetto",
+                "italic": "Corsivo",
+                "strike": "Barrato",
+                "code": "Codice in linea",
+                "heading": "Titolo",
+                "bulletList": "Elenco puntato",
+                "orderedList": "Elenco numerato",
+                "blockquote": "Citazione",
+                "codeBlock": "Blocco di codice",
+                "link": "Link"
+            },
             "plainTextFallback": "Shown as plain text: this text is too long or too complex to format safely."
         },
         "recordEdit": {

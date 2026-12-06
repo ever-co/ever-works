@@ -25,7 +25,7 @@ vi.mock('@/app/actions/tasks', () => ({
 }));
 vi.mock('@/components/record-visibility', () => ({ RecordVisibilityPanel: () => null }));
 vi.mock('@/components/markdown/CollapsibleMarkdown', () => ({ CollapsibleMarkdown: () => null }));
-vi.mock('@/components/markdown/MarkdownEditor', () => ({ MarkdownEditor: () => null }));
+vi.mock('@/components/markdown/MarkdownField', () => ({ MarkdownField: () => null }));
 vi.mock('@/components/skills/SlashCommandAutocomplete', () => ({
     SlashCommandPopup: () => null,
     useSlashCommands: () => ({ handleKeyDown: vi.fn() }),

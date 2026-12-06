@@ -25,6 +25,7 @@ import {
     billableSeats,
     resolveSkuForPlanRow,
     seatAmountCents,
+    sharedPlanFactsForSku,
     type CatalogInterval,
 } from './stripe-catalog';
 
@@ -375,6 +376,11 @@ export class PlanSubscriptionService {
                 // `null` here is normal on a deployment whose catalog has not been synced — the
                 // provider falls back to billing `priceCents` exactly as it did before.
                 ...catalogKeys,
+                // Which plan this is in the words every Ever product shares (product, hosting,
+                // tier, interval), from the same catalog SKU the price came from. Descriptive only:
+                // Ever Platform reads it off the provider objects to match the sale to a plan.
+                // `null` for a plan the catalog does not sell, and then nothing extra is recorded.
+                sharedPlan: sharedPlanFactsForSku(catalogSku),
             },
             successUrl: options.successUrl,
             cancelUrl: options.cancelUrl,

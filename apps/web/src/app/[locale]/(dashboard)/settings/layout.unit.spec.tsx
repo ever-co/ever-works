@@ -19,6 +19,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 const listForSettingsMenu = vi.fn();
 const isStatsAvailable = vi.fn();
 const isEverConnectTabAvailable = vi.fn();
+const licenceSummaryIfAvailable = vi.fn();
 const isFleetEnabled = vi.fn();
 const isAppLauncherEnabled = vi.fn();
 const getAuthFromRequest = vi.fn();
@@ -34,12 +35,15 @@ vi.mock('@/lib/api/instance-stats', () => ({
     },
 }));
 // The Ever Connect module is asked through ONE function, which makes one
-// request where the module is off (its own spec: `lib/api/ever-connect`). The
-// stand-in has no other method, so a layout that probed the install requests
-// or an Organization's link by itself again would fail here.
+// request where the module is off (its own spec: `lib/api/ever-connect`), and
+// the licence summary through one more, which the dashboard shell's own read
+// shares within a render. The stand-in has no other method, so a layout that
+// probed the install requests or an Organization's link by itself again would
+// fail here.
 vi.mock('@/lib/api/ever-connect', () => ({
     everConnectAPI: {
         settingsTabAvailable: (...args: unknown[]) => isEverConnectTabAvailable(...args),
+        licenceSummaryIfAvailable: (...args: unknown[]) => licenceSummaryIfAvailable(...args),
     },
 }));
 vi.mock('@/lib/fleet-flags', () => ({
@@ -64,6 +68,7 @@ beforeEach(() => {
     listForSettingsMenu.mockReset().mockResolvedValue({ categories: [] });
     isStatsAvailable.mockReset().mockResolvedValue(true);
     isEverConnectTabAvailable.mockReset().mockResolvedValue(false);
+    licenceSummaryIfAvailable.mockReset().mockResolvedValue(null);
     isFleetEnabled.mockReset().mockReturnValue(true);
     isAppLauncherEnabled.mockReset().mockResolvedValue(true);
     getAuthFromRequest.mockReset().mockResolvedValue({
@@ -160,9 +165,20 @@ describe('SettingsLayout — the Ever Platform tab', () => {
         expect(tree.props.everPlatformEnabled).toBe(true);
     });
 
+    it('passes everPlatformEnabled=true for an owner or administrator of a self-hosted installation, with every module off', async () => {
+        // The licence section: the one part of the page that needs no module.
+        isStatsAvailable.mockResolvedValue(false);
+        licenceSummaryIfAvailable.mockResolvedValue({ selfHosted: true, state: 'not_connected' });
+        const tree = (await SettingsLayout({ children: null })) as React.ReactElement<{
+            everPlatformEnabled?: boolean;
+        }>;
+        expect(tree.props.everPlatformEnabled).toBe(true);
+    });
+
     it('asks the Ever Connect module once per navigation', async () => {
         await SettingsLayout({ children: null });
         expect(isEverConnectTabAvailable).toHaveBeenCalledTimes(1);
         expect(isEverConnectTabAvailable).toHaveBeenCalledWith();
+        expect(licenceSummaryIfAvailable).toHaveBeenCalledTimes(1);
     });
 });

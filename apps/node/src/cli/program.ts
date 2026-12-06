@@ -41,10 +41,12 @@ import {
 	type SignalSource
 } from '../core/runtime';
 import type { SecretStore } from '../core/secret-store';
-import { formatBytes, type ResourceProbe } from '../core/resource-limits';
+import { formatBytes, inodeFloor, judgeInodeHeadroom, type ResourceProbe } from '../core/resource-limits';
 import type { BootIdentityProbe } from '../core/boot-identity';
 import { createConfigWorkerSafetyGate } from '../core/worker-safety-store';
-import { measureWorkspaceFreeBytes } from '../core/workspaces/disk-headroom';
+import type { InodeReading } from '../core/telemetry-probe';
+import { measureWorkspaceFreeBytes, measureWorkspaceInodes } from '../core/workspaces/disk-headroom';
+import { loadOrphanedPools, orphanWindowFor } from '../core/workspaces/provisioned-repositories';
 import { defaultFleetTaskWorkspaceRoot } from '../core/workspaces/fleet-task-workspace';
 import { scanWorkspaceRoot, type WorkspaceInventory } from '../core/workspaces/workspace-inventory';
 import {
@@ -122,6 +124,24 @@ import {
 	type LocalAiCommandOptions,
 	type LocalAiTestCommandOptions
 } from './local-ai-command';
+import {
+	runVmClaudeToken,
+	runVmCreate,
+	runVmDestroy,
+	runVmDoctor,
+	runVmFenceTest,
+	runVmList,
+	runVmStart,
+	runVmStatus,
+	runVmStop,
+	vmExitCode,
+	type VmClaudeTokenOptions,
+	type VmCliDeps,
+	type VmCreateOptions,
+	type VmNameOptions
+} from './vm-command';
+import { defaultVmCliDeps } from './vm-deps';
+import { FencedVmError } from '../core/fenced-vm/policy';
 
 /**
  * `ever-works-node` CLI.
@@ -254,6 +274,10 @@ export interface CliDeps {
 	env?: Readonly<Record<string, string | undefined>>;
 	/** Local AI — test seam for the provider key-file reader. */
 	readLocalAiKeyFile?: (path: string) => Promise<string | null>;
+	/** Fenced VM (FL-21) — the `vm` commands' IO (tests inject fakes; the real one is built from these deps). */
+	vm?: VmCliDeps;
+	/** Fenced VM (FL-21) — a line typed without echo (the enrollment token); set only when stdin is a terminal. */
+	readHidden?: (prompt: string) => Promise<string | null>;
 }
 
 /**
@@ -280,8 +304,12 @@ export function parseIntervalSeconds(raw: string | undefined): number | undefine
 	return ms;
 }
 
-function loadOptions(deps: CliDeps): { secrets?: SecretStore | null; logger: typeof deps.io.logger } {
-	return { secrets: deps.secrets ?? null, logger: deps.io.logger };
+function loadOptions(deps: CliDeps): {
+	secrets?: SecretStore | null;
+	logger: typeof deps.io.logger;
+	platform: string;
+} {
+	return { secrets: deps.secrets ?? null, logger: deps.io.logger, platform: deps.platform };
 }
 
 async function requireConfig(deps: CliDeps): Promise<NodeConfig> {
@@ -525,7 +553,8 @@ export async function runEnroll(deps: CliDeps, options: EnrollCommandOptions): P
 	await saveConfig(deps.fs, deps.configPath, config, {
 		platform: deps.platform,
 		secrets: deps.secrets ?? null,
-		logger: deps.io.logger
+		logger: deps.io.logger,
+		moveToKeychain: true
 	});
 
 	deps.out(`Enrolled as node ${config.nodeId}`);
@@ -862,11 +891,7 @@ export async function runStart(deps: CliDeps, options: StartCommandOptions): Pro
 			// The quarantine disables ALL leasing on this machine: the management lane runs
 			// machine-level jobs (runners, virtual computers, usage scans) and stops with it.
 			haltManagementLane?.();
-			const current =
-				(await loadConfig(deps.fs, deps.configPath, {
-					secrets: deps.secrets ?? null,
-					logger: deps.io.logger
-				}).catch(() => null)) ?? config;
+			const current = (await loadConfig(deps.fs, deps.configPath, loadOptions(deps)).catch(() => null)) ?? config;
 			await saveConfig(
 				deps.fs,
 				deps.configPath,
@@ -1328,6 +1353,8 @@ export function parseConcurrency(raw: string | undefined): number | undefined {
 export interface PauseCommandOptions {
 	/** Skip the API call and only flip the local flag (offline machines). */
 	localOnly?: boolean;
+	/** Also move a credential stored in the config file into the OS keychain. */
+	moveCredentialToKeychain?: boolean;
 }
 
 /** `policy` flags, as commander hands them over: `on` / `off` strings. */
@@ -1336,6 +1363,8 @@ export interface PolicyCommandOptions {
 	allowShellCommands?: string;
 	restrictedMode?: string;
 	allowMcpBridge?: string;
+	/** Also move a credential stored in the config file into the OS keychain. */
+	moveCredentialToKeychain?: boolean;
 }
 
 /** One line: every local execution-policy switch, in words. */
@@ -1371,7 +1400,9 @@ export async function runPolicy(deps: CliDeps, options: PolicyCommandOptions): P
 	const shell = parsePolicySwitch('--allow-shell-commands', options.allowShellCommands);
 	const restricted = parsePolicySwitch('--restricted-mode', options.restrictedMode);
 	const mcpBridge = parsePolicySwitch('--allow-mcp-bridge', options.allowMcpBridge);
-	if (skip === undefined && shell === undefined && restricted === undefined && mcpBridge === undefined) {
+	// `--move-credential-to-keychain` on its own still saves: it is a change too.
+	const moveOnly = options.moveCredentialToKeychain === true;
+	if (skip === undefined && shell === undefined && restricted === undefined && mcpBridge === undefined && !moveOnly) {
 		deps.out(`policy       ${describeExecutionPolicy(current)}`);
 		deps.out(
 			'Change it with `ever-works-node policy --allow-skip-permissions on|off --allow-shell-commands on|off --restricted-mode on|off --allow-mcp-bridge on|off`.'
@@ -1388,7 +1419,12 @@ export async function runPolicy(deps: CliDeps, options: PolicyCommandOptions): P
 		deps.fs,
 		deps.configPath,
 		{ ...config, executionPolicy: next },
-		{ platform: deps.platform, secrets: deps.secrets ?? null, logger: deps.io.logger }
+		{
+			platform: deps.platform,
+			secrets: deps.secrets ?? null,
+			logger: deps.io.logger,
+			moveToKeychain: options.moveCredentialToKeychain === true
+		}
 	);
 	deps.out(`policy       ${describeExecutionPolicy(next)}`);
 	if (next.allowSkipPermissions) {
@@ -1454,7 +1490,12 @@ export async function runPause(deps: CliDeps, paused: boolean, options: PauseCom
 		deps.fs,
 		deps.configPath,
 		{ ...config, paused },
-		{ platform: deps.platform, secrets: deps.secrets ?? null, logger: deps.io.logger }
+		{
+			platform: deps.platform,
+			secrets: deps.secrets ?? null,
+			logger: deps.io.logger,
+			moveToKeychain: options.moveCredentialToKeychain === true
+		}
 	);
 
 	if (options.localOnly === true) {
@@ -1791,6 +1832,8 @@ interface HousekeepingReport {
 	workspaceRootSource: HousekeepingRootSource;
 	floor: number | null;
 	freeBytes: number | null;
+	/** Inodes on the workspace volume; null when unreadable or the filesystem has no inode limit. */
+	inodes: InodeReading | null;
 	policy: NodeWorkspaceGcPolicy;
 	workerSessionActive: boolean;
 	inventory: WorkspaceInventory;
@@ -1835,6 +1878,7 @@ async function gatherHousekeeping(deps: CliDeps, options: HousekeepingCommandOpt
 		...(maxCount !== undefined ? { maxCount } : {})
 	});
 	const freeBytes = deps.io.diskProbe ? await measureWorkspaceFreeBytes(deps.io.diskProbe, workspaceRoot) : null;
+	const inodes = deps.io.diskProbe ? await measureWorkspaceInodes(deps.io.diskProbe, workspaceRoot) : null;
 
 	// A worker-session marker means a worker MAY be alive on this config.
 	// Its jobs lease their worktrees, so the reaper still knows which ones
@@ -1852,9 +1896,17 @@ async function gatherHousekeeping(deps: CliDeps, options: HousekeepingCommandOpt
 
 	const scan = deps.workspaceHousekeeping?.scan ?? scanWorkspaceRoot;
 	const inventory = await scan(workspaceRoot, { refreshRemote: options.offline !== true, now });
+	const reapPolicy = policyFromConfig(policy);
+	// Judged over a window never shorter than the max age (see orphanWindowFor).
+	const orphanedPools = await loadOrphanedPools(
+		workspaceRoot,
+		inventory,
+		now(),
+		orphanWindowFor(reapPolicy.maxAgeMs)
+	);
 	const plan = planWorkspaceReap(
 		inventory,
-		{ ...policyFromConfig(policy), requireUsageRecord: workerSessionActive },
+		{ ...reapPolicy, requireUsageRecord: workerSessionActive, orphanedPools },
 		now()
 	);
 	return {
@@ -1863,6 +1915,7 @@ async function gatherHousekeeping(deps: CliDeps, options: HousekeepingCommandOpt
 		workspaceRootSource,
 		floor,
 		freeBytes,
+		inodes,
 		policy,
 		workerSessionActive,
 		inventory,
@@ -1908,6 +1961,16 @@ function printHousekeepingHeader(deps: CliDeps, report: HousekeepingReport, now:
 		);
 	} else {
 		deps.out(`disk free    ${formatBytes(report.freeBytes)} on the workspace volume (${floorText})`);
+	}
+	if (report.inodes) {
+		const lowInodes = judgeInodeHeadroom(report.inodes);
+		const floorText = `floor ${inodeFloor(report.inodes.total).toLocaleString('en-US')}`;
+		const inodeText = `${report.inodes.free.toLocaleString('en-US')} of ${report.inodes.total.toLocaleString('en-US')} free`;
+		deps.out(
+			lowInodes && report.floor !== null
+				? `inodes       ${inodeText} on the workspace volume (${floorText}) — OUT OF INODES: this node will not lease or provision until a \`gc\` frees some`
+				: `inodes       ${inodeText} on the workspace volume (${floorText})`
+		);
 	}
 	deps.out(
 		`workspace gc ${describeWorkspaceGc(report.policy)}${report.inventory.remoteRefreshed ? '' : ' (offline: nothing is removable)'}`
@@ -1983,7 +2046,12 @@ function housekeepingJson(report: HousekeepingReport): Record<string, unknown> {
 		workspaceRootExists: report.inventory.exists,
 		diskFreeBytes: report.freeBytes,
 		minFreeDiskBytes: report.floor,
+		inodesFree: report.inodes?.free ?? null,
+		inodesTotal: report.inodes?.total ?? null,
 		belowFloor: report.floor !== null && report.freeBytes !== null && report.freeBytes < report.floor,
+		// The inode floor, judged exactly as the lease gate and the provisioner
+		// judge it. Like them, it only counts while the disk floor is in force.
+		inodesBelowFloor: report.floor !== null && judgeInodeHeadroom(report.inodes) !== null,
 		workspaceGc: report.policy,
 		remoteRefreshed: report.inventory.remoteRefreshed,
 		workerSessionActive: report.workerSessionActive,
@@ -2498,6 +2566,10 @@ export function buildProgram(deps: CliDeps): Command {
 		.command('pause')
 		.description('Drain this node: stop taking new work, finish what is already running')
 		.option('--local-only', 'Only set the local flag; do not tell the platform (offline machines)')
+		.option(
+			'--move-credential-to-keychain',
+			'Also move the credential from the config file into the OS keychain (default: leave it where the service reads it)'
+		)
 		.action(async (options: PauseCommandOptions) => {
 			await runPause(deps, true, options);
 		});
@@ -2506,6 +2578,10 @@ export function buildProgram(deps: CliDeps): Command {
 		.command('resume')
 		.description('Take work again after a pause')
 		.option('--local-only', 'Only clear the local flag; do not tell the platform')
+		.option(
+			'--move-credential-to-keychain',
+			'Also move the credential from the config file into the OS keychain (default: leave it where the service reads it)'
+		)
 		.action(async (options: PauseCommandOptions) => {
 			await runPause(deps, false, options);
 		});
@@ -2530,6 +2606,10 @@ export function buildProgram(deps: CliDeps): Command {
 		.option(
 			'--allow-mcp-bridge <on|off>',
 			'Let jobs start the platform MCP bridge (platform tools for the model, run-scoped credential). Default on.'
+		)
+		.option(
+			'--move-credential-to-keychain',
+			'Also move the credential from the config file into the OS keychain (default: leave it where the service reads it)'
 		)
 		.action(async (options: PolicyCommandOptions) => {
 			await runPolicy(deps, options);
@@ -2630,6 +2710,110 @@ export function buildProgram(deps: CliDeps): Command {
 		.action(async (options: GcCommandOptions) => {
 			await runGc(deps, options);
 		});
+
+	// Fenced VM (FL-21): an isolated VM on this computer, with the node inside and a host-enforced network fence.
+	const vmDeps = (): VmCliDeps =>
+		deps.vm ??
+		defaultVmCliDeps({
+			platform: deps.platform,
+			env: deps.env ?? process.env,
+			runner: deps.io.runner,
+			fetchFn: (url, init) => fetch(url, init),
+			out: deps.out,
+			nodeVersion: deps.io.version,
+			...(deps.readLine ? { readLine: deps.readLine } : {}),
+			...(deps.readHidden ? { readHidden: deps.readHidden } : {})
+		});
+	const vmAction = async (fn: () => Promise<void>) => {
+		try {
+			await fn();
+		} catch (error) {
+			if (error instanceof FencedVmError) throw new CliError(error.message, vmExitCode(error));
+			throw error;
+		}
+	};
+	const vm = program
+		.command('vm')
+		.description(
+			'Fenced VMs: run this node inside an isolated VM on this computer that reaches the internet only (run elevated)'
+		);
+	vm.command('create')
+		.description(
+			'Create a fenced VM, install the node inside, prove the fence, and enroll it (asks for the one-time token)'
+		)
+		.option('--name <name>', 'VM name (default <hostname>-vm)')
+		.option('--cpus <n>', 'virtual CPUs (default 2)')
+		.option('--memory <mb>', 'memory in MB (default 4096)')
+		.option('--disk <gb>', 'disk cap in GB; grows as used (default 20)')
+		.option('--dir <path>', 'where the VMs, their state and the image cache live')
+		.option('--host-llm-gateway <ip:port>', "the ONE extra target: this computer's own LLM gateway (one TCP port)")
+		.option('--dns <ips>', 'public DNS resolvers for the guest, comma-separated (default 1.1.1.1,9.9.9.9)')
+		.option('--api-url <url>', 'platform API (default https://api.ever.works)')
+		.option('--node-name <name>', 'the name the node enrolls with (default: the VM name)')
+		.option('--node-version <version>', 'ever-works-node version in the guest (default: this one)')
+		.option(
+			'--token-file <file>',
+			'one-time enrollment token from a file (0600; deleted after reading); else typed when asked'
+		)
+		.option(
+			'--claude-token-file <file>',
+			'Claude Code setup-token from a file (0600; deleted after reading); else Claude Code stays off'
+		)
+		.option('--no-codex', 'do not install Codex in the guest')
+		.option('--subnet <cidr>', 'Hyper-V: the private /24 of the VM switch (default 192.168.250.0/24)')
+		.option('--dry-run', 'print every change and make none')
+		.action((options: VmCreateOptions) => vmAction(() => runVmCreate(vmDeps(), options)));
+	vm.command('list')
+		.description('List the fenced VMs on this computer')
+		.option('--dir <path>', 'the VM root (as given to create)')
+		.option('--json', 'one JSON array')
+		.action((options: VmNameOptions) => vmAction(() => runVmList(vmDeps(), options)));
+	vm.command('status <name>')
+		.description("A fenced VM's state, fence and node")
+		.option('--dir <path>', 'the VM root (as given to create)')
+		.option('--json', 'one JSON object')
+		.action((name: string, options: VmNameOptions) => vmAction(() => runVmStatus(vmDeps(), name, options)));
+	vm.command('claude-token <name>')
+		.description('Sign Claude Code in inside a fenced VM (the setup-token is never printed or kept here)')
+		.option('--dir <path>', 'the VM root (as given to create)')
+		.option(
+			'--token-file <file>',
+			'the setup-token from a file (0600; deleted after reading); else typed when asked'
+		)
+		.action((name: string, options: VmClaudeTokenOptions) =>
+			vmAction(() => runVmClaudeToken(vmDeps(), name, options))
+		);
+	vm.command('start <name>')
+		.description('Start a fenced VM (refused while its fence is not intact)')
+		.option('--dir <path>', 'the VM root (as given to create)')
+		.action((name: string, options: VmNameOptions) => vmAction(() => runVmStart(vmDeps(), name, options)));
+	vm.command('stop <name>')
+		.description('Shut a fenced VM down (the guest gets up to 2 minutes)')
+		.option('--dir <path>', 'the VM root (as given to create)')
+		.option('--force', 'power it off at once')
+		.action((name: string, options: VmNameOptions & { force?: boolean }) =>
+			vmAction(() => runVmStop(vmDeps(), name, options))
+		);
+	vm.command('destroy <name>')
+		.description('Delete a fenced VM, its disk and its state (asks for the name; cannot be undone)')
+		.option('--dir <path>', 'the VM root (as given to create)')
+		.option('--confirm <name>', 'the VM name, for scripts (instead of typing it)')
+		.option('--purge-images', 'also delete the image cache when no other fenced VM is left')
+		.action((name: string, options: VmNameOptions & { confirm?: string; purgeImages?: boolean }) =>
+			vmAction(() => runVmDestroy(vmDeps(), name, options))
+		);
+	vm.command('fence-test <name>')
+		.description('Prove the fence from inside the VM now (host fence alone, then with the guest firewall)')
+		.option('--dir <path>', 'the VM root (as given to create)')
+		.option('--json', 'one JSON object')
+		.action((name: string, options: VmNameOptions) => vmAction(() => runVmFenceTest(vmDeps(), name, options)));
+	vm.command('doctor [name]')
+		.description('Check this host and every fenced VM fence (read-only)')
+		.option('--dir <path>', 'the VM root (as given to create)')
+		.option('--fence-test', 'also run the in-guest fence test on each running VM')
+		.action((name: string | undefined, options: VmNameOptions & { fenceTest?: boolean }) =>
+			vmAction(() => runVmDoctor(vmDeps(), name, options))
+		);
 
 	// Desktop view & control (FL-07): the native screen helper's admission — on
 	// this machine, by the person at its keyboard, never from the web (FR-15).
