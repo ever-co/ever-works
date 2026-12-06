@@ -106,7 +106,8 @@ interface HeldToken {
 /**
  * EVER AI on the installation: the host side of the Ever AI provider plugin
  * (`packages/plugins/ever-ai`), handed to that plugin alone as
- * `PluginContext.services.everAi`.
+ * `PluginContext.services.everAi`, and then only as four bound functions
+ * ({@link forThePlugin}): no token and no key signer is reachable from it.
  *
  * - **The credential stays here.** The plugin gives a request body; this
  *   service adds the installation's instance token (got with a client
@@ -157,7 +158,7 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
     ) {}
 
     onModuleInit(): void {
-        this.contexts?.injectServices({ everAi: this });
+        this.contexts?.injectServices({ everAi: this.forThePlugin() });
         setPluginListingGate(EVER_AI_PLUGIN_ID, () => this.offered());
         // The handler makes `hosted_models` offerable here: its per-link states are kept from then on.
         this.handlers?.register({
@@ -168,6 +169,28 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
 
     onModuleDestroy(): void {
         setPluginListingGate(EVER_AI_PLUGIN_ID, null);
+    }
+
+    /**
+     * What the Ever AI plugin is given: four bound functions in a frozen
+     * object, never this service. TypeScript's `private` does not hold at run
+     * time, so handing over the instance would let plugin code read the
+     * instance token (valid for every `/v1/instances/me/*` route) or call the
+     * connect key's signer. Through these it can only ask the status, send one
+     * chat completion body (the host adds the token), and report a refusal or
+     * a request it did not answer.
+     */
+    private forThePlugin(): EverAiServiceRef {
+        return Object.freeze({
+            status: () => this.status(),
+            send: (request: EverAiSendRequest) => this.send(request),
+            refused: (
+                reason: EverAiUnavailableReason,
+                until?: number,
+                detail?: EverAiRefusalDetail,
+            ) => this.refused(reason, until, detail),
+            notAnswered: (outcome: EverAiNotAnswered) => this.notAnswered(outcome),
+        });
     }
 
     /**

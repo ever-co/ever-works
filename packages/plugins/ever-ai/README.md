@@ -26,7 +26,9 @@ AI facade ──LangChain──▶ Ever AI transport ──▶ EverAiService (ap
 ```
 
 - The plugin never reaches the network itself: its transport hands the prepared request to the host's
-  `everAi` service (`PluginContext.services.everAi`, given to this plugin only).
+  `everAi` service (`PluginContext.services.everAi`, given to this plugin only): four bound functions in a frozen
+  object (`status`, `send`, `refused`, `notAnswered`). The instance token and the connect key's signer stay in the
+  API service and are not reachable from plugin code.
 - The body is brought within what Ever Platform accepts before it is sent (`src/request.ts`): no `seed`,
   penalties, `logprobs`, `reasoning_effort`, `parallel_tool_calls: false` or `top_p` other than 1; `n` is 1;
   `max_tokens` at most 4096; image and audio parts become a short note; a temperature only when the caller set one.

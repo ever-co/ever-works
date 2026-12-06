@@ -890,8 +890,11 @@ Ever pays for with the installation's plan can answer its AI requests:
 - **The credential stays in the API.** Each chat completion is sent to
   `POST /v1/ai/chat/completions` on `EVER_PLATFORM_API_URL` with the
   installation's instance token (got with a client assertion signed by the
-  connect key, kept in memory). The plugin never sees it, no redirect is
-  followed, and neither the request nor the answer is logged.
+  connect key, kept in memory). The plugin never sees it: it is given four
+  bound functions (the status, send one body, report a refusal, report a
+  request it did not answer), never the service that holds the token and the
+  key's signer. No redirect is followed, and neither the request nor the
+  answer is logged.
 - **What is sent** is brought within what Ever Platform accepts: at most 4,096
   output tokens, one choice, at most four stop sequences; `seed`, penalties,
   `logprobs`, `reasoning_effort`, `parallel_tool_calls: false`, a `top_p` other

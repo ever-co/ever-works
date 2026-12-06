@@ -640,10 +640,40 @@ describe('EverAiService — Ever AI on the installation', () => {
     });
 
     describe('the plugin runtime', () => {
-        it('hands itself to the plugins and lists Ever AI only while offered', async () => {
-            const { service, contexts, row } = build();
+        it('hands the plugin four bound functions, never itself: no token or key signer is reachable', async () => {
+            const { service, contexts, keys } = build();
             service.onModuleInit();
-            expect(contexts.injectServices).toHaveBeenCalledWith({ everAi: service });
+            const given = (
+                contexts.injectServices.mock.calls[0] as unknown as [{ everAi: object }]
+            )[0].everAi as Record<string, unknown>;
+            expect(given).not.toBe(service);
+            expect(Object.isFrozen(given)).toBe(true);
+            expect(Object.keys(given).sort()).toEqual(['notAnswered', 'refused', 'send', 'status']);
+            for (const value of Object.values(given)) expect(typeof value).toBe('function');
+            expect(Object.getPrototypeOf(given)).toBe(Object.prototype);
+
+            // They act on the service.
+            await (given.send as EverAiService['send'])({ body: BODY, stream: true });
+            expect(fetchSpy).toHaveBeenCalledTimes(1);
+            expect(JSON.stringify(given)).not.toContain(TOKEN);
+            expect(keys.signer).toHaveBeenCalledTimes(1);
+            (given.refused as EverAiService['refused'])('credits_exhausted');
+            expect(await (given.status as EverAiService['status'])()).toEqual({
+                available: false,
+                reason: 'credits_exhausted',
+            });
+            (given.notAnswered as EverAiService['notAnswered'])({
+                reason: 'credits_exhausted',
+                ownKeys: true,
+            });
+            expect(await service.view(null)).toMatchObject({
+                lastNotAnswered: { reason: 'credits_exhausted', ownKeys: true },
+            });
+        });
+
+        it('lists Ever AI only while offered', async () => {
+            const { service, row } = build();
+            service.onModuleInit();
             const gate = jest.mocked(setPluginListingGate).mock.calls[0];
             expect(gate?.[0]).toBe('ever-ai');
             const listed = gate?.[1] as () => Promise<boolean>;
