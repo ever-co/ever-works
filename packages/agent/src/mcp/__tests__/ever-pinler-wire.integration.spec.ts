@@ -218,11 +218,11 @@ describeWire('Ever Works research provider with the Ever Pinler MCP and API', ()
         );
         expect(campaign.items).toEqual([expect.objectContaining({ runId, comparison: null })]);
         expect(await call('get_usage')).toEqual(usageBeforeCampaign);
-        const report = await call<{ totalGroups: number }>('get_report', {
+        const topicGaps = await call<{ totalGroups: number }>('get_report', {
             projectId,
             reportId: 'answer-topic-gaps',
         });
-        expect(report.totalGroups).toBe(0);
+        expect(topicGaps.totalGroups).toBe(0);
         expect(await call('list_agency_reports', { projectId })).toEqual([]);
         expect(await call('list_alert_rules', { projectId })).toEqual([]);
         const pack = { projectId, packId: 'retail-discovery' };
