@@ -92,6 +92,11 @@
             "auth": "delegated"
         },
         {
+            "method": "POST",
+            "path": "/api/ever-connect/apps/sources",
+            "auth": "delegated"
+        },
+        {
             "method": "GET",
             "path": "/api/ever-connect/person-exports/:jobId",
             "auth": "session"

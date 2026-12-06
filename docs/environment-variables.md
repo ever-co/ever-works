@@ -288,6 +288,8 @@ token that creates or deploys an App for a person (`EVER_CONNECT_APPS_WRITE_ENAB
 [Connecting Ever Works to Ever Platform](./ever-platform/connection.md#creating-and-deploying-an-app-for-a-person))
 **requires** the list: with that switch on and the list unset or empty the routes stay off (`404`) and the API logs an
 error at its start, and a token that names no app, or an app that is not listed, is refused.
+`EVER_CONNECT_APPS_REPOSITORY_ENABLED` (off by default, nothing without the switch above) lets that app also create an
+App from a repository the person names (`repository_url`), not only from a Blueprint of the Apps catalog.
 
 `EVER_CONNECT_BLUEPRINT_HANDOFF_ENABLED` (off by default) is set on the API and on the web app: on the web app it reads
 the address a marketplace install sends a person to; on the API it keeps the install that a create request names, for an

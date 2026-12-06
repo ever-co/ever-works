@@ -33,6 +33,15 @@
  *   **It needs a list of the apps that may write** (`EVER_ID_TRUSTED_CLIENT_IDS`,
  *   at least one client id): with the switch on and no such list the routes
  *   stay off, and the start says so ({@link isAppsWriteEnabled}).
+ * - `EVER_CONNECT_APPS_REPOSITORY_ENABLED`: with the part above on, that app may
+ *   also create an App from a repository the person names (`repository_url`,
+ *   any repository their connected GitHub account can reach, as "run any
+ *   repository" on the create form), not only from a Blueprint of the Apps
+ *   catalog. Off, a create or a preview naming a repository is refused as a
+ *   field the route does not know (`400 validation`, `repository_url`), exactly
+ *   as before the switch existed, and `POST /api/ever-connect/apps/sources`
+ *   answers `blueprint` only. Does nothing without
+ *   `EVER_CONNECT_APPS_WRITE_ENABLED` ({@link isAppsRepositoryEnabled}).
  * - `EVER_CONNECT_BLUEPRINT_HANDOFF_ENABLED`: a person sent here from Ever
  *   Platform's marketplace to create an App from a Blueprint may bring the id
  *   of the install it is for, and it is kept on that App. Off, an install id
@@ -112,6 +121,15 @@ export function isAppsWriteEnabled(env: Env = process.env): boolean {
     return isAppsWriteSwitchedOn(env) && hasTrustedWriteClients(env);
 }
 
+/**
+ * Whether another Ever app may create an App for a person from a repository the
+ * person names, not only from a Blueprint: its switch, **and** the writing part
+ * it belongs to ({@link isAppsWriteEnabled}), without which no create route exists.
+ */
+export function isAppsRepositoryEnabled(env: Env = process.env): boolean {
+    return isAppsWriteEnabled(env) && withConnect(env, 'EVER_CONNECT_APPS_REPOSITORY_ENABLED');
+}
+
 export function isBlueprintHandoffEnabled(env: Env = process.env): boolean {
     return withConnect(env, 'EVER_CONNECT_BLUEPRINT_HANDOFF_ENABLED');
 }
@@ -138,6 +156,8 @@ export interface EverConnectFeatures {
     readonly appSync: boolean;
     /** The routes exist: the switch is on and the list of trusted apps is not empty. */
     readonly appsWrite: boolean;
+    /** That writing app may also start an App from a repository the person names. */
+    readonly appsRepository: boolean;
     readonly blueprintHandoff: boolean;
 }
 
@@ -149,6 +169,7 @@ export function everConnectFeatures(env: Env = process.env): EverConnectFeatures
         entitlementGates: isEntitlementGatesEnabled(env),
         appSync: isAppSyncEnabled(env),
         appsWrite: isAppsWriteEnabled(env),
+        appsRepository: isAppsRepositoryEnabled(env),
         blueprintHandoff: isBlueprintHandoffEnabled(env),
     };
 }
