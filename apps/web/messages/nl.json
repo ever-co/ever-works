@@ -11151,7 +11151,8 @@
         "works": {
             "slug": {
                 "required": "Slug is vereist",
-                "format": "Slug mag alleen kleine letters, cijfers en koppeltekens bevatten"
+                "format": "Slug mag alleen kleine letters, cijfers en koppeltekens bevatten",
+                "maxLength": "De slug mag maximaal {max} tekens lang zijn. Maak hem korter."
             },
             "name": {
                 "required": "Naam is vereist",

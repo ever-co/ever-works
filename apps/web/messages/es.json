@@ -11150,7 +11150,8 @@
         "works": {
             "slug": {
                 "required": "El slug es requerido",
-                "format": "El slug debe contener solo letras minúsculas, números e hiphens"
+                "format": "El slug debe contener solo letras minúsculas, números e hiphens",
+                "maxLength": "El slug puede tener como máximo {max} caracteres. Acórtalo."
             },
             "name": {
                 "required": "El nombre es requerido",

@@ -11151,7 +11151,8 @@
         "works": {
             "slug": {
                 "required": "Slug jest wymagany",
-                "format": "Slug może zawierać tylko małe litery, cyfry i myślniki"
+                "format": "Slug może zawierać tylko małe litery, cyfry i myślniki",
+                "maxLength": "Slug może mieć najwyżej {max} znaków. Skróć go."
             },
             "name": {
                 "required": "Nazwa jest wymagana",

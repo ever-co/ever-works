@@ -11151,7 +11151,8 @@
         "works": {
             "slug": {
                 "required": "Slug là bắt buộc",
-                "format": "Slug chỉ được chứa chữ cái thường, số và dấu gạch ngang"
+                "format": "Slug chỉ được chứa chữ cái thường, số và dấu gạch ngang",
+                "maxLength": "Slug chỉ được dài tối đa {max} ký tự. Hãy rút ngắn."
             },
             "name": {
                 "required": "Tên là bắt buộc",

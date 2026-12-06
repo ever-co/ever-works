@@ -17,6 +17,8 @@
  *      server agree, and still editable in the form.
  */
 
+import { isAppWorkKind, isRepositoryWorkKind, workKindHasRepository } from '@ever-works/contracts';
+
 /** The slug contract of `CreateWorkDto` / `QuickCreateWorkDto`. */
 export const WORK_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -189,6 +191,18 @@ export function quickCreateSlugFromPrompt(
  */
 export function isWorkSlugTooLong(slug: string): boolean {
     return slug.length > TYPED_WORK_SLUG_MAX_LENGTH;
+}
+
+/**
+ * Does the platform name NEW repositories after the slug of a Work of this
+ * kind (`<slug>`, `<slug>-data`, `<slug>-website`)? Only then does
+ * {@link TYPED_WORK_SLUG_MAX_LENGTH} apply. Not for a Repository Work (it
+ * registers an existing repository), an App Work (it links, forks or copies
+ * one, which keeps its own name) or a kind with no repository at all
+ * (`project`). No kind is the default kind, which does.
+ */
+export function workKindNamesRepositoriesAfterSlug(kind?: string | null): boolean {
+    return !isRepositoryWorkKind(kind) && !isAppWorkKind(kind) && workKindHasRepository(kind);
 }
 
 /** Does `slug` satisfy the API's slug contract? */

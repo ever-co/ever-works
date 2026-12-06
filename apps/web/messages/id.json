@@ -11151,7 +11151,8 @@
         "works": {
             "slug": {
                 "required": "Slug wajib diisi",
-                "format": "Slug harus hanya huruf kecil, angka, dan tanda hubung"
+                "format": "Slug harus hanya huruf kecil, angka, dan tanda hubung",
+                "maxLength": "Slug paling banyak {max} karakter. Persingkat slug ini."
             },
             "name": {
                 "required": "Nama wajib diisi",

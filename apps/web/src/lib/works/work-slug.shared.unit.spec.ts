@@ -10,6 +10,7 @@ import {
     quickCreateSlugFromPrompt,
     slugifyForWork,
     WORK_SLUG_PATTERN,
+    workKindNamesRepositoriesAfterSlug,
     workSlugFromName,
 } from './work-slug.shared';
 
@@ -130,4 +131,28 @@ describe('isWorkSlugTooLong — a typed slug may be as long as a repository name
     it('never flags a slug derived from a name', () => {
         expect(isWorkSlugTooLong(workSlugFromName('x '.repeat(200)))).toBe(false);
     });
+});
+
+describe('workKindNamesRepositoriesAfterSlug — where the 92-character cap applies', () => {
+    it.each([
+        undefined,
+        null,
+        'default',
+        'directory',
+        'website',
+        'landing-page',
+        'blog',
+        'awesome-repo',
+        'knowledge-base',
+        'store',
+    ])('applies to %s, whose new repositories are named after the slug', (kind) => {
+        expect(workKindNamesRepositoriesAfterSlug(kind)).toBe(true);
+    });
+
+    it.each(['repo', 'app', 'project'])(
+        'does not apply to %s (an existing repository keeps its name, or there is none)',
+        (kind) => {
+            expect(workKindNamesRepositoriesAfterSlug(kind)).toBe(false);
+        },
+    );
 });

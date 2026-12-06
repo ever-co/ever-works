@@ -13867,7 +13867,8 @@
         "works": {
             "slug": {
                 "required": "Slug is required",
-                "format": "Slug must be lowercase letters, numbers, and hyphens only"
+                "format": "Slug must be lowercase letters, numbers, and hyphens only",
+                "maxLength": "The slug can be at most {max} characters long. Shorten it."
             },
             "name": {
                 "required": "Name is required",
