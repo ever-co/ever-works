@@ -84,7 +84,7 @@ If GitHub isn't connected, Ever Works tells you to connect it first and links yo
 
 ### Docker Hub
 
-- **Username** + **access token** (a PAT with `read:packages, write:packages`). The token is stored encrypted; it's never returned by the API.
+- **Username** + **access token**: a Docker Hub personal access token with **Read & Write** access (Docker Hub → Account settings → Personal access tokens). The deploy workflow pushes the site image with it and the cluster pulls with it (as the namespace pull secret), so a Read-only token fails at the push. The token is stored encrypted; it's never returned by the API.
 
 ### Generic (Harbor, Quay, GitLab CR, self-hosted, …)
 

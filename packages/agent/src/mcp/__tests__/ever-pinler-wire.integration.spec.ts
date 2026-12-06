@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
+import { pathToFileURL } from 'node:url';
 import { createServer, type AddressInfo } from 'node:net';
 import { setTimeout as pause } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -79,7 +80,11 @@ describeWire('Ever Works research provider with the Ever Pinler MCP and API', ()
             PINLER_MCP_HOST: '127.0.0.1',
             PINLER_MCP_PORT: String(mcpPort),
         };
-        await startService('apps/api/dist/main.js', api + '/health', env, children);
+        await startService('apps/api/dist/main.js', api + '/health', {
+            ...env,
+            SEARCHAPI_API_KEY: 'offline-fixture',
+            NODE_OPTIONS: '--import=' + pathToFileURL(require.resolve('./fixtures/pinler-autocomplete.cjs')).href,
+        }, children);
         await startService('apps/mcp/dist/main.js', mcp + '/health', env, children);
         const response = await fetch(api + '/v1/projects', {
             method: 'POST',
@@ -152,6 +157,16 @@ describeWire('Ever Works research provider with the Ever Pinler MCP and API', ()
         expect(await call('list_projects')).toContainEqual(
             expect.objectContaining({ id: projectId }),
         );
+        const usageBeforeEstimate = await call('get_usage');
+        expect(
+            await call('estimate_research', {
+                projectId,
+                providerId: 'searchapi',
+                capability: 'keywords',
+                input: { keyword: 'search measurement' },
+            }),
+        ).toMatchObject({ plannedCalls: 1, meteredRuns: 1, cost: null });
+        expect(await call('get_usage')).toEqual(usageBeforeEstimate);
         const { id: runId } = await call<{ id: string }>('run_research', {
             projectId,
             providerId: 'page-audit',
@@ -161,17 +176,74 @@ describeWire('Ever Works research provider with the Ever Pinler MCP and API', ()
         });
         const selector = { projectId, runId };
         type Run = { status: string; observations: unknown[]; recommendations: unknown[] };
-        let run = await call<Run>('get_run', selector);
-        const deadline = Date.now() + 20_000;
-        while (['queued', 'running'].includes(run.status) && Date.now() < deadline) {
-            await pause(150);
-            run = await call<Run>('get_run', selector);
+        async function completedRun(id: string): Promise<Run> {
+            const ref = { projectId, runId: id };
+            let result = await call<Run>('get_run', ref);
+            const deadline = Date.now() + 20_000;
+            while (['queued', 'running'].includes(result.status) && Date.now() < deadline) {
+                await pause(150);
+                result = await call<Run>('get_run', ref);
+            }
+            expect(result.status).toBe('completed');
+            return result;
         }
-        expect(run.status).toBe('completed');
+        const run = await completedRun(runId);
         expect(run.observations.length).toBeGreaterThan(0);
         expect(run.recommendations.length).toBeGreaterThan(0);
         const brief = await call<{ id: string; runId: string }>('create_brief', selector);
         expect(brief.runId).toBe(runId);
+        const discovery = await call<{ id: string }>('run_research', {
+            projectId, providerId: 'searchapi', capability: 'keywords',
+            input: { keyword: 'search measurement' }, requestKey: 'watch-discovery',
+        });
+        await completedRun(discovery.id);
+        const observed = { projectId, runId: discovery.id, observationIndex: 1 };
+        expect(await call('prepare_keyword_rank_watch', observed)).toMatchObject({
+            keyword: 'search measurement guide', market: 'US', language: 'en',
+        });
+        const watch = { ...observed, providerId: 'searchapi', device: 'mobile' };
+        const usageBeforeWatch = await call('get_usage');
+        const savedWatch = await call<{ id: string }>('save_keyword_rank_watch', watch);
+        expect(await call('save_keyword_rank_watch', watch)).toMatchObject({
+            id: savedWatch.id, sourceRunId: discovery.id, sourceObservation: 1,
+        });
+        expect(await call('get_usage')).toEqual(usageBeforeWatch);
+        const history = await call<{ items: Array<{ id: string }> }>('list_audit_history', {
+            projectId,
+        });
+        expect(history.items).toContainEqual(expect.objectContaining({ id: runId }));
+        const usageBeforeCampaign = await call('get_usage');
+        const campaign = await call<{ items: { runId: string; comparison: unknown }[] }>(
+            'get_audit_campaign', { projectId, anchorRunId: runId },
+        );
+        expect(campaign.items).toEqual([expect.objectContaining({ runId, comparison: null })]);
+        expect(await call('get_usage')).toEqual(usageBeforeCampaign);
+        const topicGaps = await call<{ totalGroups: number }>('get_report', {
+            projectId,
+            reportId: 'answer-topic-gaps',
+        });
+        expect(topicGaps.totalGroups).toBe(0);
+        expect(await call('list_agency_reports', { projectId })).toEqual([]);
+        expect(await call('list_alert_rules', { projectId })).toEqual([]);
+        const pack = { projectId, packId: 'retail-discovery' };
+        const preview = await call<{ revision: number }>('preview_research_pack', pack);
+        expect(
+            await call('apply_research_pack', { ...pack, revision: preview.revision }),
+        ).toMatchObject({ created: 3 });
+        expect(
+            await call('apply_research_pack', { ...pack, revision: preview.revision }),
+        ).toMatchObject({ created: 0 });
+        const view = await call<{ id: string }>('create_saved_view', {
+            projectId,
+            name: 'Recent audits',
+            report: 'audit-history',
+            filters: {},
+            requestKey: 'works-acceptance-view',
+        });
+        expect(await call('get_saved_view', { projectId, viewId: view.id })).toMatchObject({
+            id: view.id,
+            name: 'Recent audits',
+        });
         expect(await call('list_briefs', { projectId })).toContainEqual(
             expect.objectContaining({ id: brief.id }),
         );
