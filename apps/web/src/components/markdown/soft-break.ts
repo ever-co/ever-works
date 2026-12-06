@@ -1,4 +1,24 @@
 import { Node } from '@tiptap/react';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+// The node's name: `RepresentableEmphasis` counts a soft break as part of an emphasis run.
+import { SOFT_BREAK_NODE } from './representable-emphasis';
+
+/**
+ * The Markdown for a soft break at `index` of `parent`. Where the break is
+ * not between two pieces of one line, writing `\n` would change the text:
+ *  - at either edge of its block (left there by an edit): nothing, as the
+ *    page shows nothing there (a `\n` would add a blank line or a stray
+ *    newline at the end of the value);
+ *  - right after a hard break, which already ends the line: nothing (a `\n`
+ *    would end the paragraph and leave the hard break's `\` as text);
+ *  - in a heading, which is one line: a space, which is how the page shows a
+ *    soft break (a `\n` would move the rest of the heading into a paragraph).
+ */
+export function softBreakMarkdown(parent: ProseMirrorNode, index: number): string {
+    if (index === 0 || index === parent.childCount - 1) return '';
+    if (parent.child(index - 1).type.name === 'hardBreak') return '';
+    return parent.type.name === 'heading' ? ' ' : '\n';
+}
 
 /**
  * A single line break inside a paragraph (a Markdown "soft break"), kept as
@@ -15,7 +35,7 @@ import { Node } from '@tiptap/react';
  * values (a criterion is one line, a description is joined onto one).
  */
 export const SoftBreak = Node.create({
-    name: 'softBreak',
+    name: SOFT_BREAK_NODE,
     group: 'inline',
     inline: true,
     selectable: false,
@@ -32,8 +52,14 @@ export const SoftBreak = Node.create({
     addStorage() {
         return {
             markdown: {
-                serialize(state: { write: (text: string) => void }) {
-                    state.write('\n');
+                serialize(
+                    state: { write: (text: string) => void },
+                    _node: ProseMirrorNode,
+                    parent: ProseMirrorNode,
+                    index: number,
+                ) {
+                    const text = softBreakMarkdown(parent, index);
+                    if (text) state.write(text);
                 },
                 parse: {
                     // Markdown-it writes a soft break as a bare newline, which the

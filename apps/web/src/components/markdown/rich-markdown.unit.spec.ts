@@ -153,6 +153,57 @@ describe('soft line breaks (document)', () => {
         expect(rendersTheSame('one\ntwo', 'one two', 'document')).toBe(false);
     });
 
+    it.each([
+        ['emphasis', 'Some *across\nlines* end', 'Some *across\nlines* end!'],
+        ['bold', '**bold\nbold2** end', '**bold\nbold2** end!'],
+        ['strike', '~~strike\nx~~ end', '~~strike\nx~~ end!'],
+        ['two breaks', '*a\nb\nc* end', '*a\nb\nc* end!'],
+        ['emphasis to the end', 'x *one\ntwo*', 'x *one\ntwo!*'],
+    ])('keeps %s across a soft break when its paragraph is edited', (_name, value, edited) => {
+        const editor = open(value);
+        typeAtEndOfFirstParagraph(editor, '!');
+        expect(readEditorMarkdown(editor, 'document')).toBe(edited);
+    });
+
+    it.each([
+        ['the whole paragraph', 'one\ntwo three', [1, 14], '**one\ntwo three**'],
+        ['a line and the break after it', 'one\ntwo', [1, 5], '**one**\ntwo'],
+        ['the break and the line after it', 'one\ntwo', [4, 8], 'one\n**two**'],
+        ['the break alone', 'one\ntwo', [4, 5], 'one\ntwo'],
+    ] as const)('bolds %s without a stray `**`', (_name, value, [from, to], bolded) => {
+        const editor = open(value);
+        editor.commands.setTextSelection({ from, to });
+        editor.commands.toggleBold();
+        expect(readEditorMarkdown(editor, 'document')).toBe(bolded);
+    });
+
+    it('leaves no stray backslash when a hard break is added right before a soft break', () => {
+        const editor = open('one\ntwo');
+        editor.commands.setTextSelection(4);
+        editor.commands.setHardBreak();
+        expect(readEditorMarkdown(editor, 'document')).toBe('one\\\ntwo');
+    });
+
+    it('writes a soft break in a heading as a space (a heading is one line)', () => {
+        const editor = open('Title line\nmore text\n\nnext');
+        editor.commands.setTextSelection(3);
+        editor.commands.toggleHeading({ level: 2 });
+        expect(readEditorMarkdown(editor, 'document')).toBe('## Title line more text\n\nnext');
+    });
+
+    it('writes nothing for a soft break an edit leaves at the edge of a paragraph', () => {
+        const leading = open('one\ntwo');
+        leading.view.dispatch(leading.state.tr.delete(1, 4));
+        expect(readEditorMarkdown(leading, 'document')).toBe('two');
+        const trailing = open('last\ntail');
+        trailing.view.dispatch(trailing.state.tr.delete(6, 10));
+        expect(readEditorMarkdown(trailing, 'document')).toBe('last');
+        const split = open('one\ntwo');
+        split.commands.setTextSelection(4);
+        split.commands.enter();
+        expect(readEditorMarkdown(split, 'document')).toBe('one\n\ntwo');
+    });
+
     it('does not add the node to the one-line variants', () => {
         for (const variant of ['lines', 'inline'] as const) {
             const names = richMarkdownExtensions({ variant }).map((extension) => extension.name);
