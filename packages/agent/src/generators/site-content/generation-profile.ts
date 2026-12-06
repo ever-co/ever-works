@@ -23,7 +23,7 @@ import { normalizeWorkKind } from '@ever-works/contracts';
  *     the `web` template's pages, grouped by section.
  *   - `store` — a product catalog. It runs the item pipeline like
  *     `directory` and is published by the directory template; only the
- *     brief differs (each item is a product, its price as text; see
+ *     brief differs (each item is a product with a price; see
  *     `data-generator/store-catalog.ts`). It is not a site-content profile.
  *
  * Each content profile is added here only together with its generator, so a

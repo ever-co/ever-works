@@ -775,7 +775,10 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
         expect(request.itemBrief).toBe(STORE_CATALOG_BRIEF);
 
         const items = await writtenItems();
-        expect(items.find((item) => item.slug === 'stoneware-mug')?.yml.price).toBe('$24.00');
+        const mug = items.find((item) => item.slug === 'stoneware-mug')?.yml;
+        expect(mug?.price).toBe('$24.00');
+        // The price is the field's alone: the description no longer ends with it.
+        expect(mug?.description).toBe('A 350 ml mug.');
         expect(items.find((item) => item.slug === 'serving-bowl')?.yml).not.toHaveProperty('price');
         const worksYml = yaml.parse(
             await readFile(path.join(dataDir, '.works', 'works.yml'), 'utf-8'),
@@ -797,6 +800,10 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
             for (const item of items) {
                 expect(item.yml).not.toHaveProperty('price');
             }
+            // A directory item's description is written as the pipeline wrote it.
+            expect(items.find((item) => item.slug === 'stoneware-mug')?.yml.description).toBe(
+                'A 350 ml mug. Price: $24.00',
+            );
             const worksYml = yaml.parse(
                 await readFile(path.join(dataDir, '.works', 'works.yml'), 'utf-8'),
             );
