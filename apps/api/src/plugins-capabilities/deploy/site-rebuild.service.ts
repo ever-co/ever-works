@@ -18,7 +18,11 @@ import {
 } from '@ever-works/agent/generators';
 import { DataRepositoryChangedEvent } from '../../data-sync/data-repository-changed.event';
 import { DeployService } from './deploy.service';
-import { CUSTOM_KUBECONFIG_TARGET, isCustomClusterTarget } from './deploy-target';
+import {
+    CUSTOM_KUBECONFIG_TARGET,
+    isCustomClusterTarget,
+    isSameDeployTarget,
+} from './deploy-target';
 import { SiteImageWaitService } from './site-image-wait.service';
 import {
     SITE_REBUILD_ENV,
@@ -254,7 +258,9 @@ export class SiteRebuildService {
             await this.logTargetUnknownOnce(work.id, lastLive.id, 'no-cluster-fingerprint');
             return { status: 'skipped', reason: 'target-unknown' };
         }
-        if (liveTarget && liveTarget !== next.target) {
+        // A row written before cluster fingerprints were keyed still matches
+        // its cluster (`next.legacyTarget`).
+        if (liveTarget && !isSameDeployTarget(liveTarget, next)) {
             return { status: 'skipped', reason: 'target-changed' };
         }
 

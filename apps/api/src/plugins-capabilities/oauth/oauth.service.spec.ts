@@ -689,6 +689,125 @@ describe('OAuthService', () => {
                 );
             },
         );
+
+        describe('the token a Connect replaces', () => {
+            const withRevocation = (revocation: {
+                storedToken: jest.Mock;
+                revokeReplaced: jest.Mock;
+            }) =>
+                new OAuthService(
+                    oauthFacade as unknown as OAuthFacadeService,
+                    authAccountRepository as unknown as AuthAccountRepository,
+                    pluginSettingsService as unknown as PluginSettingsService,
+                    undefined,
+                    revocation as any,
+                );
+
+            it('reads the old token before storing the new one, then asks for it to be revoked', async () => {
+                const order: string[] = [];
+                const revocation = {
+                    storedToken: jest.fn(async () => {
+                        order.push('read-old');
+                        return 'gho_fake_old_connect_token';
+                    }),
+                    revokeReplaced: jest.fn(async () => {
+                        order.push('revoke');
+                        return 'revoked';
+                    }),
+                };
+                pluginSettingsService.updateUserSettings.mockImplementation(async () => {
+                    order.push('store-new');
+                });
+
+                await withRevocation(revocation).handleReadPackagesOAuthCallback(
+                    'user-1',
+                    'github',
+                    'code-abc',
+                );
+
+                expect(order).toEqual(['read-old', 'store-new', 'revoke']);
+                expect(revocation.storedToken).toHaveBeenCalledWith('user-1', 'github');
+                expect(revocation.revokeReplaced).toHaveBeenCalledWith({
+                    userId: 'user-1',
+                    providerId: 'github',
+                    oldToken: 'gho_fake_old_connect_token',
+                    newToken: 'packages-token',
+                    clientId: 'cid',
+                    clientSecret: 'csecret',
+                });
+            });
+
+            it('asks for nothing when the member had no token stored', async () => {
+                const revocation = {
+                    storedToken: jest.fn().mockResolvedValue(''),
+                    revokeReplaced: jest.fn(),
+                };
+
+                await withRevocation(revocation).handleReadPackagesOAuthCallback(
+                    'user-1',
+                    'github',
+                    'code-abc',
+                );
+
+                expect(revocation.revokeReplaced).not.toHaveBeenCalled();
+                expect(pluginSettingsService.updateUserSettings).toHaveBeenCalledTimes(1);
+            });
+
+            it('still connects when the revoke fails', async () => {
+                const revocation = {
+                    storedToken: jest.fn().mockResolvedValue('gho_fake_old_connect_token'),
+                    revokeReplaced: jest.fn().mockResolvedValue('failed'),
+                };
+
+                await expect(
+                    withRevocation(revocation).handleReadPackagesOAuthCallback(
+                        'user-1',
+                        'github',
+                        'code-abc',
+                    ),
+                ).resolves.toEqual({ providerId: 'github', connected: true });
+            });
+
+            it('revokes nothing when the new token is refused (nothing replaced)', async () => {
+                oauthFacade.exchangeCodeForToken.mockResolvedValueOnce({
+                    accessToken: 'broad-token',
+                    tokenType: 'Bearer',
+                    scope: 'read:packages,write:packages',
+                });
+                const revocation = {
+                    storedToken: jest.fn().mockResolvedValue('gho_fake_old_connect_token'),
+                    revokeReplaced: jest.fn(),
+                };
+
+                await expect(
+                    withRevocation(revocation).handleReadPackagesOAuthCallback(
+                        'user-1',
+                        'github',
+                        'code-abc',
+                    ),
+                ).rejects.toBeInstanceOf(BadRequestException);
+                expect(revocation.revokeReplaced).not.toHaveBeenCalled();
+            });
+
+            it('revokes nothing when storing the new token fails', async () => {
+                pluginSettingsService.updateUserSettings.mockRejectedValueOnce(
+                    new Error('db down'),
+                );
+                const revocation = {
+                    storedToken: jest.fn().mockResolvedValue('gho_fake_old_connect_token'),
+                    revokeReplaced: jest.fn(),
+                };
+
+                await expect(
+                    withRevocation(revocation).handleReadPackagesOAuthCallback(
+                        'user-1',
+                        'github',
+                        'code-abc',
+                    ),
+                ).rejects.toThrow('db down');
+                expect(revocation.revokeReplaced).not.toHaveBeenCalled();
+            });
+        });
     });
 
     describe('getReadPackagesTokenScope', () => {

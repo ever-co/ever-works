@@ -45,6 +45,8 @@ import {
     SetGlobalVoiceDefaultDto,
 } from './dto';
 import { PluginValidationService } from './plugin-validation.service';
+import { assertClassicReadPackagesPatScope } from './classic-read-packages-pat.rule';
+import { ReadPackagesTokenScopeService } from '../plugins-capabilities/oauth/read-packages-token-scope.service';
 import { ActivityLogService } from '@ever-works/agent/activity-log';
 import { ActivityActionType, ActivityStatus } from '@ever-works/agent/entities';
 import { demoModelChoices, demoPipelineId, isDemoOfferedPipeline } from '@ever-works/agent/demo';
@@ -66,6 +68,11 @@ export class PluginsController {
         private readonly catalogService?: PluginCatalogService,
         @Optional()
         private readonly installer?: PluginInstallerService,
+        // The GitHub plugin's classic pull PAT is refused when broader than
+        // read:packages (`assertClassicReadPackagesPatScope`). Optional so
+        // fixtures that build the controller directly keep working.
+        @Optional()
+        private readonly readPackagesTokenScope?: ReadPackagesTokenScopeService,
     ) {}
 
     // ============================================
@@ -311,6 +318,12 @@ export class PluginsController {
         @Param('pluginId') pluginId: string,
         @Body() dto: EnableUserPluginDto,
     ): Promise<UserPluginResponseDto> {
+        await assertClassicReadPackagesPatScope(
+            this.readPackagesTokenScope,
+            pluginId,
+            dto?.settings,
+            dto?.secretSettings,
+        );
         const result = await this.pluginsService.enablePluginForUser(
             pluginId,
             auth.userId,
@@ -375,6 +388,12 @@ export class PluginsController {
         @Param('pluginId') pluginId: string,
         @Body() dto: UpdateUserPluginSettingsDto,
     ) {
+        await assertClassicReadPackagesPatScope(
+            this.readPackagesTokenScope,
+            pluginId,
+            dto?.settings,
+            dto?.secretSettings,
+        );
         const result = await this.pluginsService.updateUserPluginSettings(
             pluginId,
             auth.userId,
@@ -500,6 +519,11 @@ export class PluginsController {
     ): Promise<WorkPluginResponseDto> {
         const access = await this.ownershipService.ensureCanEdit(workId, auth.userId);
         await this.requireOwnerForAppClusterCredential(access, workId, auth, dto?.settings);
+        await assertClassicReadPackagesPatScope(
+            this.readPackagesTokenScope,
+            pluginId,
+            dto?.settings,
+        );
         const result = await this.pluginsService.enablePluginForWork(
             workId,
             pluginId,
@@ -593,6 +617,12 @@ export class PluginsController {
             access,
             workId,
             auth,
+            dto?.settings,
+            dto?.secretSettings,
+        );
+        await assertClassicReadPackagesPatScope(
+            this.readPackagesTokenScope,
+            pluginId,
             dto?.settings,
             dto?.secretSettings,
         );
