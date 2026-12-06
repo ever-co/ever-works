@@ -509,6 +509,33 @@ describe('ever-works-node doctor', () => {
 		]);
 	});
 
+	it('--json says whether the inodes are below their floor, beside belowFloor', async () => {
+		const full = harness({
+			files: { [CONFIG_PATH]: storedConfig },
+			freeBytes: 10 * GIB,
+			inodes: { free: 21_000, total: 2_493_680 }
+		});
+		expect(await runCli(['doctor', '--workspace-root', '/srv/fleet', '--json'], full.deps)).toBe(EXIT_OK);
+		expect(JSON.parse(full.output())).toMatchObject({
+			belowFloor: false,
+			inodesBelowFloor: true,
+			inodesFree: 21_000,
+			inodesTotal: 2_493_680
+		});
+
+		const fine = harness({
+			files: { [CONFIG_PATH]: storedConfig },
+			freeBytes: 10 * GIB,
+			inodes: { free: 900_000, total: 2_493_680 }
+		});
+		expect(await runCli(['doctor', '--workspace-root', '/srv/fleet', '--json'], fine.deps)).toBe(EXIT_OK);
+		expect(JSON.parse(fine.output())).toMatchObject({ belowFloor: false, inodesBelowFloor: false });
+
+		const unknown = harness({ files: { [CONFIG_PATH]: storedConfig }, freeBytes: 10 * GIB, inodes: null });
+		expect(await runCli(['doctor', '--workspace-root', '/srv/fleet', '--json'], unknown.deps)).toBe(EXIT_OK);
+		expect(JSON.parse(unknown.output())).toMatchObject({ inodesBelowFloor: false, inodesFree: null });
+	});
+
 	it('rejects a relative --workspace-root as a usage error', async () => {
 		const h = harness();
 		expect(await runCli(['doctor', '--workspace-root', 'relative/dir'], h.deps)).toBe(EXIT_FAILURE);

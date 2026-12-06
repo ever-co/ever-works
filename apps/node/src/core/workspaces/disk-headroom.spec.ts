@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { inodeFloor, judgeDiskFloor, judgeInodeHeadroom, MIN_FREE_INODES } from '../resource-limits';
 import type { DiskProbeIo, InodeReading } from '../telemetry-probe';
-import { measureWorkspaceInodes } from './disk-headroom';
+import { classifyDiskFull, measureWorkspaceInodes } from './disk-headroom';
 import { assertWorkspaceDiskHeadroom } from './fleet-task-workspace';
 
 const GIB = 1024 ** 3;
@@ -126,5 +126,28 @@ describe('judgeDiskFloor — inodes (the lease gate refuses what the provisioner
 		expect(
 			judgeDiskFloor(limits, { diskFreeBytes: 3 * GIB, diskInodes: { free: 900_000, total: 2_493_680 } })
 		).toBeNull();
+	});
+});
+
+describe('classifyDiskFull — what a full workspace volume ran out of', () => {
+	const root = process.cwd();
+
+	it('says inodes when the volume is below its inode floor', async () => {
+		expect(await classifyDiskFull(probe({ free: 21_000, total: 2_493_680 }), root)).toBe('inodes');
+		expect(await classifyDiskFull(probe({ free: 0, total: 2_493_680 }, 0), root)).toBe('inodes');
+	});
+
+	it('says bytes when the inodes are fine', async () => {
+		expect(await classifyDiskFull(probe({ free: 900_000, total: 2_493_680 }, 0), root)).toBe('bytes');
+	});
+
+	it.each<[string, DiskProbeIo | undefined]>([
+		['no probe is wired', undefined],
+		['the probe has no inode reading', probe(undefined)],
+		['the volume has no inode limit', probe({ free: 0, total: 0 })],
+		['the reading is unavailable', probe(null)],
+		['the probe throws', probe(new Error('statfs failed'))]
+	])('answers bytes — the long-standing meaning of "no space" — when %s', async (_name, stub) => {
+		expect(await classifyDiskFull(stub, root)).toBe('bytes');
 	});
 });

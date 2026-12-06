@@ -66,6 +66,66 @@ describe('FleetTaskWorkspaceProvisioner — a failed fetch records a classified 
 		expect(JSON.stringify(entries)).not.toContain(TOKEN);
 	});
 
+	describe('a full disk says what is full', () => {
+		const full = (inodes: { free: number; total: number } | null) =>
+			new FleetTaskWorkspaceProvisioner({
+				rootPath: root,
+				plugin: {
+					provision: async () => {
+						throw Object.assign(new Error(`write failed ${TOKEN}`), { code: 'ENOSPC' });
+					}
+				},
+				// Plenty of free bytes at the gate; the failure itself is injected.
+				diskProbe: { freeBytes: () => 50 * 1024 ** 3, inodes: () => inodes },
+				minFreeDiskBytes: 1024
+			});
+
+		it('names inodes when statfs says the volume is out of them', async () => {
+			// Healthy at the gate (the failure is injected), exhausted when read after it.
+			let reads = 0;
+			const provisioner = new FleetTaskWorkspaceProvisioner({
+				rootPath: root,
+				plugin: {
+					provision: async () => {
+						throw Object.assign(new Error(`write failed ${TOKEN}`), { code: 'ENOSPC' });
+					}
+				},
+				diskProbe: {
+					freeBytes: () => 50 * 1024 ** 3,
+					inodes: () =>
+						(reads += 1) === 1 ? { free: 900_000, total: 2_493_680 } : { free: 0, total: 2_493_680 }
+				},
+				minFreeDiskBytes: 1024
+			});
+			const error = (await provisioner.provision('task-full-1', spec).catch((e: unknown) => e)) as Error;
+			expect(error).toMatchObject({ code: 'provision-failed' });
+			expect(error.message).toContain(': workspace filesystem full (inodes) (cause: disk-full)');
+			expect(error.message).not.toContain(TOKEN);
+		});
+
+		it('names bytes when the inodes are fine', async () => {
+			const error = (await full({ free: 900_000, total: 2_493_680 })
+				.provision('task-full-2', spec)
+				.catch((e: unknown) => e)) as Error;
+			expect(error.message).toContain(': workspace filesystem full (bytes) (cause: disk-full)');
+			expect(error.message).not.toContain(TOKEN);
+		});
+
+		it('names bytes when the volume cannot be read', async () => {
+			const error = (await full(null)
+				.provision('task-full-3', spec)
+				.catch((e: unknown) => e)) as Error;
+			expect(error.message).toContain(': workspace filesystem full (bytes) (cause: disk-full)');
+		});
+
+		it('adds the clause to no other cause', async () => {
+			const error = (await setup(Object.assign(new Error('x'), { code: 'ECONNRESET' }))
+				.provisioner.provision('task-full-4', spec)
+				.catch((e: unknown) => e)) as Error;
+			expect(error.message).not.toContain('filesystem full');
+		});
+	});
+
 	it('does not read a cause out of the base ref or branch name', async () => {
 		const { provisioner } = setup(
 			new Error(

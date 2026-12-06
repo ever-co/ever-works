@@ -46,6 +46,7 @@ import type { BootIdentityProbe } from '../core/boot-identity';
 import { createConfigWorkerSafetyGate } from '../core/worker-safety-store';
 import type { InodeReading } from '../core/telemetry-probe';
 import { measureWorkspaceFreeBytes, measureWorkspaceInodes } from '../core/workspaces/disk-headroom';
+import { loadOrphanedPools, orphanWindowFor } from '../core/workspaces/provisioned-repositories';
 import { defaultFleetTaskWorkspaceRoot } from '../core/workspaces/fleet-task-workspace';
 import { scanWorkspaceRoot, type WorkspaceInventory } from '../core/workspaces/workspace-inventory';
 import {
@@ -1895,9 +1896,17 @@ async function gatherHousekeeping(deps: CliDeps, options: HousekeepingCommandOpt
 
 	const scan = deps.workspaceHousekeeping?.scan ?? scanWorkspaceRoot;
 	const inventory = await scan(workspaceRoot, { refreshRemote: options.offline !== true, now });
+	const reapPolicy = policyFromConfig(policy);
+	// Judged over a window never shorter than the max age (see orphanWindowFor).
+	const orphanedPools = await loadOrphanedPools(
+		workspaceRoot,
+		inventory,
+		now(),
+		orphanWindowFor(reapPolicy.maxAgeMs)
+	);
 	const plan = planWorkspaceReap(
 		inventory,
-		{ ...policyFromConfig(policy), requireUsageRecord: workerSessionActive },
+		{ ...reapPolicy, requireUsageRecord: workerSessionActive, orphanedPools },
 		now()
 	);
 	return {
@@ -2040,6 +2049,9 @@ function housekeepingJson(report: HousekeepingReport): Record<string, unknown> {
 		inodesFree: report.inodes?.free ?? null,
 		inodesTotal: report.inodes?.total ?? null,
 		belowFloor: report.floor !== null && report.freeBytes !== null && report.freeBytes < report.floor,
+		// The inode floor, judged exactly as the lease gate and the provisioner
+		// judge it. Like them, it only counts while the disk floor is in force.
+		inodesBelowFloor: report.floor !== null && judgeInodeHeadroom(report.inodes) !== null,
 		workspaceGc: report.policy,
 		remoteRefreshed: report.inventory.remoteRefreshed,
 		workerSessionActive: report.workerSessionActive,
