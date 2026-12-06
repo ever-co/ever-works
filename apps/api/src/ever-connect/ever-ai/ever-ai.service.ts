@@ -50,8 +50,11 @@ const CONNECTION_TTL_MS = 30_000;
 
 /**
  * How long Ever Platform may take to start answering: the headers of a stream
- * (its first byte), the whole of an answer that is not one. Its own budget for
- * one call is 120 s by default (`EVER_AI_TIMEOUT_S`).
+ * (its first byte), the whole of an answer that is not one. These are this
+ * installation's limits, not settings. Ever Platform gives one call a budget of
+ * its own (its `EVER_AI_TIMEOUT_S`, 120 s by default); the 180 s here is longer
+ * on purpose, so Ever Platform's own answer (and what it debited) arrives
+ * before this side gives up.
  */
 const STREAM_HEADERS_TIMEOUT_MS = 60_000;
 const ANSWER_TIMEOUT_MS = 180_000;
