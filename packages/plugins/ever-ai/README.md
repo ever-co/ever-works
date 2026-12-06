@@ -53,7 +53,9 @@ installation's own providers (`src/refusal.ts`):
 | `403 installation_not_connected`, `instance_pending_approval`          | `not_connected`     | for a while                                                                                                                   |
 | any other `403`                                                        | `refused`           | for a while                                                                                                                   |
 | `404` (`module_disabled`)                                              | `not_offered`       | for a while                                                                                                                   |
-| `5xx`, or no answer                                                    | `unreachable`       | for a while                                                                                                                   |
+| `429` (a cool-down or a rate, Ever Platform's or the installation's)   | `cooling_down`      | until its `Retry-After`, at most 5 minutes (1 minute without one); nothing is sent meanwhile                                  |
+| `503` (overloaded, the model not available, credits not debitable)     | `busy`              | until its `Retry-After`, at most 5 minutes (1 minute without one); nothing is sent meanwhile                                  |
+| another `5xx`, or no answer                                            | `unreachable`       | for a while                                                                                                                   |
 | `400 unsupported_by_model`, `504 model_timeout`, and any other `4xx`   | `refused`           | this request only                                                                                                             |
 
 "For a while" is set by the API (`EVER_AI_REMEMBER_MS` in `apps/api/src/ever-connect/ever-ai/ever-ai.service.ts`):

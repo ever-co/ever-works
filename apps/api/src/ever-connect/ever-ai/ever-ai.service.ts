@@ -61,6 +61,9 @@ export const EVER_AI_REMEMBER_MS: Readonly<Record<EverAiUnavailableReason, numbe
         not_consented: 60_000,
         credits_exhausted: 15 * 60_000,
         free_daily_limit: 26 * 60 * 60_000,
+        // A 429 or 503 holds until its Retry-After, at most this long (1 minute without one).
+        cooling_down: 5 * 60_000,
+        busy: 5 * 60_000,
         refused: 10 * 60_000,
         unreachable: 60_000,
     },
@@ -227,7 +230,9 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
 
     async send(request: EverAiSendRequest): Promise<Response> {
         const status = await this.status();
-        if (!status.available) return unavailable(status.reason ?? 'refused');
+        if (!status.available) {
+            return unavailable(status.reason ?? 'refused', this.remembered?.until);
+        }
         const url = this.completionsUrl();
         if (!url) return unavailable('not_connected');
 
@@ -515,6 +520,8 @@ const UNAVAILABLE_ANSWERS: Readonly<
     not_consented: { status: 403, code: 'integration_disabled' },
     credits_exhausted: { status: 402, code: 'credits_exhausted' },
     free_daily_limit: { status: 402, code: EVER_AI_FREE_DAILY_LIMIT_CODE },
+    cooling_down: { status: 429, code: 'ever_ai_cooling_down' },
+    busy: { status: 503, code: 'ever_ai_busy' },
     refused: { status: 403, code: 'ever_ai_refused' },
     unreachable: { status: 503, code: 'ever_ai_unreachable' },
 });
@@ -552,10 +559,19 @@ export function rememberedUntil(
     return now + bound;
 }
 
-function unavailable(reason: EverAiUnavailableReason): Response {
+/**
+ * The host's own answer for a reason it holds. `until` (epoch ms), when the
+ * reason is remembered, becomes `Retry-After`: the plugin reads back the same
+ * end, not a new one.
+ */
+function unavailable(reason: EverAiUnavailableReason, until?: number): Response {
     const { status, code } = UNAVAILABLE_ANSWERS[reason];
+    const headers: Record<string, string> = { 'content-type': 'application/json' };
+    if (typeof until === 'number' && until > Date.now()) {
+        headers['retry-after'] = String(Math.ceil((until - Date.now()) / 1000));
+    }
     return new Response(
         JSON.stringify({ error: { message: `Ever AI is not available (${reason})`, code } }),
-        { status, headers: { 'content-type': 'application/json' } },
+        { status, headers },
     );
 }

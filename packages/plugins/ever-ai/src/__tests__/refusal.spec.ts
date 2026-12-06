@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { classifyRefusal, nextUtcMidnight, refusalCode, refusalResetAt, unreachable } from '../refusal';
+import {
+	classifyRefusal,
+	DEFAULT_RETRY_AFTER_MS,
+	MAX_RETRY_AFTER_MS,
+	nextUtcMidnight,
+	refusalCode,
+	refusalResetAt,
+	retryAfterAt,
+	unreachable
+} from '../refusal';
 
 /**
  * Every answer of Ever Platform that is not a success means Ever AI does not
@@ -26,7 +35,11 @@ describe('classifyRefusal', () => {
 		[404, problem('module_disabled'), 'not_offered', true],
 		[500, '', 'unreachable', true],
 		[502, openAi('upstream_error'), 'unreachable', true],
-		[503, '', 'unreachable', true]
+		[503, '', 'busy', true],
+		[503, openAi('overloaded'), 'busy', true],
+		[503, openAi('ever_ai_unreachable'), 'unreachable', true],
+		[429, openAi('cooling_down'), 'cooling_down', true],
+		[429, problem('rate_limited'), 'cooling_down', true]
 	] as const)('%i %s: %s, remembered', (status, body, reason, remember) => {
 		expect(classifyRefusal(status, body)).toMatchObject({ reason, remember, status });
 	});
@@ -41,10 +54,47 @@ describe('classifyRefusal', () => {
 		[408, ''],
 		[409, ''],
 		[413, openAi('request_too_large')],
-		[422, ''],
-		[429, openAi('rate_limited')]
+		[422, '']
 	] as const)('%i %s: this request only, never remembered', (status, body) => {
 		expect(classifyRefusal(status, body)).toMatchObject({ reason: 'refused', remember: false, status });
+	});
+
+	describe('429 and 503 hold until their Retry-After', () => {
+		const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
+
+		it('seconds or an HTTP date, at least a second, at most five minutes', () => {
+			expect(retryAfterAt('30', NOW)).toBe(NOW + 30_000);
+			expect(retryAfterAt(' 30 ', NOW)).toBe(NOW + 30_000);
+			expect(retryAfterAt('0', NOW)).toBe(NOW + 1000);
+			expect(retryAfterAt('86400', NOW)).toBe(NOW + MAX_RETRY_AFTER_MS);
+			expect(retryAfterAt(new Date(NOW + 120_000).toUTCString(), NOW)).toBe(NOW + 120_000);
+			expect(retryAfterAt(new Date(NOW - 120_000).toUTCString(), NOW)).toBe(NOW + 1000);
+			expect(retryAfterAt('soon', NOW)).toBeUndefined();
+			expect(retryAfterAt('', NOW)).toBeUndefined();
+			expect(retryAfterAt(null, NOW)).toBeUndefined();
+		});
+
+		it('a 429 (a cool-down, a rate) is remembered until its Retry-After', () => {
+			expect(classifyRefusal(429, openAi('cooling_down'), NOW, '45')).toMatchObject({
+				reason: 'cooling_down',
+				remember: true,
+				until: NOW + 45_000,
+				code: 'cooling_down'
+			});
+		});
+
+		it('a 503 Ever Platform answered is busy until its Retry-After', () => {
+			expect(classifyRefusal(503, openAi('ledger_unavailable'), NOW, '600')).toMatchObject({
+				reason: 'busy',
+				remember: true,
+				until: NOW + MAX_RETRY_AFTER_MS
+			});
+		});
+
+		it('without a Retry-After: a minute', () => {
+			expect(classifyRefusal(429, openAi('rate_limit_exceeded'), NOW).until).toBe(NOW + DEFAULT_RETRY_AFTER_MS);
+			expect(classifyRefusal(503, '', NOW, 'later').until).toBe(NOW + DEFAULT_RETRY_AFTER_MS);
+		});
 	});
 
 	describe('a daily allowance of free credits used up (402 free_credits_daily_limit)', () => {

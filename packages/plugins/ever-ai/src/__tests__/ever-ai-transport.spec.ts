@@ -72,9 +72,10 @@ describe('createEverAiFetch', () => {
 		[402, 'credits_exhausted', 'credits_exhausted', true],
 		[403, 'integration_disabled', 'not_consented', true],
 		[404, 'module_disabled', 'not_offered', true],
-		[503, 'unavailable', 'unreachable', true],
-		[400, 'unsupported_parameter', 'refused', false],
-		[429, 'rate_limited', 'refused', false]
+		[503, 'overloaded', 'busy', true],
+		[429, 'cooling_down', 'cooling_down', true],
+		[502, 'model_upstream', 'unreachable', true],
+		[400, 'unsupported_parameter', 'refused', false]
 	] as const)(
 		'%i %s: one answer no client retries (404), and why on the call',
 		async (status, code, reason, remember) => {
@@ -89,6 +90,21 @@ describe('createEverAiFetch', () => {
 			expect(service.refusals).toEqual(remember ? [reason] : []);
 		}
 	);
+
+	it('a 429 is remembered until its Retry-After: nothing is sent during the cool-down', async () => {
+		const service = fakeService(() => {
+			const answer = refusal(429, 'cooling_down');
+			answer.headers.set('retry-after', '90');
+			return answer;
+		});
+		const call = new EverAiCall();
+		const before = Date.now();
+		await createEverAiFetch({ service, call })(...post(REQUEST));
+		expect(service.refusals).toEqual(['cooling_down']);
+		const until = service.untils[0] ?? 0;
+		expect(until).toBeGreaterThanOrEqual(before + 90_000);
+		expect(until).toBeLessThanOrEqual(Date.now() + 90_000);
+	});
 
 	it('a request Ever Platform would refuse as asked is not sent: this request only goes to the own keys', async () => {
 		const service = fakeService();

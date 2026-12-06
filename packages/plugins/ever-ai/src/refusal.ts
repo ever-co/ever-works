@@ -10,14 +10,16 @@ import type { EverAiRefusalDetail } from '@ever-works/plugin';
  * What an answer of Ever Platform that is not a success means for Ever AI.
  *
  * - `remember: true`: Ever AI is not available for now (`402`, `403`, `404`,
- *   `credits_exhausted`, a server error, no answer): the host stops offering
- *   it for a while and the settings say why. A daily allowance of free
- *   credits used up (`402 free_credits_daily_limit`) holds until the
- *   allowances start again (`until`), so nothing retries before then.
+ *   `429`, `503`, `credits_exhausted`, a server error, no answer): the host
+ *   stops offering it for a while and the settings say why. A daily allowance
+ *   of free credits used up (`402 free_credits_daily_limit`) holds until the
+ *   allowances start again (`until`), and a `429` or `503` until its
+ *   `Retry-After` (at most 5 minutes, 1 minute without one), so nothing is
+ *   sent before then.
  * - `remember: false`: only this request could not be served there (`400`,
- *   among them `unsupported_by_model`, `401`, `413`, `429`, `504
- *   model_timeout`, ...): it goes to
- *   the installation's own keys, and the next one tries Ever AI again.
+ *   among them `unsupported_by_model`, `401`, `413`, `504 model_timeout`,
+ *   ...): it goes to the installation's own keys, and the next one tries Ever
+ *   AI again.
  *
  * Either way the request is answered by the installation's own keys: Ever AI
  * never blocks the software.
@@ -37,6 +39,24 @@ export interface Refusal {
 
 /** The longest a refusal may say Ever AI is unavailable for: a day and a bit. */
 const MAX_UNTIL_MS = 26 * 60 * 60_000;
+
+/** The longest a `Retry-After` of a `429` or `503` is honoured for. */
+export const MAX_RETRY_AFTER_MS = 5 * 60_000;
+/** How long a `429` or `503` without a usable `Retry-After` holds. */
+export const DEFAULT_RETRY_AFTER_MS = 60_000;
+
+/**
+ * When a `Retry-After` header (delay in seconds, or an HTTP date) says Ever
+ * Platform may answer again: at least a second ahead of `now`, at most
+ * {@link MAX_RETRY_AFTER_MS}; `undefined` when there is none or it cannot be read.
+ */
+export function retryAfterAt(header: string | null | undefined, now: number): number | undefined {
+	const value = header?.trim();
+	if (!value) return undefined;
+	const at = /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value);
+	if (!Number.isFinite(at)) return undefined;
+	return Math.min(Math.max(at, now + 1000), now + MAX_RETRY_AFTER_MS);
+}
 
 /** The next midnight UTC after `now`: when a UTC day's free credits come back. */
 export function nextUtcMidnight(now: number): number {
@@ -127,8 +147,19 @@ export function refusalCode(bodyText: string): string | undefined {
 	return typeof code === 'string' && /^[a-z0-9_.-]{1,64}$/i.test(code) ? code : undefined;
 }
 
-/** Classifies an answer whose status is not 2xx. */
-export function classifyRefusal(status: number, bodyText: string, now: number = Date.now()): Refusal {
+/** The host's own answer while it holds `unreachable` (a `503` that is not Ever Platform's). */
+const HOST_UNREACHABLE = 'ever_ai_unreachable';
+
+/**
+ * Classifies an answer whose status is not 2xx. `retryAfter` is its
+ * `Retry-After` header, read on a `429` and a `503`.
+ */
+export function classifyRefusal(
+	status: number,
+	bodyText: string,
+	now: number = Date.now(),
+	retryAfter?: string | null
+): Refusal {
 	const code = refusalCode(bodyText);
 	const withCode = <T extends object>(refusal: T): T & { code?: string } =>
 		code === undefined ? refusal : { ...refusal, code };
@@ -183,10 +214,22 @@ export function classifyRefusal(status: number, bodyText: string, now: number = 
 		// itself answers. This request goes to the own keys, the next one tries Ever AI again.
 		return withCode({ reason: 'refused' as const, remember: false, status });
 	}
+	if (status === 429) {
+		// Ever Platform asked to wait (the organization's rate, its concurrency, a cool-down after
+		// failed calls, or the installation's own rate): nothing is sent before its Retry-After.
+		const until = retryAfterAt(retryAfter, now) ?? now + DEFAULT_RETRY_AFTER_MS;
+		return withCode({ reason: 'cooling_down' as const, remember: true, status, until });
+	}
+	if (status === 503 && code !== HOST_UNREACHABLE) {
+		// Ever Platform answered, but cannot serve now (overloaded, the model not available, credits
+		// that cannot be debited): nothing is sent before its Retry-After.
+		const until = retryAfterAt(retryAfter, now) ?? now + DEFAULT_RETRY_AFTER_MS;
+		return withCode({ reason: 'busy' as const, remember: true, status, until });
+	}
 	if (status >= 500) {
 		return withCode({ reason: 'unreachable' as const, remember: true, status });
 	}
-	// 400, 401, 408, 409, 413, 422, 429, ...: this request only.
+	// 400, 401, 408, 409, 413, 422, ...: this request only.
 	return withCode({ reason: 'refused' as const, remember: false, status });
 }
 

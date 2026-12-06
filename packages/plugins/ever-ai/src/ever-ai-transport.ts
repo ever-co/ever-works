@@ -156,7 +156,7 @@ export function createEverAiFetch(options: EverAiFetchOptions): AiProviderFetch 
 
 		if (response.status < 200 || response.status >= 300) {
 			const bodyText = await response.text().catch(() => '');
-			return refuse(classifyRefusal(response.status, bodyText));
+			return refuse(classifyRefusal(response.status, bodyText, Date.now(), response.headers.get('retry-after')));
 		}
 
 		const contentType = response.headers.get('content-type') ?? '';

@@ -6582,6 +6582,8 @@
                         "not_consented": "The organization that connected this installation has not enabled hosted chat completions for it on Ever Platform.",
                         "credits_exhausted": "The organization's Ever Platform credits are used up for now.",
                         "free_daily_limit": "A daily allowance of free Ever AI credits is used up; it starts again at midnight UTC. Buying credits on Ever Platform removes this daily limit.",
+                        "cooling_down": "Ever Platform asked this installation to wait before it sends more AI requests (too many requests, or the last ones failed). Ever AI is tried again in a few minutes.",
+                        "busy": "Ever Platform is busy and cannot answer AI requests right now. Ever AI is tried again in a few minutes.",
                         "refused": "Ever Platform refused the request.",
                         "unreachable": "Ever Platform could not be reached."
                     }

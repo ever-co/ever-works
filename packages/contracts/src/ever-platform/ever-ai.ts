@@ -43,6 +43,12 @@ export function isEverAiPluginId(pluginId: unknown): boolean {
  *   the next midnight UTC), and buying credits on Ever Platform removes the
  *   daily limit. Without a reset, free credits do not pay for Ever AI there at
  *   all: tried again after a while, like `credits_exhausted`;
+ * - `cooling_down`: Ever Platform asked to wait (`429`: too many requests, or
+ *   the organization's last calls failed): nothing is sent until its
+ *   `Retry-After` (at most 5 minutes, 1 minute without one);
+ * - `busy`: Ever Platform answered that it cannot serve now (`503`: overloaded,
+ *   the model not available, credits that cannot be debited): nothing is sent
+ *   until its `Retry-After` (at most 5 minutes, 1 minute without one);
  * - `refused`: Ever Platform refused the installation otherwise (another `403`);
  * - `unreachable`: Ever Platform did not answer, or answered with a server error.
  */
@@ -53,6 +59,8 @@ export const EVER_AI_UNAVAILABLE_REASONS = [
 	'not_consented',
 	'credits_exhausted',
 	'free_daily_limit',
+	'cooling_down',
+	'busy',
 	'refused',
 	'unreachable'
 ] as const;
@@ -68,6 +76,9 @@ export const EVER_AI_UNAVAILABLE_MESSAGES: Readonly<Record<EverAiUnavailableReas
 	credits_exhausted: "The organization's Ever Platform credits are used up for now.",
 	free_daily_limit:
 		'A daily allowance of free Ever AI credits is used up; it starts again at midnight UTC. Buying credits on Ever Platform removes this daily limit.',
+	cooling_down:
+		'Ever Platform asked this installation to wait before it sends more AI requests (too many requests, or the last ones failed). Ever AI is tried again in a few minutes.',
+	busy: 'Ever Platform is busy and cannot answer AI requests right now. Ever AI is tried again in a few minutes.',
 	refused: 'Ever Platform refused the request.',
 	unreachable: 'Ever Platform could not be reached.'
 });

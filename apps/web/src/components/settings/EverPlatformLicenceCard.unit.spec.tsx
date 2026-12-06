@@ -431,6 +431,8 @@ describe('EverPlatformLicenceCard', () => {
             ['not_consented', 'has not enabled hosted chat completions'],
             ['not_connected', 'not connected to Ever Platform'],
             ['not_offered', 'does not offer Ever AI'],
+            ['cooling_down', 'asked this installation to wait'],
+            ['busy', 'is busy and cannot answer'],
             ['refused', 'refused the request'],
             ['unreachable', 'could not be reached'],
             ['switched_off', 'switched off'],

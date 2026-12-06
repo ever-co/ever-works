@@ -457,6 +457,8 @@ describe('EverAiService — Ever AI on the installation', () => {
             'credits_exhausted',
             'not_consented',
             'not_offered',
+            'cooling_down',
+            'busy',
             'refused',
             'unreachable',
         ] as const)('%s: not used until it ends, then tried again', async (reason) => {
@@ -471,6 +473,25 @@ describe('EverAiService — Ever AI on the installation', () => {
 
             now += EVER_AI_REMEMBER_MS[reason];
             expect(await service.status()).toEqual({ available: true });
+        });
+
+        it("a 429 or 503 holds until its Retry-After (at most 5 minutes); the host's own answer says what is left", async () => {
+            const { service } = build();
+            service.refused('cooling_down', now + 90_000);
+            const response = await service.send({ body: BODY, stream: true });
+            expect(response.status).toBe(429);
+            expect(response.headers.get('retry-after')).toBe('90');
+            expect(await response.json()).toMatchObject({
+                error: { code: 'ever_ai_cooling_down' },
+            });
+            expect(fetchSpy).not.toHaveBeenCalled();
+            expect(await service.view(null)).toMatchObject({ unavailableReason: 'cooling_down' });
+
+            now += 90_000;
+            expect(await service.status()).toEqual({ available: true });
+
+            expect(rememberedUntil('busy', now + 60 * 60_000, now)).toBe(now + 5 * 60_000);
+            expect(rememberedUntil('busy', now + 30_000, now)).toBe(now + 30_000);
         });
 
         it('Ever Platform not answering is tried again soonest', () => {

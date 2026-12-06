@@ -138,7 +138,8 @@ describe('EverAiPlugin', () => {
 			[402, 'credits_exhausted', 'credits_exhausted', true],
 			[403, 'integration_disabled', 'not_consented', true],
 			[404, 'module_disabled', 'not_offered', true],
-			[503, 'unavailable', 'unreachable', true],
+			[503, 'overloaded', 'busy', true],
+			[429, 'cooling_down', 'cooling_down', true],
 			[400, 'unsupported_value', 'refused', false]
 		] as const)('%i %s: EverAiUnavailableError(%s), asked once', async (status, code, reason, remembered) => {
 			const service = fakeService(() => refusal(status, code));
