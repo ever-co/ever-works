@@ -32,15 +32,15 @@
 		"test:watch": "vitest"
 	},
 	"dependencies": {
-		"@atproto/api": "^0.20.34",
+		"@atproto/api": "^0.33.1",
 		"@ever-works/contracts": "workspace:*",
 		"@ever-works/plugin": "workspace:*"
 	},
 	"devDependencies": {
-		"@types/node": "^26.6.4",
+		"@types/node": "^26.6.11",
 		"tsup": "^8.0.0",
 		"typescript": "^5.9.3",
-		"vitest": "^5.0.5"
+		"vitest": "^5.1.2"
 	},
 	"everworks": {
 		"plugin": {

@@ -33,13 +33,13 @@
 	},
 	"dependencies": {
 		"@ever-works/plugin": "workspace:*",
-		"postal-mime": "^4.1.4"
+		"postal-mime": "^4.2.1"
 	},
 	"devDependencies": {
-		"@types/node": "^26.6.4",
+		"@types/node": "^26.6.11",
 		"tsup": "^8.0.0",
 		"typescript": "^5.9.3",
-		"vitest": "^5.0.5"
+		"vitest": "^5.1.2"
 	},
 	"everworks": {
 		"plugin": {
