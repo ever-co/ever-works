@@ -242,6 +242,11 @@ describe('SubscriptionsModule + barrel re-exports', () => {
                     // helper the payment-method routes share.
                     'STRIPE_SETUP_KIND',
                     'paymentMethodHandle',
+                    // The shared Ever plan metadata a checkout stamps on the
+                    // Stripe objects (product, hosting, tier, interval).
+                    'STRIPE_SHARED_PLAN_METADATA_KEYS',
+                    'sharedPlanMetadata',
+                    'sharedPlanIntervalMetadata',
                     // Credits ledger + plan entitlements (pricing Wave 9 M1)
                     'CreditLedgerService',
                     'CreditsSweepService',
