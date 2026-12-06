@@ -24,22 +24,21 @@
  *    GET  /api/activity-log/:id             → 200 { activity: {...} } | 404
  *    POST /api/activity-log/ingest          → PlatformSecretGuard (@Public)
  *
- *  Pagination (DefaultValuePipe + ParseIntPipe on limit/offset):
- *    - installed ParseIntPipe rejects non-integer numeric strings:
- *        limit=1.5 / offset=1.9 / limit=Infinity → 400
- *        { message:'Validation failed (numeric string is expected)',
- *          error:'Bad Request', statusCode:400 }
- *    - absent → server default; limit=999 clamped to 100 server-side (still
- *      200); limit=0 / limit=-5 / offset=-1 → 200 (no lower-bound guard)
- *    - pure-alpha / mixed garbage (abc / 10abc / 0x10) is *tolerated* by
- *      the live stack (observed 200 — the param is dropped before the pipe);
- *      asserted tolerantly as [200,400] so the spec pins the real contract
- *      without over-fitting the quirk.
+ *  Pagination (`clampQueryInt` on limit/offset since #3467, no 4xx):
+ *    - a non-integer numeric string is truncated (`parseInt`): limit=1.5 → 1,
+ *      offset=1.9 → 1; a non-number (abc / Infinity) falls back to the
+ *      default (limit 25, offset 0)
+ *    - absent → server default; limit is clamped to 1-100 (limit=999 → 100,
+ *      limit=0 / limit=-5 → 1) and offset to 0-1,000,000 (offset=-1 → 0),
+ *      all 200
+ *    - pure-alpha / mixed garbage (abc / 10abc / 0x10) is tolerated; asserted
+ *      as [200,400], never 5xx.
  *
  *  Filters are cast-through (no controller-level enum/UUID validation):
  *    actionType / status bogus → 200 (silently no-match), workId malformed
  *    or unknown-uuid → 200 (no ParseUUIDPipe on the filter), dateFrom/dateTo
- *    unparseable → 200 (new Date(bad) tolerated), search arbitrary → 200,
+ *    unparseable or outside years 1-9999 → 400 '<name> must be a valid ISO
+ *    date' (#3467; it was a 500 from the query), search arbitrary → 200,
  *    unknown query param → 200 (forbidNonWhitelisted only guards body DTOs).
  *    A *valid* actionType actually filters (work_created → total 0 for a
  *    fresh account; user_signup → includes the signup row).
@@ -87,28 +86,34 @@ async function firstActivityId(request: APIRequestContext, token: string): Promi
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// 1. PAGINATION VALIDATION MATRIX (limit / offset → ParseIntPipe)
+// 1. PAGINATION VALIDATION MATRIX (limit / offset → clampQueryInt)
 // ─────────────────────────────────────────────────────────────────────────
 test.describe('Activity log — pagination validation matrix', () => {
-    test('non-integer numeric strings on limit/offset are rejected 400 with the exact ParseIntPipe message', async ({
+    test('non-integer numeric strings on limit/offset are truncated or fall back to the default, never 4xx/5xx', async ({
         request,
     }) => {
         const user = await registerUserViaAPI(request);
         const h = authedHeaders(user.access_token);
 
-        for (const qs of [
-            'limit=1.5',
-            'limit=2.75',
-            'limit=Infinity',
-            'offset=1.9',
-            'offset=3.14',
-        ]) {
+        // A fresh account has exactly one row (its signup, written by an event right
+        // after the register answers). With one row the limit cases only show a 200
+        // and a non-empty page; the offset cases show the truncation (1 and 3 are both
+        // past the only row, so the page is empty while the total stays 1).
+        await expect
+            .poll(async () => (await (await request.get(ACT_BASE, { headers: h })).json()).total)
+            .toBe(1);
+        for (const [qs, rows] of [
+            ['limit=1.5', 1], // parseInt → 1
+            ['limit=2.75', 1], // parseInt → 2
+            ['limit=Infinity', 1], // not a number → default 25
+            ['offset=1.9', 0], // parseInt → 1
+            ['offset=3.14', 0], // parseInt → 3
+        ] as const) {
             const res = await request.get(`${ACT_BASE}?${qs}`, { headers: h });
-            expect(res.status(), `expected 400 for ?${qs}`).toBe(400);
+            expect(res.status(), `expected 200 for ?${qs}`).toBe(200);
             const body = await res.json();
-            expect(body.statusCode).toBe(400);
-            expect(body.error).toBe('Bad Request');
-            expect(String(body.message)).toContain('numeric string is expected');
+            expect(body.total, `?${qs} total`).toBe(1);
+            expect(body.activities, `?${qs} page`).toHaveLength(rows);
         }
     });
 
@@ -133,8 +138,8 @@ test.describe('Activity log — pagination validation matrix', () => {
             const body = await res.json();
             expect(Array.isArray(body.activities)).toBe(true);
             expect(typeof body.total).toBe('number');
-            // limit=999 must be clamped server-side (Math.min(limit,100)); the
-            // fresh account has 1 row so the page can never exceed total either.
+            // limit=999 must be clamped server-side (1-100); the fresh account
+            // has 1 row so the page can never exceed total either.
             expect(body.activities.length).toBeLessThanOrEqual(100);
         }
     });
@@ -250,21 +255,27 @@ test.describe('Activity log — filter validation matrix', () => {
         }
     });
 
-    test('unparseable date-window values are tolerated (new Date(bad) → 200, never 5xx); a valid ISO window is 200', async ({
+    test('unparseable date-window values are a 400 naming the filter (never 5xx); a valid ISO window is 200', async ({
         request,
     }) => {
         const user = await registerUserViaAPI(request);
         const h = authedHeaders(user.access_token);
 
-        for (const qs of [
-            'dateFrom=notadate',
-            'dateTo=xyz',
-            'dateFrom=2026-13-45',
-            'dateFrom=2020-01-01T00:00:00.000Z&dateTo=2100-01-01T00:00:00.000Z',
-        ]) {
+        for (const [qs, name] of [
+            ['dateFrom=notadate', 'dateFrom'],
+            ['dateTo=xyz', 'dateTo'],
+            ['dateFrom=2026-13-45', 'dateFrom'],
+        ] as const) {
             const res = await request.get(`${ACT_BASE}?${qs}`, { headers: h });
-            expect(res.status(), `?${qs} must be 200`).toBe(200);
+            expect(res.status(), `?${qs} must be 400`).toBe(400);
+            const body = await res.json();
+            expect(String(body.message)).toContain(`${name} must be a valid ISO date`);
         }
+        const valid = await request.get(
+            `${ACT_BASE}?dateFrom=2020-01-01T00:00:00.000Z&dateTo=2100-01-01T00:00:00.000Z`,
+            { headers: h },
+        );
+        expect(valid.status(), 'a valid ISO window must be 200').toBe(200);
     });
 
     test('an all-filters-at-once query (actionType+status+window+search+paging) is a clean 200 with list shape', async ({

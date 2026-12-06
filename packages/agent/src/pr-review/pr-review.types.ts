@@ -9,6 +9,21 @@
 /** Hard byte cap on the assembled diff text spliced into the prompt. */
 export const PR_REVIEW_DIFF_MAX_BYTES = 48_000;
 
+/**
+ * Total byte budget of the "changed files (full content at head)" section.
+ * Separate from {@link PR_REVIEW_DIFF_MAX_BYTES}: the diff block is unchanged.
+ */
+export const PR_REVIEW_FILES_MAX_BYTES = 200_000;
+
+/** A changed file larger than this is listed by name only, never included. */
+export const PR_REVIEW_FILE_MAX_BYTES = 60_000;
+
+/**
+ * Most changed files whose content one review fetches. Bounds the number of
+ * provider calls on a very wide pull request (one call per included file).
+ */
+export const PR_REVIEW_FILES_MAX_FETCHES = 40;
+
 /** Maximum per-file comments a structured review may carry (v1 contract). */
 export const PR_REVIEW_MAX_COMMENTS = 12;
 

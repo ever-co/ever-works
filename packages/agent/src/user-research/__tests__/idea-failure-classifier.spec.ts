@@ -4,6 +4,7 @@ import {
     isTransient,
 } from '../idea-failure-classifier';
 import { IdeaFailureKind } from '../../entities/work-proposal.entity';
+import { cpuMs } from '../../../test/cpu-time';
 
 describe('classifyIdeaFailure', () => {
     describe('structured HTTP status', () => {
@@ -180,8 +181,9 @@ describe('classifyIdeaFailure — LangChain retry phrasing (linear, no regex)', 
 
     it('stays fast on many repeated "langchain" (js/polynomial-redos)', () => {
         const hostile = 'langchain'.repeat(50_000) + 'x';
-        const started = Date.now();
-        classifyIdeaFailure(new Error(hostile));
-        expect(Date.now() - started).toBeLessThan(1_000);
+        const ceilingMs = 1_000;
+        expect(cpuMs(() => classifyIdeaFailure(new Error(hostile)), ceilingMs)).toBeLessThan(
+            ceilingMs,
+        );
     });
 });

@@ -9,6 +9,14 @@ import {
 import { PluginSettingsService } from '@ever-works/agent/plugins';
 import { config as agentConfig } from '@ever-works/agent/config';
 import type { OAuthConfig, OAuthProviderInfo } from '@ever-works/plugin';
+import {
+    READ_PACKAGES_OAUTH_SCOPES,
+    ReadPackagesTokenScopeService,
+    scopesBeyondReadPackages,
+    type ReadPackagesTokenScopeStatus,
+} from './read-packages-token-scope.service';
+
+export { READ_PACKAGES_OAUTH_SCOPES, scopesBeyondReadPackages };
 
 export interface OAuthConnectionInfo extends OAuthProviderInfo {
     connected: boolean;
@@ -26,6 +34,9 @@ export class OAuthService {
         private readonly oauthFacade: OAuthFacadeService,
         private readonly authAccountRepository: AuthAccountRepository,
         private readonly pluginSettingsService: PluginSettingsService,
+        // Optional so fixtures that build this service directly keep working;
+        // absent means the stored token's scope is `unknown`.
+        private readonly readPackagesTokenScope?: ReadPackagesTokenScopeService,
     ) {}
 
     isConfigured(): boolean {
@@ -180,8 +191,8 @@ export class OAuthService {
     }
 
     /**
-     * Variant of {@link getOAuthUrl} that requests the GitHub `read:packages`
-     * and `write:packages` scopes regardless of the plugin's configured
+     * Variant of {@link getOAuthUrl} that requests {@link READ_PACKAGES_OAUTH_SCOPES}
+     * (GitHub `read:packages`) regardless of the plugin's configured
      * scopes. Used by the "Authorize with GitHub" button on the GitHub
      * plugin's `readPackagesPat` field — the resulting token is stored in
      * plugin settings instead of replacing the user's main OAuth connection.
@@ -209,7 +220,7 @@ export class OAuthService {
         const config = await this.getOAuthConfig(providerId, redirectUri);
         const url = await this.oauthFacade.getAuthorizationUrl(providerId, finalState, {
             ...config,
-            scopes: ['read:packages', 'write:packages'],
+            scopes: [...READ_PACKAGES_OAUTH_SCOPES],
             forceConsent,
         });
 
@@ -229,6 +240,11 @@ export class OAuthService {
      *
      * EW-722 #20: like {@link handleOAuthCallback}, the `state` CSRF check
      * happens in the controller before this method runs.
+     *
+     * A token GitHub reports with any scope beyond
+     * {@link READ_PACKAGES_OAUTH_SCOPES} is refused and not stored: it would
+     * end up in a site's image-pull Secret. One reported without scopes is
+     * stored as before.
      */
     async handleReadPackagesOAuthCallback(
         userId: string,
@@ -237,6 +253,17 @@ export class OAuthService {
     ): Promise<{ providerId: string; connected: true }> {
         const config = await this.getOAuthConfig(providerId);
         const token = await this.oauthFacade.exchangeCodeForToken(providerId, code, config);
+        const extraScopes = scopesBeyondReadPackages(token.scope);
+        if (extraScopes.length > 0) {
+            this.logger.warn(
+                `Refused the read-packages token for user ${userId} on plugin ${providerId}: ` +
+                    `granted more than read:packages (${extraScopes.join(', ')}); not stored`,
+            );
+            throw new BadRequestException(
+                `GitHub granted more than read:packages (${extraScopes.join(', ')}), so the token was not saved. ` +
+                    'Paste a classic token with only read:packages instead.',
+            );
+        }
         let readPackagesPatOwner = '';
 
         try {
@@ -261,6 +288,32 @@ export class OAuthService {
         );
 
         return { providerId, connected: true };
+    }
+
+    /**
+     * Whether the member's stored read-packages token (`readPackagesPat`) is
+     * broader than `read:packages`, as GitHub reports it: the plugin settings
+     * ask the member to click Connect again for `broader` (a deploy no longer
+     * uses such a token, `DeployService.usableReadPackagesToken`). `none`
+     * when no token is stored, and for any plugin but GitHub (the only one
+     * with this field; nothing else is sent to GitHub). Never returns the
+     * token.
+     */
+    async getReadPackagesTokenScope(
+        userId: string,
+        providerId: string,
+    ): Promise<{ status: ReadPackagesTokenScopeStatus | 'none'; extraScopes: string[] }> {
+        if (providerId !== 'github') return { status: 'none', extraScopes: [] };
+        const settings = await this.pluginSettingsService.getSettings(providerId, {
+            userId,
+            includeSecrets: true,
+        });
+        const token =
+            typeof settings?.readPackagesPat === 'string' ? settings.readPackagesPat.trim() : '';
+        if (!token) return { status: 'none', extraScopes: [] };
+        if (!this.readPackagesTokenScope) return { status: 'unknown', extraScopes: [] };
+        const scope = await this.readPackagesTokenScope.check(token);
+        return { status: scope.status, extraScopes: [...scope.extraScopes] };
     }
 
     private async getOAuthConfig(

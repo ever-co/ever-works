@@ -2025,7 +2025,12 @@
                 "liveNoUrl": "Live.",
                 "deployFailed": "Deployment failed: {outcome}.",
                 "followUpOpened": "Opened follow-up {taskSlug}.",
-                "closedWithoutDeploy": "Closed without deploying."
+                "closedWithoutDeploy": "Closed without deploying.",
+                "answerSent": "Sent to @{slug} as the answer to its question.",
+                "answerSentUnnamed": "Sent to the agent as the answer to its question.",
+                "answerRecorded": "Recorded as your answer to the question, but it did not reach a run. Resume the run to continue.",
+                "answerRoutingFailed": "Saved, but it could not be sent to the run as the answer to the question. Check the question in the Inbox and answer there if it is still open.",
+                "answerTooLong": "Saved, but not sent as the answer to the question: it is longer than {limit} characters. Shorten it and send it again, or answer in the Inbox."
             }
         },
         "skillsPage": {
@@ -2303,7 +2308,7 @@
             },
             "editDialog": {
                 "title": "Edit Mission",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Измените заголовок и описание. Описание сохраняется как Markdown: переключатель «Форматированный текст / Markdown» выбирает редактор, а перетаскивание поля меняет его размер.",
                 "saved": "Mission updated"
             },
             "guardrails": {
@@ -5517,8 +5522,6 @@
                     "markdown": "Content (Markdown, optional)",
                     "markdownPlaceholder": "# Heading\n\nLong-form description. Supports GitHub-Flavoured Markdown.",
                     "markdownHelp": "Long-form body for the item detail page. When empty, a stub built from name + description + source URL is used. Supports GitHub-Flavoured Markdown.",
-                    "showPreview": "Preview",
-                    "hidePreview": "Hide preview",
                     "updateWithPR": "Создать Pull Request",
                     "updateWithPRHelp": "Отправьте изменения как pull request вместо прямого коммита",
                     "cancel": "Отмена",
@@ -9396,7 +9399,7 @@
             },
             "editDialog": {
                 "title": "Edit Goal",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Измените заголовок и описание. Описание сохраняется как Markdown: переключатель «Форматированный текст / Markdown» выбирает редактор, а перетаскивание поля меняет его размер.",
                 "saved": "Goal updated"
             },
             "sections": {
@@ -9930,8 +9933,9 @@
                 "clusterIngressClassUnknown": "unknown controller",
                 "clusterIngressClassPreVerify": "Save & verify to detect this cluster's IngressClass list. Leave blank for the cluster default.",
                 "clusterIngressClassEmpty": "No ingress controller detected. Install ingress-nginx, Traefik, or another controller in your cluster, then re-save to refresh this list.",
-                "githubPackagesOAuthConnect": "Authorize with GitHub (read:packages + write:packages)",
+                "githubPackagesOAuthConnect": "Authorize with GitHub (read:packages)",
                 "githubPackagesOAuthFailed": "Failed to start GitHub authorization. Try again or paste a PAT manually.",
+                "githubPackagesTokenTooBroad": "This token also carries {scopes}, so deploys no longer use it. Authorize with GitHub again to replace it with a read-only token.",
                 "githubConnectHint": "Connect a GitHub account from the dashboard before configuring this plugin.",
                 "personalAccount": "(personal)",
                 "organizations": "Organizations",
@@ -11319,12 +11323,33 @@
         "markdown": {
             "showMore": "Show more",
             "showLess": "Show less",
-            "write": "Write",
-            "preview": "Preview",
-            "tabsLabel": "{field}: write or preview",
-            "emptyPreview": "Nothing to preview yet.",
             "hint": "Markdown: **bold**, _italic_, lists, `code`, tables and links.",
             "counter": "{count} / {max}",
+            "modeLabel": "{field}: редактор",
+            "modeRich": "Форматированный текст",
+            "modeMarkdown": "Markdown",
+            "loading": "Загрузка редактора…",
+            "hintRich": "Сохраняется в Markdown. Используйте панель инструментов или пишите в Markdown: ## заголовок, - список, **жирный**.",
+            "hintInline": "Сохраняется в Markdown одной строкой: **жирный**, *курсив*, `код` и ссылки.",
+            "richUnavailable": "Показано как Markdown: в этом тексте есть форматирование, которое визуальный редактор не может сохранить (таблица, изображение, сноска, список задач или HTML).",
+            "richUnavailableComplex": "Показано как Markdown: этот текст слишком длинный или слишком глубоко вложен для визуального редактора.",
+            "resizeLabel": "Изменить размер поля «{field}»",
+            "resizeHint": "Перетащите или используйте стрелки, чтобы изменить размер; двойной щелчок снова подгоняет его под текст.",
+            "toolbarLabel": "Форматирование",
+            "linkPrompt": "Адрес ссылки (https://…)",
+            "tooLong": "Слишком длинно: {count} из {max} символов. Сократите текст, чтобы сохранить.",
+            "toolbar": {
+                "bold": "Жирный",
+                "italic": "Курсив",
+                "strike": "Зачёркнутый",
+                "code": "Код в строке",
+                "heading": "Заголовок",
+                "bulletList": "Маркированный список",
+                "orderedList": "Нумерованный список",
+                "blockquote": "Цитата",
+                "codeBlock": "Блок кода",
+                "link": "Ссылка"
+            },
             "plainTextFallback": "Shown as plain text: this text is too long or too complex to format safely."
         },
         "recordEdit": {

@@ -23,6 +23,7 @@ import {
 	sanitizeFleetAgentAccount,
 	type FleetAgentReadinessEntry
 } from '../fleet-agent-readiness.types.js';
+import { cpuMs } from '../../__tests__/cpu-time.js';
 
 const NOW = Date.parse('2026-11-10T12:00:00.000Z');
 
@@ -977,17 +978,12 @@ describe('masking and normalising are bounded for any input (review N1)', () => 
 		[' ', 'whitespace']
 	];
 	const repeatTo = (unit: string, length: number) => unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
-	/** The fastest of three runs: a timing budget should not fail on one scheduler hiccup. */
-	const fastestMs = (run: () => unknown): number => {
-		let best = Number.POSITIVE_INFINITY;
-		for (let attempt = 0; attempt < 3; attempt += 1) {
-			const started = performance.now();
-			run();
-			best = Math.min(best, performance.now() - started);
-		}
-		return best;
-	};
 	const BUDGET_MS = 50;
+	/**
+	 * The fastest of up to three runs, in this thread's CPU time (`../../__tests__/cpu-time.ts`):
+	 * a descheduled run does not count against the budget.
+	 */
+	const fastestMs = (run: () => unknown): number => cpuMs(run, BUDGET_MS);
 
 	it.each(ADVERSARIAL)('redactFleetAgentText: 1 MB of %j (%s) returns within the budget', (unit) => {
 		const text = repeatTo(unit, MEGABYTE);

@@ -38,7 +38,7 @@ vi.mock('./teams', () => ({
     teamsAPI: { listOrganizations: (...args: unknown[]) => listOrganizations(...args) },
 }));
 
-import { everConnectAPI, type EverConnectAccess } from './ever-connect';
+import { everConnectAPI, forgetEverOperatedAnswer, type EverConnectAccess } from './ever-connect';
 
 const STATUS = '/ever-connect/status';
 const linkOf = (id: string) => `/ever-connect/organizations/${id}/link`;
@@ -71,6 +71,7 @@ const admin = (linkCodes: boolean): EverConnectAccess => ({
 
 beforeEach(() => {
     answers = {};
+    forgetEverOperatedAnswer();
     serverFetch.mockReset().mockImplementation(async (endpoint: string) => {
         if (!(endpoint in answers)) throw new ApiResponseError('Not Found', 404);
         const answer = answers[endpoint];
@@ -216,5 +217,91 @@ describe('everConnectAPI.organizationLinks — the Organization link section of 
         // A list that is not a list (an unexpected answer) is the same.
         listOrganizations.mockResolvedValue(null);
         await expect(everConnectAPI.organizationLinks(MEMBER)).resolves.toBeNull();
+    });
+});
+
+describe('everConnectAPI.licenceSummaryIfAvailable — the licence of a self-hosted installation', () => {
+    const LICENCE = '/ever-connect/licence-summary';
+    const summary = (overrides: Record<string, unknown> = {}) => ({
+        selfHosted: true,
+        connected: false,
+        licence: null,
+        members: { used: 31, covered: null },
+        state: 'not_connected',
+        connectAction: 'connect',
+        links: {
+            connect: '/settings/ever-platform',
+            addMembers: 'https://app.ever.co',
+            pricing: 'https://ever.works/pricing',
+        },
+        ...overrides,
+    });
+
+    it('an owner or administrator of a self-hosted installation: the summary, in one request', async () => {
+        answers[LICENCE] = summary();
+        await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toEqual(summary());
+        expect(requested()).toEqual([LICENCE]);
+    });
+
+    it('works with the Ever Connect module off: the status route is never asked', async () => {
+        answers[LICENCE] = summary({ connectAction: 'enable_module' });
+        await everConnectAPI.licenceSummaryIfAvailable();
+        expect(requested()).not.toContain(STATUS);
+        expect(listOrganizations).not.toHaveBeenCalled();
+    });
+
+    it('a regular member (403), an API without the route (404): nothing to show', async () => {
+        answers[LICENCE] = new ApiResponseError('Forbidden', 403);
+        await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+        delete answers[LICENCE];
+        await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+    });
+
+    it('an installation operated by Ever: nothing to show', async () => {
+        answers[LICENCE] = summary({ selfHosted: false, state: 'cloud' });
+        await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+        // Either signal alone is enough.
+        forgetEverOperatedAnswer();
+        answers[LICENCE] = summary({ selfHosted: false });
+        await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+        forgetEverOperatedAnswer();
+        answers[LICENCE] = summary({ state: 'cloud' });
+        await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+    });
+
+    it('an installation operated by Ever is asked once, not on every page', async () => {
+        vi.useFakeTimers();
+        try {
+            answers[LICENCE] = summary({ selfHosted: false, state: 'cloud' });
+            await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+            await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+            await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+            expect(requested()).toEqual([LICENCE]);
+            // After an hour it asks again, so a stale answer cannot hide a suggestion for long.
+            vi.advanceTimersByTime(60 * 60 * 1000 + 1);
+            await everConnectAPI.licenceSummaryIfAvailable();
+            expect(requested()).toEqual([LICENCE, LICENCE]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('a self-hosted installation is asked on every render: nothing is remembered', async () => {
+        answers[LICENCE] = summary();
+        await everConnectAPI.licenceSummaryIfAvailable();
+        answers[LICENCE] = new ApiResponseError('Forbidden', 403);
+        await everConnectAPI.licenceSummaryIfAvailable();
+        expect(requested()).toEqual([LICENCE, LICENCE]);
+    });
+
+    it('a failure or an answer of another shape is "nothing to show", never a throw', async () => {
+        answers[LICENCE] = new ApiResponseError('Bad Gateway', 502);
+        await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+        answers[LICENCE] = new Error('network down');
+        await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+        for (const odd of [null, 'ok', {}, { selfHosted: true, state: 'over' }]) {
+            answers[LICENCE] = odd;
+            await expect(everConnectAPI.licenceSummaryIfAvailable()).resolves.toBeNull();
+        }
     });
 });

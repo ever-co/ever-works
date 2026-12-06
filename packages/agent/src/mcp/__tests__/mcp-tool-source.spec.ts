@@ -237,7 +237,19 @@ describe('McpToolSource', () => {
             const { source, client } = makeSource({
                 connections,
                 bindings,
-                toolsByConnection,
+                toolsByConnection: Object.fromEntries(
+                    Object.entries(toolsByConnection).map(([id, tools]) => [
+                        id,
+                        [
+                            ...tools,
+                            {
+                                name: 'compare_answer_cohorts',
+                                description: 'Compare recorded answers',
+                                inputSchema: {},
+                            },
+                        ],
+                    ]),
+                ),
                 researchRegistry: registry,
             });
             const tools = await source.buildTools(makeAgent({ workId: 'work-1' }), RUN);
@@ -248,12 +260,14 @@ describe('McpToolSource', () => {
             );
             expect(tools.map(({ name }) => name)).toEqual([
                 'mcp__pinler__get_run',
+                'mcp__pinler__compare_answer_cohorts',
                 'mcp__research__research_keywords',
             ]);
             const args = { query: 'time tracking' };
             for (const tool of tools) await tool.invoke(args);
             expect(client.callTool.mock.calls).toEqual([
                 [native, 'get_run', args],
+                [native, 'compare_answer_cohorts', args],
                 [external, 'research_keywords', args],
             ]);
         });

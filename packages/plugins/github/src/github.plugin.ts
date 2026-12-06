@@ -80,7 +80,7 @@ import { GitHubApiService } from './github-api.service.js';
 // import the same resolver without importing this plugin back (a cycle).
 import { resolveGitHubE2eFakeOrigin } from './e2e-fakes.js';
 import { GitHubActionsService } from './github-actions.service.js';
-import type { GitHubSettings, GitHubPublicKey } from './types.js';
+import type { GitHubSettings, GitHubPublicKey, GitHubCommitStatus } from './types.js';
 import { GITHUB_CONNECTION_SCOPE_PRESETS } from './github.connection-scopes.js';
 
 export class GitHubPlugin implements IPlugin, IGitProviderPlugin, IOAuthPlugin, IConnectionScopesPlugin {
@@ -129,7 +129,7 @@ export class GitHubPlugin implements IPlugin, IGitProviderPlugin, IOAuthPlugin, 
 				type: 'string',
 				title: 'Read packages PAT (fine-grained)',
 				description:
-					'Fine-grained PAT used by the Kubernetes deploy provider to pull private GHCR images. Click "Connect" to authorize via GitHub (recommended — least-privilege token with `read:packages` + `write:packages` only) or paste a fine-grained PAT manually. Leave blank if your generated website repo is public OR if you supply a classic PAT below. Note: GHCR has known compatibility issues with fine-grained PATs when packages are not explicitly repo-linked — the classic PAT below is more reliable.',
+					'Token used by the Kubernetes deploy provider to pull private GHCR images. Click "Connect" to authorize via GitHub (recommended — least-privilege token with `read:packages` only; a token from an older Connect also carries `write:packages`, and deploys no longer use such a token, so click Connect again to replace it) or paste a fine-grained PAT manually. Leave blank if your generated website repo is public OR if you supply a classic PAT below. Note: GHCR has known compatibility issues with fine-grained PATs when packages are not explicitly repo-linked — the classic PAT below is more reliable.',
 				'x-secret': true,
 				'x-scope': 'user',
 				'x-widget': 'github-packages-oauth'
@@ -138,7 +138,7 @@ export class GitHubPlugin implements IPlugin, IGitProviderPlugin, IOAuthPlugin, 
 				type: 'string',
 				title: 'Read packages PAT (classic)',
 				description:
-					'Classic GitHub PAT (`ghp_…`) used as the GHCR image-pull credential when deploying private container images to Kubernetes. Required when your generated website repo + GHCR image is private. Classic PATs honor org membership directly and avoid the repo-package link requirement that breaks fine-grained PATs for org-level packages. Required scopes: `repo`, `read:packages`, `write:packages`, `delete:packages`. Leave blank if your image is public or if you publish to one of the Ever Works-shared GitHub orgs (`ever-works`, `ever-works-cloud`) — the platform provides classic PATs for those.',
+					'Classic GitHub PAT (`ghp_…`) used as the GHCR image-pull credential when deploying private container images to Kubernetes. Required when your generated website repo + GHCR image is private. Classic PATs honor org membership directly and avoid the repo-package link requirement that breaks fine-grained PATs for org-level packages. Scope: `read:packages` only. The token only pulls, and it ends up in the image-pull Secret of each site, so do not give it `repo`, `write:packages` or `delete:packages`. Leave blank if your image is public or if you publish to one of the Ever Works-shared GitHub orgs (`ever-works`, `ever-works-cloud`) — the platform provides classic PATs for those.',
 				'x-secret': true,
 				'x-scope': 'user',
 				'x-widget': 'password'
@@ -841,12 +841,62 @@ export class GitHubPlugin implements IPlugin, IGitProviderPlugin, IOAuthPlugin, 
 		return this.actionsService.setActionSecret(data, publicKey, token, settings.apiBaseUrl);
 	}
 
+	/**
+	 * When the repository Actions secret was last set (GitHub's `updated_at`), or `null` when the repository has
+	 * none by that name. Never its value: GitHub does not return one.
+	 */
+	async getActionSecretUpdatedAt(
+		data: { key: string; repo: string; owner: string },
+		token: string
+	): Promise<string | null> {
+		const settings = await this.getSettings();
+		const secret = await this.actionsService.getActionSecret(
+			data.owner,
+			data.repo,
+			data.key,
+			token,
+			settings.apiBaseUrl
+		);
+		return secret?.updated_at ?? null;
+	}
+
+	/**
+	 * The newest status of one context (for example `ci-builds/k8s-build.yml`) on the commit `ref` names, or `null`
+	 * when there is none (or no such ref). One REST read (GitHub's combined status).
+	 */
+	async getCommitStatus(
+		data: { owner: string; repo: string; ref: string; context: string },
+		token: string
+	): Promise<GitHubCommitStatus | null> {
+		const settings = await this.getSettings();
+		return this.actionsService.getCommitStatus(
+			data.owner,
+			data.repo,
+			data.ref,
+			data.context,
+			token,
+			settings.apiBaseUrl
+		);
+	}
+
+	/** `true` when the secret was deleted, `false` when the repository had none by that name. */
+	async deleteActionSecret(data: { key: string; repo: string; owner: string }, token: string): Promise<boolean> {
+		const settings = await this.getSettings();
+		return this.actionsService.deleteActionSecret(data, token, settings.apiBaseUrl);
+	}
+
 	async setActionVariable(
 		data: { key: string; value: string; repo: string; owner: string },
 		token: string
 	): Promise<void> {
 		const settings = await this.getSettings();
 		return this.actionsService.setActionVariable(data, token, settings.apiBaseUrl);
+	}
+
+	/** `true` when the variable was deleted, `false` when the repository had none by that name. */
+	async deleteActionVariable(data: { key: string; repo: string; owner: string }, token: string): Promise<boolean> {
+		const settings = await this.getSettings();
+		return this.actionsService.deleteActionVariable(data, token, settings.apiBaseUrl);
 	}
 
 	async enableDeploymentWorkflows(owner: string, repo: string, token: string, withDelay?: boolean): Promise<void> {

@@ -18,6 +18,7 @@ import {
 	removeMountLink,
 	samePath
 } from './fleet-task-workspace';
+import { loadOrphanedPools, orphanWindowFor } from './provisioned-repositories';
 import { HARDENED_DIRTY_STATUS_ARGS, statusHardeningEnv } from './status-hardening';
 import {
 	FLEET_WORKSPACE_INTENTS_DIR,
@@ -52,9 +53,16 @@ import {
  *      fleet's own excluded `.ever-works` — `git status` cannot see either
  *      of those, so rule 5 is not a proof without them;
  *   6. no commit on HEAD that is not reachable from a remote ref;
- *   7. the remote was reachable, AND the branch is gone from it or merged
- *      into its default branch — a branch still open there stays;
+ *   7. the remote was reachable (an offline scan never removes);
  *   8. unused for longer than the max age.
+ *
+ * A branch that is still on the remote — open, or of unknown merge state —
+ * is NOT a reason to keep a checkout: rule 6 already proved every commit in
+ * it is on a remote ref, and a re-run re-provisions from that branch. Task
+ * branches are never deleted, so treating "still open" as a keep meant a
+ * node's worktrees were never reaped at all and its inodes ran out. The
+ * branch state only orders the count budget: a checkout whose branch is
+ * gone or merged goes before one whose branch is still open.
  *
  * Unknown always means keep. An offline scan therefore never removes.
  * The count budget only ever chooses AMONG worktrees that already pass
@@ -87,6 +95,12 @@ export interface WorkspaceReapPolicy {
 	 * its own jobs always lease.
 	 */
 	requireUsageRecord?: boolean;
+	/**
+	 * Pools (by path) whose repository no provision has asked for lately — see
+	 * `findOrphanedPools`. Their worktrees and the pool itself no longer wait
+	 * for the max age; every safety rule still applies in full.
+	 */
+	orphanedPools?: ReadonlySet<string>;
 	/** Plan only; the executor performs no write at all. */
 	dryRun?: boolean;
 }
@@ -148,7 +162,7 @@ export function planWorkspaceReap(
 	};
 	// Safe = passes every rule EXCEPT age. Age (and the count budget) only
 	// ever chooses among these.
-	const safe: Array<{ record: WorkspaceRecord; age: number }> = [];
+	const safe: Candidate[] = [];
 	for (const repository of inventory.repositories) {
 		for (const record of repository.worktrees) {
 			const unsafe = whyUnsafe(record, policy, activeBindings);
@@ -156,12 +170,22 @@ export function planWorkspaceReap(
 				plan.keep.push({ record, reason: unsafe });
 				continue;
 			}
-			safe.push({ record, age: now - (record.lastUsedAt as number) });
+			safe.push({
+				record,
+				age: now - (record.lastUsedAt as number),
+				open: isBranchOpen(record),
+				orphan: record.poolPath !== null && policy.orphanedPools?.has(record.poolPath) === true
+			});
 		}
 	}
-	const young: Array<{ record: WorkspaceRecord; age: number }> = [];
+	const young: Candidate[] = [];
 	for (const candidate of safe) {
-		if (candidate.age > policy.maxAgeMs) {
+		if (candidate.orphan) {
+			plan.remove.push({
+				record: candidate.record,
+				reason: `${eligibleWhy(candidate.record)}; its repository is no longer provisioned by this node (unused for ${describeAge(candidate.age)})`
+			});
+		} else if (candidate.age > policy.maxAgeMs) {
 			plan.remove.push({
 				record: candidate.record,
 				reason: `${eligibleWhy(candidate.record)}; unused for ${describeAge(candidate.age)}`
@@ -174,7 +198,11 @@ export function planWorkspaceReap(
 	const total = plan.remove.length + plan.keep.length + young.length;
 	if (policy.maxCount !== null && total - plan.remove.length > policy.maxCount) {
 		let excess = total - plan.remove.length - policy.maxCount;
-		for (const candidate of [...young].sort((left, right) => right.age - left.age)) {
+		// Tie-breaker: a branch still open on the remote goes last; within each
+		// group the least recently used goes first.
+		const byBudgetOrder = (left: Candidate, right: Candidate) =>
+			Number(left.open) - Number(right.open) || right.age - left.age;
+		for (const candidate of [...young].sort(byBudgetOrder)) {
 			if (excess <= 0) break;
 			plan.remove.push({
 				record: candidate.record,
@@ -213,6 +241,11 @@ export function planWorkspaceReap(
 				plan.keepPools.push({
 					pool,
 					reason: `${pool.unpushedCount} commit(s) on local refs not on any remote`
+				});
+			} else if (policy.orphanedPools?.has(pool.path)) {
+				plan.removePools.push({
+					pool,
+					reason: 'no worktree registered; its repository is no longer provisioned by this node'
 				});
 			} else if (pool.lastUsedAt === null) {
 				plan.keepPools.push({ pool, reason: 'last use unknown' });
@@ -262,11 +295,6 @@ function whyUnsafe(
 	if (record.unpushedCount === 'unknown') return 'unpushed commit count unknown';
 	if (record.unpushedCount > 0) return `${record.unpushedCount} commit(s) not on any remote`;
 	if (record.remoteBranch === 'unknown') return 'remote state unknown (offline or unreachable)';
-	if (record.remoteBranch === 'present' && record.mergedIntoDefault !== true) {
-		return record.mergedIntoDefault === false
-			? 'branch still open on the remote'
-			: 'branch still on the remote (merge state unknown)';
-	}
 	if (policy.requireUsageRecord && !record.hasUsageRecord) {
 		return 'no usage record while a worker session may be active';
 	}
@@ -274,10 +302,23 @@ function whyUnsafe(
 	return null;
 }
 
+interface Candidate {
+	record: WorkspaceRecord;
+	age: number;
+	/** The branch is still on the remote and not merged (or not known to be). */
+	open: boolean;
+	/** The worktree's pool belongs to a repository the node no longer provisions. */
+	orphan: boolean;
+}
+
+function isBranchOpen(record: WorkspaceRecord): boolean {
+	return record.remoteBranch === 'present' && record.mergedIntoDefault !== true;
+}
+
 function eligibleWhy(record: WorkspaceRecord): string {
-	return record.remoteBranch === 'absent'
-		? 'clean, branch gone from the remote'
-		: 'clean, merged into the default branch';
+	if (record.remoteBranch === 'absent') return 'clean, branch gone from the remote';
+	if (isBranchOpen(record)) return 'clean, every commit is on the remote (branch still open there)';
+	return 'clean, merged into the default branch';
 }
 
 // ---------------------------------------------------------------------------
@@ -293,6 +334,19 @@ export interface WorkspaceReapDeps {
 	signal?: AbortSignal;
 	/** Also delete pools this run emptied (default true). */
 	removeEmptiedPools?: boolean;
+	/**
+	 * Asked before every removal; true ends the run and everything not yet
+	 * removed is kept. How a pressure reap stops the moment the volume is
+	 * back above its floors, instead of emptying the node.
+	 */
+	shouldStop?: () => Promise<boolean>;
+	/**
+	 * Asked right before every worktree removal: true keeps it. The plan's
+	 * `activeBindings` were read once, when it was made; a provision that
+	 * starts while a shared pressure run is under way reserves its bindings
+	 * after that, and must still never lose its own checkout.
+	 */
+	isBindingActive?: (bindingKey: string) => boolean;
 }
 
 export interface WorkspaceReapResult {
@@ -345,9 +399,21 @@ export async function runWorkspaceReap(
 	const poolHadKeep = new Set<string>();
 	for (const verdict of plan.keep) if (verdict.record.poolPath) poolHadKeep.add(verdict.record.poolPath);
 
+	let stopped = false;
 	for (const verdict of plan.remove) {
 		if (deps.signal?.aborted) {
 			result.kept.push({ record: verdict.record, reason: 'reaper stopped before this workspace' });
+			continue;
+		}
+		if (stopped || (await deps.shouldStop?.())) {
+			stopped = true;
+			result.kept.push({ record: verdict.record, reason: STOPPED_REASON });
+			if (verdict.record.poolPath) poolHadKeep.add(verdict.record.poolPath);
+			continue;
+		}
+		if (verdict.record.bindingKey !== null && deps.isBindingActive?.(verdict.record.bindingKey) === true) {
+			result.kept.push({ record: verdict.record, reason: 'in use by this process' });
+			if (verdict.record.poolPath) poolHadKeep.add(verdict.record.poolPath);
 			continue;
 		}
 		const outcome = await removeWorktree(verdict.record, { plugin, isProcessAlive, now, signal: deps.signal });
@@ -382,6 +448,11 @@ export async function runWorkspaceReap(
 	for (const verdict of poolCandidates) {
 		if (deps.signal?.aborted) {
 			result.keptPools.push({ pool: verdict.pool, reason: 'reaper stopped before this pool' });
+			continue;
+		}
+		if (stopped || (await deps.shouldStop?.())) {
+			stopped = true;
+			result.keptPools.push({ pool: verdict.pool, reason: STOPPED_REASON });
 			continue;
 		}
 		// In the provider's queue for this pool (as `teardown` above is): a
@@ -423,6 +494,8 @@ export async function runWorkspaceReap(
 	return result;
 }
 
+const STOPPED_REASON = 'the workspace volume is back above its floors';
+
 type RemovalOutcome = { ok: true } | { ok: false; reason: string; error?: boolean };
 
 /**
@@ -444,6 +517,39 @@ async function removeWorktree(
 		return { ok: false, reason: 'ownership evidence incomplete' };
 	}
 	const gitDir = record.gitDir;
+	// The reaper's lease is re-entrant for this process (same pid, same
+	// purpose), so it does not keep two reapers of ONE process — the timer
+	// and the pressure reclaimer — apart. This does.
+	const removalKey = process.platform === 'win32' ? gitDir.toLowerCase() : gitDir;
+	if (removalsInProcess.has(removalKey)) {
+		return { ok: false, reason: 'being removed by another reaper in this process' };
+	}
+	removalsInProcess.add(removalKey);
+	try {
+		// Gone since the scan: another reaper (in this process or not) got there first.
+		if (!(await exists(gitDir)) && !(await exists(record.path))) return { ok: false, reason: 'already removed' };
+		return await removeLeasedWorktree(record, gitDir, deps);
+	} finally {
+		removalsInProcess.delete(removalKey);
+	}
+}
+
+/** Private gitdirs a reaper of this process is removing right now. */
+const removalsInProcess = new Set<string>();
+
+async function removeLeasedWorktree(
+	record: WorkspaceRecord,
+	gitDir: string,
+	deps: {
+		plugin: { teardown(handle: WorkspaceHandle): Promise<void> };
+		isProcessAlive: (pid: number) => boolean;
+		now: () => number;
+		signal: AbortSignal | undefined;
+	}
+): Promise<RemovalOutcome> {
+	if (!record.bindingKey || !record.branch || !record.poolPath) {
+		return { ok: false, reason: 'ownership evidence incomplete' };
+	}
 	const acquisition = await acquireWorkspaceLease(
 		gitDir,
 		{ version: 1, purpose: 'gc', pid: process.pid, since: new Date(deps.now()).toISOString() },
@@ -482,6 +588,22 @@ async function removeWorktree(
 		const status = await gitOutput(HARDENED_DIRTY_STATUS_ARGS, record.path, deps.signal, hardening);
 		if (status === null) return { ok: false, reason: 'working tree state could not be re-read' };
 		if (status.trim().length > 0) return { ok: false, reason: 'uncommitted changes appeared' };
+		// Rule 6, re-proven live. A run that committed and did not push since
+		// the scan leaves a clean tree, so `git status` above cannot see it,
+		// and a branch still open on the remote no longer keeps the worktree.
+		// The next provision's `worktree add -B` would reset the local branch
+		// to the remote one, leaving that commit in a reflog only.
+		const unpushed = await gitOutput(
+			['rev-list', '--count', 'HEAD', '--not', '--remotes'],
+			record.path,
+			deps.signal
+		);
+		if (unpushed === null || !/^\d+$/.test(unpushed.trim())) {
+			return { ok: false, reason: 'unpushed commit count could not be re-read' };
+		}
+		if (Number(unpushed.trim()) > 0) {
+			return { ok: false, reason: `${unpushed.trim()} commit(s) not on any remote appeared` };
+		}
 		// Neither of these is visible to `git status` — the node's own
 		// exclude rules hide them — so both are re-proven here, live.
 		const excluded = await hasFleetExcludedOutput(record.path);
@@ -709,7 +831,24 @@ export function startWorkspaceReaperTimer(options: WorkspaceReaperTimerOptions):
 		inFlight = (async () => {
 			try {
 				const inventory = await scan(options.rootPath, { refreshRemote: true, now });
-				const plan = planWorkspaceReap(inventory, options.policy, now(), options.activeBindings?.());
+				// Pools of a repository the node no longer provisions do not wait
+				// for the max age (the safety proof still applies to each one).
+				// "No longer" is judged over a window never shorter than that max
+				// age: a repository this node merely has not seen lately (a weekly
+				// loop, work routed to other nodes) keeps its pool as long as the
+				// age rule would keep it.
+				const orphanedPools = await loadOrphanedPools(
+					options.rootPath,
+					inventory,
+					now(),
+					orphanWindowFor(options.policy.maxAgeMs)
+				);
+				const plan = planWorkspaceReap(
+					inventory,
+					{ ...options.policy, orphanedPools },
+					now(),
+					options.activeBindings?.()
+				);
 				const result = await reap(plan, { logger: options.logger, now });
 				try {
 					options.onResult?.(result);

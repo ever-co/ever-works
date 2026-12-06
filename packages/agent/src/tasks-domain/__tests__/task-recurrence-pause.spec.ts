@@ -3,6 +3,7 @@ import { TasksService } from '../tasks.service';
 import { TaskRepository } from '../../database/repositories/task.repository';
 import { TaskPriority, TaskStatus, type Task } from '../../entities/task.entity';
 import { AgentStatus } from '../../entities/agent.entity';
+import { notInPausedWorkSql } from '../../database/repositories/work-pause.sql';
 
 /**
  * Schedules — the reversible pause for recurring Tasks, and the out-of-band
@@ -67,7 +68,9 @@ describe('TaskRepository.findDueRecurringTemplates — the due-scan honours the 
         expect(qb.andWhere).toHaveBeenCalledWith('task.recurrencePausedAt IS NULL');
         expect(qb.andWhere).toHaveBeenCalledWith('task.nextOccurrenceAt IS NOT NULL');
         expect(qb.andWhere).toHaveBeenCalledWith('task.nextOccurrenceAt <= :now', { now });
-        expect(qb.andWhere).toHaveBeenCalledTimes(3);
+        // Work pause: a template whose Work is paused waits in SQL too.
+        expect(qb.andWhere).toHaveBeenCalledWith(notInPausedWorkSql('task.workId'));
+        expect(qb.andWhere).toHaveBeenCalledTimes(4);
         expect(qb.orderBy).toHaveBeenCalledWith('task.nextOccurrenceAt', 'ASC');
         expect(qb.take).toHaveBeenCalledWith(25);
     });
@@ -264,6 +267,20 @@ describe('TasksService — recurrence pause / resume / run-now', () => {
             'agent-1',
             { dedupKey: 'instance-1:agent-1:schedule-run-now' },
         );
+    });
+
+    it('run-now spawns an instance with the template extra repositories, like a scheduled fire', async () => {
+        const extraRepos = [
+            { repoConnectionId: 'conn-product', mountDir: 'product', writable: false },
+        ];
+        const original = template({ extraRepos: extraRepos.map((extra) => ({ ...extra })) });
+        const { service, repos, current } = build(original);
+        await service.runRecurringNow('user-1', 'tpl-1');
+
+        const created = repos.tasks.create.mock.calls[0][0];
+        expect(created.extraRepos).toEqual(extraRepos);
+        created.extraRepos[0].writable = true;
+        expect(current().extraRepos).toEqual(extraRepos);
     });
 
     it('run-now prefers agent assignees over the template agentId', async () => {

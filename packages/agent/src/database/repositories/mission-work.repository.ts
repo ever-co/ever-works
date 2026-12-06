@@ -15,6 +15,8 @@ export interface MissionWorkWithWork {
     createdAt: Date;
     workName: string | null;
     workSlug: string | null;
+    /** Work pause — the Work's `pausedAt` (non-null = paused); a paused Work is not planned. */
+    workPausedAt?: string | number | Date | null;
     /**
      * APW-08 T34 — the Work's kind: a Mission can file Tasks on the kinds whose Tasks are
      * delivered as pull requests (`app`, `repo`; `workKindDeliversTasksAsPullRequests`).
@@ -137,6 +139,7 @@ export class MissionWorkRepository {
                 'work.slug AS "workSlug"',
                 'work.kind AS "workKind"',
                 'work.taskIsolation AS "workTaskIsolation"',
+                'work.pausedAt AS "workPausedAt"',
             ])
             .where('rel.missionId = :missionId AND rel.userId = :userId', { missionId, userId })
             .orderBy('rel.createdAt', 'DESC');

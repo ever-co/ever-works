@@ -515,6 +515,52 @@ describe('KubernetesPlugin.getDeploymentSecrets', () => {
 	});
 });
 
+// The deploy service deletes every optional name a deploy leaves out, so a cleared setting (the kube context
+// first) stops reaching the workflow. The list must therefore name exactly what `getDeploymentSecrets` writes
+// only when set: a missing name keeps a stale value alive, an always-written one would be deleted for nothing.
+describe('KubernetesPlugin.getOptionalDeploymentSecretNames', () => {
+	const plugin = new KubernetesPlugin();
+	const ALWAYS = ['K8S_CLUSTER_SOURCE', 'K8S_NAMESPACE', 'K8S_REGISTRY_KIND'];
+	const everySetting = {
+		kubeContext: 'member-ctx',
+		ingressClass: 'nginx',
+		ingressHost: 'site.example.com',
+		extraHosts: ['www.example.com'],
+		tlsIssuer: 'letsencrypt-prod',
+		replicas: 2,
+		registry: { kind: 'github', owner: 'acme', visibility: 'public' }
+	};
+
+	it('lists K8S_KUBE_CONTEXT', () => {
+		expect(plugin.getOptionalDeploymentSecretNames()).toContain('K8S_KUBE_CONTEXT');
+	});
+
+	it('names exactly the keys written only when their setting is set', async () => {
+		const optional = [...plugin.getOptionalDeploymentSecretNames()].sort();
+		const full = Object.keys(await plugin.getDeploymentSecrets(everySetting)).sort();
+		const bare = Object.keys(await plugin.getDeploymentSecrets({})).sort();
+
+		expect(bare).toEqual(ALWAYS);
+		expect(full).toEqual([...ALWAYS, ...optional].sort());
+	});
+
+	it('leaves K8S_KUBE_CONTEXT out of the push once the context is cleared', async () => {
+		expect((await plugin.getDeploymentSecrets(everySetting)).K8S_KUBE_CONTEXT).toBe('member-ctx');
+		expect(await plugin.getDeploymentSecrets({ ...everySetting, kubeContext: '' })).not.toHaveProperty(
+			'K8S_KUBE_CONTEXT'
+		);
+	});
+
+	it('never lists a REGISTRY_* credential (the deploy service writes those too)', async () => {
+		const optional = plugin.getOptionalDeploymentSecretNames();
+		expect(optional.filter((name) => name.startsWith('REGISTRY_'))).toEqual([]);
+		const dockerhub = await plugin.getDeploymentSecrets({
+			registry: { kind: 'dockerhub', username: 'acme', password: 'p' }
+		});
+		expect(Object.keys(dockerhub).filter((name) => optional.includes(name))).toEqual([]);
+	});
+});
+
 describe('KubernetesPlugin.getWorkflowFilenames', () => {
 	it('returns the deploy_k8s workflow filename', () => {
 		expect(new KubernetesPlugin().getWorkflowFilenames()).toEqual(['deploy_k8s.yaml']);

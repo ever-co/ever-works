@@ -82,6 +82,7 @@ import {
 } from '@ever-works/contracts';
 import { z } from 'zod/v4';
 import { isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml';
+import { assertNoRecursiveAlias } from '../works-yaml';
 import { scanForSecrets } from '../../utils/secret-scan';
 import { describeIssue, suggestKey, type AppSpecIssueParams } from './app-spec.issues';
 import {
@@ -1862,6 +1863,19 @@ export function validateAppSpecDocument(
             pointer,
             params: { key: pointerKeyOf(pointer) },
         });
+    }
+
+    // ── a recursive alias ───────────────────────────────────────────────────
+    // An alias that points into its own anchor builds a value that contains
+    // itself (as a merge source, `toJS` expands it forever): refused as a YAML
+    // problem before anything is expanded.
+    try {
+        assertNoRecursiveAlias(document, '.works/works.yml');
+    } catch (error) {
+        return runPipeline(
+            { specBlock: null, lookup, rootKind, fatal: yamlSyntaxFinding(error), leading: [] },
+            options,
+        );
     }
 
     // ── toJS: alias expansion (§2.5:78) ────────────────────────────────────

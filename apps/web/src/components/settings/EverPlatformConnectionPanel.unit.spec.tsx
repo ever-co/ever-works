@@ -5,6 +5,7 @@ import type {
     EverPlatformConnectionStatusView,
     EverPlatformOrganizationLinkView,
 } from '@ever-works/contracts';
+import { isEverOwnedUrl } from '@/lib/about-info';
 import { EverPlatformConnectionPanel } from './EverPlatformConnectionPanel';
 import {
     EverPlatformOrganizationLinks,
@@ -50,6 +51,13 @@ vi.mock('@/app/actions/settings/ever-platform-connection', () => ({
 }));
 
 const INSTANCE = '01JZ8Q3M4N5P6R7S8T9V0W1X2Y';
+
+/** The addresses on an Ever host among the page's links. */
+function everHostHrefs(container: HTMLElement): string[] {
+    return Array.from(container.querySelectorAll('[href]'))
+        .map((el) => el.getAttribute('href') ?? '')
+        .filter((href) => isEverOwnedUrl(href));
+}
 const ORG = '11111111-1111-4111-8111-111111111111';
 
 function status(
@@ -115,6 +123,19 @@ describe('EverPlatformConnectionPanel', () => {
         expect(screen.queryByTestId('ever-platform-instance-id')).toBeNull();
         expect(screen.queryByTestId('ever-platform-instance-entitlement')).toBeNull();
         expect(screen.queryByTestId('ever-platform-app-sync')).toBeNull();
+    });
+
+    it('a self-hosted install links to no Ever host: app.ever.co is named in plain text', () => {
+        // jsdom serves this suite from a non-Ever origin, like a self-hosted install
+        // (EverHostLink.hosted.unit.spec.tsx is the Ever-hosted case).
+        expect(window.location.hostname).not.toMatch(/(^|\.)ever\.works$/);
+        const { container } = render(
+            <EverPlatformConnectionPanel state="loaded" initial={status()} />,
+        );
+        expect(everHostHrefs(container)).toEqual([]);
+        expect(screen.getByTestId('ever-platform-connect-form').textContent).toContain(
+            'app.ever.co',
+        );
     });
 
     it('a code that is not a connect code is refused in the page: no request', async () => {
@@ -328,6 +349,14 @@ describe('EverPlatformOrganizationLinks', () => {
         );
         expect(screen.getByTestId('ever-platform-link-form')).toBeTruthy();
         expect(screen.getByText('whatIsSent')).toBeTruthy();
+    });
+
+    it('a self-hosted install links to no Ever host: app.ever.co is named in plain text', () => {
+        const { container } = render(
+            <EverPlatformOrganizationLinks organizations={[item(linkView())]} />,
+        );
+        expect(everHostHrefs(container)).toEqual([]);
+        expect(screen.getByTestId('ever-platform-link-form').textContent).toContain('app.ever.co');
     });
 
     it('not connected: no form, and why', () => {

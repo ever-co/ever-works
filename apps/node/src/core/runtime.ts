@@ -75,6 +75,7 @@ import {
 	FleetTaskWorkspaceProvisioner
 } from './workspaces/fleet-task-workspace';
 import { measureWorkspaceFreeBytes } from './workspaces/disk-headroom';
+import { createWorkspacePressureReclaimer } from './workspaces/workspace-pressure';
 import { FetchCredentialSession } from './workspaces/fetch-credential';
 import { PushCredentialSession } from './workspaces/push-credential';
 import type { Logger } from './logger';
@@ -1974,10 +1975,27 @@ export function createNodeRuntime(config: NodeConfig, io: NodeIo, options: Creat
 				config.limits ??
 				(options.concurrency !== undefined ? { maxConcurrentJobs: options.concurrency } : null)
 		);
+		// Reap under pressure: one reclaimer shared by the lease gate (which
+		// calls it before refusing a lease) and the provisioner (before
+		// refusing a provision), so the two never scan the tree at once.
+		// Only where a floor is enforced at all.
+		const workspaceFloor = effectiveMinFreeDiskBytes(limits);
+		const pressureReclaimer =
+			io.diskProbe && workspaceFloor !== null
+				? createWorkspacePressureReclaimer({
+						rootPath: workspaceRoot,
+						diskProbe: io.diskProbe,
+						minFreeDiskBytes: workspaceFloor,
+						logger: io.logger,
+						activeBindings: () => workspaceProvisioner.activeBindingKeys?.() ?? new Set<string>(),
+						...(io.now ? { now: io.now } : {})
+					})
+				: null;
 		const worker = new WorkerLoop({
 			client: jobClient,
 			logger: io.logger,
 			limits,
+			...(pressureReclaimer ? { reclaimWorkspace: () => pressureReclaimer.reclaim() } : {}),
 			...(options.resourceProbe ? { resourceProbe: options.resourceProbe } : {}),
 			// The disk floor at the LEASE: measured on the workspace root's
 			// volume, and re-checked by the provisioner right before it
@@ -2103,7 +2121,11 @@ export function createNodeRuntime(config: NodeConfig, io: NodeIo, options: Creat
 			options.workspaceProvisioner ??
 			new FleetTaskWorkspaceProvisioner({
 				rootPath: workspaceRoot,
+				...(io.logger ? { logger: io.logger } : {}),
 				...(io.diskProbe ? { diskProbe: io.diskProbe } : {}),
+				...(pressureReclaimer
+					? { reclaimUnderPressure: (signal?: AbortSignal) => pressureReclaimer.reclaim(signal) }
+					: {}),
 				minFreeDiskBytes: effectiveMinFreeDiskBytes(limits)
 			});
 		// The executor seam: a job kind is one more `register` call
@@ -2175,10 +2197,13 @@ export function createNodeRuntime(config: NodeConfig, io: NodeIo, options: Creat
 										...(io.logger ? { logger: io.logger } : {})
 									})
 								: null;
-							if (!fetchCredentials) return workspaceProvisioner.provision(taskId, spec, provisionSignal);
+							if (!fetchCredentials) {
+								return workspaceProvisioner.provision(taskId, spec, provisionSignal, { jobId: job.id });
+							}
 							try {
 								return await workspaceProvisioner.provision(taskId, spec, provisionSignal, {
-									fetchCredentials
+									fetchCredentials,
+									jobId: job.id
 								});
 							} finally {
 								// Success, a failed fetch, a refused claim and a

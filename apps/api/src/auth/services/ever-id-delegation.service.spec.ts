@@ -113,6 +113,7 @@ describe('EverIdDelegationService — the token rules it asks the provider to ap
             requiredScopes: ['apps:read'],
             maxLifetimeSeconds: 3_600,
             allowedAuthorizedParties: ['app-ever-co', 'launcher-two'],
+            scopeClaimOptional: true,
         });
     });
 
@@ -174,6 +175,7 @@ describe('EverIdDelegationService — a delegated write', () => {
             requiredScopes: ['apps:write'],
             maxLifetimeSeconds: 3_600,
             allowedAuthorizedParties: ['app-ever-co'],
+            scopeClaimOptional: true,
         });
         expect(principal).toMatchObject({
             // Never a session: every control that needs a person's own session refuses it.
@@ -354,5 +356,59 @@ describe('EverIdDelegationService — a write is accepted only from a listed app
         facade.verifyAccessToken.mockResolvedValueOnce(claimsFor(undefined));
 
         await expect(service.authenticate(TOKEN, 'apps:read', CTX)).resolves.not.toBeNull();
+    });
+});
+
+/**
+ * Ever ID (ZITADEL) writes no `scope` claim into its access tokens and cannot mint
+ * `apps:write` at all (seen live on stage, 2026-12-04): with a list of trusted apps,
+ * such a token is held to the list instead, and only then.
+ */
+describe('EverIdDelegationService — Ever ID tokens without a scope claim', () => {
+    const WRITE = { access: 'write' } as const;
+    const scopeless = (authorizedParty: string) => ({
+        issuer: 'https://id.example.test',
+        subject: 'subject-1',
+        audience: ['ever-works'],
+        scopes: [],
+        authorizedParty,
+        issuedAt: 1,
+        expiresAt: 2,
+        jti: null,
+    });
+
+    it('asks the provider to hold a scopeless token to the list only when there is a list', async () => {
+        const listed = build('app-ever-co');
+        await listed.service.authenticate(TOKEN, 'apps:read', CTX);
+        expect(listed.facade.verifyAccessToken.mock.calls[0][1]).toMatchObject({
+            scopeClaimOptional: true,
+            allowedAuthorizedParties: ['app-ever-co'],
+        });
+
+        const unlisted = build(undefined);
+        await unlisted.service.authenticate(TOKEN, 'apps:read', CTX);
+        expect(unlisted.facade.verifyAccessToken.mock.calls[0][1]).not.toHaveProperty(
+            'scopeClaimOptional',
+        );
+    });
+
+    it('records the route scope as what a listed app was trusted with', async () => {
+        const { service, facade } = build('app-ever-co');
+        facade.verifyAccessToken.mockResolvedValueOnce(scopeless('app-ever-co'));
+
+        const principal = await service.authenticate(TOKEN, 'apps:write', CTX, WRITE);
+
+        expect(principal?.binding).toEqual({
+            identityId: 'identity-1',
+            clientId: 'app-ever-co',
+            scopes: ['apps:write'],
+        });
+    });
+
+    it('still refuses a write from an app that is not on the list', async () => {
+        const { service, facade } = build('app-ever-co');
+        facade.verifyAccessToken.mockResolvedValueOnce(scopeless('someone-else'));
+
+        await expect(service.authenticate(TOKEN, 'apps:write', CTX, WRITE)).resolves.toBeNull();
     });
 });

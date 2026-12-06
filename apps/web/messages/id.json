@@ -2025,7 +2025,12 @@
                 "liveNoUrl": "Live.",
                 "deployFailed": "Deployment failed: {outcome}.",
                 "followUpOpened": "Opened follow-up {taskSlug}.",
-                "closedWithoutDeploy": "Closed without deploying."
+                "closedWithoutDeploy": "Closed without deploying.",
+                "answerSent": "Sent to @{slug} as the answer to its question.",
+                "answerSentUnnamed": "Sent to the agent as the answer to its question.",
+                "answerRecorded": "Recorded as your answer to the question, but it did not reach a run. Resume the run to continue.",
+                "answerRoutingFailed": "Saved, but it could not be sent to the run as the answer to the question. Check the question in the Inbox and answer there if it is still open.",
+                "answerTooLong": "Saved, but not sent as the answer to the question: it is longer than {limit} characters. Shorten it and send it again, or answer in the Inbox."
             }
         },
         "skillsPage": {
@@ -2303,7 +2308,7 @@
             },
             "editDialog": {
                 "title": "Edit Mission",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Ubah judul dan deskripsi. Deskripsi disimpan sebagai Markdown: gunakan sakelar Teks kaya / Markdown untuk memilih editor, dan seret kotak untuk mengubah ukurannya.",
                 "saved": "Mission updated"
             },
             "guardrails": {
@@ -5517,8 +5522,6 @@
                     "markdown": "Content (Markdown, optional)",
                     "markdownPlaceholder": "# Heading\n\nLong-form description. Supports GitHub-Flavoured Markdown.",
                     "markdownHelp": "Long-form body for the item detail page. When empty, a stub built from name + description + source URL is used. Supports GitHub-Flavoured Markdown.",
-                    "showPreview": "Preview",
-                    "hidePreview": "Hide preview",
                     "updateWithPR": "Buat Pull Request",
                     "updateWithPRHelp": "Kirim perubahan sebagai pull request daripada commit langsung",
                     "cancel": "Batal",
@@ -9396,7 +9399,7 @@
             },
             "editDialog": {
                 "title": "Edit Goal",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Ubah judul dan deskripsi. Deskripsi disimpan sebagai Markdown: gunakan sakelar Teks kaya / Markdown untuk memilih editor, dan seret kotak untuk mengubah ukurannya.",
                 "saved": "Goal updated"
             },
             "sections": {
@@ -9930,8 +9933,9 @@
                 "clusterIngressClassUnknown": "unknown controller",
                 "clusterIngressClassPreVerify": "Save & verify to detect this cluster's IngressClass list. Leave blank for the cluster default.",
                 "clusterIngressClassEmpty": "No ingress controller detected. Install ingress-nginx, Traefik, or another controller in your cluster, then re-save to refresh this list.",
-                "githubPackagesOAuthConnect": "Authorize with GitHub (read:packages + write:packages)",
+                "githubPackagesOAuthConnect": "Authorize with GitHub (read:packages)",
                 "githubPackagesOAuthFailed": "Failed to start GitHub authorization. Try again or paste a PAT manually.",
+                "githubPackagesTokenTooBroad": "This token also carries {scopes}, so deploys no longer use it. Authorize with GitHub again to replace it with a read-only token.",
                 "githubConnectHint": "Connect a GitHub account from the dashboard before configuring this plugin.",
                 "personalAccount": "(personal)",
                 "organizations": "Organizations",
@@ -11319,12 +11323,33 @@
         "markdown": {
             "showMore": "Show more",
             "showLess": "Show less",
-            "write": "Write",
-            "preview": "Preview",
-            "tabsLabel": "{field}: write or preview",
-            "emptyPreview": "Nothing to preview yet.",
             "hint": "Markdown: **bold**, _italic_, lists, `code`, tables and links.",
             "counter": "{count} / {max}",
+            "modeLabel": "{field}: editor",
+            "modeRich": "Teks kaya",
+            "modeMarkdown": "Markdown",
+            "loading": "Memuat editor…",
+            "hintRich": "Disimpan sebagai Markdown. Gunakan bilah alat atau ketik Markdown: ## judul, - daftar, **tebal**.",
+            "hintInline": "Disimpan sebagai Markdown dalam satu baris: **tebal**, *miring*, `kode`, dan tautan.",
+            "richUnavailable": "Ditampilkan sebagai Markdown: teks ini memiliki format yang tidak dapat dipertahankan editor teks kaya (tabel, gambar, catatan kaki, daftar tugas, atau HTML).",
+            "richUnavailableComplex": "Ditampilkan sebagai Markdown: teks ini terlalu panjang atau terlalu dalam bersarang untuk editor teks kaya.",
+            "resizeLabel": "Ubah ukuran {field}",
+            "resizeHint": "Seret atau gunakan tombol panah untuk mengubah ukuran; klik dua kali untuk menyesuaikannya lagi dengan teks.",
+            "toolbarLabel": "Pemformatan",
+            "linkPrompt": "Alamat tautan (https://…)",
+            "tooLong": "Terlalu panjang: {count} dari {max} karakter. Persingkat untuk menyimpan.",
+            "toolbar": {
+                "bold": "Tebal",
+                "italic": "Miring",
+                "strike": "Coret",
+                "code": "Kode sebaris",
+                "heading": "Judul",
+                "bulletList": "Daftar berpoin",
+                "orderedList": "Daftar bernomor",
+                "blockquote": "Kutipan",
+                "codeBlock": "Blok kode",
+                "link": "Tautan"
+            },
             "plainTextFallback": "Shown as plain text: this text is too long or too complex to format safely."
         },
         "recordEdit": {

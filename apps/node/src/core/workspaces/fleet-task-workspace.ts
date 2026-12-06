@@ -29,10 +29,18 @@ import type {
 	WorkspaceHandle,
 	WorkspacePublishFence
 } from '@ever-works/plugin';
-import { formatBytes } from '../resource-limits';
+import type { Logger } from '../logger';
+import { formatBytes, judgeInodeHeadroom } from '../resource-limits';
 import type { DiskProbeIo } from '../telemetry-probe';
 import { effectiveMinFreeDiskBytes } from '../types';
-import { measureWorkspaceFreeBytes } from './disk-headroom';
+import { classifyDiskFull, measureWorkspaceFreeBytes, measureWorkspaceInodes } from './disk-headroom';
+import { recordProvisionedRepositories, type ProvisionedRepositories } from './provisioned-repositories';
+import {
+	classifyProvisionFailure,
+	describeDiskFull,
+	describeProvisionFailureCause,
+	type ProvisionFailureCause
+} from './provision-failure-cause';
 import type { FetchCredentialProvider, ScopedFetchCredential } from './fetch-credential';
 import { PushCredentialError, type PushCredentialProvider, type ScopedPushCredential } from './push-credential';
 import { removeRunEnvFiles, sweepStaleRunEnvFiles, writeRunEnvFiles, type RunEnvFileWrite } from './run-env-files';
@@ -124,6 +132,11 @@ export interface FleetTaskWorkspaceProvisionOptions {
 	 * claim on the job — fails the provision with `fetch-credential`.
 	 */
 	fetchCredentials?: FetchCredentialProvider;
+	/**
+	 * The fleet job this provision belongs to. Used ONLY to label the one
+	 * warn line a failed fetch logs; absent, the line simply omits it.
+	 */
+	jobId?: string;
 }
 
 /** What {@link FleetTaskWorkspaceProvisioner.finalize} reports back to the executor. */
@@ -547,6 +560,13 @@ export interface FleetTaskWorkspaceProvisionerOptions {
 	 * Mirrors `NodeResourceLimits.minFreeDiskBytes` exactly.
 	 */
 	readonly minFreeDiskBytes?: number | null;
+	/**
+	 * Called when the headroom gate refuses, before the refusal stands: reap
+	 * the least recently used safe worktrees until the volume is back above
+	 * its floors (`createWorkspacePressureReclaimer`). The gate is then read
+	 * once more. Absent = the gate refuses as it always did.
+	 */
+	readonly reclaimUnderPressure?: (signal?: AbortSignal) => Promise<unknown>;
 	/** Liveness oracle for the pid in a lease file; tests inject one. */
 	readonly isProcessAlive?: (pid: number) => boolean;
 	/**
@@ -560,6 +580,11 @@ export interface FleetTaskWorkspaceProvisionerOptions {
 	readonly verifyWorktreePointer?: (worktreePath: string) => Promise<void>;
 	/** Wall clock for the usage/lease stamps; tests inject one. */
 	readonly now?: () => number;
+	/**
+	 * Where a failed fetch/provision records its classified cause. The node's
+	 * logger redacts every line it emits; the line carries no provider text.
+	 */
+	readonly logger?: Pick<Logger, 'warn'>;
 }
 
 interface HeldLease {
@@ -630,13 +655,26 @@ export async function assertWorkspaceDiskHeadroom(
 			)} floor cannot be checked. Run \`ever-works-node doctor\` on this node.`
 		);
 	}
-	if (free >= minFreeDiskBytes) return;
-	throw new FleetTaskWorkspaceError(
-		'disk-low',
-		`Refusing to provision: ${formatBytes(free)} free on the workspace volume (${targetPath}), below the ${formatBytes(
-			minFreeDiskBytes
-		)} floor. Run \`ever-works-node doctor\` on this node.`
-	);
+	if (free < minFreeDiskBytes) {
+		throw new FleetTaskWorkspaceError(
+			'disk-low',
+			`Refusing to provision: ${formatBytes(free)} free on the workspace volume (${targetPath}), below the ${formatBytes(
+				minFreeDiskBytes
+			)} floor. Run \`ever-works-node doctor\` on this node.`
+		);
+	}
+	// Bytes are fine; the volume can still be out of INODES (a few hundred
+	// checkouts do it) and `git worktree add` then fails with ENOSPC at
+	// 3 GB free. An unreadable or inode-less volume admits: only the byte
+	// reading fails closed.
+	const lowInodes = judgeInodeHeadroom(await measureWorkspaceInodes(diskProbe, targetPath));
+	throwIfCancelled(signal);
+	if (lowInodes) {
+		throw new FleetTaskWorkspaceError(
+			'disk-low',
+			`Refusing to provision: workspace filesystem is out of inodes (${lowInodes.free} free, below the ${lowInodes.floor} floor) on the workspace volume (${targetPath}). Run \`ever-works-node doctor\` on this node.`
+		);
+	}
 }
 
 /**
@@ -656,8 +694,15 @@ export class FleetTaskWorkspaceProvisioner {
 	private readonly readOriginUrl: (workspacePath: string, signal?: AbortSignal) => Promise<string>;
 	private readonly diskProbe: DiskProbeIo | undefined;
 	private readonly minFreeDiskBytes: number | null;
+	private readonly reclaimUnderPressure: ((signal?: AbortSignal) => Promise<unknown>) | undefined;
+	/** What this node has been asked to provision; see provisioned-repositories.ts. */
+	private repositoryRegistry: ProvisionedRepositories | null | undefined;
+	private repositoryRegistryWrites: Promise<unknown> = Promise.resolve();
+	/** Bindings a provision is about to use, counted; see `activeBindingKeys`. */
+	private readonly reservedBindings = new Map<string, number>();
 	private readonly isProcessAlive: (pid: number) => boolean;
 	private readonly now: () => number;
+	private readonly logger: Pick<Logger, 'warn'> | undefined;
 	/** Leases this process holds, keyed by the worktree's normalized canonical path. */
 	private readonly leases = new Map<string, HeldLease>();
 	/**
@@ -685,13 +730,41 @@ export class FleetTaskWorkspaceProvisioner {
 		this.readOriginUrl = options.readOriginUrl ?? inspectGitOrigin;
 		this.diskProbe = options.diskProbe;
 		this.minFreeDiskBytes = effectiveMinFreeDiskBytes({ minFreeDiskBytes: options.minFreeDiskBytes });
+		this.reclaimUnderPressure = options.reclaimUnderPressure;
 		this.isProcessAlive = options.isProcessAlive ?? defaultIsProcessAlive;
 		this.now = options.now ?? (() => Date.now());
+		this.logger = options.logger;
 	}
 
-	/** Bindings this process currently holds a lease on (in-flight jobs). */
+	/**
+	 * One warn line per failed fetch/provision, so the cause outlives the run
+	 * view. Carries the classified cause and identifiers only — never the
+	 * provider's text — and goes through the logger, which redacts.
+	 */
+	private logProvisionFailure(
+		cause: ProvisionFailureCause,
+		spec: { repositoryId: string; baseRef: string },
+		jobId: string | undefined
+	): void {
+		try {
+			const job = jobId && /^[A-Za-z0-9._:-]{1,80}$/.test(jobId) ? ` job=${jobId}` : '';
+			this.logger?.warn(
+				`Fleet workspace fetch/provision failed (cause: ${cause}) repository=${spec.repositoryId} ref=${spec.baseRef}${job}`
+			);
+		} catch {
+			// A logging failure must never replace the real error.
+		}
+	}
+
+	/**
+	 * Bindings this process currently holds a lease on (in-flight jobs), and
+	 * the bindings a provision under way is about to use but may not have
+	 * leased yet.
+	 */
 	activeBindingKeys(): ReadonlySet<string> {
-		return new Set([...this.leases.values()].map((lease) => lease.bindingKey));
+		const keys = new Set([...this.leases.values()].map((lease) => lease.bindingKey));
+		for (const key of this.reservedBindings.keys()) keys.add(key);
+		return keys;
 	}
 
 	async provision(
@@ -704,19 +777,45 @@ export class FleetTaskWorkspaceProvisioner {
 	): Promise<FleetTaskWorkspaceDescriptor> {
 		const normalizedTaskId = validateTaskId(taskId);
 		const spec = validateWorkspaceSpec(rawSpec);
-		// The lease admitted this job on a reading taken seconds ago; disk
-		// can have dropped since (another job's fetch, the operator, a
-		// download). Re-checked here, before the first byte is written.
-		await this.assertDiskHeadroom(signal);
-		const leased: string[] = [];
+		// The headroom gate below can start a pressure reap, and it runs
+		// BEFORE this provision leases its own worktrees: reserve them first,
+		// or the reap could remove the very checkout this job is about to use.
+		const reserved = this.reserveBindings(normalizedTaskId, spec);
 		try {
-			return await this.provisionAll(normalizedTaskId, spec, leased, signal, options);
-		} catch (error) {
-			// A provision that did not produce a workspace holds no job: drop
-			// whatever leases it took on the way, or the reaper would see a
-			// "running" job in a checkout nothing is using.
-			await this.dropLeases(leased);
-			throw error;
+			// The lease admitted this job on a reading taken seconds ago; disk
+			// can have dropped since (another job's fetch, the operator, a
+			// download). Re-checked here, before the first byte is written.
+			await this.assertDiskHeadroom(signal);
+			const leased: string[] = [];
+			try {
+				return await this.provisionAll(normalizedTaskId, spec, leased, signal, options);
+			} catch (error) {
+				// A provision that did not produce a workspace holds no job: drop
+				// whatever leases it took on the way, or the reaper would see a
+				// "running" job in a checkout nothing is using.
+				await this.dropLeases(leased);
+				throw error;
+			}
+		} finally {
+			// Leased by now (or failed): the lease takes over from here.
+			this.releaseReservedBindings(reserved);
+		}
+	}
+
+	/** Reserve the primary and every mount binding of one provision (counted: a retry may overlap). */
+	private reserveBindings(normalizedTaskId: string, spec: FleetTaskWorkspaceSpec): string[] {
+		const keys = [spec.repositoryId, ...(spec.mounts ?? []).map((mount) => mount.repositoryId.trim())].map(
+			(repositoryId) => taskBindingKey(normalizedTaskId, repositoryId)
+		);
+		for (const key of keys) this.reservedBindings.set(key, (this.reservedBindings.get(key) ?? 0) + 1);
+		return keys;
+	}
+
+	private releaseReservedBindings(keys: readonly string[]): void {
+		for (const key of keys) {
+			const remaining = (this.reservedBindings.get(key) ?? 0) - 1;
+			if (remaining > 0) this.reservedBindings.set(key, remaining);
+			else this.reservedBindings.delete(key);
 		}
 	}
 
@@ -1026,7 +1125,40 @@ export class FleetTaskWorkspaceProvisioner {
 	/** @see assertWorkspaceDiskHeadroom — the shared gate, so every writer refuses on the same evidence. */
 	private async assertDiskHeadroom(signal?: AbortSignal): Promise<void> {
 		throwIfCancelled(signal);
-		await assertWorkspaceDiskHeadroom(this.diskProbe, this.minFreeDiskBytes, this.rootPath, signal);
+		try {
+			await assertWorkspaceDiskHeadroom(this.diskProbe, this.minFreeDiskBytes, this.rootPath, signal);
+		} catch (error) {
+			if (
+				!this.reclaimUnderPressure ||
+				!(error instanceof FleetTaskWorkspaceError) ||
+				error.code !== 'disk-low'
+			) {
+				throw error;
+			}
+			// Below a floor: free what is provably safe to free, then ask once
+			// more. A reap that cannot run (offline, nothing eligible, a
+			// failure) leaves the original refusal standing.
+			await this.reclaimUnderPressure(signal).catch(() => undefined);
+			throwIfCancelled(signal);
+			await assertWorkspaceDiskHeadroom(this.diskProbe, this.minFreeDiskBytes, this.rootPath, signal);
+		}
+	}
+
+	/** Remember that this repository was just asked for (best effort, serialised, throttled). */
+	private noteProvisionedRepository(repoUrl: string): Promise<void> {
+		this.repositoryRegistryWrites = this.repositoryRegistryWrites.then(async () => {
+			const updated = await recordProvisionedRepositories(
+				this.rootPath,
+				[repoUrl],
+				this.now(),
+				this.repositoryRegistry
+			);
+			if (updated) this.repositoryRegistry = updated;
+		});
+		return this.repositoryRegistryWrites.then(
+			() => undefined,
+			() => undefined
+		);
 	}
 
 	/**
@@ -1121,6 +1253,7 @@ export class FleetTaskWorkspaceProvisioner {
 		const expectedPath = resolve(repositoryRoot, 'worktrees', bindingKey);
 		await prepareRepositoryRoot(this.rootPath, repositoryRoot);
 		throwIfCancelled(signal);
+		await this.noteProvisionedRepository(spec.repoUrl);
 		await assertExistingWorkspacePathSafe(expectedPath, repositoryRoot, signal);
 		// A REUSED worktree is leased before the provider touches it, so the
 		// reaper — in this process or another — cannot remove it between the
@@ -1182,11 +1315,23 @@ export class FleetTaskWorkspaceProvisioner {
 				);
 			}
 			// The provider's own text never reaches this message (it is the
-			// one place a credential could ride out on), so the clause added
-			// here is authored in this module from two fixed vocabularies.
+			// one place a credential could ride out on), so the clauses added
+			// here are authored in this module from fixed vocabularies. The
+			// cause is CLASSIFIED from the error, never copied from it.
+			const cause = classifyProvisionFailure(error, {
+				fetchWithheld: fetchNote.withheld !== null,
+				knownValues: [spec.repositoryId, spec.repoUrl, spec.baseRef, spec.branch]
+			});
+			this.logProvisionFailure(cause, spec, options.jobId);
+			// A full disk says WHAT is full: bytes and inodes need different
+			// remedies, and git's own text cannot tell them apart.
+			const full =
+				cause === 'disk-full'
+					? `: ${describeDiskFull(await classifyDiskFull(this.diskProbe, this.rootPath).catch(() => 'bytes' as const))}`
+					: '';
 			throw new FleetTaskWorkspaceError(
 				'provision-failed',
-				`Git fetch or workspace provisioning failed for repository '${spec.repositoryId}' at '${spec.baseRef}'${describeFetchAuthorization(fetch, fetchNote.withheld)}`
+				`Git fetch or workspace provisioning failed for repository '${spec.repositoryId}' at '${spec.baseRef}'${describeFetchAuthorization(fetch, fetchNote.withheld)}${full}${describeProvisionFailureCause(cause)}`
 			);
 		}
 		if (fetch.credential && fetchNote.withheld !== null) {

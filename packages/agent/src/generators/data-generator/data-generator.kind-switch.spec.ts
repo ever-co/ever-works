@@ -530,19 +530,64 @@ describe('DataGeneratorService kind switch', () => {
             expect(entriesPerRunOfRun()).toBe(4);
         });
 
-        it('an import reads the imported works.yml before the stored one', async () => {
+        const importing = (postsPerRun: number) => ({
+            worksConfig: {
+                kind: 'blog' as const,
+                spec: { generation: { posts_per_run: postsPerRun } },
+            },
+        });
+
+        it('a re-sync follows the stored spec, not the source file, as every later run does', async () => {
             (dataRepo.getConfig as jest.Mock).mockResolvedValue(blogWorksYml(2));
 
             await service.initialize(
                 workOf('blog'),
                 user,
                 { ...recreate, generation_method: GenerationMethod.CREATE_UPDATE },
-                {
-                    worksConfig: {
-                        kind: 'blog',
-                        spec: { generation: { posts_per_run: 6 } },
-                    },
-                },
+                importing(6),
+            );
+
+            expect(entriesPerRunOfRun()).toBe(2);
+        });
+
+        it('a works_config re-sync (no generation method) reads the stored spec too', async () => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue(blogWorksYml(2));
+            // As `ImportExecutorService.importFromWorksConfig` builds it.
+            const { generation_method: _none, ...resync } = {
+                ...recreate,
+                generation_method: undefined,
+            };
+
+            await service.initialize(workOf('blog'), user, resync, importing(6));
+
+            expect(entriesPerRunOfRun()).toBe(2);
+        });
+
+        it('an imported spec for no kind seeds nothing (the writer does not carry it)', async () => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue({ kind: 'blog' });
+
+            await service.initialize(
+                workOf('blog'),
+                user,
+                { ...recreate, generation_method: GenerationMethod.CREATE_UPDATE },
+                { worksConfig: { spec: { generation: { posts_per_run: 6 } } } },
+            );
+
+            expect(entriesPerRunOfRun()).toBeUndefined();
+        });
+
+        it.each([
+            ['no works.yml', null],
+            ['a works.yml without a spec', { kind: 'blog' }],
+            ['an empty spec', { kind: 'blog', spec: null }],
+        ])('an import seeds a data repository with %s from its file', async (_label, stored) => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue(stored);
+
+            await service.initialize(
+                workOf('blog'),
+                user,
+                { ...recreate, generation_method: GenerationMethod.CREATE_UPDATE },
+                importing(6),
             );
 
             expect(entriesPerRunOfRun()).toBe(6);

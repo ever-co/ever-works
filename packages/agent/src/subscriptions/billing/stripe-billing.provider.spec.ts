@@ -5,6 +5,9 @@ import {
     STRIPE_PERPETUAL_LICENCE,
     STRIPE_PURCHASE_KINDS,
     STRIPE_SETUP_KIND,
+    STRIPE_SHARED_PLAN_METADATA_KEYS,
+    sharedPlanIntervalMetadata,
+    sharedPlanMetadata,
 } from './stripe-billing.provider';
 
 /**
@@ -1512,6 +1515,192 @@ describe('StripeBillingProvider — paid-plan checkout (audit B24)', () => {
         // Unlike the credit path, the lifecycle events are a DIFFERENT
         // decision and must carry the plan themselves.
         expect(params.subscription_data.metadata).toEqual(params.metadata);
+    });
+
+    // The shared Ever plan keys (`ever_product` / `ever_hosting` / `ever_tier` / `ever_interval`):
+    // what Ever Platform matches a sale in the shared Stripe account to one of its plans by. They
+    // are ADDED next to our own keys; nothing Ever Works reads or grants changes.
+    describe('shared Ever plan metadata', () => {
+        const selfHostedPro = {
+            product: 'works',
+            hosting: 'selfhosted',
+            tier: 'small_business',
+            interval: 'monthly',
+        } as const;
+        const SHARED_KEYS = Object.values(STRIPE_SHARED_PLAN_METADATA_KEYS);
+
+        it('uses the exact key names the rest of the Ever line stamps', () => {
+            expect(STRIPE_SHARED_PLAN_METADATA_KEYS).toEqual({
+                product: 'ever_product',
+                hosting: 'ever_hosting',
+                tier: 'ever_tier',
+                interval: 'ever_interval',
+            });
+        });
+
+        it('stamps product, hosting and tier on the session AND the subscription', async () => {
+            const { provider, client } = build();
+
+            await provider.createPlanCheckoutSession({
+                ...planRequest,
+                plan: { ...planRequest.plan, code: 'selfhosted_pro', sharedPlan: selfHostedPro },
+            });
+
+            const params = client.checkout.sessions.create.mock.calls[0][0];
+            const expected = {
+                ever_product: 'works',
+                ever_hosting: 'selfhosted',
+                ever_tier: 'small_business',
+            };
+            expect(params.mode).toBe('subscription');
+            expect(params.metadata).toMatchObject(expected);
+            expect(params.subscription_data.metadata).toMatchObject(expected);
+        });
+
+        it('puts the interval on the SUBSCRIPTION only, never on the session', async () => {
+            const { provider, client } = build();
+
+            await provider.createPlanCheckoutSession({
+                ...planRequest,
+                plan: {
+                    ...planRequest.plan,
+                    code: 'selfhosted_enterprise',
+                    interval: 'year',
+                    sharedPlan: { ...selfHostedPro, tier: 'enterprise', interval: 'annual' },
+                },
+            });
+
+            const params = client.checkout.sessions.create.mock.calls[0][0];
+            // Ever Platform reads the subscription, and stops parsing the price's lookup key once
+            // `ever_product` is there — so the interval has to travel with it.
+            expect(params.subscription_data.metadata.ever_interval).toBe('annual');
+            // ever.co's certificate page reads SESSIONS from this account and takes a self-hosted
+            // one with product + tier + interval for a term licence ever.co sold. Without the
+            // interval it answers "no such purchase", exactly as it does today.
+            expect('ever_interval' in params.metadata).toBe(false);
+            // The session and the subscription otherwise carry the same thing.
+            expect(params.subscription_data.metadata).toEqual({
+                ...params.metadata,
+                ever_interval: 'annual',
+            });
+        });
+
+        it('stamps a one-time licence on the PAYMENT INTENT only, and with no interval', async () => {
+            const { provider, client } = build();
+
+            await provider.createPlanCheckoutSession({
+                ...planRequest,
+                plan: {
+                    ...planRequest.plan,
+                    mode: 'payment',
+                    code: 'selfhosted_pro',
+                    sharedPlan: { ...selfHostedPro, interval: null },
+                },
+            });
+
+            const params = client.checkout.sessions.create.mock.calls[0][0];
+            expect(params.mode).toBe('payment');
+            // The payment intent is the object that outlives the checkout, the one a refund or a
+            // dispute points back to, and the one Ever Platform reads a purchase from.
+            expect(params.payment_intent_data.metadata).toMatchObject({
+                ever_product: 'works',
+                ever_hosting: 'selfhosted',
+                ever_tier: 'small_business',
+                [STRIPE_METADATA_KEYS.licence]: STRIPE_PERPETUAL_LICENCE,
+            });
+            expect('ever_interval' in params.payment_intent_data.metadata).toBe(false);
+            // 🛑 NOT on the session: ever.co's certificate page prints a perpetual-licence
+            // certificate for any PAID one-off session that names a product and a tier. A licence
+            // session therefore carries none of the shared keys, and Ever Works' licence stays
+            // fulfilled by Ever Works alone.
+            for (const key of SHARED_KEYS) {
+                expect(key in params.metadata).toBe(false);
+            }
+            // Our own keys are still on both objects, as before.
+            expect(params.metadata[STRIPE_METADATA_KEYS.licence]).toBe(STRIPE_PERPETUAL_LICENCE);
+            expect(params.metadata[STRIPE_METADATA_KEYS.planCode]).toBe('selfhosted_pro');
+        });
+
+        it('never renames, removes or overrides one of our own keys', async () => {
+            const withShared = build();
+            const without = build();
+            const plan = { ...planRequest.plan, trialPeriodDays: 90 };
+
+            await withShared.provider.createPlanCheckoutSession({
+                ...planRequest,
+                plan: { ...plan, sharedPlan: { ...selfHostedPro, hosting: 'cloud' } },
+            });
+            await without.provider.createPlanCheckoutSession({ ...planRequest, plan });
+
+            const stamped = withShared.client.checkout.sessions.create.mock.calls[0][0];
+            const plain = without.client.checkout.sessions.create.mock.calls[0][0];
+            const ownOnly = (metadata: Record<string, string>) =>
+                Object.fromEntries(
+                    Object.entries(metadata).filter(
+                        ([key]) => !(SHARED_KEYS as readonly string[]).includes(key),
+                    ),
+                );
+            expect(ownOnly(stamped.metadata)).toEqual(plain.metadata);
+            expect(ownOnly(stamped.subscription_data.metadata)).toEqual(
+                plain.subscription_data.metadata,
+            );
+            // …and everything else about the session is exactly what it was.
+            const withoutMetadata = (params: any) => ({
+                ...params,
+                metadata: null,
+                subscription_data: { ...params.subscription_data, metadata: null },
+            });
+            expect(withoutMetadata(stamped)).toEqual(withoutMetadata(plain));
+        });
+
+        it.each([undefined, null])(
+            'stamps none of them when the caller resolved no shared plan (%p)',
+            async (sharedPlan) => {
+                for (const mode of ['subscription', 'payment'] as const) {
+                    const { provider, client } = build();
+
+                    await provider.createPlanCheckoutSession({
+                        ...planRequest,
+                        plan: { ...planRequest.plan, mode, sharedPlan },
+                    });
+
+                    const params = client.checkout.sessions.create.mock.calls[0][0];
+                    // A plan the catalog does not sell: a guessed tier would have Ever Platform
+                    // grant a plan nobody bought.
+                    for (const key of SHARED_KEYS) {
+                        expect(JSON.stringify(params)).not.toContain(key);
+                    }
+                }
+            },
+        );
+
+        it('never stamps ever_lookup_key — the key ever.co fulfils a session on', async () => {
+            for (const mode of ['subscription', 'payment'] as const) {
+                const { provider, client } = build();
+
+                await provider.createPlanCheckoutSession({
+                    ...planRequest,
+                    plan: { ...planRequest.plan, mode, sharedPlan: selfHostedPro },
+                });
+
+                const params = client.checkout.sessions.create.mock.calls[0][0];
+                expect(JSON.stringify(params)).not.toContain('ever_lookup_key');
+            }
+        });
+
+        it('builds the stamps with two pure functions', () => {
+            expect(sharedPlanMetadata(selfHostedPro)).toEqual({
+                ever_product: 'works',
+                ever_hosting: 'selfhosted',
+                ever_tier: 'small_business',
+            });
+            expect(sharedPlanIntervalMetadata(selfHostedPro)).toEqual({ ever_interval: 'monthly' });
+            expect(sharedPlanIntervalMetadata({ ...selfHostedPro, interval: null })).toEqual({});
+            for (const nothing of [null, undefined]) {
+                expect(sharedPlanMetadata(nothing)).toEqual({});
+                expect(sharedPlanIntervalMetadata(nothing)).toEqual({});
+            }
+        });
     });
 
     // Owner rule (2026-10-05 repricing): 90-day free trial on CLOUD paid plans. The service decides

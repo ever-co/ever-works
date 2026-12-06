@@ -12,7 +12,7 @@ import {
     type AppSpecSourceRelation,
     type AppSpecValidationStatus,
 } from '@ever-works/contracts';
-import { parse as parseYaml } from 'yaml';
+import { parseWorksYaml } from '../works-config/works-yaml';
 import { WorkAppSpecState } from '../entities/work-app-spec-state.entity';
 import {
     WorkAppSpecStateRepository,
@@ -1264,7 +1264,7 @@ export class AppSpecService {
     private selectsAppKind(text: string, spec: AppSpec): boolean {
         let root: unknown;
         try {
-            root = parseYaml(text);
+            root = parseWorksYaml(text);
         } catch {
             // The validator already parsed this text successfully; a second parse
             // failing means the two disagree, and the safe answer is "not an app".

@@ -18,6 +18,7 @@ import {
     type AppSpecValidationResult,
     type RuleContext,
 } from '../app-spec.validate';
+import { cpuMs } from '../../../../test/cpu-time';
 
 /**
  * T6 — positioned validation and the issue builder (`tasks.md:158-192`).
@@ -347,6 +348,23 @@ describe('the four inputs that stop the rule set', () => {
         expect(result.suppressedRules).toEqual(APP_SPEC_ALL_RULE_LABELS);
         // §22:513 — the issue that names it records which rules were skipped.
         expect(result.issues[0].params?.skippedRules).toBe('all');
+    });
+
+    it.each([
+        [
+            'an alias into its own anchor',
+            'version: 2\nkind: app\nspec: &a\n    name: x\n    self: *a\n',
+        ],
+        [
+            'a YAML 1.1 merge key into its own anchor',
+            '%YAML 1.1\n---\nkind: app\nspec: &a {<<: *a}\n',
+        ],
+    ])('%s reports one yaml_syntax error instead of overflowing', (_label, text) => {
+        const result = validateAppSpecDocument(text);
+        expect(result.issues).toHaveLength(1);
+        expect(result.issues[0].code).toBe('yaml_syntax');
+        expect(result.issues[0].params).toMatchObject({ reason: 'RECURSIVE_ALIAS' });
+        expect(result.rulesRan).toBe(false);
     });
 
     it('accepts 99 aliases, so the alias case is the limit and not a blanket refusal', () => {
@@ -689,13 +707,13 @@ describe('ACC-03-08 — a 256 KiB draft validates in under 2 seconds', () => {
         const text = draftOfBytes(APP_SPEC_FILE_MAX_BYTES);
         expect(Buffer.byteLength(text, 'utf8')).toBe(APP_SPEC_FILE_MAX_BYTES);
 
-        const started = Date.now();
-        const result = validateAppSpecDocument(text, { mode: 'draft' });
-        const elapsed = Date.now() - started;
+        let result: ReturnType<typeof validateAppSpecDocument>;
+        const ceilingMs = 2_000;
+        const validate = () => (result = validateAppSpecDocument(text, { mode: 'draft' }));
+        expect(cpuMs(validate, ceilingMs)).toBeLessThan(ceilingMs);
 
         expect(result.issues).toEqual([]);
         expect(result.status).toBe('valid');
-        expect(elapsed).toBeLessThan(2000);
         // Nothing is stored: the validator is a pure function of its input, so a
         // second call on the same text is byte-identical.
         expect(JSON.stringify(validateAppSpecDocument(text, { mode: 'draft' }))).toBe(

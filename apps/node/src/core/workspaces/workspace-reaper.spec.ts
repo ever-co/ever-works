@@ -121,6 +121,17 @@ describe('planWorkspaceReap — eligibility', () => {
 		expect(plan.remove[0].reason).toContain('merged into the default branch');
 	});
 
+	it.each<[string, Partial<WorkspaceRecord>]>([
+		['open on the remote', { remoteBranch: 'present', mergedIntoDefault: false }],
+		['on the remote with an unknown merge state', { remoteBranch: 'present', mergedIntoDefault: 'unknown' }]
+	])('removes an old, clean worktree whose branch is %s (a re-run re-provisions from it)', (_name, overrides) => {
+		const plan = planWorkspaceReap(inventory([record(overrides)]), policy, NOW);
+		expect(plan.remove).toHaveLength(1);
+		expect(plan.keep).toHaveLength(0);
+		expect(plan.remove[0].reason).toContain('branch still open there');
+		expect(plan.remove[0].reason).toContain('30 d');
+	});
+
 	it('does not count a lease held by a DEAD pid as busy', () => {
 		const plan = planWorkspaceReap(
 			inventory([
@@ -154,14 +165,19 @@ describe('planWorkspaceReap — eligibility', () => {
 		['the unpushed count is unknown', { unpushedCount: 'unknown' }, 'unpushed commit count unknown'],
 		['the remote could not be consulted', { remoteBranch: 'unknown' }, 'remote state unknown'],
 		[
-			'the branch is still open on the remote',
-			{ remoteBranch: 'present', mergedIntoDefault: false },
-			'still open on the remote'
+			'the branch is still open on the remote but it was used within the max age',
+			{ remoteBranch: 'present', mergedIntoDefault: false, lastUsedAt: NOW - DAY },
+			'within the max age'
 		],
 		[
-			'the branch is on the remote and its merge state is unknown',
-			{ remoteBranch: 'present', mergedIntoDefault: 'unknown' },
-			'merge state unknown'
+			'the branch is open on the remote and it carries a commit that is not pushed',
+			{ remoteBranch: 'present', mergedIntoDefault: false, unpushedCount: 1 },
+			'1 commit(s) not on any remote'
+		],
+		[
+			'the branch is open on the remote and the worktree is dirty',
+			{ remoteBranch: 'present', mergedIntoDefault: false, dirty: true },
+			'uncommitted changes'
 		],
 		['it was used within the max age', { lastUsedAt: NOW - 2 * DAY }, 'within the max age'],
 		['its last use is unknown', { lastUsedAt: null }, 'last use unknown']
@@ -203,6 +219,40 @@ describe('planWorkspaceReap — count budget', () => {
 		expect(plan.remove.map((verdict) => verdict.record.bindingKey)).toEqual(['three', 'two']);
 		expect(plan.remove[0].reason).toContain('budget');
 		expect(plan.keep.map((verdict) => verdict.record.bindingKey).sort()).toEqual(['dirty', 'one']);
+	});
+
+	it('trims worktrees whose branch is gone or merged before ones whose branch is still open', () => {
+		const young = (days: number, key: string, overrides: Partial<WorkspaceRecord> = {}) =>
+			record({ bindingKey: key, lastUsedAt: NOW - days * DAY, ...overrides });
+		const plan = planWorkspaceReap(
+			inventory([
+				// The oldest is open; the two younger ones are not.
+				young(5, 'open-old', { remoteBranch: 'present', mergedIntoDefault: false }),
+				young(2, 'gone-new'),
+				young(3, 'merged-mid', { remoteBranch: 'present', mergedIntoDefault: true }),
+				young(1, 'open-new', { remoteBranch: 'present', mergedIntoDefault: false })
+			]),
+			{ ...policy, maxCount: 2 },
+			NOW
+		);
+		expect(plan.remove.map((verdict) => verdict.record.bindingKey)).toEqual(['merged-mid', 'gone-new']);
+		expect(plan.keep.map((verdict) => verdict.record.bindingKey).sort()).toEqual(['open-new', 'open-old']);
+	});
+
+	it('trims open-branch worktrees too once nothing else is left to trim', () => {
+		const young = (days: number, key: string) =>
+			record({
+				bindingKey: key,
+				lastUsedAt: NOW - days * DAY,
+				remoteBranch: 'present',
+				mergedIntoDefault: false
+			});
+		const plan = planWorkspaceReap(
+			inventory([young(1, 'a'), young(4, 'b'), young(2, 'c')]),
+			{ ...policy, maxCount: 1 },
+			NOW
+		);
+		expect(plan.remove.map((verdict) => verdict.record.bindingKey)).toEqual(['b', 'c']);
 	});
 
 	it('removes nothing for the budget when every worktree fails a safety rule', () => {
@@ -626,7 +676,7 @@ describe('workspace reaper — real Git worktrees and a real remote', { timeout:
 		expect(existsSync(join(descriptor.path, 'local-only.txt'))).toBe(true);
 	});
 
-	it('keeps a pushed branch that is still open on the remote, and removes it once merged', async () => {
+	it('removes an old pushed branch that is still open on the remote, and says why', async () => {
 		const rootPath = freshRoot();
 		const descriptor = await provisionAt(rootPath, 'task-c', 'ever/repo-c', 'task/c', OLD);
 		commitIn(descriptor.path, 'pushed.txt');
@@ -640,11 +690,37 @@ describe('workspace reaper — real Git worktrees and a real remote', { timeout:
 			unpushedCount: 0,
 			mergedIntoDefault: false
 		});
-		expect(open.plan.remove).toHaveLength(0);
-		expect(open.plan.keep[0].reason).toContain('still open on the remote');
+		expect(open.plan.remove).toHaveLength(1);
+		expect(open.plan.remove[0].reason).toContain('branch still open there');
+		const result = await runWorkspaceReap(open.plan, { now: () => NOW });
+		expect(result.errors).toEqual([]);
+		expect(existsSync(descriptor.path)).toBe(false);
+	});
 
-		// Merge it into the default branch on the remote (a fast-forward).
-		git(seedDir, 'fetch', originUrl, 'task/c');
+	it('keeps an open-branch worktree that gained an unpushed commit after the scan', async () => {
+		const rootPath = freshRoot();
+		const descriptor = await provisionAt(rootPath, 'task-late', 'ever/repo-late', 'task/late', OLD);
+		commitIn(descriptor.path, 'pushed.txt');
+		git(descriptor.path, 'push', originUrl, 'HEAD:refs/heads/task/late');
+		const { plan } = await scanAndPlan(rootPath);
+		expect(plan.remove).toHaveLength(1);
+
+		// A run commits between the scan and the removal, and its publish is
+		// withheld: the tree is clean, so only a live re-count can see it.
+		commitIn(descriptor.path, 'committed-after-scan.txt');
+
+		const result = await runWorkspaceReap(plan, { now: () => NOW });
+		expect(result.removed).toHaveLength(0);
+		expect(result.kept.map((verdict) => verdict.reason)).toContain('1 commit(s) not on any remote appeared');
+		expect(existsSync(join(descriptor.path, 'committed-after-scan.txt'))).toBe(true);
+	});
+
+	it('names a merged branch as merged', async () => {
+		const rootPath = freshRoot();
+		const descriptor = await provisionAt(rootPath, 'task-m', 'ever/repo-m', 'task/m', OLD);
+		commitIn(descriptor.path, 'merged.txt');
+		git(descriptor.path, 'push', originUrl, 'HEAD:refs/heads/task/m');
+		git(seedDir, 'fetch', originUrl, 'task/m');
 		git(seedDir, 'merge', '--ff-only', 'FETCH_HEAD');
 		git(seedDir, 'push', originUrl, 'HEAD:refs/heads/main');
 

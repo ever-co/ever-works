@@ -15,6 +15,7 @@ import { WorkRepository } from '@src/database/repositories/work.repository';
 import { WorkGenerationHistoryRepository } from '@src/database/repositories/work-generation-history.repository';
 import { DataGeneratorService } from '@src/generators/data-generator/data-generator.service';
 import { DataRepository } from '@src/generators/data-generator/data-repository';
+import { readImportedDataRepositoryContent } from '@src/generators/site-content/imported-site-content';
 import { MarkdownGeneratorService } from '@src/generators/markdown-generator/markdown-generator.service';
 import { WebsiteGeneratorService } from '@src/generators/website-generator/website-generator.service';
 import { GitFacadeService } from '@src/facades/git.facade';
@@ -607,6 +608,13 @@ export class WorkImportService {
             gitProvider: string;
             organization?: boolean;
             auth?: SourceRepository['auth'];
+            /**
+             * GitHub's numeric id of the repository, from platform data the
+             * caller already holds (the installation snapshot row). Recorded as
+             * `sourceRepository.repositoryId` when it is a positive integer
+             * string; anything else is dropped.
+             */
+            repositoryId?: string;
         },
         user: User,
     ): Promise<ImportWorkResponseDto> {
@@ -670,6 +678,7 @@ export class WorkImportService {
             },
             user,
             input.auth,
+            input.repositoryId,
         );
     }
 
@@ -994,7 +1003,12 @@ export class WorkImportService {
             );
 
             const sourceData = await DataRepository.create(sourceDir);
-            const items = await sourceData.getItems();
+            // As the import: a content kind also syncs its `site.yml`.
+            const { items, siteContent } = await readImportedDataRepositoryContent(
+                sourceData,
+                work,
+                this.logger,
+            );
             const categories = await sourceData.getCategories().catch(() => []);
             const tags = await sourceData.getTags().catch(() => []);
             const config = await sourceData.getConfig().catch(() => ({}));
@@ -1012,6 +1026,7 @@ export class WorkImportService {
                     tags,
                     config: withoutWorkKindAndSpec(config as Record<string, any>),
                     worksConfig,
+                    siteContent,
                 },
                 { updateWithPullRequest: true },
             );
@@ -1025,7 +1040,9 @@ export class WorkImportService {
                 };
             }
 
-            // Regenerate markdown and website if there were changes
+            // Regenerate markdown and website if there were changes. A change to
+            // the site copy alone waits in the sync's pull request: the website
+            // renders the default branch, which does not have it yet.
             if (syncResult.stats.newItemsCount > 0 || syncResult.stats.updatedItemsCount > 0) {
                 await this.markdownGenerator.initialize(work, user, {
                     generation_method: GenerationMethod.CREATE_UPDATE,
@@ -1258,6 +1275,7 @@ export class WorkImportService {
         parsed: { owner: string; repo: string },
         user: User,
         auth?: SourceRepository['auth'],
+        repositoryId?: string,
     ): Promise<ImportWorkResponseDto> {
         const now = new Date();
         const sourceRepository: SourceRepository = {
@@ -1268,6 +1286,11 @@ export class WorkImportService {
             importedAt: now,
             auth,
         };
+        // Only GitHub's numeric id, and only when the platform supplied it
+        // (`onboardLinkedRepository`); the plain import path passes none.
+        if (dto.gitProvider === 'github' && repositoryId && /^[1-9][0-9]*$/.test(repositoryId)) {
+            sourceRepository.repositoryId = repositoryId;
+        }
         const relatedRepositories = linkedRepositoryRoles(work.slug, parsed);
         if (relatedRepositories) {
             sourceRepository.relatedRepositories = relatedRepositories;

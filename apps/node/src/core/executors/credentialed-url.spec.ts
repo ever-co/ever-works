@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hasCredentialedUrl } from './acceptance-checks';
+import { cpuMs } from '../cpu-time-test-kit';
 
 /** The rule as it was written before (CodeQL js/polynomial-redos): kept here as the oracle. */
 const FORMER_PATTERN = /[a-z][a-z0-9+.-]*:\/\/[^/\s@]*:[^/\s@]+@/i;
@@ -67,8 +68,10 @@ describe('hasCredentialedUrl', () => {
 			`a${'a'.repeat(100_000)}://${':'.repeat(100_000)}`,
 			'://'.repeat(70_000)
 		];
-		const started = Date.now();
-		for (const value of adversarial) expect(hasCredentialedUrl(value)).toBe(false);
-		expect(Date.now() - started).toBeLessThan(1_000);
+		let found: boolean[] = [];
+		const ceilingMs = 1_000;
+		const scan = () => (found = adversarial.map((value) => hasCredentialedUrl(value)));
+		expect(cpuMs(scan, ceilingMs)).toBeLessThan(ceilingMs);
+		expect(found).toEqual(adversarial.map(() => false));
 	});
 });

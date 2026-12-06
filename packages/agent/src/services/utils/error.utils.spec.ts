@@ -1,4 +1,5 @@
 import { normalizeGeneratorError } from './error.utils';
+import { cpuMs } from '../../../test/cpu-time';
 
 describe('normalizeGeneratorError', () => {
     it('includes nested cause messages for wrapped generator errors', () => {
@@ -70,12 +71,12 @@ describe('normalizeGeneratorError', () => {
     it('redacts a long run of scheme characters in linear time', () => {
         const error = new Error('a'.repeat(200_000));
 
-        const started = performance.now();
-        const result = normalizeGeneratorError(error);
-        const elapsedMs = performance.now() - started;
-
+        let result: unknown;
+        const ceilingMs = 2_000;
+        expect(cpuMs(() => (result = normalizeGeneratorError(error)), ceilingMs)).toBeLessThan(
+            ceilingMs,
+        );
         expect(result).toBe('a'.repeat(200_000));
-        expect(elapsedMs).toBeLessThan(2_000);
     });
 
     // Recorded from the regex this replaced: the same URLs are redacted, the

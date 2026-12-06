@@ -12,9 +12,13 @@ import {
     planLookupKey,
     planProductName,
     resolveCatalogSku,
+    resolveSkuForPlanRow,
     seatAmountCents,
     seatLookupKey,
     seatProductName,
+    sharedPlanFactsForSku,
+    sharedTierForCatalogTier,
+    type CatalogInterval,
     type CatalogPlan,
 } from './stripe-catalog';
 
@@ -357,6 +361,234 @@ describe('stripe-catalog', () => {
             expect(seatProductName(plan('cloud', 'pro'))).toBe(
                 'Ever Works Cloud — Pro — Additional Seat',
             );
+        });
+    });
+
+    /**
+     * The shared Ever plan facts (`ever_product`, `ever_hosting`, `ever_tier`, `ever_interval`) a
+     * checkout stamps next to Ever Works' own keys. Ever Platform matches a sale to one of its
+     * plans by them, so a wrong word here is a customer who paid and reads as "no licence" (or as
+     * the wrong tier) the day they connect their install.
+     */
+    describe('shared plan facts', () => {
+        /**
+         * How Ever Platform's plan table selects an Ever Works SUBSCRIPTION: the `:works:` rows of
+         * `ever-co/platform` `packages/plans/plans.json` (version 4), hosting plus the tier words
+         * each row accepts. It accepts Ever Works' own word next to the shared one because it
+         * falls back to the price's lookup key (`ever_works_cloud_pro_monthly` says `pro`) for a
+         * subscription that carries no shared keys. The one-time licence is not in this list: it
+         * is matched by `ever_works_licence=perpetual-commercial`, whatever else is stamped.
+         */
+        const PLATFORM_WORKS_SUBSCRIPTION_PLANS = [
+            { code: 'cloud:works:starter', hosting: 'cloud', tiers: ['starter', 'free'] },
+            {
+                code: 'cloud:works:small_business',
+                hosting: 'cloud',
+                tiers: ['small_business', 'pro'],
+            },
+            { code: 'cloud:works:enterprise', hosting: 'cloud', tiers: ['enterprise'] },
+            {
+                code: 'selfhosted:works:small_business',
+                hosting: 'selfhosted',
+                tiers: ['small_business', 'pro'],
+            },
+            { code: 'selfhosted:works:enterprise', hosting: 'selfhosted', tiers: ['enterprise'] },
+        ] as const;
+
+        const platformPlansFor = (hosting: string, tier: string): string[] =>
+            PLATFORM_WORKS_SUBSCRIPTION_PLANS.filter(
+                (row) => row.hosting === hosting && (row.tiers as readonly string[]).includes(tier),
+            ).map((row) => row.code);
+
+        /** Every price the catalog sells: one row per `subscription_plans.code` and interval. */
+        const EVERY_SOLD_PLAN: ReadonlyArray<{
+            code: string;
+            hosting: 'cloud' | 'selfhosted';
+            interval: CatalogInterval;
+            tier: 'starter' | 'small_business' | 'enterprise';
+            sharedInterval: 'monthly' | 'annual' | null;
+            /** The Ever Platform plan a subscription with these facts is; `null` for the licence. */
+            platformPlan: string | null;
+        }> = [
+            {
+                code: 'free',
+                hosting: 'cloud',
+                interval: 'monthly',
+                tier: 'starter',
+                sharedInterval: 'monthly',
+                platformPlan: 'cloud:works:starter',
+            },
+            {
+                code: 'free',
+                hosting: 'cloud',
+                interval: 'annual',
+                tier: 'starter',
+                sharedInterval: 'annual',
+                platformPlan: 'cloud:works:starter',
+            },
+            {
+                code: 'standard',
+                hosting: 'cloud',
+                interval: 'monthly',
+                tier: 'small_business',
+                sharedInterval: 'monthly',
+                platformPlan: 'cloud:works:small_business',
+            },
+            {
+                code: 'standard',
+                hosting: 'cloud',
+                interval: 'annual',
+                tier: 'small_business',
+                sharedInterval: 'annual',
+                platformPlan: 'cloud:works:small_business',
+            },
+            {
+                code: 'premium',
+                hosting: 'cloud',
+                interval: 'monthly',
+                tier: 'enterprise',
+                sharedInterval: 'monthly',
+                platformPlan: 'cloud:works:enterprise',
+            },
+            {
+                code: 'premium',
+                hosting: 'cloud',
+                interval: 'annual',
+                tier: 'enterprise',
+                sharedInterval: 'annual',
+                platformPlan: 'cloud:works:enterprise',
+            },
+            {
+                code: 'selfhosted_pro',
+                hosting: 'selfhosted',
+                interval: 'monthly',
+                tier: 'small_business',
+                sharedInterval: 'monthly',
+                platformPlan: 'selfhosted:works:small_business',
+            },
+            {
+                code: 'selfhosted_pro',
+                hosting: 'selfhosted',
+                interval: 'annual',
+                tier: 'small_business',
+                sharedInterval: 'annual',
+                platformPlan: 'selfhosted:works:small_business',
+            },
+            {
+                // The one-time perpetual licence: no interval, and no subscription to match.
+                code: 'selfhosted_pro',
+                hosting: 'selfhosted',
+                interval: 'lifetime',
+                tier: 'small_business',
+                sharedInterval: null,
+                platformPlan: null,
+            },
+            {
+                code: 'selfhosted_enterprise',
+                hosting: 'selfhosted',
+                interval: 'monthly',
+                tier: 'enterprise',
+                sharedInterval: 'monthly',
+                platformPlan: 'selfhosted:works:enterprise',
+            },
+            {
+                code: 'selfhosted_enterprise',
+                hosting: 'selfhosted',
+                interval: 'annual',
+                tier: 'enterprise',
+                sharedInterval: 'annual',
+                platformPlan: 'selfhosted:works:enterprise',
+            },
+        ];
+
+        const factsFor = (row: { code: string; hosting: string; interval: CatalogInterval }) =>
+            sharedPlanFactsForSku(resolveSkuForPlanRow(row));
+
+        it.each(EVERY_SOLD_PLAN)(
+            'names $code ($hosting, $interval) works / $hosting / $tier',
+            (row) => {
+                expect(factsFor(row)).toEqual({
+                    product: 'works',
+                    hosting: row.hosting,
+                    tier: row.tier,
+                    interval: row.sharedInterval,
+                });
+            },
+        );
+
+        it('covers every price in the catalog — a new plan cannot ship without its row here', () => {
+            const sold = catalog.plans.flatMap((p) =>
+                p.prices.map((price) => planLookupKey(p.hosting, p.tier, price.interval)),
+            );
+            const covered = EVERY_SOLD_PLAN.map((row) => resolveSkuForPlanRow(row)?.lookupKey);
+
+            expect(sold).toHaveLength(11);
+            expect([...covered].sort()).toEqual([...sold].sort());
+        });
+
+        it.each(EVERY_SOLD_PLAN.filter((row) => row.platformPlan !== null))(
+            'reads as exactly one Ever Platform plan: $code ($interval) is $platformPlan',
+            (row) => {
+                const facts = factsFor(row);
+
+                expect(platformPlansFor(facts!.hosting, facts!.tier)).toEqual([row.platformPlan]);
+            },
+        );
+
+        it('names the same plan as the lookup key on the invoice line', () => {
+            // Ever Platform reads a subscription WITHOUT the shared keys (every one sold before
+            // they were stamped) through its price's lookup key. Both readings must land on the
+            // same plan, or a customer's plan would depend on the day they subscribed.
+            const grammar =
+                /^ever_([a-z]+)_(cloud|selfhosted)_([a-z_]+)_(monthly|annual|lifetime)$/;
+
+            for (const row of EVERY_SOLD_PLAN) {
+                const sku = resolveSkuForPlanRow(row);
+                const facts = sharedPlanFactsForSku(sku);
+                const [, product, hosting, keyTier, interval] = grammar.exec(sku!.lookupKey)!;
+
+                expect(facts!.product).toBe(product);
+                expect(facts!.hosting).toBe(hosting);
+                expect(facts!.interval ?? 'lifetime').toBe(interval);
+                if (row.platformPlan !== null) {
+                    expect(platformPlansFor(hosting, keyTier)).toEqual([row.platformPlan]);
+                }
+            }
+        });
+
+        it('maps the three catalog tiers onto the three shared ones', () => {
+            expect(sharedTierForCatalogTier('free')).toBe('starter');
+            expect(sharedTierForCatalogTier('pro')).toBe('small_business');
+            expect(sharedTierForCatalogTier('enterprise')).toBe('enterprise');
+        });
+
+        it('stamps nothing for a plan the catalog does not sell, never a guess', () => {
+            // The Community Edition is a free download with no Stripe object at all.
+            for (const interval of ['monthly', 'annual', 'lifetime'] as const) {
+                expect(
+                    factsFor({ code: 'selfhosted_community', hosting: 'selfhosted', interval }),
+                ).toBeNull();
+            }
+            // A period the plan does not sell, and a plan code this catalog has never heard of.
+            expect(
+                factsFor({ code: 'standard', hosting: 'cloud', interval: 'lifetime' }),
+            ).toBeNull();
+            expect(factsFor({ code: 'bespoke', hosting: 'cloud', interval: 'monthly' })).toBeNull();
+            expect(sharedPlanFactsForSku(null)).toBeNull();
+            expect(sharedPlanFactsForSku(undefined)).toBeNull();
+        });
+
+        it('reads a plan row with no hosting as cloud, like the price it bills', () => {
+            expect(
+                sharedPlanFactsForSku(
+                    resolveSkuForPlanRow({ code: 'standard', hosting: null, interval: 'monthly' }),
+                ),
+            ).toEqual({
+                product: 'works',
+                hosting: 'cloud',
+                tier: 'small_business',
+                interval: 'monthly',
+            });
         });
     });
 });

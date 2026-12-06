@@ -577,6 +577,8 @@ describe('fleet node run stats — repository integration (better-sqlite3)', () 
  * each payload was cast to JSON four times).
  */
 const POSTGRES_URL = process.env.EVER_WORKS_FLEET_RUN_STATS_POSTGRES_URL;
+/** The slowest a busy node's read may be, wall clock: see the N2 case below. */
+const FLEET_RUN_STATS_READ_CEILING_MS = 2_000;
 const describePostgres = POSTGRES_URL ? describe : describe.skip;
 
 describePostgres('fleet node run stats — the read on a real Postgres (opt-in)', () => {
@@ -831,7 +833,7 @@ describePostgres('fleet node run stats — the read on a real Postgres (opt-in)'
         [32, 'incompressible'],
         [128, 'incompressible'],
     ] as const)(
-        'a busy node: 2001 finished jobs of %i KB (%s) each are read in well under a second (N2)',
+        'a busy node: 2001 finished jobs of %i KB (%s) each are read in under 2 s (N2)',
         async (kilobytes, kind) => {
             const filler = fillers[kind](kilobytes * 1024);
             // The order production writes: ids first, the instructions after.
@@ -863,7 +865,19 @@ describePostgres('fleet node run stats — the read on a real Postgres (opt-in)'
             console.log(
                 `fleet run stats on Postgres: 2001 rows × ${kilobytes} KB ${kind} (${payload.length} chars): ${JSON.stringify(times)} ms`,
             );
-            expect(Math.min(...times)).toBeLessThan(1_000);
+            // Wall clock on purpose, not this thread's CPU time: what this bounds is
+            // Postgres' work (reading, decompressing and casting the stored payloads,
+            // in the server process) and the transfer, which the test thread spends
+            // waiting. The regression it names was all server side: the first
+            // version's statement took 0.57 / 7.0 / 10.9 s (in the row) and
+            // 0.73 / 3.5 / 9.7 s (out of line) at 4 / 32 / 128 KB, against
+            // 46-255 ms for this read (PR #3131, postgres:17-alpine, fastest of
+            // three). 2 s leaves a busy machine nearly eight times the slowest
+            // healthy read and stays under every regressed reading from 32 KB up by
+            // at least 1.75x (the 4 KB one was under the old 1 s too). Both margins
+            // are that machine's: a ratio of the 128 KB read to the 4 KB read in the
+            // same run would pin "does not grow with the payloads" on any machine.
+            expect(Math.min(...times)).toBeLessThan(FLEET_RUN_STATS_READ_CEILING_MS);
         },
         120_000,
     );

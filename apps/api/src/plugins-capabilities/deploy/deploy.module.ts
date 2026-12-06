@@ -21,6 +21,8 @@ import { ManagedSubdomainService } from './managed-subdomain.service';
 import { SiteGitTokenController } from './site-git-token.controller';
 import { SiteGitTokenService } from './site-git-token.service';
 import { SiteRebuildService } from './site-rebuild.service';
+import { SiteImageWaitService } from './site-image-wait.service';
+import { ReadPackagesTokenScopeModule } from '../oauth/read-packages-token-scope.module';
 
 @Module({
     imports: [
@@ -34,6 +36,9 @@ import { SiteRebuildService } from './site-rebuild.service';
         WebsiteGeneratorModule,
         WorkModule,
         ActivityLogModule,
+        // Skips a stored read-packages token GitHub reports broader than
+        // read:packages (`DeployService.usableReadPackagesToken`).
+        ReadPackagesTokenScopeModule,
         forwardRef(() => AuthModule),
     ],
     controllers: [DeployController, SiteGitTokenController],
@@ -46,6 +51,9 @@ import { SiteRebuildService } from './site-rebuild.service';
         // Redeploys a live site that builds from its data repository when the
         // data changes (a generation, a merged data pull request).
         SiteRebuildService,
+        // A managed (digest-pinned) site after a data change: waits for the
+        // in-cluster image rebuild with that data, then redeploys it.
+        SiteImageWaitService,
         // The daily REPORT of website deployments no Work accounts for (what a
         // skipped or failed Work-delete teardown left running). Logs only;
         // one replica per day under the task lock.

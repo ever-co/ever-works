@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { API_BASE, authedHeaders, createWorkViaAPI, registerUserViaAPI } from './helpers/api';
+import { registerVerifiedUserViaAPI } from './helpers/verified-user';
 
 /**
  * flow-work-invitation-accept-multistep.spec.ts
@@ -763,7 +764,7 @@ test.describe('Work invitation → accept → member lifecycle (multi-step trans
         const s = uniqueSuffix();
         const owner = await registerUserViaAPI(request);
         const viaClaim = await registerUserViaAPI(request);
-        const viaDirect = await registerUserViaAPI(request);
+        const viaDirect = await registerVerifiedUserViaAPI(request);
         const work = await createWorkViaAPI(request, owner.access_token, { name: `coexist ${s}` });
 
         // Surface A — tokenised claim → editor.

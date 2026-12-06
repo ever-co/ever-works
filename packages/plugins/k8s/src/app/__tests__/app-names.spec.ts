@@ -47,6 +47,7 @@ import {
 	serviceAccountName,
 	verificationNamespaceName
 } from '../app-names';
+import { cpuMs } from '../../__tests__/cpu-time';
 
 /** RFC 1123 DNS label — what Kubernetes accepts for a namespace or object name. */
 const DNS_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -276,12 +277,10 @@ describe('object name helpers', () => {
 	it('sanitises a component name with a long inner run of "-" in linear time', () => {
 		const hostile = `a${'-'.repeat(200_000)}a`;
 
-		const started = performance.now();
-		const name = componentObjectName(hostile);
-		const elapsedMs = performance.now() - started;
-
+		let name: unknown;
+		const ceilingMs = 2_000;
+		expect(cpuMs(() => (name = componentObjectName(hostile)), ceilingMs)).toBeLessThan(ceilingMs);
 		expect(name).toBe('a-a');
-		expect(elapsedMs).toBeLessThan(2_000);
 	});
 
 	it.each([

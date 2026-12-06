@@ -9,6 +9,7 @@ import type {
 } from '@ever-works/contracts';
 import { isInstanceStatsOperatorStatus } from '@ever-works/contracts';
 import { EverPlatformConnectionPanel } from '@/components/settings/EverPlatformConnectionPanel';
+import { EverPlatformLicenceCard } from '@/components/settings/EverPlatformLicenceCard';
 import { EverPlatformOrganizationLinks } from '@/components/settings/EverPlatformOrganizationLinks';
 import { InstallRequestsPanel } from '@/components/settings/InstallRequestsPanel';
 import { UsageStatisticsSettings } from '@/components/settings/UsageStatisticsSettings';
@@ -25,9 +26,15 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
- * Settings → Ever Platform. Four sections, each shown only where the API has
- * its module:
+ * Settings → Ever Platform. Five sections, each shown only where the API has
+ * something for the person asking:
  *
+ * - The licence (a self-hosted installation, its owners and administrators
+ *   only; there whether or not `EVER_CONNECT_ENABLED` is set): whether the
+ *   installation is connected, the licence it has, how many members it has
+ *   next to how many the licence covers, and where members are added. It only
+ *   informs: nothing on the installation depends on a licence. No section for
+ *   a regular member or on an installation operated by Ever.
  * - The connection to Ever Platform (the Ever Connect module, off unless
  *   `EVER_CONNECT_ENABLED=true`): platform admins only. Where the connection
  *   stands, the form for a connect code, Disconnect, and what the parts that
@@ -46,9 +53,9 @@ export async function generateMetadata(): Promise<Metadata> {
  *   `EVER_CONNECT_ENABLED=true`): platform admins only. A user who is not a
  *   platform admin gets 403 from the API and no section.
  *
- * When none answers (404, or 403 for the platform admins' sections), there is
- * no feature to show, so the page answers 404 too (and the settings nav has no
- * tab for it).
+ * When none answers (404, or 403 for the platform admins' and the owners'
+ * sections), there is no feature to show, so the page answers 404 too (and the
+ * settings nav has no tab for it).
  */
 export default async function EverPlatformSettingsPage() {
     let status: InstanceStatsStatus | null = null;
@@ -84,11 +91,16 @@ export default async function EverPlatformSettingsPage() {
     const links = await everConnectAPI.organizationLinks(access).catch(() => null);
     const linksShown = links !== null;
 
+    // The licence of a self-hosted installation, for its owners and
+    // administrators: `null` for everyone else, and never fatal to the page.
+    const licence = await everConnectAPI.licenceSummaryIfAvailable();
+
     if (
         statsState === 'absent' &&
         installsState === 'absent' &&
         connectionState === 'absent' &&
-        !linksShown
+        !linksShown &&
+        licence === null
     ) {
         notFound();
     }
@@ -103,6 +115,7 @@ export default async function EverPlatformSettingsPage() {
 
     return (
         <div className="space-y-10">
+            {licence !== null && <EverPlatformLicenceCard summary={licence} />}
             {connectionState !== 'absent' && (
                 <EverPlatformConnectionPanel state={connectionState} initial={connection} />
             )}

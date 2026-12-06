@@ -3,7 +3,7 @@
 import { useId, useState, useTransition } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { Copy, ExternalLink, PackagePlus } from 'lucide-react';
+import { Copy, PackagePlus } from 'lucide-react';
 import type {
     EverInstallRequestState,
     EverInstallRequestView,
@@ -15,6 +15,7 @@ import {
     type InstallRequestActionCode,
 } from '@/app/actions/settings/ever-platform-install-requests';
 import { Button } from '@/components/ui/button';
+import { EverHostLink } from './EverHostLink';
 
 /** The public page about install requests: what they are, the allow-list, `PLUGIN_DISTRIBUTION_MODE`. */
 export const INSTALL_REQUESTS_DOCS_URL = 'https://docs.ever.works/ever-platform/install-requests';
@@ -119,15 +120,7 @@ export function InstallRequestsPanel({ state, initial }: InstallRequestsPanelPro
                 </h2>
                 <p className="text-sm text-text-muted dark:text-text-muted-dark mt-1 max-w-3xl">
                     {t('description')}{' '}
-                    <a
-                        href={INSTALL_REQUESTS_DOCS_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 underline"
-                    >
-                        {t('docsLink')}
-                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                    </a>
+                    <EverHostLink href={INSTALL_REQUESTS_DOCS_URL}>{t('docsLink')}</EverHostLink>
                 </p>
             </div>
 
@@ -140,15 +133,7 @@ export function InstallRequestsPanel({ state, initial }: InstallRequestsPanelPro
             {state === 'loaded' && !installerEnabled && (
                 <Notice testId="install-requests-installer-disabled">
                     {t('installerDisabled')}{' '}
-                    <a
-                        href={PLUGIN_DOCS_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 underline"
-                    >
-                        {t('installerDocs')}
-                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                    </a>
+                    <EverHostLink href={PLUGIN_DOCS_URL}>{t('installerDocs')}</EverHostLink>
                 </Notice>
             )}
             {state === 'loaded' && requests.length === 0 && (

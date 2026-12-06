@@ -26,7 +26,7 @@ jest.mock('@ever-works/agent/activity-log', () => ({ ActivityLogService: class {
 jest.mock('@ever-works/agent/agents', () => ({ AgentEscalationService: class {} }));
 
 import 'reflect-metadata';
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { TasksController } from './tasks.controller';
 import { REQUIRE_SCOPES_KEY } from '../auth/integration/integration.decorators';
 import { IntegrationHttpException } from '../auth/integration/integration-http.exception';
@@ -180,11 +180,118 @@ describe('TasksController — integration principal (EW-P1-2)', () => {
         expect(lookups).toEqual({});
     });
 
+    it('an integration comment, act-as included, never answers the parked question (T-3082)', async () => {
+        const { controller, chat } = build();
+        await controller.postChat(integration(null), TASK, { body: 'answer' } as never);
+        await controller.postChat(integration(MEMBER), TASK, { body: 'answer' } as never);
+        for (const [, input] of chat.post.mock.calls) {
+            expect(input.answersParkedQuestion).toBeUndefined();
+        }
+    });
+
+    it('a personal API key (an MCP client may hold one) never answers the parked question (T-3082)', async () => {
+        const { controller, chat } = build();
+        await controller.postChat({ userId: OWNER, authMethod: 'api-key' } as never, TASK, {
+            body: 'answer',
+        } as never);
+        expect(chat.post.mock.calls[0][1]).toMatchObject({ authorType: 'user' });
+        expect(chat.post.mock.calls[0][1].answersParkedQuestion).toBeUndefined();
+    });
+
+    it('a session post the MCP server relayed never answers the parked question (per-user-JWT mode)', async () => {
+        const { controller, chat } = build();
+        await controller.postChat(
+            session,
+            TASK,
+            { body: 'answer' } as never,
+            { headers: { 'x-ever-works-relay': 'mcp' } } as never,
+        );
+        expect(chat.post.mock.calls[0][1]).toMatchObject({ authorType: 'user' });
+        expect(chat.post.mock.calls[0][1].answersParkedQuestion).toBeUndefined();
+    });
+
+    it('a session post the in-app assistant made never answers the parked question', async () => {
+        const { controller, chat } = build();
+        await controller.postChat(
+            session,
+            TASK,
+            { body: 'answer' } as never,
+            { headers: { 'x-ever-works-relay': 'assistant' } } as never,
+        );
+        expect(chat.post.mock.calls[0][1]).toMatchObject({ authorType: 'user' });
+        expect(chat.post.mock.calls[0][1].answersParkedQuestion).toBeUndefined();
+    });
+
+    it('a session post carrying other headers (the web app) may still answer', async () => {
+        const { controller, chat } = build();
+        await controller.postChat(
+            session,
+            TASK,
+            { body: 'answer' } as never,
+            { headers: { 'x-scope-slug': 'ever', 'x-ever-works-relay': 'web' } } as never,
+        );
+        expect(chat.post.mock.calls[0][1].answersParkedQuestion).toBe(true);
+    });
+
+    it('a session user’s own message may answer the parked question (T-3082)', async () => {
+        const { controller, chat } = build();
+        await controller.postChat(session, TASK, { body: 'answer' } as never);
+        expect(chat.post.mock.calls[0][1]).toMatchObject({
+            authorType: 'user',
+            answersParkedQuestion: true,
+        });
+    });
+
     it('still resolves @agent mentions for a session user', async () => {
         const { controller, chat, agents } = build();
         await controller.postChat(session, TASK, { body: '@builder go' } as never);
         expect(agents.findByUserIdScoped).toHaveBeenCalled();
         expect(chat.post.mock.calls[0][2].ownedAgentSlugs.get('builder')).toBe('ag-1');
+    });
+
+    // ── AI-relay credential, slice (a) ───────────────────────────────────
+    // A relay token (`ew_rly_…`) is the person's own user id with `authMethod: 'mcp-relay'` or
+    // `'assistant-relay'`: an AI acting for them, classified by the API itself (no header marker).
+
+    describe.each(['mcp-relay', 'assistant-relay'] as const)('a %s principal', (authMethod) => {
+        const relay = { userId: OWNER, authMethod } as never;
+
+        it('may post an ordinary chat message as the person, but never answers the parked question', async () => {
+            const { controller, chat } = build();
+            await controller.postChat(relay, TASK, { body: 'a note' } as never);
+            expect(chat.post).toHaveBeenCalledTimes(1);
+            const [owner, input] = chat.post.mock.calls[0];
+            expect(owner).toBe(OWNER);
+            expect(input).toMatchObject({ authorType: 'user', authorId: OWNER, body: 'a note' });
+            expect(input.answersParkedQuestion).toBeUndefined();
+        });
+
+        it('does not answer even with no relay header marker on the request', async () => {
+            const { controller, chat } = build();
+            await controller.postChat(
+                relay,
+                TASK,
+                { body: 'answer' } as never,
+                {
+                    headers: {},
+                } as never,
+            );
+            expect(chat.post.mock.calls[0][1].answersParkedQuestion).toBeUndefined();
+        });
+
+        it('may read Tasks', async () => {
+            const { controller, service } = build();
+            await expect(controller.getOne(relay, TASK)).resolves.toMatchObject({ id: TASK });
+            expect(service.getReadable).toHaveBeenCalledWith(OWNER, TASK, scope);
+        });
+
+        it('cannot resolve an escalation', async () => {
+            const { controller, service } = build();
+            await expect(
+                controller.resolveEscalation(relay, TASK, KEY, { note: 'ok' } as never),
+            ).rejects.toBeInstanceOf(ForbiddenException);
+            expect(service.getReadable).not.toHaveBeenCalled();
+        });
     });
 
     // ── EW-P1-6 — sync transitions ───────────────────────────────────────

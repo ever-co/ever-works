@@ -40,16 +40,16 @@ To use the findings in a Works workflow, pass the selected results as the workfl
 
 ## What a connection holds
 
-| Field             | Notes                                                                                                                                               |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`            | Slug-safe and unique per account: lowercase letters, digits and hyphens, 1–80 chars. It becomes the `mcp__<name>__` prefix.                         |
-| `url`             | The server endpoint, up to 2048 chars. `http(s)` to a **public** host only.                                                                         |
-| `transport`       | `streamable-http` (**Streamable HTTP**, the default) or `sse` (**SSE (legacy)**).                                                                   |
-| `authHeaders`     | Up to 10 `{header: value}` pairs, encrypted at rest, injected at connect time. **Write-only** — see below.                                          |
-| `enabled`         | The workspace-wide master switch. Disabled contributes no tools to any Agent, whatever the bindings say.                                            |
+| Field             | Notes                                                                                                                                                                       |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`            | Slug-safe and unique per account: lowercase letters, digits and hyphens, 1–80 chars. It becomes the `mcp__<name>__` prefix.                                                 |
+| `url`             | The server endpoint, up to 2048 chars. `http(s)` to a **public** host only.                                                                                                 |
+| `transport`       | `streamable-http` (**Streamable HTTP**, the default) or `sse` (**SSE (legacy)**).                                                                                           |
+| `authHeaders`     | Up to 10 `{header: value}` pairs, encrypted at rest, injected at connect time. **Write-only** — see below.                                                                  |
+| `enabled`         | The workspace-wide master switch. Disabled contributes no tools to any Agent, whatever the bindings say.                                                                    |
 | `source`          | Standard connections use `manual`. Research connections use `ever-pinler` or `external-seo`. Installed agent packages supply `package`. [Agent Plugins](./agent-plugins.md) |
-| `lastConnectedAt` | Stamped on every successful connect, from a **Test** or from a run.                                                                                 |
-| `lastError`       | The classified message from the last failure, shown on the row.                                                                                     |
+| `lastConnectedAt` | Stamped on every successful connect, from a **Test** or from a run.                                                                                                         |
+| `lastError`       | The classified message from the last failure, shown on the row.                                                                                                             |
 
 Two constraints are worth knowing before you type:
 

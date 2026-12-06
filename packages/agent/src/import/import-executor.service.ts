@@ -1,7 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { GitFacadeService } from '@src/facades/git.facade';
 import { DataGeneratorService } from '@src/generators/data-generator/data-generator.service';
-import { DataRepository } from '@src/generators/data-generator/data-repository';
+import { DataRepository, SITE_CONTENT_FILE } from '@src/generators/data-generator/data-repository';
+import { readImportedDataRepositoryContent } from '@src/generators/site-content/imported-site-content';
 import { MarkdownGeneratorService } from '@src/generators/markdown-generator/markdown-generator.service';
 import { WebsiteGeneratorService } from '@src/generators/website-generator/website-generator.service';
 import { SourceRepoAnalyzerService } from './source-repo-analyzer.service';
@@ -104,7 +105,12 @@ export class ImportExecutorService {
             );
 
             const sourceData = await DataRepository.create(sourceDir);
-            const items = await sourceData.getItems();
+            // A content kind also copies its `site.yml`, and may have no items.
+            const { items, siteContent } = await readImportedDataRepositoryContent(
+                sourceData,
+                work,
+                this.logger,
+            );
             const categories = await sourceData.getCategories().catch(() => []);
             const tags = await sourceData.getTags().catch(() => []);
             const config = await sourceData.getConfig().catch(() => ({}));
@@ -117,10 +123,13 @@ export class ImportExecutorService {
             );
 
             this.logger.log(
-                `Found ${items.length} items, ${categories.length} categories, ${tags.length} tags`,
+                `Found ${items.length} items, ${categories.length} categories, ${tags.length} tags` +
+                    (siteContent ? ` and a ${SITE_CONTENT_FILE}` : ''),
             );
 
-            if (items.length === 0) {
+            // A content kind's copy is content on its own (a landing page has
+            // nothing else); every other kind needs items, as before.
+            if (items.length === 0 && !siteContent) {
                 return {
                     success: false,
                     workId: work.id,
@@ -144,6 +153,7 @@ export class ImportExecutorService {
                     },
                 },
                 worksConfig,
+                siteContent,
                 importRequest: {
                     sourceUrl: await this.gitFacade.getWebUrl(
                         work.gitProvider,
@@ -165,7 +175,11 @@ export class ImportExecutorService {
                 };
             }
 
-            await this.markdownGenerator.initialize(work, user);
+            // As after a generation: the markdown repository renders items, so a
+            // landing page (its copy only) has none to render.
+            if (items.length > 0) {
+                await this.markdownGenerator.initialize(work, user);
+            }
             await this.websiteGenerator.initialize(work, user);
 
             return {

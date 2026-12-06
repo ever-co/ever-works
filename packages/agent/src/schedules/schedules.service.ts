@@ -16,7 +16,7 @@ import { Task } from '../entities/task.entity';
 import { Agent, AgentStatus } from '../entities/agent.entity';
 import { Mission, MissionType, MissionStatus } from '../entities/mission.entity';
 import { WorkSchedule } from '../entities/work-schedule.entity';
-import { Work } from '../entities/work.entity';
+import { Work, isWorkPaused } from '../entities/work.entity';
 import { WorkUpstreamState } from '../entities/work-upstream-state.entity';
 import { InboundTrigger } from '../entities/inbound-trigger.entity';
 import { TaskAssignee } from '../entities/task-assignee.entity';
@@ -119,6 +119,30 @@ interface ProjectedRow {
     facts: Omit<ScheduleHealthInput, 'now'>;
     /** The owner's own status when the row's status is not it (a paused heartbeat). */
     ownerStatus?: ScheduleStatus;
+}
+
+/**
+ * Work pause — a Work-keyed row reads paused while its Work is paused: nothing
+ * fires, whatever the row's own state says. The owner's status is kept so a
+ * Resume of the Work shows the row as it was.
+ */
+function withWorkPause(
+    row: ProjectedRow,
+    work: { pausedAt?: Date | string | number | null } | null | undefined,
+): ProjectedRow {
+    if (!isWorkPaused(work)) return row;
+    return {
+        view: {
+            ...row.view,
+            status: 'paused',
+            enabled: false,
+            nextRunAt: null,
+            pausedAt: toIso(work?.pausedAt ? new Date(work.pausedAt) : null),
+            nextRunReasonKey: 'paused',
+        },
+        facts: { ...row.facts, paused: true },
+        ownerStatus: row.ownerStatus ?? row.view.status,
+    };
 }
 
 interface Collected {
@@ -844,16 +868,19 @@ export class SchedulesService {
                     pausedAt: null,
                     nextRunReasonKey: ws.nextRunAt ? null : status === 'paused' ? 'paused' : null,
                 };
-                return {
-                    view,
-                    facts: {
-                        sourceType: 'work_schedule',
-                        cadenceKind: 'work-cadence',
-                        cadence: ws.cadence ?? null,
-                        paused: ws.status === WorkScheduleStatus.PAUSED,
-                        ownerArchived: work?.status === 'archived',
+                return withWorkPause(
+                    {
+                        view,
+                        facts: {
+                            sourceType: 'work_schedule',
+                            cadenceKind: 'work-cadence',
+                            cadence: ws.cadence ?? null,
+                            paused: ws.status === WorkScheduleStatus.PAUSED,
+                            ownerArchived: work?.status === 'archived',
+                        },
                     },
-                };
+                    ws.work,
+                );
             });
         } catch (error) {
             this.warn('work_schedule', error, degraded);
@@ -940,34 +967,39 @@ export class SchedulesService {
             const rows = await this.readSource(mode, (batch) =>
                 this.workRepo.find(this.findOptions(where, batch)),
             );
-            return rows.map((work) => ({
-                view: {
-                    id: `source_validation:${work.id}`,
-                    sourceType: 'source_validation',
-                    ownerType: 'work',
-                    ownerId: work.id,
-                    ownerName: work.name,
-                    ownerLink: `/works/${work.id}`,
-                    cadenceRaw: work.sourceValidationCadence ?? null,
-                    cadenceHuman: describeWorkCadence(work.sourceValidationCadence),
-                    nextRunAt: toIso(work.sourceValidationNextRunAt),
-                    lastRunAt: toIso(work.sourceValidationLastRunAt),
-                    lastRunStatus: null,
-                    status: 'active' as ScheduleStatus,
-                    enabled: true,
-                    agentId: null,
-                    agentName: null,
-                    pausedAt: null,
-                    nextRunReasonKey: null,
-                },
-                facts: {
-                    sourceType: 'source_validation',
-                    cadenceKind: 'work-cadence',
-                    cadence: work.sourceValidationCadence ?? null,
-                    paused: false,
-                    ownerArchived: work.status === 'archived',
-                },
-            }));
+            return rows.map((work) =>
+                withWorkPause(
+                    {
+                        view: {
+                            id: `source_validation:${work.id}`,
+                            sourceType: 'source_validation',
+                            ownerType: 'work',
+                            ownerId: work.id,
+                            ownerName: work.name,
+                            ownerLink: `/works/${work.id}`,
+                            cadenceRaw: work.sourceValidationCadence ?? null,
+                            cadenceHuman: describeWorkCadence(work.sourceValidationCadence),
+                            nextRunAt: toIso(work.sourceValidationNextRunAt),
+                            lastRunAt: toIso(work.sourceValidationLastRunAt),
+                            lastRunStatus: null,
+                            status: 'active' as ScheduleStatus,
+                            enabled: true,
+                            agentId: null,
+                            agentName: null,
+                            pausedAt: null,
+                            nextRunReasonKey: null,
+                        },
+                        facts: {
+                            sourceType: 'source_validation',
+                            cadenceKind: 'work-cadence',
+                            cadence: work.sourceValidationCadence ?? null,
+                            paused: false,
+                            ownerArchived: work.status === 'archived',
+                        },
+                    },
+                    work,
+                ),
+            );
         } catch (error) {
             this.warn('source_validation', error, degraded);
             return [];
@@ -994,36 +1026,39 @@ export class SchedulesService {
                 const nextRunAt = lastPolled
                     ? new Date(lastPolled.getTime() + work.syncIntervalMinutes * 60_000)
                     : now;
-                return {
-                    view: {
-                        id: `data_sync:${work.id}`,
-                        sourceType: 'data_sync',
-                        ownerType: 'work',
-                        ownerId: work.id,
-                        ownerName: work.name,
-                        ownerLink: `/works/${work.id}`,
-                        cadenceRaw: `${work.syncIntervalMinutes}m`,
-                        cadenceHuman: describeIntervalMinutes(work.syncIntervalMinutes),
-                        // Never-polled Works are due "now"; clamp a stale
-                        // computed next-run up to now so the UI reads sensibly.
-                        nextRunAt: toIso(nextRunAt.getTime() < nowMs ? now : nextRunAt),
-                        lastRunAt: toIso(lastPolled),
-                        lastRunStatus: null,
-                        status: 'active' as ScheduleStatus,
-                        enabled: true,
-                        agentId: null,
-                        agentName: null,
-                        pausedAt: null,
-                        nextRunReasonKey: null,
+                return withWorkPause(
+                    {
+                        view: {
+                            id: `data_sync:${work.id}`,
+                            sourceType: 'data_sync',
+                            ownerType: 'work',
+                            ownerId: work.id,
+                            ownerName: work.name,
+                            ownerLink: `/works/${work.id}`,
+                            cadenceRaw: `${work.syncIntervalMinutes}m`,
+                            cadenceHuman: describeIntervalMinutes(work.syncIntervalMinutes),
+                            // Never-polled Works are due "now"; clamp a stale
+                            // computed next-run up to now so the UI reads sensibly.
+                            nextRunAt: toIso(nextRunAt.getTime() < nowMs ? now : nextRunAt),
+                            lastRunAt: toIso(lastPolled),
+                            lastRunStatus: null,
+                            status: 'active' as ScheduleStatus,
+                            enabled: true,
+                            agentId: null,
+                            agentName: null,
+                            pausedAt: null,
+                            nextRunReasonKey: null,
+                        },
+                        facts: {
+                            sourceType: 'data_sync',
+                            cadenceKind: 'interval',
+                            cadence: `${work.syncIntervalMinutes}m`,
+                            paused: false,
+                            ownerArchived: work.status === 'archived',
+                        },
                     },
-                    facts: {
-                        sourceType: 'data_sync',
-                        cadenceKind: 'interval',
-                        cadence: `${work.syncIntervalMinutes}m`,
-                        paused: false,
-                        ownerArchived: work.status === 'archived',
-                    },
-                };
+                    work,
+                );
             });
         } catch (error) {
             this.warn('data_sync', error, degraded);
@@ -1278,16 +1313,21 @@ export class SchedulesService {
                     pausedAt: null,
                     nextRunReasonKey: paused ? 'paused' : null,
                 };
-                out.push({
-                    view,
-                    facts: {
-                        sourceType: 'app_upstream_sync',
-                        cadenceKind: 'cron',
-                        cadence: cron,
-                        paused,
-                        ownerArchived: work.status === 'archived',
-                    },
-                });
+                out.push(
+                    withWorkPause(
+                        {
+                            view,
+                            facts: {
+                                sourceType: 'app_upstream_sync',
+                                cadenceKind: 'cron',
+                                cadence: cron,
+                                paused,
+                                ownerArchived: work.status === 'archived',
+                            },
+                        },
+                        work,
+                    ),
+                );
             }
             return out;
         } catch (error) {

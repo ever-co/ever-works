@@ -9,6 +9,7 @@ import { AgentRunRepository, DatabaseModule } from '@ever-works/agent/database';
 import { AGENT_CONVERSATION_REPLY_DISPATCHER } from '@ever-works/agent/conversations';
 import { UsageModule } from '@ever-works/agent/usage';
 import { FacadesModule } from '@ever-works/agent/facades';
+import { DomainEventsModule } from '@ever-works/agent/domain-events';
 // Review-fix I5 (second-pass NEW-2): AgentsModule re-exports
 // AgentRepository so the TasksController + TaskChatController can
 // inject it for mention-lookup population. Without this import the
@@ -33,7 +34,10 @@ import { SubAgentDelegationDepthResolverService } from '../agents/sub-agent-dele
 // deps against its own module's imports, so this import is load-bearing:
 // without it the API fails to boot with an
 // `UnknownDependenciesException: TasksController (..., ?)`.
-import { KnowledgeBaseModule } from '@ever-works/agent/services';
+import {
+    KnowledgeBaseModule,
+    WorkSourceRepositoryRefreshService,
+} from '@ever-works/agent/services';
 // Agent execution v2 — the ONLY module that provides + exports
 // `SkillsService` (and `SkillBindingRepository` behind it).
 // `FleetAgentTaskPlannerService` (provided below) injects the SERVICE
@@ -71,7 +75,12 @@ import { FleetKillSwitchService } from '@ever-works/agent/fleet';
 import { FleetApiModule } from '../fleet/fleet.module';
 import { FleetRunRouterService } from '../fleet/fleet-run-router.service';
 import { createFleetAwareAgentTaskExecuteDispatcher } from '../fleet/fleet-agent-task.dispatcher';
-import { FleetAgentTaskPlannerService } from '../fleet/fleet-agent-task-planner.service';
+import {
+    FLEET_GITHUB_INSTALLATION_RESYNC,
+    FLEET_WORK_SOURCE_REFRESH,
+    FleetAgentTaskPlannerService,
+} from '../fleet/fleet-agent-task-planner.service';
+import { FleetInstallationResyncService } from '../fleet/fleet-installation-resync.service';
 import { FleetAgentTaskReconcilerService } from '../fleet/fleet-agent-task-reconciler.service';
 import { FleetTaskScopeResolverService } from '../fleet/fleet-task-scope.resolver';
 import { TasksController } from './tasks.controller';
@@ -141,6 +150,8 @@ function tasksControllers(): Type<unknown>[] {
         KnowledgeBaseModule,
         FleetApiModule,
         AgentActivityLogModule,
+        // `work.updated` for a followed repository move (`WorkSourceRepositoryRefreshService`).
+        DomainEventsModule,
         // APW-08 T53 (FR-72) — `GitFacadeService`, for the isolated-run admission's repository-size
         // read (APW-01 Inspect's `getRepository(...).sizeKb`). The same import the App Works and
         // Works modules use; without it the read would be unbound and, once the checkout stage
@@ -164,6 +175,16 @@ function tasksControllers(): Type<unknown>[] {
         // the scope resolver is: it needs the Task / Agent / workspace
         // services this module already has.
         FleetAgentTaskPlannerService,
+        // The planner's "follow a moved GitHub repository" step: its dependencies
+        // (`WorkRepository`, `GitFacadeService`, `ActivityLogService`) come from the
+        // DatabaseModule / FacadesModule / AgentActivityLogModule imported above.
+        WorkSourceRepositoryRefreshService,
+        { provide: FLEET_WORK_SOURCE_REFRESH, useExisting: WorkSourceRepositoryRefreshService },
+        // The planner's "re-sync the GitHub App installations" step for a stale snapshot
+        // (renamed repository). `GitHubAppInstallationRepository` comes from DatabaseModule;
+        // `GitHubAppSyncService` is resolved lazily so this module does not import GitHubAppModule.
+        FleetInstallationResyncService,
+        { provide: FLEET_GITHUB_INSTALLATION_RESYNC, useExisting: FleetInstallationResyncService },
         // Agent execution v2 (slice B) — listens for `fleet.job.leased` /
         // `fleet.job.completed` and mirrors the node's verdict onto the
         // AgentRun, the Task board, the pull request and the Task chat.

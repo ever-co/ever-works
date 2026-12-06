@@ -3,6 +3,7 @@ import {
     isAlwaysProtectedRepoPath,
     workflowChangesAllowedForWork,
 } from '../agent-protected-repo-paths';
+import { cpuMs } from '../../../test/cpu-time';
 
 /** Prompt-injection hardening — repository paths an Agent may never change (reviews of #2769). */
 describe('always-protected repository paths', () => {
@@ -28,9 +29,12 @@ describe('always-protected repository paths', () => {
         // The slow case for a `/\/+$/` regex: a long run of `/` that is NOT at
         // the end (every start position scans the run, then fails on `x`) —
         // about 0.8 s with that regex, well under a millisecond with the loop.
-        const started = Date.now();
-        expect(isAlwaysProtectedRepoPath(`a${'/'.repeat(50_000)}x`)).toBe(false);
-        expect(Date.now() - started).toBeLessThan(200);
+        const hostile = `a${'/'.repeat(50_000)}x`;
+        let isProtected: unknown;
+        const ceilingMs = 200;
+        const check = () => (isProtected = isAlwaysProtectedRepoPath(hostile));
+        expect(cpuMs(check, ceilingMs)).toBeLessThan(ceilingMs);
+        expect(isProtected).toBe(false);
         expect(isAlwaysProtectedRepoPath(`.github${'/'.repeat(50_000)}`)).toBe(true);
     });
 

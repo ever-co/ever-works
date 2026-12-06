@@ -179,6 +179,43 @@ function changesKbContent(body: {
     );
 }
 
+/** Page-size bounds for `GET works/:id/kb/uploads` (limit 1…200, offset 0…100 000). */
+const KB_UPLOADS_DEFAULT_LIMIT = 50;
+const KB_UPLOADS_MAX_LIMIT = 200;
+const KB_UPLOADS_MAX_OFFSET = 100_000;
+
+/**
+ * Turn the raw `limit` / `offset` query strings of the uploads list into
+ * values safe to hand to the query builder. A bare `Number()` let `?limit=abc`
+ * become `NaN` (a 500 from `take(NaN)`), `?limit=-1` reach the database as a
+ * negative page size, and `?limit=1000000` ask for every row at once.
+ *
+ * - absent `limit` / `offset` stay `undefined` (today's behaviour is kept);
+ * - a `limit` that is present but not a whole number falls back to the default,
+ *   a numeric one is clamped to 1…200;
+ * - an `offset` that is not a whole number is ignored, a numeric one is capped.
+ */
+export function parseKbUploadsPaging(
+    limit: unknown,
+    offset: unknown,
+): { limit: number | undefined; offset: number | undefined } {
+    // A repeated query key (`?limit=1&limit=2`) arrives as an array: not a whole number.
+    const whole = (raw: unknown): number | undefined =>
+        typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : undefined;
+
+    let parsedLimit: number | undefined;
+    if (limit !== undefined) {
+        const n = whole(limit);
+        parsedLimit =
+            n === undefined
+                ? KB_UPLOADS_DEFAULT_LIMIT
+                : Math.min(Math.max(n, 1), KB_UPLOADS_MAX_LIMIT);
+    }
+    const n = whole(offset);
+    const parsedOffset = n === undefined ? undefined : Math.min(n, KB_UPLOADS_MAX_OFFSET);
+    return { limit: parsedLimit, offset: parsedOffset };
+}
+
 /** Per-upload byte cap — spec §9.1 default is 200 MB, tunable per tenant. */
 const KB_UPLOAD_MAX_BYTES = Number(process.env.KB_UPLOAD_MAX_BYTES) || 200 * 1024 * 1024;
 
@@ -884,8 +921,7 @@ export class KbController {
     ) {
         return this.kb.listUploads(workId, auth.userId, {
             status,
-            limit: limit !== undefined ? Number(limit) : undefined,
-            offset: offset !== undefined ? Number(offset) : undefined,
+            ...parseKbUploadsPaging(limit, offset),
         });
     }
 

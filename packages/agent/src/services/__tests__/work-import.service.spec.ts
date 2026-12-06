@@ -14,6 +14,8 @@ import { validate } from 'class-validator';
 import { ImportSourceTypeEnum, ImportWorkDto } from '@src/dto/import-work.dto';
 import { WorksConfigService } from '@src/works-config/services/works-config.service';
 import { DataRepository } from '@src/generators/data-generator/data-repository';
+import { buildSiteContent } from '@src/generators/site-content/site-content.normalize';
+import { blogSiteCopy } from '@src/generators/site-content/__tests__/fixtures';
 
 function createWorksConfigRestoreServiceMock() {
     return {
@@ -1206,6 +1208,93 @@ describe('linked repository roles', () => {
         const [, update] = workRepository.update.mock.calls[0];
         expect(update.sourceRepository).not.toHaveProperty('relatedRepositories');
     });
+
+    describe('GitHub repository id', () => {
+        const linkWithId = (
+            service: WorkImportService,
+            repositoryId?: string,
+            gitProvider = 'github',
+        ) =>
+            (service as any).handleLinkExisting(
+                { id: 'work-1', slug: 'ever-works' },
+                {
+                    sourceUrl: 'https://github.com/ever-works/ever-works-data',
+                    sourceType: ImportSourceTypeEnum.LINK_EXISTING,
+                    name: 'Ever Works',
+                    gitProvider,
+                },
+                { owner: 'ever-works', repo: 'ever-works-data' },
+                user,
+                {
+                    mode: 'github_app_installation',
+                    providerId: 'github',
+                    installationId: '4242',
+                    installationRepositoryId: 'snapshot-row-uuid',
+                    repoFullName: 'ever-works/ever-works-data',
+                },
+                repositoryId,
+            );
+
+        it('records the id it is given, and leaves the snapshot row uuid in auth only', async () => {
+            const { service, workRepository } = createService();
+
+            await linkWithId(service, '556677');
+
+            const [, update] = workRepository.update.mock.calls[0];
+            expect(update.sourceRepository.repositoryId).toBe('556677');
+            expect(update.sourceRepository.auth.installationRepositoryId).toBe('snapshot-row-uuid');
+        });
+
+        it.each([
+            ['no id', undefined],
+            ['a uuid', '3f2b8c1e-6a4d-4c1e-9b7a-0d5e1f2a3b4c'],
+            ['zero', '0'],
+            ['a padded number', ' 5 '],
+            ['text', 'abc'],
+        ])('records nothing for %s', async (_label, value) => {
+            const { service, workRepository } = createService();
+
+            await linkWithId(service, value);
+
+            const [, update] = workRepository.update.mock.calls[0];
+            expect(update.sourceRepository).not.toHaveProperty('repositoryId');
+        });
+
+        it('records nothing for a repository that is not on GitHub', async () => {
+            const { service, workRepository } = createService();
+
+            await linkWithId(service, '556677', 'gitlab');
+
+            const [, update] = workRepository.update.mock.calls[0];
+            expect(update.sourceRepository).not.toHaveProperty('repositoryId');
+        });
+
+        it('onboardLinkedRepository passes the id through to the link', async () => {
+            const { service } = createService();
+            (service as any).workRepository.findByOwnerAndSlug = jest.fn().mockResolvedValue(null);
+            (service as any).workRepository.create = jest
+                .fn()
+                .mockImplementation(async (input) => ({ id: 'work-new', ...input }));
+            (service as any).getWebsiteTemplateIdForNewWork = jest.fn().mockResolvedValue(null);
+            (service as any).recordWorkCreated = jest.fn().mockResolvedValue(undefined);
+            const handleLinkExisting = jest.fn().mockResolvedValue({ status: 'success' });
+            (service as any).handleLinkExisting = handleLinkExisting;
+
+            await service.onboardLinkedRepository(
+                {
+                    sourceUrl: 'https://github.com/ever-works/ever-works-data',
+                    sourceOwner: 'ever-works',
+                    sourceRepo: 'ever-works-data',
+                    name: 'Ever Works',
+                    gitProvider: 'github',
+                    repositoryId: '556677',
+                },
+                user,
+            );
+
+            expect(handleLinkExisting.mock.calls[0][5]).toBe('556677');
+        });
+    });
 });
 
 // An imported Work keeps the kind its source's `.works/works.yml` declares
@@ -1301,6 +1390,41 @@ describe('WorkImportService.initiateImport — the imported Work keeps its kind'
         expect(workRepository.create).toHaveBeenCalledTimes(1);
         return workRepository.create.mock.calls[0][0];
     }
+
+    it.each([
+        [
+            'a YAML 1.1 merge key',
+            '%YAML 1.1\n---\nkind: blog\ninitial_prompt: Write\nspec: &a {<<: *a}\n',
+        ],
+        ['an alias', 'kind: blog\ninitial_prompt: Write\nmetadata: &a\n  self: *a\n'],
+    ])(
+        'refuses a source works.yml with %s into its own anchor, naming the reason, and creates no Work',
+        async (_label, content) => {
+            const { service, workRepository, worksConfigService, dispatchImportTask } =
+                createService({
+                    worksConfig: null,
+                });
+            // The real reader, over a source repository that holds this file.
+            const reader = new WorksConfigService({
+                getFileContent: jest.fn().mockResolvedValue({ content, encoding: 'utf-8' }),
+            } as unknown as ConstructorParameters<typeof WorksConfigService>[0]);
+            worksConfigService.loadFromRepository.mockImplementation(
+                (owner: string, repo: string) => reader.loadFromRepository(owner, repo),
+            );
+
+            const result = await service.initiateImport(
+                importDto(ImportSourceTypeEnum.WORKS_CONFIG),
+                user,
+            );
+
+            expect(result).toMatchObject({ status: 'error' });
+            expect((result as { message: string }).message).toMatch(
+                /^Invalid works config at \.works\/works\.yml: .*recursive alias/,
+            );
+            expect(workRepository.create).not.toHaveBeenCalled();
+            expect(dispatchImportTask).not.toHaveBeenCalled();
+        },
+    );
 
     it.each([
         [ImportSourceTypeEnum.WORKS_CONFIG, 'blog'],
@@ -1453,6 +1577,7 @@ describe('WorkImportService sync from a data repository — the source kind and 
             getCategories: jest.fn().mockResolvedValue([]),
             getTags: jest.fn().mockResolvedValue([]),
             getConfig: jest.fn().mockResolvedValue(sourceConfig),
+            getSiteContent: jest.fn().mockResolvedValue(null),
         };
         jest.spyOn(DataRepository, 'create').mockResolvedValue(
             sourceData as unknown as DataRepository,
@@ -1526,4 +1651,83 @@ describe('WorkImportService sync from a data repository — the source kind and 
         // The source's own config object is left as it was.
         expect(sourceConfig).toHaveProperty('kind', 'repo');
     });
+
+    it.each([true, false])(
+        'hands a landing page sync its source site copy; a copy-only change (written: %s) waits in the pull request',
+        async (siteContentWritten) => {
+            const kind = 'landing-page';
+            const siteCopy = buildSiteContent(kind, blogSiteCopy({ name: 'Kiln' }), 'Kiln');
+            const sourceData = {
+                // A landing page's data repository has no `data/` folder.
+                getItems: jest
+                    .fn()
+                    .mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' })),
+                getSiteContent: jest.fn().mockResolvedValue(siteCopy),
+                getCategories: jest.fn().mockResolvedValue([]),
+                getTags: jest.fn().mockResolvedValue([]),
+                getConfig: jest.fn().mockResolvedValue({}),
+            };
+            jest.spyOn(DataRepository, 'create').mockResolvedValue(
+                sourceData as unknown as DataRepository,
+            );
+            const dataGenerator = {
+                updateWithImportedData: jest.fn().mockResolvedValue({
+                    success: true,
+                    prUpdate: null,
+                    stats: { newItemsCount: 0, updatedItemsCount: 0, totalItemsCount: 0 },
+                    ...(siteContentWritten ? { siteContentWritten: true } : {}),
+                }),
+            };
+            const markdownGenerator = { initialize: jest.fn().mockResolvedValue(undefined) };
+            const websiteGenerator = { initialize: jest.fn().mockResolvedValue(undefined) };
+            const args: ServiceArgs = [
+                { update: jest.fn().mockResolvedValue(undefined) } as unknown as ServiceArgs[0],
+                {} as unknown as ServiceArgs[1],
+                dataGenerator as unknown as ServiceArgs[2],
+                markdownGenerator as unknown as ServiceArgs[3],
+                websiteGenerator as unknown as ServiceArgs[4],
+                {
+                    hasValidCredentials: jest.fn().mockResolvedValue(true),
+                    getAccessToken: jest.fn().mockResolvedValue('token'),
+                    getWebUrl: jest
+                        .fn()
+                        .mockResolvedValue('https://github.com/ever-works/kiln-data'),
+                    cloneOrPull: jest.fn().mockResolvedValue('/tmp/kiln-data'),
+                } as unknown as ServiceArgs[5],
+                {} as unknown as ServiceArgs[6],
+                {} as unknown as ServiceArgs[7],
+                {
+                    loadFromRepository: jest.fn().mockResolvedValue(null),
+                } as unknown as ServiceArgs[8],
+                createWorksConfigRestoreServiceMock() as unknown as ServiceArgs[9],
+                {} as unknown as ServiceArgs[10],
+                {} as unknown as ServiceArgs[11],
+                { emit: jest.fn() } as unknown as ServiceArgs[12],
+            ];
+            const service = new WorkImportService(...args);
+            const syncFromDataRepo = (
+                service as unknown as {
+                    syncFromDataRepo: (
+                        work: unknown,
+                        user: unknown,
+                        source: { owner: string; repo: string },
+                    ) => Promise<{ success: boolean }>;
+                }
+            ).syncFromDataRepo.bind(service);
+
+            const result = await syncFromDataRepo(
+                { id: 'work-1', kind, gitProvider: 'github', resolveCommitter: jest.fn() },
+                { id: 'user-1', username: 'ever-works' },
+                { owner: 'ever-works', repo: 'kiln-data' },
+            );
+
+            expect(result.success).toBe(true);
+            const [, , importedData] = dataGenerator.updateWithImportedData.mock.calls[0];
+            expect(importedData).toMatchObject({ items: [], siteContent: siteCopy });
+            // The sync commits on a pull request branch; the website renders the
+            // default branch, which does not have the new copy until it is merged.
+            expect(markdownGenerator.initialize).not.toHaveBeenCalled();
+            expect(websiteGenerator.initialize).not.toHaveBeenCalled();
+        },
+    );
 });

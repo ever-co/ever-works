@@ -169,6 +169,17 @@ function hashRuntimeEnv(env: Record<string, string>): string {
 }
 
 const DEFAULT_NAMESPACE = 'ever-works';
+/** See {@link KubernetesPlugin.getOptionalDeploymentSecretNames}. */
+export const OPTIONAL_DEPLOYMENT_SECRET_NAMES: readonly string[] = Object.freeze([
+	'K8S_KUBE_CONTEXT',
+	'K8S_INGRESS_CLASS',
+	'K8S_INGRESS_HOST',
+	'K8S_EXTRA_HOSTS',
+	'K8S_TLS_ISSUER',
+	'K8S_REPLICAS',
+	'K8S_REGISTRY_OWNER',
+	'K8S_REGISTRY_VISIBILITY'
+]);
 const DEFAULT_REPLICAS = 1;
 const CONTAINER_PORT = 3000;
 const DEFAULT_MEMORY_REQUEST = '512Mi';
@@ -1818,6 +1829,17 @@ export class KubernetesPlugin implements IPlugin, IDeploymentPlugin {
 
 	getWorkflowFilenames(): string[] {
 		return ['deploy_k8s.yaml'];
+	}
+
+	/**
+	 * The secrets {@link getDeploymentSecrets} writes only when their setting is set: the deploy
+	 * service deletes the ones a deploy leaves out, so clearing a setting (the kube context, the
+	 * custom domains, ...) takes effect instead of the old value staying in the website repository.
+	 * Not `REGISTRY_*`: the deploy service owns those (`syncKubernetesRegistrySecrets`), as the GHCR pull
+	 * credentials share them; it writes or deletes them to match the registry kind.
+	 */
+	getOptionalDeploymentSecretNames(): readonly string[] {
+		return OPTIONAL_DEPLOYMENT_SECRET_NAMES;
 	}
 
 	async getDeploymentSecrets(settings: Record<string, unknown>): Promise<Record<string, string>> {

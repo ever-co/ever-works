@@ -331,7 +331,9 @@ describe('createNodeRuntime — disk floor', () => {
 			await runtime.worker?.stop();
 
 			expect(leaseCalls).toBe(1);
-			expect(readings).toBe(2);
+			// The refusal is read again after the pressure reclaimer had its turn
+			// (an empty tree here, so it frees nothing and the refusal stands).
+			expect(readings).toBeGreaterThanOrEqual(2);
 			// Neither `success: false` nor `success: true`: both are terminal on
 			// the platform, and nothing about the WORK was learned here. The
 			// claim lapses and `reclaimExpired` re-offers the job.

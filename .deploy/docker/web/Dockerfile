@@ -136,6 +136,10 @@ USER node
 WORKDIR /app/apps/web
 
 ENV PORT=3000
+# Keep Node's idle keep-alive above the ingress's 60 s upstream keep-alive, so
+# nginx never reuses a socket the server is closing (intermittent 502 on POST).
+# Next.js's standalone server.js reads it. See docs/devops/kubernetes.md.
+ENV KEEP_ALIVE_TIMEOUT=65000
 
 EXPOSE 3000
 

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { TaskRunsHistory, formatDuration, formatTokens } from './TaskRunsHistory';
+import { TaskRunsHistory, formatDuration, formatTokens, latestRunId } from './TaskRunsHistory';
 import type { AgentRunSession } from '@/lib/api/agents.shared';
 
 /**
@@ -246,6 +246,105 @@ describe('TaskRunsHistory — parked runs (self-build slice AU)', () => {
         expect(screen.getByTestId('task-run-history-parked').getAttribute('title')).toBe(
             'dashboard.tasksPage.detail.runControls.parkedHint',
         );
+    });
+
+    it('says "reply in the Task chat" only on the LATEST parked run, not on older ones', () => {
+        render(
+            <TaskRunsHistory
+                runs={[
+                    run({
+                        id: 'newest',
+                        awaitingInput: true,
+                        runnerKind: 'fleet-node:claude-code',
+                        createdAt: '2026-07-25T11:00:00.000Z',
+                    }),
+                    run({
+                        id: 'older',
+                        awaitingInput: true,
+                        runnerKind: 'fleet-node:claude-code',
+                        createdAt: '2026-07-25T09:00:00.000Z',
+                    }),
+                ]}
+            />,
+        );
+        const [newest, older] = screen.getAllByTestId('task-run-history-parked');
+        expect(newest.getAttribute('title')).toBe(
+            'dashboard.tasksPage.detail.runControls.parkedHintQuestion',
+        );
+        expect(older.getAttribute('title')).toBe(
+            'dashboard.tasksPage.detail.runControls.parkedHint',
+        );
+    });
+
+    it('does not depend on list order: the newest createdAt is the latest run', () => {
+        render(
+            <TaskRunsHistory
+                runs={[
+                    run({
+                        id: 'older',
+                        awaitingInput: true,
+                        runnerKind: 'fleet-node:claude-code',
+                        createdAt: '2026-07-25T09:00:00.000Z',
+                    }),
+                    run({
+                        id: 'newest',
+                        awaitingInput: true,
+                        runnerKind: 'fleet-node:claude-code',
+                        createdAt: '2026-07-25T11:00:00.000Z',
+                    }),
+                ]}
+            />,
+        );
+        const [older, newest] = screen.getAllByTestId('task-run-history-parked');
+        expect(older.getAttribute('title')).toBe(
+            'dashboard.tasksPage.detail.runControls.parkedHint',
+        );
+        expect(newest.getAttribute('title')).toBe(
+            'dashboard.tasksPage.detail.runControls.parkedHintQuestion',
+        );
+    });
+
+    it('an older parked run keeps the generic hint once a newer run exists, even a live one', () => {
+        render(
+            <TaskRunsHistory
+                runs={[
+                    run({
+                        id: 'resumed',
+                        status: 'running',
+                        awaitingInput: false,
+                        createdAt: '2026-07-25T12:00:00.000Z',
+                    }),
+                    run({
+                        id: 'parked-before',
+                        awaitingInput: true,
+                        runnerKind: 'fleet-node:claude-code',
+                        createdAt: '2026-07-25T09:00:00.000Z',
+                    }),
+                ]}
+            />,
+        );
+        expect(screen.getByTestId('task-run-history-parked').getAttribute('title')).toBe(
+            'dashboard.tasksPage.detail.runControls.parkedHint',
+        );
+    });
+
+    it('latestRunId picks the newest run, and nothing for no runs', () => {
+        expect(latestRunId([])).toBeNull();
+        expect(latestRunId(undefined)).toBeNull();
+        expect(
+            latestRunId([
+                run({ id: 'a', createdAt: '2026-07-25T09:00:00.000Z' }),
+                run({ id: 'b', createdAt: '2026-07-25T10:00:00.000Z' }),
+            ]),
+        ).toBe('b');
+        // An unparseable date never beats a real one; a tie keeps the first (newest-first lists).
+        expect(
+            latestRunId([
+                run({ id: 'bad', createdAt: 'nope' }),
+                run({ id: 'good', createdAt: '2026-07-25T10:00:00.000Z' }),
+            ]),
+        ).toBe('good');
+        expect(latestRunId([run({ id: 'x' }), run({ id: 'y' })])).toBe('x');
     });
 
     it('leaves a live run awaiting input to the run controls', () => {

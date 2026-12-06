@@ -3,6 +3,7 @@ import { config } from '@src/config';
 import type { BillingSubscriptionStatus } from '@src/entities/billing-profile.entity';
 import { UsageLedgerEntry } from '@src/entities/usage-ledger-entry.entity';
 import type { CreditPack } from './credit-packs';
+import type { SharedPlanFacts } from './stripe-catalog';
 
 /**
  * The payment-provider seam (billing PRD §5.1). ONE abstract class, one
@@ -156,6 +157,18 @@ export interface BillingPlanDescriptor {
      * every checkout behaved before this field existed.
      */
     readonly trialPeriodDays?: number | null;
+
+    /**
+     * The plan in the words every Ever product shares (product, hosting, tier, interval), resolved
+     * by the SERVER from the catalog SKU being sold. The provider records them on the subscription
+     * (or, for a one-time licence, on the payment) next to its own markers, so a reader that knows
+     * nothing about `subscription_plans.code` can still tell which plan was bought.
+     *
+     * Purely descriptive: nothing here decides a price, a grant or a fulfilment. Absent or `null`
+     * (a plan the catalog does not sell) means the provider records nothing extra, exactly as
+     * every checkout behaved before this field existed.
+     */
+    readonly sharedPlan?: SharedPlanFacts | null;
 }
 
 /**

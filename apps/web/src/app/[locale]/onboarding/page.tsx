@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { getAuthFromCookie } from '@/lib/auth';
 import { pluginsAPI } from '@/lib/api/plugins';
 import { onboardingAPI } from '@/lib/api/onboarding';
+import { everConnectAPI } from '@/lib/api/ever-connect';
+import { connectSuggestionOf } from '@/lib/ever-platform/licence-suggestions';
 import { ONBOARDING_DEFAULT_STATE } from '@ever-works/contracts/api';
 import type { OnboardingCatalogResponse, OnboardingStateResponse } from '@ever-works/contracts/api';
 import type { OAuthConnectionInfo } from '@/lib/api/plugins-capabilities/oauth';
@@ -59,7 +61,7 @@ export default async function OnboardingPage() {
     // Authed (logged-in OR already-anonymous). Fetch wizard props exactly as
     // (dashboard)/layout.tsx does; every call degrades to a safe fallback, so an
     // empty/anon catalog still lands the user on the create-work step.
-    const [pluginsResponse, onboardingState, onboardingCatalog, saveAccountStrip] =
+    const [pluginsResponse, onboardingState, onboardingCatalog, saveAccountStrip, licenceSummary] =
         await Promise.all([
             pluginsAPI.list().catch(() => ({ plugins: [] as UserPlugin[], total: 0 })),
             onboardingAPI.getState().catch(() => FALLBACK_STATE),
@@ -67,6 +69,9 @@ export default async function OnboardingPage() {
             // EW-617: where a visitor waits for their first generation, so the strip that
             // says the account is temporary belongs here too (null for everyone else).
             getSaveAccountStripForRequest().catch(() => null),
+            // A self-hosted installation, for a person who can connect it: the wizard's
+            // optional "Connect to Ever Platform" card (null for everyone else, never throws).
+            everConnectAPI.licenceSummaryIfAvailable(),
         ]);
 
     const plugins = pluginsResponse.plugins
@@ -96,6 +101,7 @@ export default async function OnboardingPage() {
             initialConnections={initialConnections}
             initialDeviceAuthStatuses={initialDeviceAuthStatuses}
             saveAccountStrip={saveAccountStrip}
+            connectSuggestion={connectSuggestionOf(licenceSummary, user.id)}
         />
     );
 }

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { Editor } from '@tiptap/react';
 
 vi.mock('next-intl', () => ({
     useTranslations: () => (key: string, vars?: Record<string, unknown>) =>
@@ -121,6 +122,12 @@ function clickCreate() {
  * witness for — the payload handed to the server action for a delivery
  * Goal carries NO metric key, while the metric payload is unchanged.
  */
+import { MARKDOWN_FIELD_MODE_STORAGE_KEY } from '@/lib/markdown/use-markdown-field-mode';
+
+// These specs type into the Markdown source of `MarkdownField`; the rich
+// editor has its own spec (`markdown/MarkdownField.unit.spec.tsx`).
+beforeEach(() => window.localStorage.setItem(MARKDOWN_FIELD_MODE_STORAGE_KEY, 'markdown'));
+
 describe('GoalForm — kind switch', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -194,6 +201,34 @@ describe('GoalForm — kind switch', () => {
         }
         expect(toastError).not.toHaveBeenCalled();
         await waitFor(() => expect(push).toHaveBeenCalledWith('/goals/g-new'));
+    });
+
+    it('a delivery submit from the rich editor (the default) sends one criterion per line, never Markdown bullets', async () => {
+        window.localStorage.removeItem(MARKDOWN_FIELD_MODE_STORAGE_KEY);
+        render(<GoalForm />);
+        switchKind('delivery');
+        setField('fields.title', 'Ship feature X');
+        const element = await screen.findByTestId('goal-dod-text-editor');
+        const editor = (element as HTMLElement & { editor: Editor }).editor;
+        act(() => {
+            const typeLine = (text: string) =>
+                editor.view.dispatch(editor.state.tr.insertText(text, editor.state.selection.from));
+            typeLine('API endpoint merged');
+            editor.commands.enter();
+            typeLine('Latency < 200 ms');
+            editor.commands.enter();
+            typeLine('- not a bullet');
+        });
+
+        clickCreate();
+
+        await waitFor(() => expect(createGoalAction).toHaveBeenCalledTimes(1));
+        const payload = createGoalAction.mock.calls[0][0] as { dodCriteria: { text: string }[] };
+        expect(payload.dodCriteria.map((criterion) => criterion.text)).toEqual([
+            'API endpoint merged',
+            'Latency < 200 ms',
+            '- not a bullet',
+        ]);
     });
 
     it('a delivery submit with an empty checklist is refused before any request', () => {

@@ -1,5 +1,12 @@
 import * as yaml from 'yaml';
-import { MAX_SPEC_DEPTH, MAX_SPEC_VALUES, copyWorksConfigSpec } from '../works-config-spec';
+import {
+    MAX_SPEC_DEPTH,
+    MAX_SPEC_VALUES,
+    copyWorksConfigSpec,
+    hasWorksConfigSpec,
+    importedSpecForWork,
+    worksConfigSpecSource,
+} from '../works-config-spec';
 
 /** The `spec` block of a works.yml text, as `yaml.parse` builds it. */
 const parsedSpec = (content: string): unknown => (yaml.parse(content) as { spec?: unknown }).spec;
@@ -166,5 +173,49 @@ describe('copyWorksConfigSpec', () => {
         });
 
         expect(copyWorksConfigSpec(spec).spec).toEqual({ kind: 'blog', feed: { enabled: true } });
+    });
+});
+
+describe('worksConfigSpecSource (whose spec a run follows)', () => {
+    type Config = { kind?: string; spec?: unknown };
+    const stored: Config = { kind: 'blog', spec: { generation: { posts_per_run: 2 } } };
+    const imported: Config = { kind: 'blog', spec: { generation: { posts_per_run: 6 } } };
+
+    it('follows the stored spec once there is one, whatever the import says', () => {
+        expect(worksConfigSpecSource(stored, imported, 'blog')).toBe(stored);
+        expect(worksConfigSpecSource(stored, null, 'blog')).toBe(stored);
+    });
+
+    it.each<[string, Config | null]>([
+        ['no stored file', null],
+        ['a stored file without a spec', { kind: 'blog' }],
+        ['an empty stored spec', { kind: 'blog', spec: null }],
+    ])('lets an import seed %s, with the spec the writer carries', (_label, without) => {
+        expect(worksConfigSpecSource(without, imported, 'blog')).toEqual({
+            kind: 'blog',
+            spec: { kind: 'blog', generation: { posts_per_run: 6 } },
+        });
+        expect(hasWorksConfigSpec(without)).toBe(false);
+    });
+
+    it.each<[string, Config, string]>([
+        // Neither the spec nor the file says which kind it is for.
+        ['a spec for no kind', { spec: { generation: { posts_per_run: 6 } } }, 'blog'],
+        [
+            'a spec for another kind',
+            { kind: 'website', spec: { generation: { posts_per_run: 6 } } },
+            'blog',
+        ],
+        ['a Work kind an import does not create', imported, 'repo'],
+    ])('does not follow %s, which the writer does not carry either', (_label, source, workKind) => {
+        const withoutSpec: Config = { kind: 'blog' };
+        expect(worksConfigSpecSource(withoutSpec, source, workKind)).toBe(withoutSpec);
+        expect(importedSpecForWork(source, workKind).spec).toBeUndefined();
+    });
+
+    it('falls back to the stored file when nothing is imported', () => {
+        const withoutSpec: Config = { kind: 'blog' };
+        expect(worksConfigSpecSource(withoutSpec, undefined, 'blog')).toBe(withoutSpec);
+        expect(worksConfigSpecSource(null, null, 'blog')).toBeNull();
     });
 });

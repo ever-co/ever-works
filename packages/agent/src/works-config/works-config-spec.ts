@@ -21,6 +21,8 @@
  * full, within the same size limit.
  */
 
+import { resolveImportedWorkKind } from './imported-work-kind';
+
 /** Deepest nesting a copied `spec` may have; a real one is a few levels deep. */
 export const MAX_SPEC_DEPTH = 32;
 
@@ -126,4 +128,89 @@ function isPlainMapping(value: unknown): value is Record<string, unknown> {
     }
     const prototype = Object.getPrototypeOf(value);
     return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * Whether a `works.yml` (the raw file or a parsed summary) has a `spec` block
+ * of its own. An empty `spec:` (YAML null) has none.
+ */
+export function hasWorksConfigSpec(config: { spec?: unknown } | null | undefined): boolean {
+    return config?.spec !== undefined && config?.spec !== null;
+}
+
+/** The parts of a `works.yml` (raw file or parsed summary) the `spec` rule reads. */
+export interface WorksConfigSpecHolder {
+    kind?: unknown;
+    spec?: unknown;
+}
+
+export type ImportedSpecCarry =
+    | { spec: Record<string, unknown>; problem?: undefined }
+    | { spec?: undefined; problem?: string };
+
+/**
+ * The `spec` an imported `works.yml` carries into the data repository of a
+ * Work of `workKind`, or none (`problem` says why a `spec` that is there is
+ * not carried).
+ *
+ * Carried only for the kind it was written for, and only when that is the
+ * Work's kind: its own `kind:`, else the imported file's root `kind:` (a
+ * `spec` need not repeat it). A `spec` that names another kind, or none, is
+ * dropped rather than relabelled, since its keys mean something only for its
+ * own kind (a Repository Work's `tasks.checks` must never become a blog's
+ * settings). It is carried with its `kind:` set to the Work's, so the file
+ * says which kind it is for even when the source left it to the root. A Work
+ * of a kind an import does not create (`default`, `repo`, …) gets none.
+ *
+ * The copy is a plain tree (see `copyWorksConfigSpec`): no prototype keys,
+ * never a `spec` that refers to itself or is larger than a real one.
+ */
+export function importedSpecForWork(
+    imported: WorksConfigSpecHolder | null | undefined,
+    workKind: string | null | undefined,
+): ImportedSpecCarry {
+    if (!hasWorksConfigSpec(imported)) {
+        return {};
+    }
+    const kind = resolveImportedWorkKind(workKind);
+    if (!kind) {
+        return {};
+    }
+    const copied = copyWorksConfigSpec(imported!.spec);
+    if (!copied.spec) {
+        return { problem: copied.problem };
+    }
+    const { kind: ownKind, ...settings } = copied.spec;
+    const declaredKind = ownKind === undefined || ownKind === null ? imported!.kind : ownKind;
+    if (resolveImportedWorkKind(declaredKind) !== kind) {
+        return {
+            problem:
+                `it is written for kind ${String(JSON.stringify(declaredKind ?? null)).slice(0, 64)}, ` +
+                `and the Work is a ${kind}`,
+        };
+    }
+    return { spec: { kind, ...settings } };
+}
+
+/**
+ * The `works.yml` whose `spec` a run of a Work of `workKind` follows, one
+ * rule for every run: the data repository's own once it has a `spec`; an
+ * imported file's only while the data repository has none, and only the
+ * `spec` the writer carries into it ({@link importedSpecForWork}), so every
+ * later run reads that same one. A run never follows one `spec` and writes
+ * another.
+ */
+export function worksConfigSpecSource(
+    stored: WorksConfigSpecHolder | null | undefined,
+    imported: WorksConfigSpecHolder | null | undefined,
+    workKind: string | null | undefined,
+): WorksConfigSpecHolder | null {
+    if (hasWorksConfigSpec(stored)) {
+        return stored ?? null;
+    }
+    const carried = importedSpecForWork(imported, workKind).spec;
+    if (carried) {
+        return { kind: carried.kind, spec: carried };
+    }
+    return stored ?? null;
 }

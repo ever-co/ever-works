@@ -2,6 +2,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { DataRepository, RuntimeYamlCompatibilityError } from './data-repository';
+import { cpuMsAsync } from '../../../test/cpu-time';
 
 describe('DataRepository', () => {
     afterEach(async () => {
@@ -41,6 +42,123 @@ describe('DataRepository', () => {
             await expect((await repoWith('name: [unclosed\n')).getSiteContent()).rejects.toThrow(
                 /site\.yml in the data repository is not valid YAML/,
             );
+        });
+
+        it.each([
+            ['an alias into its own anchor', 'version: 1\nname: Kiln\nhero: &a\n  self: *a\n'],
+            [
+                'a YAML 1.1 merge key into its own anchor',
+                '%YAML 1.1\n---\nversion: 1\nhero: &a {<<: *a}\n',
+            ],
+        ])(
+            'refuses a site.yml with %s, naming the reason, without overflowing',
+            async (_label, text) => {
+                await expect((await repoWith(text)).getSiteContent()).rejects.toThrow(
+                    /site\.yml in the data repository cannot be read.*recursive alias/,
+                );
+            },
+        );
+    });
+
+    describe('settings (.works/works.yml)', () => {
+        const repoWithConfig = async (content: string) => {
+            const repoDir = await fs.mkdtemp(path.join(os.tmpdir(), 'data-repository-config-'));
+            await fs.mkdir(path.join(repoDir, '.works'), { recursive: true });
+            await fs.writeFile(path.join(repoDir, '.works', 'works.yml'), content, 'utf-8');
+            return { repoDir, repository: await DataRepository.create(repoDir) };
+        };
+
+        const spyWarn = () =>
+            jest
+                .spyOn(
+                    (DataRepository as unknown as { logger: { warn: () => void } }).logger,
+                    'warn',
+                )
+                .mockImplementation(() => undefined);
+
+        it.each([
+            [
+                'an alias into its own anchor',
+                'name: Kiln\ncompany_name: Kiln Ltd\nspec: &a\n  kind: blog\n  self: *a\n',
+                { kind: 'blog' },
+                'spec.self',
+            ],
+            [
+                'a YAML 1.1 merge key into its own anchor',
+                '%YAML 1.1\n---\nname: Kiln\ncompany_name: Kiln Ltd\nspec: &a {<<: *a}\n',
+                {},
+                'spec.<<',
+            ],
+        ])(
+            'reads a works.yml with %s without it, with a warning, and keeps the rest',
+            async (_label, text, spec, at) => {
+                const warn = spyWarn();
+                const { repoDir, repository } = await repoWithConfig(text);
+
+                const config = (await repository.getConfig()) as Record<string, unknown>;
+
+                expect(config).toMatchObject({ name: 'Kiln', company_name: 'Kiln Ltd', spec });
+                expect(warn).toHaveBeenCalledWith(
+                    expect.stringMatching(
+                        new RegExp(
+                            `^\\.works[\\\\/]works\\.yml has a YAML alias .* at ${at.replace('.', '\\.')};`,
+                        ),
+                    ),
+                );
+                // The run's write puts the file back without it: the next read is clean.
+                await repository.mergeConfig({});
+                warn.mockClear();
+                const reread = await DataRepository.create(repoDir).then((r) => r.getConfig());
+                expect(reread).toMatchObject({ name: 'Kiln', company_name: 'Kiln Ltd', spec });
+                expect(warn).not.toHaveBeenCalled();
+            },
+        );
+
+        it('ignores a works.yml whose aliases expand beyond any real file: the run goes on with the defaults', async () => {
+            const warn = spyWarn();
+            const { repository } = await repoWithConfig(
+                [
+                    'name: Kiln',
+                    'a: &a [x, x, x, x, x, x, x, x, x, x]',
+                    'b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]',
+                    'c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]',
+                    'd: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]',
+                    '',
+                ].join('\n'),
+            );
+
+            const config = await repository.getConfig();
+
+            expect(config).not.toHaveProperty('name', 'Kiln');
+            expect(warn).toHaveBeenCalledWith(
+                expect.stringMatching(/expands its aliases beyond any real file; it is ignored/),
+            );
+        });
+
+        it('still fails on a works.yml that is not YAML at all', async () => {
+            const { repository } = await repoWithConfig('name: [unclosed\n');
+
+            await expect(repository.getConfig()).rejects.toThrow();
+        });
+
+        it('merges a config that refers to itself without overflowing, and reads it back', async () => {
+            spyWarn();
+            const { repoDir, repository } = await repoWithConfig('name: Kiln\n');
+            const cyclic: Record<string, unknown> = { company_name: 'Kiln' };
+            cyclic.self = cyclic;
+
+            await expect(
+                repository.mergeConfig(
+                    cyclic as unknown as Parameters<DataRepository['mergeConfig']>[0],
+                ),
+            ).resolves.toBeUndefined();
+            // Written with an alias into its own anchor; read back without it.
+            const reread = (await DataRepository.create(repoDir).then((r) =>
+                r.getConfig(),
+            )) as Record<string, unknown>;
+            expect(reread).toMatchObject({ name: 'Kiln', company_name: 'Kiln' });
+            // A plain tree again, whatever the merge kept of the cycle.
+            expect(() => JSON.stringify(reread)).not.toThrow();
         });
     });
 
@@ -500,8 +618,7 @@ describe('DataRepository', () => {
             error,
         });
 
-        const started = Date.now();
-        await repository.writeReferences([
+        const references = [
             reference(
                 'https://a.test/',
                 'Content extraction failed for https://a.test/; tried 2 plugins',
@@ -511,9 +628,12 @@ describe('DataRepository', () => {
                 'Content extraction failed for https://b.test/   (plugin: local)',
             ),
             reference('https://c.test/', `Content extraction failed for x${' '.repeat(80_000)}y`),
-        ]);
-        // The old lazy captures took seconds on 30k spaces; the fix is linear.
-        expect(Date.now() - started).toBeLessThan(1_500);
+        ];
+        // The old lazy captures took seconds on 30k spaces; the fix is linear. CPU time
+        // (`test/cpu-time.ts`): the rewrite runs on this thread, the file write does not.
+        const ceilingMs = 1_500;
+        const write = () => repository.writeReferences(references);
+        expect(await cpuMsAsync(write, ceilingMs)).toBeLessThan(ceilingMs);
 
         const referencesYaml = await fs.readFile(path.join(repoDir, 'references.yml'), 'utf-8');
         expect(referencesYaml).toContain(

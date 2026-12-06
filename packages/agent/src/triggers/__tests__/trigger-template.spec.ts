@@ -3,6 +3,7 @@ import {
     renderTriggerTemplate,
     type TriggerTemplateContext,
 } from '../trigger-template';
+import { cpuMs } from '../../../test/cpu-time';
 
 const CONTEXT: TriggerTemplateContext = {
     trigger: { name: 'Deploy watcher' },
@@ -144,9 +145,11 @@ describe('renderTriggerTemplate — transformEventValue (prompt-injection harden
 
 describe('renderTriggerTemplate — placeholder scan stays linear', () => {
     it('handles long whitespace runs inside braces quickly and still trims', () => {
-        const started = Date.now();
-        renderTriggerTemplate(`{{${' '.repeat(200_000)}`, CONTEXT);
-        expect(Date.now() - started).toBeLessThan(500);
+        const hostile = `{{${' '.repeat(200_000)}`;
+        const ceilingMs = 500;
+        expect(cpuMs(() => renderTriggerTemplate(hostile, CONTEXT), ceilingMs)).toBeLessThan(
+            ceilingMs,
+        );
         expect(renderTriggerTemplate('{{   trigger.name   }}', CONTEXT)).toBe('Deploy watcher');
     });
 });

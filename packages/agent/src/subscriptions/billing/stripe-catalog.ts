@@ -372,6 +372,63 @@ export function resolveSkuForPlanRow(params: {
     return resolveCatalogSku({ hosting, tier, interval: params.interval });
 }
 
+/* -------------------------------------------------------------------------- */
+/*  The plan in the words every Ever product shares                            */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A tier as the rest of the Ever line names it. ever.co's catalog (`ever-co/ever-website`
+ * `catalog.json`) and Ever Platform's plan table (`ever-co/platform` `packages/plans/plans.json`)
+ * both say `starter` / `small_business` / `enterprise`; Ever Works' own catalog says `free` / `pro` /
+ * `enterprise` for the same three.
+ */
+export type SharedPlanTier = 'starter' | 'small_business' | 'enterprise';
+
+/**
+ * What a plan sale is, in the vocabulary every Ever product stamps on its Stripe objects
+ * (`ever_product`, `ever_hosting`, `ever_tier`, `ever_interval`). Ever Platform matches a
+ * subscription or a purchase in the shared account to one of its plans by exactly these.
+ */
+export interface SharedPlanFacts {
+    /** `works` — {@link CATALOG_PRODUCT_KEY}. */
+    readonly product: string;
+    readonly hosting: CatalogHosting;
+    readonly tier: SharedPlanTier;
+    /** How a recurring plan bills; `null` on the one-time licence, which has no interval. */
+    readonly interval: SeatInterval | null;
+}
+
+const SHARED_TIER_BY_CATALOG_TIER: Readonly<Record<CatalogTier, SharedPlanTier>> = {
+    free: 'starter',
+    pro: 'small_business',
+    enterprise: 'enterprise',
+};
+
+/** `free` → `starter`, `pro` → `small_business`, `enterprise` → `enterprise`. */
+export function sharedTierForCatalogTier(tier: CatalogTier): SharedPlanTier {
+    return SHARED_TIER_BY_CATALOG_TIER[tier];
+}
+
+/**
+ * The shared facts of the SKU a checkout sells, or `null` when the catalog does not sell it.
+ *
+ * Pure, and derived from the resolved SKU rather than from the plan code again, so the facts
+ * always name the same plan as the `lookup_key` on the invoice line. `null` (a plan code or an
+ * interval this catalog does not price) means "stamp nothing": a guessed tier would have another
+ * system grant a plan nobody bought.
+ */
+export function sharedPlanFactsForSku(
+    sku: ResolvedCatalogSku | null | undefined,
+): SharedPlanFacts | null {
+    if (!sku) return null;
+    return {
+        product: CATALOG_PRODUCT_KEY,
+        hosting: sku.plan.hosting,
+        tier: sharedTierForCatalogTier(sku.plan.tier),
+        interval: sku.price.interval === 'lifetime' ? null : sku.price.interval,
+    };
+}
+
 /** Every plan/seat/credit lookup_key this catalog defines — used by the sync script and by tests. */
 export function allCatalogLookupKeys(): string[] {
     const keys: string[] = [];

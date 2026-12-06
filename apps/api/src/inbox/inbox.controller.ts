@@ -25,6 +25,7 @@ import {
 import { CurrentUser } from '../auth/decorators/user.decorator';
 import type { AuthenticatedUser } from '../auth/types/auth.types';
 import {
+    isAiRelayPrincipal,
     isHumanSession,
     requireHumanSession,
     type MachinePrincipalRequest,
@@ -223,6 +224,13 @@ export class InboxController {
         // human gates, so they need a person's interactive session. A
         // question's answer steers the asking run and stays open to a personal
         // API key (the CLI), exactly as before.
+        //
+        // AI-relay credential (slice a) — but never to an AI relay's token: a question's answer
+        // resumes the run that parked it, the same gate `POST /api/tasks/:id/chat` keeps from
+        // relays (`answersParkedQuestion`). A relay answers no Inbox message of any kind.
+        if (isAiRelayPrincipal(auth)) {
+            requireHumanSession(auth, 'answer an Inbox message');
+        }
         if (!isHumanSession(auth)) {
             const item = await this.inbox.getForUser(id, auth.userId);
             if (item && (item.kind === 'approval' || item.kind === 'escalation')) {

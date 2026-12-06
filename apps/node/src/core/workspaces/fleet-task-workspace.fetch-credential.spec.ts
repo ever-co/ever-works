@@ -599,13 +599,14 @@ describe(
 		describe('a fetch that fails says how it tried', () => {
 			const gitEcho = `fatal: could not read Username for 'https://github.com': terminal prompts disabled (${PRIMARY_TOKEN} ${basic(PRIMARY_TOKEN)})`;
 
-			it('is the OLD message, character for character, when no provider is wired', async () => {
+			it('is the OLD message plus the cause suffix when no provider is wired', async () => {
 				const { provisioner } = harness({ failFetchWith: gitEcho });
 				const { taskId, branch } = nextTask();
 
 				await expect(provisioner.provision(taskId, single(branch))).rejects.toMatchObject({
 					code: 'provision-failed',
-					message: `Git fetch or workspace provisioning failed for repository '${PRIMARY_ID}' at 'main'`
+					// The classified cause is the one suffix a bare failure gains.
+					message: `Git fetch or workspace provisioning failed for repository '${PRIMARY_ID}' at 'main' (cause: auth-refused)`
 				});
 			});
 
@@ -644,7 +645,7 @@ describe(
 				expect(error).toMatchObject({ code: 'provision-failed' });
 				expect((error as Error).message).toBe(
 					`Git fetch or workspace provisioning failed for repository '${PRIMARY_ID}' at 'main' ` +
-						'(fetched with the scoped read credential the platform issued for this repository)'
+						'(fetched with the scoped read credential the platform issued for this repository) (cause: auth-refused)'
 				);
 				// This text becomes the job's failure reason, stored in
 				// `fleet_jobs.result` and rendered on the Task page.

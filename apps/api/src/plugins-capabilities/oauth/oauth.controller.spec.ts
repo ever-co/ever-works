@@ -21,6 +21,7 @@ describe('OAuthController', () => {
         handleOAuthCallback: jest.Mock;
         getReadPackagesOAuthUrl: jest.Mock;
         handleReadPackagesOAuthCallback: jest.Mock;
+        getReadPackagesTokenScope: jest.Mock;
         getUser: jest.Mock;
         disconnectProvider: jest.Mock;
     };
@@ -44,6 +45,7 @@ describe('OAuthController', () => {
             handleOAuthCallback: jest.fn(),
             getReadPackagesOAuthUrl: jest.fn(),
             handleReadPackagesOAuthCallback: jest.fn(),
+            getReadPackagesTokenScope: jest.fn(),
             getUser: jest.fn(),
             disconnectProvider: jest.fn(),
         };
@@ -284,6 +286,18 @@ describe('OAuthController', () => {
     });
 
     describe('read-packages variant (connect/url + callback)', () => {
+        it("getReadPackagesTokenScope answers for the session user's own token", async () => {
+            oauthService.getReadPackagesTokenScope.mockResolvedValue({
+                status: 'broader',
+                extraScopes: ['write:packages'],
+            });
+
+            const result = await controller.getReadPackagesTokenScope(req, 'github');
+
+            expect(oauthService.getReadPackagesTokenScope).toHaveBeenCalledWith('user-1', 'github');
+            expect(result).toEqual({ status: 'broader', extraScopes: ['write:packages'] });
+        });
+
         it('getReadPackagesConnectUrl uses the server-minted state and sets the cookie', async () => {
             const payload = { url: 'https://provider/auth', state: 'minted-state' };
             oauthService.getReadPackagesOAuthUrl.mockResolvedValue(payload);

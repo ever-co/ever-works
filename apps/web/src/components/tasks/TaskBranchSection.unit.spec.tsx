@@ -151,6 +151,65 @@ describe('TaskBranchSection — linked pull requests', () => {
 });
 
 /**
+ * A pull request closed without merging leaves `branchState` at `pr-open`; the cached
+ * provider `prState` is what the panel reads to say it is no longer live.
+ */
+describe('TaskBranchSection - the cached prState decides how the pull request reads', () => {
+    const state = () => screen.getByTestId('task-branch-state');
+    const prLink = () => screen.getByTestId('task-branch-pr-link');
+    const withState = (prState: Task['prState']) => make({ prState } as Partial<Task>);
+
+    it('shows a closed pull request muted, as "#10 closed", with the link kept', () => {
+        render(<TaskBranchSection task={withState('closed')} />);
+
+        expect(state().textContent).toBe('pr-closed');
+        expect(state().className).not.toContain('bg-blue-100');
+        expect(state().className).toContain('text-slate-500');
+        expect(prLink().textContent).toBe('#10 closed');
+        expect(prLink()).toHaveAttribute('href', 'https://github.com/acme/repo/pull/10');
+    });
+
+    it('shows a merged prState as merged (green) though branchState never moved', () => {
+        render(<TaskBranchSection task={withState('merged')} />);
+
+        expect(state().textContent).toBe('merged');
+        expect(state().className).toContain('bg-emerald-100');
+        expect(prLink().textContent).toBe('#10 merged');
+    });
+
+    it('gives not_found its own muted state and never reads as open', () => {
+        render(<TaskBranchSection task={withState('not_found')} />);
+
+        expect(state().textContent).toBe('pr-not-found');
+        expect(state().className).not.toContain('bg-blue-100');
+        expect(prLink().textContent).toBe('#10 not found');
+    });
+
+    it.each([null, undefined, 'open', 'draft'] as const)(
+        "keeps today's open reading for prState %s",
+        (prState) => {
+            render(<TaskBranchSection task={withState(prState as Task['prState'])} />);
+
+            expect(state().textContent).toBe('pr-open');
+            expect(state().className).toContain('bg-blue-100');
+            expect(prLink().textContent).toBe('#10');
+        },
+    );
+
+    it('keeps the conflict banner and red pill when prState is closed', () => {
+        render(
+            <TaskBranchSection
+                task={make({ branchState: 'conflict', prState: 'closed' } as Partial<Task>)}
+            />,
+        );
+
+        expect(screen.getByTestId('task-conflict-banner')).toBeInTheDocument();
+        expect(state().textContent).toBe('conflict');
+        expect(state().className).toContain('bg-red-100');
+    });
+});
+
+/**
  * Discard is an irreversible, credentialed, cross-repository action. Since the
  * discard learned to reach every repository the Task pushed, one click deletes
  * N+1 branches and closes every pull request open on them — so the sentence the
@@ -470,6 +529,16 @@ describe('TaskBranchSection - C-12: a hostile prUrl never becomes a clickable li
         expect(within(row).queryByRole('link')).toBeNull();
         expect(within(row).getByTestId('task-linked-pr-text').textContent).toBe('#7');
         expectNoUnsafeAnchor(container);
+    });
+
+    it('keeps a closed pull request as text with "closed" when its URL is hostile', () => {
+        render(
+            <TaskBranchSection
+                task={make({ prState: 'closed', prUrl: 'javascript:alert(1)' } as Partial<Task>)}
+            />,
+        );
+
+        expect(screen.getByTestId('task-branch-pr-text').textContent).toBe('#10 closed');
     });
 
     it('control: a plain https pull request URL still renders as the link', () => {

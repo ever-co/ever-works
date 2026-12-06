@@ -4,6 +4,7 @@ import {
     EverWorksGitRequestError,
     type EverWorksProviderWorkRef,
 } from '../types';
+import { cpuMs } from '../../../test/cpu-time';
 
 const WORK: EverWorksProviderWorkRef = {
     id: 'b8a4f8e0-1234-4def-aaaa-bbbbbbbbbbbb',
@@ -81,12 +82,10 @@ describe('EverWorksGitProvider', () => {
             const p = new EverWorksGitProvider();
             const work = { ...WORK, slug: `a${'-'.repeat(200_000)}b` };
 
-            const started = performance.now();
-            const name = p.buildRepoName(work);
-            const elapsedMs = performance.now() - started;
-
+            let name: unknown;
+            const ceilingMs = 2_000;
+            expect(cpuMs(() => (name = p.buildRepoName(work)), ceilingMs)).toBeLessThan(ceilingMs);
             expect(name).toBe('evereq-a-b');
-            expect(elapsedMs).toBeLessThan(2_000);
         });
 
         it.each<[string, string, string]>([

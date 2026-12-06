@@ -33,6 +33,14 @@ interface UpstreamCall {
 	url: string;
 	authorization: string | undefined;
 	apiKeyHeader: string | undefined;
+	/** The `x-ever-works-relay` marker, which every upstream call carries. */
+	relay: string | undefined;
+}
+
+/** One observed call to the relay-token exchange (kept apart from `calls`). */
+interface ExchangeCall {
+	authorization: string | undefined;
+	relay: string | undefined;
 }
 
 /**
@@ -43,6 +51,7 @@ interface UpstreamCall {
  */
 class UpstreamRecorder {
 	readonly calls: UpstreamCall[] = [];
+	readonly exchanges: ExchangeCall[] = [];
 	maxConcurrent = 0;
 	private inFlight = 0;
 	private server!: Server;
@@ -50,12 +59,39 @@ class UpstreamRecorder {
 	private gateSize = 0;
 	private gateWaiters: Array<() => void> = [];
 
+	/**
+	 * @param exchangeOn whether this API offers `POST /auth/relay-token` (slice b). Off answers 404,
+	 *   as an API with the switch off does; on mints `ew_rly_for_<session jwt>`.
+	 */
+	constructor(private readonly exchangeOn = false) {}
+
 	async start(): Promise<string> {
 		this.server = createServer((req, res) => {
+			if ((req.url ?? '').endsWith('/auth/relay-token')) {
+				const authorization = header(req.headers['authorization']);
+				this.exchanges.push({ authorization, relay: header(req.headers['x-ever-works-relay']) });
+				if (!this.exchangeOn) {
+					res.writeHead(404, { 'content-type': 'application/json' });
+					res.end(JSON.stringify({ message: 'Cannot POST /api/auth/relay-token' }));
+					return;
+				}
+				res.writeHead(200, { 'content-type': 'application/json' });
+				res.end(
+					JSON.stringify({
+						token: `ew_rly_for_${(authorization ?? '').replace('Bearer ', '')}`,
+						tokenType: 'Bearer',
+						relay: 'mcp',
+						expiresAt: new Date(Date.now() + 600_000).toISOString(),
+						expiresIn: 600
+					})
+				);
+				return;
+			}
 			this.calls.push({
 				url: req.url ?? '',
 				authorization: header(req.headers['authorization']),
-				apiKeyHeader: header(req.headers['x-api-key'])
+				apiKeyHeader: header(req.headers['x-api-key']),
+				relay: header(req.headers['x-ever-works-relay'])
 			});
 			this.inFlight += 1;
 			this.maxConcurrent = Math.max(this.maxConcurrent, this.inFlight);
@@ -264,6 +300,98 @@ describe('caller identity reaches the upstream API (HTTP transport)', () => {
 		// carried the platform key.
 		for (const call of upstream.calls) {
 			expect(call.apiKeyHeader).toBeUndefined();
+		}
+	});
+
+	it('with the exchange switched off (404) every call carries the session JWT and the marker, as before slice (b)', () => {
+		expect(upstream.calls.length).toBeGreaterThan(0);
+		for (const call of upstream.calls) {
+			expect(call.authorization).toMatch(/^Bearer caller-[ab]-token-/);
+			expect(call.relay).toBe('mcp');
+		}
+		// Asked once (the 404 is then remembered), and as the person's own session: no marker.
+		expect(upstream.exchanges.length).toBeGreaterThanOrEqual(1);
+		expect(upstream.exchanges.length).toBeLessThanOrEqual(2);
+		for (const exchange of upstream.exchanges) {
+			expect(exchange.relay).toBeUndefined();
+		}
+	});
+});
+
+describe('caller identity with the relay-token exchange on (HTTP transport, slice b)', () => {
+	let app: INestApplication;
+	let baseUrl: string;
+	let upstream: UpstreamRecorder;
+	const savedEnv = { ...process.env };
+
+	beforeAll(async () => {
+		upstream = new UpstreamRecorder(true);
+		const upstreamUrl = await upstream.start();
+
+		process.env.MCP_TRANSPORT = 'streamable-http';
+		process.env.EVER_WORKS_MCP_AUTH_MODE = 'per-user-jwt';
+		process.env.EVER_WORKS_API_URL = upstreamUrl;
+		process.env.EVER_WORKS_OPENAPI_SPEC_PATH = SPEC_FIXTURE;
+		delete process.env.EVER_WORKS_API_KEY;
+		delete process.env.NODE_ENV;
+
+		const { NestFactory } = await import('@nestjs/core');
+		const { AppModule } = await import('../src/app.module.js');
+		app = await NestFactory.create(AppModule, { logger: false });
+		await app.listen(0, '127.0.0.1');
+		baseUrl = await app.getUrl();
+		// Same reasoning as the first suite's hook: it boots a whole Nest application.
+	}, 120_000);
+
+	afterAll(async () => {
+		await app?.close();
+		await upstream?.stop();
+		process.env = savedEnv;
+	});
+
+	it('keeps two overlapping callers apart: each upstream call carries the relay token minted for its own session', async () => {
+		const beforeCalls = upstream.calls.length;
+		upstream.gateFor(2);
+
+		const [resA, resB] = await Promise.all([
+			callTool(baseUrl, 'kb.list', { workId: WORK_A }, JWT_A),
+			callTool(baseUrl, 'kb.list', { workId: WORK_B }, JWT_B)
+		]);
+		expect(resA.status).toBe(200);
+		expect(resB.status).toBe(200);
+
+		const calls = upstream.calls.slice(beforeCalls);
+		expect(calls).toHaveLength(2);
+		expect(upstream.maxConcurrent).toBe(2);
+
+		const callA = calls.find((c) => c.url.includes(WORK_A));
+		const callB = calls.find((c) => c.url.includes(WORK_B));
+		expect(callA!.authorization).toBe(`Bearer ew_rly_for_${JWT_A}`);
+		expect(callB!.authorization).toBe(`Bearer ew_rly_for_${JWT_B}`);
+		// The marker is still sent with a relay token.
+		expect(callA!.relay).toBe('mcp');
+		expect(callB!.relay).toBe('mcp');
+
+		// Each exchange was the person's own session, without the marker.
+		expect(upstream.exchanges.map((e) => e.authorization).sort()).toEqual([`Bearer ${JWT_A}`, `Bearer ${JWT_B}`]);
+		for (const exchange of upstream.exchanges) {
+			expect(exchange.relay).toBeUndefined();
+		}
+	});
+
+	it('reuses a caller’s token for the next call instead of exchanging again', async () => {
+		const exchangesBefore = upstream.exchanges.length;
+		const callsBefore = upstream.calls.length;
+		await callTool(baseUrl, 'kb.list', { workId: WORK_A }, JWT_A);
+
+		expect(upstream.exchanges.length).toBe(exchangesBefore);
+		expect(upstream.calls[callsBefore].authorization).toBe(`Bearer ew_rly_for_${JWT_A}`);
+	});
+
+	it('never sends a shared API key, and never the bare session JWT upstream', () => {
+		for (const call of upstream.calls) {
+			expect(call.apiKeyHeader).toBeUndefined();
+			expect(call.authorization).toMatch(/^Bearer ew_rly_for_/);
 		}
 	});
 });

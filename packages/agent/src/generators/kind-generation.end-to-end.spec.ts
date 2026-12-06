@@ -1,4 +1,16 @@
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+// The import executor's other steps (markdown, website, source analysis) are
+// doubles here; their modules load ESM-only dependencies Jest does not transform.
+jest.mock('./markdown-generator/markdown-generator.service', () => ({
+    MarkdownGeneratorService: class MarkdownGeneratorService {},
+}));
+jest.mock('./website-generator/website-generator.service', () => ({
+    WebsiteGeneratorService: class WebsiteGeneratorService {},
+}));
+jest.mock('../import/source-repo-analyzer.service', () => ({
+    SourceRepoAnalyzerService: class SourceRepoAnalyzerService {},
+}));
+
+import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
@@ -21,6 +33,10 @@ import { CategoryIconService } from '../services/category-icon';
 import { WorksConfigService } from '../works-config/services/works-config.service';
 import { WorksConfigWriterService } from '../works-config/services/works-config-writer.service';
 import { DataGeneratorService } from './data-generator/data-generator.service';
+import { ImportExecutorService } from '../import/import-executor.service';
+import type { MarkdownGeneratorService } from './markdown-generator/markdown-generator.service';
+import type { WebsiteGeneratorService } from './website-generator/website-generator.service';
+import type { SourceRepoAnalyzerService } from '../import/source-repo-analyzer.service';
 import { STORE_CATALOG_BRIEF } from './data-generator/store-catalog';
 import { WebsiteTemplateResolverService } from './website-generator/website-template-resolver.service';
 import type { TemplateRepository } from '../database/repositories/template.repository';
@@ -36,6 +52,7 @@ import {
     WEBSITE_UPDATE_RUN_PAGES,
 } from './site-content/site-content-generator.service';
 import { SiteContentWebsiteRendererService } from './site-content/site-content-website-renderer.service';
+import type { SiteContent } from './site-content/site-content.types';
 import {
     entryBodySchema,
     entryPlanSchema,
@@ -287,6 +304,7 @@ function modelDouble() {
 describe('Generation per kind, end to end (chip kind -> template -> generation -> output)', () => {
     let root: string;
     let dataDir: string;
+    let sourceDir: string;
     let websiteDir: string;
     let dataRepoCreated: boolean;
     let gitFacade: Record<string, jest.Mock>;
@@ -333,6 +351,7 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
         delete process.env.WEBSITE_TEMPLATE_DEFAULT_ID;
         root = await mkdtemp(path.join(tmpdir(), 'kind-generation-e2e-'));
         dataDir = path.join(root, 'data');
+        sourceDir = path.join(root, 'source');
         websiteDir = path.join(root, 'website');
         await mkdir(dataDir, { recursive: true });
 
@@ -352,6 +371,8 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
         gitFacade = {
             cloneOrPull: jest.fn(async ({ repo }: { repo: string }) => {
                 if (repo === 'kiln-website') return websiteDir;
+                // The repository a `data_repo` import copies from.
+                if (repo === 'kiln-source') return sourceDir;
                 if (!dataRepoCreated) throw new Error('HTTP Error: 404 Not Found');
                 return dataDir;
             }),
@@ -708,6 +729,44 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
         });
     });
 
+    it('blog: a re-sync whose source asks for another posts_per_run writes the stored count, as later runs do', async () => {
+        const work = workOf('blog');
+        const worksYmlPath = path.join(dataDir, '.works', 'works.yml');
+        const sourceFile = (postsPerRun: number) =>
+            ({
+                kind: 'blog',
+                spec: { kind: 'blog', generation: { posts_per_run: postsPerRun } },
+            }) as unknown as Parameters<DataGeneratorService['initialize']>[3]['worksConfig'];
+        // What `ImportExecutorService.importFromWorksConfig` hands the generator:
+        // no generation method, on the import and on every re-sync.
+        const worksConfigImport = {
+            name: 'Kiln & Co',
+            prompt: firstRun.prompt,
+            pluginConfig: { generate_category_icons: false },
+        } as Parameters<DataGeneratorService['initialize']>[2];
+        const postsOfRun = () =>
+            model.askJson.mock.calls
+                .map(([prompt]) => /Plan (\d+) new posts/.exec(String(prompt))?.[1])
+                .find(Boolean);
+        const storedSpec = async () => yaml.parse(await readFile(worksYmlPath, 'utf-8')).spec;
+
+        // The import: the source file seeds the new data repository.
+        await generator.initialize(work, user, worksConfigImport, { worksConfig: sourceFile(2) });
+        expect(postsOfRun()).toBe('2');
+        expect(await storedSpec()).toMatchObject({ generation: { posts_per_run: 2 } });
+
+        // A re-sync from a source that now asks for 4: the stored spec stays and is followed.
+        model.askJson.mockClear();
+        await generator.initialize(work, user, worksConfigImport, { worksConfig: sourceFile(4) });
+        expect(postsOfRun()).toBe('2');
+        expect(await storedSpec()).toMatchObject({ generation: { posts_per_run: 2 } });
+
+        // A scheduled run after it: the same count.
+        model.askJson.mockClear();
+        await generator.initialize(work, user, updateRun);
+        expect(postsOfRun()).toBe('2');
+    });
+
     it('store: the pipeline gets the product brief, products carry a price, labels say Products', async () => {
         await generator.initialize(workOf('store'), user, firstRun);
 
@@ -744,6 +803,192 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
             expect(worksYml).toMatchObject({ item_name: 'Item', items_name: 'Items' });
         },
     );
+
+    /**
+     * Turn what a first run wrote into the source repository of a `data_repo`
+     * import (a data repository on another account): the Work's own data
+     * repository does not exist yet when the import starts.
+     */
+    async function moveFirstRunToSource(): Promise<void> {
+        await rename(dataDir, sourceDir);
+        await mkdir(dataDir, { recursive: true });
+        dataRepoCreated = false;
+    }
+
+    function importExecutor() {
+        const markdownGenerator = { initialize: jest.fn().mockResolvedValue(undefined) };
+        // The import's website step: the website generator renders a content
+        // kind right after its template sync (`WebsiteGeneratorService.initialize`).
+        const websiteGenerator = {
+            initialize: jest.fn(async (work: Work, onBehalfOf: User) => {
+                await renderer.render(work, onBehalfOf);
+            }),
+        };
+        const executor = new ImportExecutorService(
+            gitFacade as unknown as GitFacadeService,
+            generator,
+            markdownGenerator as unknown as MarkdownGeneratorService,
+            websiteGenerator as unknown as WebsiteGeneratorService,
+            {} as SourceRepoAnalyzerService,
+            new WorksConfigService(gitFacade as unknown as GitFacadeService),
+        );
+        return { executor, markdownGenerator, websiteGenerator };
+    }
+
+    it.each(KIND_CASES)(
+        '$kind: a data_repo import copies $items item(s), and a content kind its site copy, shown on the first render',
+        async (expected) => {
+            const work = workOf(expected.kind);
+            // The source: a data repository of the same kind, written by a first run.
+            await generator.initialize(work, user, firstRun);
+            const sourceItems = (await writtenItems()).map((item) => item.slug);
+            await moveFirstRunToSource();
+            const sourceSitePath = path.join(sourceDir, 'site.yml');
+            if (expected.generator === 'site-content') {
+                // An older or hand-written copy may carry no `kind`: the Work's is written.
+                const { kind: _kind, ...copy } = yaml.parse(
+                    await readFile(sourceSitePath, 'utf-8'),
+                );
+                await writeFile(sourceSitePath, yaml.stringify(copy));
+            } else {
+                // A stray copy in a directory's source is never copied.
+                await writeFile(sourceSitePath, yaml.stringify(blogSiteCopy({ name: 'Stray' })));
+            }
+            if (expected.items === 0) {
+                // A landing page's data repository has no `data/` folder at all.
+                await rm(path.join(sourceDir, 'data'), { recursive: true, force: true });
+            }
+            model.askJson.mockClear();
+            pipelineOrchestrator.execute.mockClear();
+
+            const { executor, websiteGenerator } = importExecutor();
+            const result = await executor.importFromDataRepo({
+                work,
+                user,
+                source: { owner: 'ever-works', repo: 'kiln-source' },
+                token: 'token',
+                worksConfig: null,
+            });
+
+            expect(result).toMatchObject({ success: true, itemsImported: expected.items });
+            // An import copies: nothing is generated.
+            expect(model.askJson).not.toHaveBeenCalled();
+            expect(pipelineOrchestrator.execute).not.toHaveBeenCalled();
+            expect(websiteGenerator.initialize).toHaveBeenCalledTimes(1);
+
+            const items = (await writtenItems()).map((item) => item.slug);
+            expect(items).toEqual(sourceItems);
+            expect(items).toHaveLength(expected.items);
+            const worksYml = yaml.parse(
+                await readFile(path.join(dataDir, '.works', 'works.yml'), 'utf-8'),
+            );
+            expect(worksYml.kind).toBe(expected.kind);
+
+            const site = await readSiteYml();
+            if (expected.generator === 'item-pipeline') {
+                expect(site).toBeNull();
+                return;
+            }
+            expect(Object.keys(site!).sort()).toEqual(SITE_YML_KEYS);
+            expect(site).toMatchObject({ version: 1, kind: expected.kind, name: 'Kiln & Co' });
+
+            // What the import's website step rendered: the Work's own copy and
+            // entries, not the template's sample.
+            const siteConfig = await readFile(
+                path.join(websiteDir, WEB_TEMPLATE_SITE_CONFIG_PATH),
+                'utf-8',
+            );
+            expect(siteConfig).toContain('"name": "Kiln & Co"');
+            expect(siteConfig).not.toContain('Acme');
+            const blogFiles = await markdownFiles(WEB_TEMPLATE_BLOG_DIR);
+            const pageFiles = await markdownFiles(WEB_TEMPLATE_PAGES_DIR);
+            expect(blogFiles).toHaveLength(expected.website!.blogPosts);
+            expect(pageFiles).toHaveLength(expected.website!.pages);
+            const published = [...blogFiles, ...pageFiles].map((file) => file.replace(/\.md$/, ''));
+            expect(published.sort()).toEqual([...items].sort());
+        },
+    );
+
+    it('a data_repo import of a content kind with neither items nor a site copy still fails', async () => {
+        await mkdir(path.join(sourceDir, '.works'), { recursive: true });
+        await writeFile(
+            path.join(sourceDir, '.works', 'works.yml'),
+            yaml.stringify({ kind: 'blog' }),
+        );
+
+        const result = await importExecutor().executor.importFromDataRepo({
+            work: workOf('blog'),
+            user,
+            source: { owner: 'ever-works', repo: 'kiln-source' },
+            token: 'token',
+            worksConfig: null,
+        });
+
+        expect(result).toMatchObject({
+            success: false,
+            error: 'No items found in source repository',
+        });
+        expect(gitFacade.createRepository).not.toHaveBeenCalled();
+    });
+
+    it('a data_repo import leaves a site copy the renderer cannot use behind, so the next run writes one', async () => {
+        const work = workOf('blog');
+        await generator.initialize(work, user, firstRun);
+        await moveFirstRunToSource();
+        await writeFile(
+            path.join(sourceDir, 'site.yml'),
+            yaml.stringify({ version: 2, name: 'Kiln' }),
+        );
+
+        const result = await importExecutor().executor.importFromDataRepo({
+            work,
+            user,
+            source: { owner: 'ever-works', repo: 'kiln-source' },
+            token: 'token',
+            worksConfig: null,
+        });
+
+        expect(result).toMatchObject({ success: true, itemsImported: BLOG_FIRST_RUN_POSTS });
+        expect(await readSiteYml()).toBeNull();
+    });
+
+    it('a data_repo sync replaces the site copy with the source one, and says when it changed', async () => {
+        const work = workOf('landing-page');
+        await generator.initialize(work, user, firstRun);
+        const first = (await readSiteYml()) as unknown as SiteContent;
+        const sync = (siteContent: SiteContent) =>
+            generator.updateWithImportedData(
+                work,
+                user,
+                { items: [], categories: [], tags: [], siteContent },
+                { updateWithPullRequest: false },
+            ) as Promise<{ success: boolean; siteContentWritten?: boolean }>;
+
+        // The source renamed the site, and its copy says another kind.
+        const renamed = await sync({ ...first, name: 'Kiln Studio', kind: 'blog' as const });
+        expect(renamed).toMatchObject({ success: true, siteContentWritten: true });
+        expect(await readSiteYml()).toEqual({
+            ...first,
+            name: 'Kiln Studio',
+            kind: 'landing-page',
+        });
+
+        // Nothing new in the source: the stored copy stays as it is.
+        const unchanged = await sync({ ...first, name: 'Kiln Studio' });
+        expect(unchanged.success).toBe(true);
+        expect(unchanged).not.toHaveProperty('siteContentWritten');
+
+        // A directory Work never takes a site copy from a sync.
+        await expect(
+            generator.updateWithImportedData(
+                workOf('directory'),
+                user,
+                { items: [], categories: [], tags: [], siteContent: { ...first, name: 'Other' } },
+                { updateWithPullRequest: false },
+            ),
+        ).resolves.not.toHaveProperty('siteContentWritten');
+        expect(await readSiteYml()).toMatchObject({ name: 'Kiln Studio' });
+    });
 
     it('knowledge-base: articles are grouped in sections, stored as categories', async () => {
         await generator.initialize(workOf('knowledge-base'), user, firstRun);

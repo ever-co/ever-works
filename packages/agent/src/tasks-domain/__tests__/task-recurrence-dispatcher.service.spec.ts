@@ -87,6 +87,23 @@ describe('TaskRecurrenceDispatcherService', () => {
         expect(casArgs[1]).toEqual(template.nextOccurrenceAt);
     });
 
+    it('a scheduled fire spawns an instance with the template extra repositories, read-only kept', async () => {
+        const extraRepos = [
+            { repoConnectionId: 'conn-product', mountDir: 'product', writable: false },
+        ];
+        const template = makeTemplate({ extraRepos: extraRepos.map((extra) => ({ ...extra })) });
+        tasks.findDueRecurringTemplates.mockResolvedValueOnce([template]);
+        tasks.create.mockResolvedValueOnce({ id: 'inst-1', slug: 'T-42' });
+
+        await svc.dispatchDue();
+
+        const created = tasks.create.mock.calls[0][0];
+        expect(created.extraRepos).toEqual(extraRepos);
+        // Editing the spawned instance's list leaves the template alone.
+        created.extraRepos[0].writable = true;
+        expect(template.extraRepos).toEqual(extraRepos);
+    });
+
     it('preserves a legacy personal template as personal', async () => {
         const template = makeTemplate({ tenantId: null, organizationId: null });
         tasks.findDueRecurringTemplates.mockResolvedValueOnce([template]);

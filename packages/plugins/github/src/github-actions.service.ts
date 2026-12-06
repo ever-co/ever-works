@@ -1,13 +1,29 @@
 import { Octokit, RequestError } from 'octokit';
 import _sodium from 'libsodium-wrappers';
-import type { GitHubWorkflow, GitHubPublicKey, GitHubActionSecret } from './types.js';
+import type { GitHubWorkflow, GitHubPublicKey, GitHubActionSecret, GitHubCommitStatus } from './types.js';
 import { ACTIVE_WORKFLOW_NAMES, ACTIVE_WORKFLOW_FILES } from './types.js';
+
+/** A commit status read that does not answer by then fails (the caller tries again later). */
+const COMMIT_STATUS_TIMEOUT_MS = 20_000;
 
 export class GitHubActionsService {
 	private createOctokit(token: string, baseUrl?: string): Octokit {
 		return new Octokit({
 			auth: token,
 			baseUrl: baseUrl || 'https://api.github.com'
+		});
+	}
+
+	/**
+	 * A client with no built-in waiting: on a rate limit the default client sleeps until the quota resets (up to
+	 * an hour) and retries; a caller polling a status would rather hear the 403/429 now and look again later.
+	 */
+	private createStatusOctokit(token: string, baseUrl?: string): Octokit {
+		return new Octokit({
+			auth: token,
+			baseUrl: baseUrl || 'https://api.github.com',
+			throttle: { enabled: false },
+			retry: { enabled: false }
 		});
 	}
 
@@ -46,6 +62,45 @@ export class GitHubActionsService {
 		}
 	}
 
+	/**
+	 * The newest status of `context` on the commit `ref` names (a branch, a tag or a sha), from GitHub's combined
+	 * status: one REST read. `null` when the commit has no status of that context, or the ref does not exist (404).
+	 */
+	async getCommitStatus(
+		owner: string,
+		repo: string,
+		ref: string,
+		context: string,
+		token: string,
+		baseUrl?: string
+	): Promise<GitHubCommitStatus | null> {
+		const octokit = this.createStatusOctokit(token, baseUrl);
+
+		try {
+			const { data } = await octokit.rest.repos.getCombinedStatusForRef({
+				owner,
+				repo,
+				ref,
+				per_page: 100,
+				request: { signal: AbortSignal.timeout(COMMIT_STATUS_TIMEOUT_MS) }
+			});
+			const status = (data.statuses ?? []).find((s) => s.context === context);
+			if (!status) {
+				return null;
+			}
+			return {
+				state: status.state as GitHubCommitStatus['state'],
+				description: status.description ?? null,
+				updatedAt: status.updated_at ?? null
+			};
+		} catch (err) {
+			if (err instanceof RequestError && err.status === 404) {
+				return null;
+			}
+			throw err;
+		}
+	}
+
 	async setActionSecret(
 		data: { key: string; value: string; repo: string; owner: string },
 		publicKey: GitHubPublicKey,
@@ -73,6 +128,38 @@ export class GitHubActionsService {
 			encrypted_value: _sodium.to_base64(encryptedBytes, _sodium.base64_variants.ORIGINAL),
 			key_id: publicKey.key_id
 		});
+	}
+
+	/**
+	 * Delete a repository Actions secret. Idempotent: `true` when a secret was deleted, `false` when the
+	 * repository had none by that name (GitHub's 404). Any other failure throws.
+	 */
+	async deleteActionSecret(
+		data: { key: string; repo: string; owner: string },
+		token: string,
+		baseUrl?: string
+	): Promise<boolean> {
+		if (!/^[A-Z_][A-Z0-9_]{0,254}$/.test(data.key) || data.key.startsWith('GITHUB_')) {
+			throw new Error(
+				`Invalid secret name "${data.key}": must be 1-255 characters, contain only uppercase letters, digits, and underscores, start with a letter or underscore, and must not begin with "GITHUB_".`
+			);
+		}
+
+		const octokit = this.createOctokit(token, baseUrl);
+
+		try {
+			await octokit.rest.actions.deleteRepoSecret({
+				owner: data.owner,
+				repo: data.repo,
+				secret_name: data.key
+			});
+			return true;
+		} catch (err) {
+			if (err instanceof RequestError && err.status === 404) {
+				return false;
+			}
+			throw err;
+		}
 	}
 
 	async setActionVariable(
@@ -107,6 +194,38 @@ export class GitHubActionsService {
 			} else {
 				throw err;
 			}
+		}
+	}
+
+	/**
+	 * Delete a repository Actions variable. Idempotent: `true` when a variable was deleted, `false` when the
+	 * repository had none by that name (GitHub's 404). Any other failure throws.
+	 */
+	async deleteActionVariable(
+		data: { key: string; repo: string; owner: string },
+		token: string,
+		baseUrl?: string
+	): Promise<boolean> {
+		if (!/^[A-Z_][A-Z0-9_]{0,254}$/.test(data.key) || data.key.startsWith('GITHUB_')) {
+			throw new Error(
+				`Invalid variable name "${data.key}": must be 1-255 characters, contain only uppercase letters, digits, and underscores, start with a letter or underscore, and must not begin with "GITHUB_".`
+			);
+		}
+
+		const octokit = this.createOctokit(token, baseUrl);
+
+		try {
+			await octokit.rest.actions.deleteRepoVariable({
+				owner: data.owner,
+				repo: data.repo,
+				name: data.key
+			});
+			return true;
+		} catch (err) {
+			if (err instanceof RequestError && err.status === 404) {
+				return false;
+			}
+			throw err;
 		}
 	}
 

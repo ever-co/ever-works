@@ -2,7 +2,9 @@ export interface GitHubSettings {
 	readonly clientId?: string;
 	readonly clientSecret?: string;
 	readonly apiBaseUrl?: string;
-	/** Fine-grained GitHub PAT with `read:packages` scope.
+	/** The read-packages token: the "Connect" OAuth token (`read:packages`
+	 * only; an older one also carries `write:packages`) or a pasted
+	 * fine-grained PAT.
 	 * Used by the Kubernetes deploy provider to mint an imagePullSecret
 	 * for private GHCR images. Optional — only required when the
 	 * generated website repo (and therefore its GHCR image) is private.
@@ -10,9 +12,10 @@ export interface GitHubSettings {
 	 * when packages are not explicitly repo-linked (`org.opencontainers.image.source`
 	 * auto-link does not fire reliably). Prefer `readPackagesPatClassic`. */
 	readonly readPackagesPat?: string;
-	/** Classic GitHub PAT (`ghp_…`) with `repo` + `read:packages` +
-	 * `write:packages` + `delete:packages` scopes. Used as the GHCR
-	 * image-pull credential when deploying private images to Kubernetes.
+	/** Classic GitHub PAT (`ghp_…`) with the `read:packages` scope only.
+	 * Used as the GHCR image-pull credential when deploying private images
+	 * to Kubernetes (it lands in the site's image-pull Secret, so it must
+	 * not be able to write).
 	 * Classic PATs honor org membership directly and avoid the repo-package
 	 * link requirement that breaks fine-grained PATs for org-level packages.
 	 * The platform provides classic PATs for Works that publish to
@@ -41,6 +44,13 @@ export interface GitHubActionSecret {
 	readonly name: string;
 	readonly created_at: string;
 	readonly updated_at: string;
+}
+
+/** The newest commit status of one context on a commit (GitHub's combined status keeps one per context). */
+export interface GitHubCommitStatus {
+	readonly state: 'error' | 'failure' | 'pending' | 'success';
+	readonly description: string | null;
+	readonly updatedAt: string | null;
 }
 
 /**

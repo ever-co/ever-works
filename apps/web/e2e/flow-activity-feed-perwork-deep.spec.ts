@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { API_BASE, authedHeaders, createWorkViaAPI, registerUserViaAPI } from './helpers/api';
+import { registerVerifiedUserViaAPI } from './helpers/verified-user';
 import { loadSeededTestUser } from './helpers/seeded-test-user';
 
 /**
@@ -550,8 +551,8 @@ test.describe('Per-work activity feed — deep integration flows', () => {
         request,
     }) => {
         const owner = await registerUserViaAPI(request);
-        const editor = await registerUserViaAPI(request);
-        const viewer = await registerUserViaAPI(request);
+        const editor = await registerVerifiedUserViaAPI(request);
+        const viewer = await registerVerifiedUserViaAPI(request);
         const stamp = Date.now().toString(36);
         const work = await createWorkViaAPI(request, owner.access_token, {
             name: `Feed MultiActor ${stamp}`,

@@ -2056,7 +2056,12 @@
                 "liveNoUrl": "Live.",
                 "deployFailed": "Deployment failed: {outcome}.",
                 "followUpOpened": "Opened follow-up {taskSlug}.",
-                "closedWithoutDeploy": "Closed without deploying."
+                "closedWithoutDeploy": "Closed without deploying.",
+                "answerSent": "Sent to @{slug} as the answer to its question.",
+                "answerSentUnnamed": "Sent to the agent as the answer to its question.",
+                "answerRecorded": "Recorded as your answer to the question, but it did not reach a run. Resume the run to continue.",
+                "answerRoutingFailed": "Saved, but it could not be sent to the run as the answer to the question. Check the question in the Inbox and answer there if it is still open.",
+                "answerTooLong": "Saved, but not sent as the answer to the question: it is longer than {limit} characters. Shorten it and send it again, or answer in the Inbox."
             }
         },
         "skillsPage": {
@@ -2334,7 +2339,7 @@
             },
             "editDialog": {
                 "title": "Edit Mission",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Modifiez le titre et la description. La description est enregistrée en Markdown : utilisez le sélecteur Texte enrichi / Markdown pour choisir l'éditeur, et faites glisser la zone pour la redimensionner.",
                 "saved": "Mission updated"
             },
             "guardrails": {
@@ -5591,8 +5596,6 @@
                     "markdown": "Contenu (Markdown, optionnel)",
                     "markdownPlaceholder": "# Titre\n\nDescription longue. Prend en charge le Markdown de style GitHub.",
                     "markdownHelp": "Corps long pour la page de détail de l'élément. Lorsqu'il est vide, un ébauche construite à partir du nom + description + URL source est utilisée. Prend en charge le Markdown de style GitHub.",
-                    "showPreview": "Aperçu",
-                    "hidePreview": "Masquer l'aperçu",
                     "updateWithPR": "Créer une demande de tirage",
                     "updateWithPRHelp": "Soumettre les modifications sous forme de demande de tirage au lieu d’un commit direct",
                     "cancel": "Annuler",
@@ -9469,7 +9472,7 @@
             },
             "editDialog": {
                 "title": "Edit Goal",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Modifiez le titre et la description. La description est enregistrée en Markdown : utilisez le sélecteur Texte enrichi / Markdown pour choisir l'éditeur, et faites glisser la zone pour la redimensionner.",
                 "saved": "Goal updated"
             },
             "sections": {
@@ -10003,8 +10006,9 @@
                 "clusterIngressClassUnknown": "contrôleur inconnu",
                 "clusterIngressClassPreVerify": "Enregistrez & vérifiez pour détecter la liste des IngressClass de ce cluster. Laissez vide pour utiliser le défaut du cluster.",
                 "clusterIngressClassEmpty": "Aucun contrôleur d'entrée détecté. Installez ingress-nginx, Traefik ou un autre contrôleur dans votre cluster, puis enregistrez à nouveau pour actualiser cette liste.",
-                "githubPackagesOAuthConnect": "Autoriser avec GitHub (read:packages + write:packages)",
+                "githubPackagesOAuthConnect": "Autoriser avec GitHub (read:packages)",
                 "githubPackagesOAuthFailed": "Échec du démarrage de l'autorisation GitHub. Essayez à nouveau ou collez un PAT manuellement.",
+                "githubPackagesTokenTooBroad": "Ce jeton porte aussi {scopes}, les déploiements ne l'utilisent donc plus. Autorisez à nouveau avec GitHub pour le remplacer par un jeton en lecture seule.",
                 "githubConnectHint": "Connect a GitHub account from the dashboard before configuring this plugin.",
                 "personalAccount": "(personal)",
                 "organizations": "Organizations",
@@ -11318,12 +11322,33 @@
         "markdown": {
             "showMore": "Show more",
             "showLess": "Show less",
-            "write": "Write",
-            "preview": "Preview",
-            "tabsLabel": "{field}: write or preview",
-            "emptyPreview": "Nothing to preview yet.",
             "hint": "Markdown: **bold**, _italic_, lists, `code`, tables and links.",
             "counter": "{count} / {max}",
+            "modeLabel": "{field} : éditeur",
+            "modeRich": "Texte enrichi",
+            "modeMarkdown": "Markdown",
+            "loading": "Chargement de l’éditeur…",
+            "hintRich": "Enregistré en Markdown. Utilisez la barre d’outils ou tapez du Markdown : ## titre, - liste, **gras**.",
+            "hintInline": "Enregistré en Markdown, sur une seule ligne : **gras**, *italique*, `code` et liens.",
+            "richUnavailable": "Affiché en Markdown : ce texte contient une mise en forme que l’éditeur enrichi ne peut pas conserver (tableau, image, note de bas de page, liste de tâches ou HTML).",
+            "richUnavailableComplex": "Affiché en Markdown : ce texte est trop long ou trop imbriqué pour l’éditeur enrichi.",
+            "resizeLabel": "Redimensionner {field}",
+            "resizeHint": "Faites glisser ou utilisez les flèches pour redimensionner ; double-cliquez pour l’ajuster de nouveau au texte.",
+            "toolbarLabel": "Mise en forme",
+            "linkPrompt": "Adresse du lien (https://…)",
+            "tooLong": "Trop long : {count} sur {max} caractères. Raccourcissez-le pour enregistrer.",
+            "toolbar": {
+                "bold": "Gras",
+                "italic": "Italique",
+                "strike": "Barré",
+                "code": "Code en ligne",
+                "heading": "Titre",
+                "bulletList": "Liste à puces",
+                "orderedList": "Liste numérotée",
+                "blockquote": "Citation",
+                "codeBlock": "Bloc de code",
+                "link": "Lien"
+            },
             "plainTextFallback": "Shown as plain text: this text is too long or too complex to format safely."
         },
         "recordEdit": {
