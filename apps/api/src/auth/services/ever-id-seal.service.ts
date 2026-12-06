@@ -14,14 +14,18 @@ import { config } from '../../config/constants';
  * - `connect` — a pending connection from Settings (300 s, FR-26).
  * - `provision` — a signed company request from Ever Platform that was verified
  *   here (900 s, the longest such a request lives).
+ * - `demoTxn` — the browser transaction of the demo's Ever ID sign-in
+ *   (`demo/ever-id`, demo instances only): `state`, `nonce`, PKCE verifier
+ *   (600 s). Its own kind, so it never unseals as a `txn` and the other way round.
  */
-export type EverIdSealKind = 'txn' | 'signUp' | 'connect' | 'provision';
+export type EverIdSealKind = 'txn' | 'signUp' | 'connect' | 'provision' | 'demoTxn';
 
 export const EVER_ID_SEAL_TTL_SECONDS: Readonly<Record<EverIdSealKind, number>> = {
     txn: EVER_ID_LIMITS.transactionTtlSeconds,
     signUp: EVER_ID_LIMITS.signUpPendingTtlSeconds,
     connect: EVER_ID_LIMITS.connectPendingTtlSeconds,
     provision: 900,
+    demoTxn: EVER_ID_LIMITS.transactionTtlSeconds,
 };
 
 /** NFR-6: a sealed value never exceeds 3,072 characters, so its cookie fits under 4 KB. */

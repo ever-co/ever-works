@@ -1,4 +1,4 @@
-import { DynamicModule, Module, OnModuleInit } from '@nestjs/common';
+import { DynamicModule, Module, OnModuleInit, type Provider, type Type } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { AgentsModule as AgentAgentsModule } from '@ever-works/agent/agents';
 import { DistributedTaskLockService } from '@ever-works/agent/cache';
@@ -15,6 +15,9 @@ import { DemoAiQuotaService } from './demo-ai-quota.service';
 import { DEMO_PROFILE } from './demo-profile.port';
 import { DemoProfileService } from './demo-profile.service';
 import { CaptchaVerifierService } from '../auth/services/captcha-verifier.service';
+import { EverIdReplayService } from '../auth/services/ever-id-replay.service';
+import { EverIdSealService } from '../auth/services/ever-id-seal.service';
+import { config as apiConfig } from '../config/constants';
 import { OrganizationsModule } from '../organizations/organizations.module';
 import { DemoController } from './demo.controller';
 import { DemoSandboxService } from './demo-sandbox.service';
@@ -25,6 +28,15 @@ import { assertDemoConfig } from './demo-boot-check';
 import { DemoRepoLedgerService } from './demo-repo-ledger.service';
 import { DemoSandboxPurgeService } from './demo-sandbox-purge.service';
 import { DemoSandboxSweeperService } from './demo-sandbox-sweeper.service';
+import {
+    DEMO_EVER_ID_SETTINGS,
+    isDemoEverIdEnabled,
+    readDemoEverIdSettings,
+} from './ever-id/demo-ever-id.config';
+import { DemoEverIdController } from './ever-id/demo-ever-id.controller';
+import { DemoEverIdOidcClient } from './ever-id/demo-ever-id-oidc.client';
+import { DemoEverIdSandboxService } from './ever-id/demo-ever-id-sandbox.service';
+import { DemoEverIdSignInService } from './ever-id/demo-ever-id-sign-in.service';
 
 /**
  * Platform demo mode (`DEMO=true`) — the API's demo wiring (docs/specs/features/platform-demo-mode
@@ -48,6 +60,11 @@ import { DemoSandboxSweeperService } from './demo-sandbox-sweeper.service';
  *   `EverWorksGitProvider` (`WorkModule` keeps its instance internal) for the PAT it deletes
  *   with, and a `DistributedTaskLockService` for its run lock.
  *
+ * - **On, with `DEMO_EVER_ID_ENABLED=true`** (off by default): also the demo Ever ID sign-in
+ *   (`ever-id/`), one more way in for a demo.ever.co visitor: `POST /api/auth/demo/ever-id/
+ *   authorize` and `/callback`, one sandbox per visitor. Its settings are read when the module
+ *   is built; a missing or malformed one fails the boot, naming the variable.
+ *
  * `onModuleInit` runs the boot check either way (`assertDemoConfig` returns at once when the
  * demo is off), so a misconfigured demo instance fails to start.
  */
@@ -57,6 +74,9 @@ export class DemoModule implements OnModuleInit {
         if (!config.demo.isEnabled()) {
             return { module: DemoModule };
         }
+        const everId = isDemoEverIdEnabled()
+            ? demoEverIdParts()
+            : { controllers: [], providers: [] };
         return {
             module: DemoModule,
             global: true,
@@ -73,7 +93,7 @@ export class DemoModule implements OnModuleInit {
                 TasksDomainModule,
                 KnowledgeBaseModule,
             ],
-            controllers: [DemoController],
+            controllers: [DemoController, ...everId.controllers],
             providers: [
                 DemoAiQuotaService,
                 // The `demo` block of the profile (`AuthService` resolves it optionally).
@@ -94,6 +114,7 @@ export class DemoModule implements OnModuleInit {
                 // Runs after the API root's own APP_GUARDs (`AuthSessionGuard` first): Nest
                 // applies global guards in module-scan order, and the root is scanned first.
                 { provide: APP_GUARD, useClass: DemoRestrictionsGuard },
+                ...everId.providers,
             ],
             exports: [
                 DemoAiQuotaService,
@@ -108,4 +129,26 @@ export class DemoModule implements OnModuleInit {
     onModuleInit(): void {
         assertDemoConfig();
     }
+}
+
+/**
+ * The demo Ever ID sign-in (`DEMO_EVER_ID_ENABLED=true`). The seal and replay services are the
+ * Ever ID sign-in's own (stateless: a key derived from the auth secret, and the `verification`
+ * table), provided here so this module need not import `AuthModule`.
+ */
+function demoEverIdParts(): { controllers: Type[]; providers: Provider[] } {
+    return {
+        controllers: [DemoEverIdController],
+        providers: [
+            {
+                provide: DEMO_EVER_ID_SETTINGS,
+                useFactory: () => readDemoEverIdSettings(process.env, apiConfig.webAppUrl()),
+            },
+            DemoEverIdOidcClient,
+            DemoEverIdSandboxService,
+            DemoEverIdSignInService,
+            EverIdSealService,
+            EverIdReplayService,
+        ],
+    };
 }

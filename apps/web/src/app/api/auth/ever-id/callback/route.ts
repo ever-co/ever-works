@@ -8,6 +8,8 @@ import {
     type EverIdFailure,
 } from '@/lib/api/ever-id';
 import { setAuthCookies } from '@/lib/auth';
+import { isDemoEverIdEnabled, takeDemoEverIdTransaction } from '@/lib/auth/demo-ever-id';
+import { completeDemoEverIdCallback } from '@/lib/auth/demo-ever-id-callback';
 import { everIdErrorPageHref, everIdSecurityNoticeHref } from '@/lib/auth/ever-id';
 import {
     resolveEverIdReturnTo,
@@ -42,6 +44,23 @@ import { ROUTES } from '@/lib/constants';
  */
 export async function GET(request: NextRequest) {
     const locale = await getLocale();
+
+    // Demo mode: a demo.ever.co visitor's sign-in, which this browser started at
+    // `/api/auth/demo/ever-id/start` (`lib/auth/demo-ever-id.ts`). Only with the demo switch on
+    // and the demo's own transaction cookie; otherwise this route is exactly the one below.
+    if (isDemoEverIdEnabled()) {
+        const demoTransaction = await takeDemoEverIdTransaction();
+        if (demoTransaction !== null) {
+            // A regular sign-in's cookies, if any, are cleared too (FR-9 holds on this path).
+            await takeEverIdTransaction();
+            const href = await completeDemoEverIdCallback(
+                request.nextUrl.searchParams,
+                demoTransaction,
+            );
+            return redirect({ locale, href });
+        }
+    }
+
     const { transaction, intent } = await takeEverIdTransaction();
     const href = await completeEverIdCallback(request.nextUrl.searchParams, transaction, intent);
 

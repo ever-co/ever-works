@@ -5,7 +5,7 @@ import { DataSource } from 'typeorm';
 import { config } from '@ever-works/agent/config';
 import { UserRepository } from '@ever-works/agent/database';
 import { DemoFullError } from '@ever-works/agent/demo';
-import { AuthSession } from '@ever-works/agent/entities';
+import { AuthSession, type User } from '@ever-works/agent/entities';
 import { ONBOARDING_DEFAULT_STATE } from '@ever-works/contracts/api';
 import { hashSessionToken } from '../auth/providers/auth-provider.service';
 import { DemoSandboxSeederService } from './seed/demo-sandbox-seeder.service';
@@ -15,6 +15,22 @@ export type DemoSandboxResult = {
     user: { id: string; username: string; isDemo: true };
     expiresAt: string;
 };
+
+/** The visitor a session is opened for: where it came from, recorded on the session. */
+export type DemoSandboxRequestMeta = {
+    ipAddress: string | null;
+    userAgent: string | null;
+};
+
+export interface DemoSandboxOptions {
+    /**
+     * Runs once the sandbox user exists, before its session and its seed: the demo Ever ID
+     * sign-in binds the visitor to the new sandbox here, so two sign-ins of one visitor at once
+     * leave one sandbox. A throw rolls the sandbox back (as a failed seed does) and is rethrown
+     * as it is. Without it (`POST /api/auth/demo`) nothing changes.
+     */
+    readonly claim?: (user: User) => Promise<void>;
+}
 
 /**
  * Platform demo mode — the one-click entry (design §5.2.2). Creates a private demo user
@@ -32,10 +48,10 @@ export class DemoSandboxService {
         private readonly seeder: DemoSandboxSeederService,
     ) {}
 
-    async createSandbox(meta: {
-        ipAddress: string | null;
-        userAgent: string | null;
-    }): Promise<DemoSandboxResult> {
+    async createSandbox(
+        meta: DemoSandboxRequestMeta,
+        options: DemoSandboxOptions = {},
+    ): Promise<DemoSandboxResult> {
         const now = new Date();
         if ((await this.userRepository.countActiveDemo(now)) >= config.demo.maxActiveSandboxes()) {
             throw new DemoFullError();
@@ -60,6 +76,15 @@ export class DemoSandboxService {
             },
         });
 
+        if (options.claim) {
+            try {
+                await options.claim(user);
+            } catch (error) {
+                await this.rollback(user.id);
+                throw error;
+            }
+        }
+
         const rawToken = randomBytes(32).toString('base64url');
         const sessionId = randomUUID();
         try {
@@ -82,6 +107,34 @@ export class DemoSandboxService {
         }
 
         this.logger.log(`demo sandbox created id=${user.id} username=${user.username}`);
+        return {
+            access_token: rawToken,
+            user: { id: user.id, username: user.username, isDemo: true },
+            expiresAt: expiresAt.toISOString(),
+        };
+    }
+
+    /**
+     * A new session for a sandbox that is already there (a returning demo Ever ID visitor). It
+     * ends with the sandbox, never later; the caller has checked that the sandbox is live. No
+     * seed: the sandbox keeps what its visitor made in it.
+     */
+    async openSession(user: User, meta: DemoSandboxRequestMeta): Promise<DemoSandboxResult> {
+        const expiresAt = user.anonymousExpiresAt;
+        if (!(expiresAt instanceof Date) || expiresAt.getTime() <= Date.now()) {
+            throw new InternalServerErrorException('Could not start the demo');
+        }
+        const rawToken = randomBytes(32).toString('base64url');
+        await this.dataSource.getRepository(AuthSession).save({
+            id: randomUUID(),
+            userId: user.id,
+            token: null,
+            tokenHash: hashSessionToken(rawToken),
+            expiresAt,
+            ipAddress: meta.ipAddress,
+            userAgent: meta.userAgent,
+        });
+        this.logger.log(`demo sandbox session opened id=${user.id} username=${user.username}`);
         return {
             access_token: rawToken,
             user: { id: user.id, username: user.username, isDemo: true },
