@@ -203,11 +203,37 @@ describe('soft line breaks (document)', () => {
         expect(readEditorMarkdown(split, 'document')).toBe('one\n\ntwo');
     });
 
-    /** Retype the text right after the `nth` soft break (to the next node), keeping its marks. */
-    function retypeAfterSoftBreak(editor: Editor, text: string, nth = 0) {
+    it('writes two soft breaks left side by side as one, keeping the paragraph whole', () => {
+        const editor = open('one\ntwo\nthree');
+        // Delete `two`: its two soft breaks are left side by side, an empty line.
+        editor.view.dispatch(editor.state.tr.delete(5, 8));
+        const out = readEditorMarkdown(editor, 'document');
+        expect(out).toBe('one\nthree');
+        // Read back, it is the same paragraph, without the empty line (a
+        // paragraph has none in Markdown; the page shows a soft break as a
+        // space, so one or two show the same).
+        editor.view.dispatch(editor.state.tr.delete(4, 5));
+        expect(open(out).getJSON()).toEqual(editor.getJSON());
+        expect(readEditorMarkdown(open(out), 'document')).toBe(out);
+        // At the end of the paragraph, nothing; after a hard break, the hard break alone.
+        const trailing = open('one\ntwo\nthree');
+        trailing.view.dispatch(trailing.state.tr.delete(9, 14).delete(5, 8));
+        expect(readEditorMarkdown(trailing, 'document')).toBe('one');
+        const hard = open('one\ntwo\nthree');
+        hard.view.dispatch(hard.state.tr.delete(5, 8));
+        hard.commands.setTextSelection(4);
+        hard.commands.setHardBreak();
+        expect(readEditorMarkdown(hard, 'document')).toBe('one\\\nthree');
+    });
+
+    /**
+     * Retype the text right after the `nth` soft break (or `breakNode`) to the
+     * next node, keeping its marks.
+     */
+    function retypeAfterSoftBreak(editor: Editor, text: string, nth = 0, breakNode = 'softBreak') {
         const breaks: number[] = [];
         editor.state.doc.descendants((node, pos) => {
-            if (node.type.name === 'softBreak') breaks.push(pos + 1);
+            if (node.type.name === breakNode) breaks.push(pos + 1);
         });
         const from = breaks[nth];
         const after = editor.state.doc.resolve(from).nodeAfter!;
@@ -242,6 +268,98 @@ describe('soft line breaks (document)', () => {
         },
     );
 
+    it.each([
+        ['a heading', 'a | b\\\nline', '# two', 'a | b\\\n\\# two'],
+        ['a bullet', 'a | b\\\nline', '- two', 'a | b\\\n\\- two'],
+        ['a plus bullet', 'a | b\\\nline', '+ two', 'a | b\\\n\\+ two'],
+        ['an ordered item', 'a | b\\\nline', '1. two', 'a | b\\\n1\\. two'],
+        ['an ordered item written 1)', 'a | b\\\nline', '1) two', 'a | b\\\n1\\) two'],
+        ['a setext underline (-)', 'a | b\\\nline', '---', 'a | b\\\n\\---'],
+        ['a setext underline (=)', 'a | b\\\nline', '===', 'a | b\\\n\\==='],
+        ['a table delimiter row', 'a | b\\\nline', '| --- | --- |', 'a | b\\\n\\| --- | --- |'],
+        ['a heading in a quote', '> a\\\n> line', '# two', '> a\\\n> \\# two'],
+        ['a bullet in a list item', '- a\\\n  line', '- two', '- a\\\n  \\- two'],
+    ])(
+        'escapes %s typed at the start of a line a hard break began',
+        (_name, value, typed, written) => {
+            const editor = open(value);
+            retypeAfterSoftBreak(editor, typed, 0, 'hardBreak');
+            const out = readEditorMarkdown(editor, 'document');
+            expect(out).toBe(written);
+            // Read back, it is the same document: the hard break, then the line as typed.
+            expect(open(out).getJSON()).toEqual(editor.getJSON());
+        },
+    );
+
+    it('escapes a block start after a soft break that follows a hard break', () => {
+        const editor = open('one\ntwo\nthree');
+        editor.commands.setTextSelection(4);
+        editor.commands.setHardBreak();
+        retypeAfterSoftBreak(editor, '# two');
+        const out = readEditorMarkdown(editor, 'document');
+        expect(out).toBe('one\\\n\\# two\nthree');
+        expect(JSON.stringify(canonicalMarkdown(out))).not.toContain('"heading"');
+        expect(readEditorMarkdown(open(out), 'document')).toBe(out);
+    });
+
+    it.each([
+        ['as many cells as the line above', 'a | b\nline', '|---|:--:|', 'a | b\n\\|---|:--:|'],
+        ['a row led by a dash', 'a | b\nline', '-|-', 'a | b\n\\-|-'],
+        ['as many cells, in a quote', '> a | b\n> line', '| - | - |', '> a | b\n> \\| - | - |'],
+        ['as many cells, in a list item', '- a | b\n  line', '| - | - |', '- a | b\n  \\| - | - |'],
+        // micromark (the page) needs no `|` in the header line, markdown-it does.
+        ['one cell under a line without a pipe', 'one\nline', ':--', 'one\n\\:--'],
+        // A pipe after `\\` divides for micromark, is text for markdown-it: both counts.
+        [
+            'the page’s count of an escaped backslash',
+            'a \\\\| b\nline',
+            '| - | - |',
+            'a \\\\| b\n\\| - | - |',
+        ],
+        [
+            'the editor’s count of an escaped backslash',
+            'a \\\\| b\nline',
+            '| - |',
+            'a \\\\| b\n\\| - |',
+        ],
+    ])(
+        'escapes a delimiter-like line with %s (it would make the line above a table header)',
+        (_name, value, typed, written) => {
+            const editor = open(value);
+            retypeAfterSoftBreak(editor, typed);
+            const out = readEditorMarkdown(editor, 'document');
+            expect(out).toBe(written);
+            expect(JSON.stringify(canonicalMarkdown(out))).not.toContain('"table"');
+            expect(open(out).getJSON()).toEqual(editor.getJSON());
+        },
+    );
+
+    it.each([
+        ['fewer cells than the line above', 'a | b\nline', '| --- |', 'a | b\n| --- |'],
+        ['more cells than the line above', 'one\nline', '| --- | --- |', 'one\n| --- | --- |'],
+        ['fewer cells, in a quote', '> a | b\n> line', '| - |', '> a | b\n> | - |'],
+        ['fewer cells, in a list item', '- a | b\n  line', '| - |', '- a | b\n  | - |'],
+        ['a colon row under two cells', 'a | b\nline', ':--', 'a | b\n:--'],
+        ['a row led by a dash, under two cells', 'a | b\nline', '-|-|-', 'a | b\n-|-|-'],
+        [
+            'the counts of an escaped backslash',
+            'a \\\\| b\nline',
+            '| - | - | - |',
+            'a \\\\| b\n| - | - | - |',
+        ],
+        ['formatting after it', 'a | b\nline **x**', '| - | - |', 'a | b\n| - | - |**x**'],
+    ])(
+        'writes a delimiter-like line with %s as typed (it makes no table)',
+        (_name, value, typed, written) => {
+            const editor = open(value);
+            retypeAfterSoftBreak(editor, typed);
+            const out = readEditorMarkdown(editor, 'document');
+            expect(out).toBe(written);
+            expect(JSON.stringify(canonicalMarkdown(out))).not.toContain('"table"');
+            expect(open(out).getJSON()).toEqual(editor.getJSON());
+        },
+    );
+
     it('escapes only a line that would start a block', () => {
         // A line opened by a delimiter, and lines a continuation cannot start a
         // block with, are written as they were.
@@ -265,6 +383,38 @@ describe('soft line breaks (document)', () => {
         expect(readEditorMarkdown(editor, 'document')).toBe('one\ntwo\nthree\n\nnext');
         editor.commands.redo();
         expect(editor.state.doc.firstChild?.textContent).toBe('one\ntwo\nthree');
+    });
+
+    it('turns a code block back into the lines of the paragraph it was, not hard breaks', () => {
+        const value = 'one\ntwo\nthree\n\nnext';
+        const editor = open(value);
+        const paragraph = editor.getJSON();
+        editor.commands.setTextSelection(2);
+        editor.commands.toggleCodeBlock();
+        expect(readEditorMarkdown(editor, 'document')).toBe('```\none\ntwo\nthree\n```\n\nnext');
+        editor.commands.toggleCodeBlock();
+        expect(editor.getJSON()).toEqual(paragraph);
+        const out = readEditorMarkdown(editor, 'document');
+        expect(out).toBe(value);
+        expect(open(out).getJSON()).toEqual(paragraph);
+    });
+
+    it('turns a code block read from the value into a paragraph of its lines, or a one-line heading', () => {
+        const editor = open('```\nalpha\nbeta\n```');
+        editor.commands.setTextSelection(2);
+        editor.commands.toggleCodeBlock();
+        const out = readEditorMarkdown(editor, 'document');
+        expect(out).toBe('alpha\nbeta');
+        expect(open(out).getJSON()).toEqual(editor.getJSON());
+        // One undo step takes it back to the code block, and a redo to the lines.
+        editor.commands.undo();
+        expect(readEditorMarkdown(editor, 'document')).toBe('```\nalpha\nbeta\n```');
+        editor.commands.redo();
+        expect(readEditorMarkdown(editor, 'document')).toBe('alpha\nbeta');
+        const heading = open('```\nalpha\nbeta\n```');
+        heading.commands.setTextSelection(2);
+        heading.commands.toggleHeading({ level: 2 });
+        expect(readEditorMarkdown(heading, 'document')).toBe('## alpha beta');
     });
 
     it('keeps a soft break as a line when its paragraph is joined into a code block', () => {
