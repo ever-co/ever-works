@@ -39,6 +39,18 @@ export class WorkInvitationRepository {
     }
 
     /**
+     * Every invitation of the Work, whatever its status, newest first. The
+     * expired-anonymous-account cleanup reads it to leave alone a Work that
+     * was offered to or taken by another account.
+     */
+    async listForWork(workId: string): Promise<WorkInvitation[]> {
+        return this.repository.find({
+            where: { workId },
+            order: { createdAt: 'DESC' },
+        });
+    }
+
+    /**
      * Compare-and-swap from pending → accepted. Returns true on success;
      * false if someone else already consumed/revoked/expired this row.
      */

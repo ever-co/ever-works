@@ -304,6 +304,18 @@ the sign-in page; off, the address answers `404` (see
 
 ---
 
+## Anonymous Accounts (start without sign-up)
+
+A visitor can start a Work before signing up. Their temporary account expires unless they save it, and a nightly task
+removes expired accounts. See the [zero-friction flow runbook](./runbooks/EVER_WORKS_ZERO_FRICTION_FLOW.md) (Stage 8).
+
+| Variable                              | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Type                         | Default | Required |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------- | -------- |
+| `ANONYMOUS_USER_TTL_DAYS`             | Days a temporary account lives before the nightly task removes it. Zero, negative or not a number means the default.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `number`                     | `3`     | No       |
+| `ANONYMOUS_USER_REPO_CLEANUP_ENABLED` | What happens to the Works of an expired account. Off: the account and its Works' rows go, and their repositories, sites and DNS records stay. `true`: each Work first goes through the normal Work delete path (site and DNS record go), with its data repository only when the platform created it in `EVER_WORKS_CUSTOMERS_GITHUB_ORG` and GitHub still answers the id recorded at creation. A Work that was shared, claimed or handed over is never touched; website repositories always stay. `dry-run`: logs what `true` would delete and deletes nothing. Any other value is off. Read by the API. | `true` \| `dry-run` \| unset | off     | No       |
+
+---
+
 ## Anonymous Usage Statistics
 
 Off by default: nothing is sent unless you set `EVER_STATS_ENABLED=true`. Once on, one small, signed report a day (plus one for the closed month on days 1–3 of a month) with counts, monthly totals and feature switches only — never a name, an address, a URL or any content. See [Anonymous usage statistics](./ever-platform/anonymous-statistics.md) for exactly what is sent and how to verify it.

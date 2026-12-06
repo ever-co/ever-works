@@ -736,6 +736,55 @@ export class WorkRepository {
     }
 
     /**
+     * The ids of every OTHER Work that names `<owner>/<repo>` anywhere it records a
+     * repository: the source repository itself or any of its roles (`data`, `work`,
+     * `website`), whatever the Work's kind or account. Case-insensitive.
+     *
+     * The expired-anonymous-account cleanup asks it before it deletes a repository the
+     * platform made in its own org, and keeps the repository when the answer is not empty.
+     * Like {@link findRepositoryWorksWrapping}, the indexed `owner` column narrows the
+     * candidates in SQL (a Work that keeps a repository of that org has it as its owner)
+     * and the `simple-json` coordinates decide in memory. `[]` for a blank `owner`/`repo`.
+     */
+    async findOtherWorksNamingRepository(
+        owner: string,
+        repo: string,
+        excludeWorkId: string,
+    ): Promise<string[]> {
+        if (!owner || !repo) {
+            return [];
+        }
+        const targetOwner = owner.toLowerCase();
+        const targetRepo = repo.toLowerCase();
+        const candidates = await this.repository
+            .createQueryBuilder('work')
+            .select(['work.id', 'work.owner', 'work.sourceRepository'])
+            .where('LOWER(work.owner) = :owner', { owner: targetOwner })
+            .andWhere('work.id != :excludeWorkId', { excludeWorkId })
+            .getMany();
+
+        const names = (target: { owner?: string; repo?: string } | undefined): boolean =>
+            typeof target?.owner === 'string' &&
+            typeof target?.repo === 'string' &&
+            target.owner.toLowerCase() === targetOwner &&
+            target.repo.toLowerCase() === targetRepo;
+
+        return candidates
+            .filter((work) => {
+                const source = work.sourceRepository;
+                if (!source) return false;
+                const roles = source.relatedRepositories;
+                return (
+                    names(source) ||
+                    names(roles?.data) ||
+                    names(roles?.work) ||
+                    names(roles?.website)
+                );
+            })
+            .map((work) => work.id);
+    }
+
+    /**
      * EW-628 — dispatcher Path A (webhook flush). Picks Works where the
      * GitHub App push handler stamped `pendingSyncRequestedAt` long
      * enough ago that the 30 s quiet-period debounce has elapsed.

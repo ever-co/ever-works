@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { config } from '../config';
 import {
     MemoryFolderRepository,
     OrganizationRepository,
@@ -6,6 +7,11 @@ import {
     UserRepository,
 } from '../database';
 import type { User } from '../entities/user.entity';
+// Types only: this file must not load the Work delete path for every importer.
+import type {
+    AnonymousUserWorkCleanupMode,
+    AnonymousUserWorkCleanupOutcome,
+} from './anonymous-user-work-cleanup.service';
 
 /**
  * Injection token for the active storage backend (an `IStoragePlugin`).
@@ -19,6 +25,23 @@ import type { User } from '../entities/user.entity';
  * prod / dev / stage should wire it.
  */
 export const ANON_CLEANUP_STORAGE_PLUGIN = 'ANON_CLEANUP_STORAGE_PLUGIN';
+
+/**
+ * Injection token for the Work clean-up the sweep runs before it removes an account
+ * (`AnonymousUserWorkCleanupService`, bound to this token in `WorkModule`). A token rather
+ * than the class so that this file does not load the Work delete path, and everything it
+ * imports, for every importer of the sweep.
+ */
+export const ANON_CLEANUP_WORK_CLEANUP = 'ANON_CLEANUP_WORK_CLEANUP';
+
+/** What the sweep needs of the Work clean-up. */
+export interface AnonymousUserWorkCleanup {
+    cleanUpWorks(
+        user: User,
+        mode: AnonymousUserWorkCleanupMode,
+        now: Date,
+    ): Promise<AnonymousUserWorkCleanupOutcome>;
+}
 
 export interface StorageGcBackend {
     deleteAllByOwner?(ownerId: string): Promise<{ deleted: number }>;
@@ -34,6 +57,17 @@ export interface AnonymousUserCleanupSummary {
     storageDeleted: number;
     /** Number of users whose storage-GC step errored (separate from row-delete failures). */
     storageFailed: number;
+    /**
+     * What happened to the expired accounts' Works before the accounts went
+     * (`ANONYMOUS_USER_REPO_CLEANUP_ENABLED`). Absent when that switch is off, so the
+     * summary of a run with it off is exactly what it was before the switch existed.
+     */
+    workCleanup?: AnonymousUserWorkCleanupSummary;
+}
+
+/** {@link AnonymousUserCleanupSummary.workCleanup}: the mode and the totals of every account. */
+export interface AnonymousUserWorkCleanupSummary extends AnonymousUserWorkCleanupOutcome {
+    mode: AnonymousUserWorkCleanupMode;
 }
 
 /** What {@link AnonymousUserCleanupService.purgeUser} did for one user. */
@@ -68,6 +102,13 @@ export interface AnonymousUserPurgeOutcome {
  * (see {@link handOverSharedFolders}); only when nobody else is left does
  * the cascade take them, along with the Organization's last member.
  *
+ * Works — with `ANONYMOUS_USER_REPO_CLEANUP_ENABLED` off (the default) the cascade
+ * above is all that happens to them: the repositories the platform made for them
+ * and their deployed sites stay. With it `true` (or `dry-run`), each account's
+ * Works first go through `AnonymousUserWorkCleanupService` (which says
+ * exactly what it removes and what it never touches), then the account goes as
+ * before. A failure there is logged and counted, and the account still goes.
+ *
  * The service is intentionally idempotent and resilient: a single
  * row-delete or storage-delete failure logs + continues so one stuck
  * user doesn't block the rest of the batch.
@@ -86,6 +127,11 @@ export class AnonymousUserCleanupService {
         @Optional() private readonly memoryFolders?: MemoryFolderRepository,
         @Optional() private readonly organizations?: OrganizationRepository,
         @Optional() private readonly tenants?: TenantRepository,
+        // Optional for the same reason; `WorkModule` binds it. Only called when
+        // `ANONYMOUS_USER_REPO_CLEANUP_ENABLED` is `true` or `dry-run`.
+        @Optional()
+        @Inject(ANON_CLEANUP_WORK_CLEANUP)
+        private readonly workCleanup?: AnonymousUserWorkCleanup,
     ) {}
 
     async purgeExpired(now: Date = new Date()): Promise<AnonymousUserCleanupSummary> {
@@ -99,6 +145,18 @@ export class AnonymousUserCleanupService {
             storageFailed: 0,
         };
 
+        const workCleanupMode = config.anonymousUsers.repoCleanupMode();
+        const workCleanup = workCleanupMode === 'off' ? undefined : this.workCleanup;
+        if (workCleanupMode !== 'off') {
+            summary.workCleanup = {
+                mode: workCleanupMode,
+                worksDeleted: 0,
+                reposDeleted: 0,
+                worksKept: 0,
+                failed: 0,
+            };
+        }
+
         if (expired.length === 0) {
             return summary;
         }
@@ -109,8 +167,31 @@ export class AnonymousUserCleanupService {
                 `anonymous-user-cleanup: no storage plugin wired (or plugin lacks deleteAllByOwner) — user rows will be deleted but uploaded files will not be GC'd. Wire ANON_CLEANUP_STORAGE_PLUGIN to fix.`,
             );
         }
+        if (workCleanupMode !== 'off' && !workCleanup) {
+            this.logger.warn(
+                `anonymous-user-cleanup: ANONYMOUS_USER_REPO_CLEANUP_ENABLED asks for ${workCleanupMode}, but no Work clean-up is wired here; the Works go with their accounts as before (repositories and sites stay)`,
+            );
+        }
 
         for (const user of expired) {
+            if (workCleanup && summary.workCleanup && workCleanupMode !== 'off') {
+                // Never throws out of the sweep: a failure is logged and counted, and the
+                // account is still purged below (its Works then go by the cascade, as with
+                // the switch off), so the TTL contract holds.
+                try {
+                    addWorkOutcome(
+                        summary.workCleanup,
+                        await workCleanup.cleanUpWorks(user, workCleanupMode, now),
+                    );
+                } catch (cause) {
+                    summary.workCleanup.failed += 1;
+                    this.logger.error(
+                        `anonymous-user-cleanup: the Works of ${user.id} could not be cleaned up (the account still goes; its Works go by the cascade): ${
+                            cause instanceof Error ? cause.message : String(cause)
+                        }`,
+                    );
+                }
+            }
             const outcome = await this.purgeUser(user);
             summary.storageDeleted += outcome.storageDeleted;
             if (outcome.storageFailed) summary.storageFailed += 1;
@@ -125,6 +206,12 @@ export class AnonymousUserCleanupService {
         this.logger.log(
             `anonymous-user-cleanup deleted=${summary.deleted} failed=${summary.failed} of ${summary.scanned}; storageDeleted=${summary.storageDeleted} storageFailed=${summary.storageFailed}`,
         );
+        if (summary.workCleanup) {
+            const works = summary.workCleanup;
+            this.logger.log(
+                `anonymous-user-cleanup works (${works.mode}${works.mode === 'dry-run' ? ', nothing deleted' : ''}): worksDeleted=${works.worksDeleted} reposDeleted=${works.reposDeleted} worksKept=${works.worksKept} failed=${works.failed}`,
+            );
+        }
 
         return summary;
     }
@@ -247,4 +334,15 @@ export class AnonymousUserCleanupService {
         );
         return member?.id ?? null;
     }
+}
+
+/** Adds one account's Work clean-up to the sweep's totals. */
+function addWorkOutcome(
+    totals: AnonymousUserWorkCleanupSummary,
+    outcome: AnonymousUserWorkCleanupOutcome,
+): void {
+    totals.worksDeleted += outcome.worksDeleted;
+    totals.reposDeleted += outcome.reposDeleted;
+    totals.worksKept += outcome.worksKept;
+    totals.failed += outcome.failed;
 }

@@ -143,7 +143,11 @@ import { WorkGenerationService } from './work-generation.service';
 import { WorkMemoryService } from './work-memory.service';
 import { WorkScheduleService } from './work-schedule.service';
 import { WorkScheduleDispatcherService } from './work-schedule-dispatcher.service';
-import { AnonymousUserCleanupService } from './anonymous-user-cleanup.service';
+import {
+    ANON_CLEANUP_WORK_CLEANUP,
+    AnonymousUserCleanupService,
+} from './anonymous-user-cleanup.service';
+import { AnonymousUserWorkCleanupService } from './anonymous-user-work-cleanup.service';
 import { WorkMemberService } from './work-member.service';
 import { WorkInvitationService } from './work-invitation.service';
 import { WorkImportService } from './work-import.service';
@@ -239,6 +243,8 @@ describe('WorkModule', () => {
             WorkScheduleService,
             WorkScheduleDispatcherService,
             AnonymousUserCleanupService,
+            // Handover C4b: the expired anonymous account's Works (internal, not exported).
+            AnonymousUserWorkCleanupService,
             WorkMemberService,
             WorkInvitationService,
             WorkImportService,
@@ -275,12 +281,31 @@ describe('WorkModule', () => {
             expect(meta('providers')).toContain(provider);
         });
 
-        it('keeps the providers list at the documented shape (class providers + the EverWorks quota counter factory)', () => {
-            // 40 class providers + 1 factory provider object for the
-            // EVER_WORKS_DEPLOY_QUOTA_COUNTER token = 41 entries total.
+        it('keeps the providers list at the documented shape (class providers + the EverWorks quota counter factory + the Work clean-up alias)', () => {
+            // The class providers + 1 factory provider object for the
+            // EVER_WORKS_DEPLOY_QUOTA_COUNTER token + 1 alias for the
+            // ANON_CLEANUP_WORK_CLEANUP token (handover C4b).
             // (EW-120 added PlatformSyncSecretService; EW-614 added EverWorksGitProvider;
             // the repository-move follow added WorkSourceRepositoryRefreshService.)
-            expect(meta('providers')).toHaveLength(expectedProviders.length + 1);
+            expect(meta('providers')).toHaveLength(expectedProviders.length + 2);
+        });
+
+        it('binds ANON_CLEANUP_WORK_CLEANUP to AnonymousUserWorkCleanupService, so the nightly sweep reaches the Work clean-up', () => {
+            const providers = meta('providers') as Array<{
+                provide?: unknown;
+                useExisting?: unknown;
+            }>;
+            const alias = providers.find(
+                (p) =>
+                    typeof p === 'object' &&
+                    p !== null &&
+                    'provide' in p &&
+                    p.provide === ANON_CLEANUP_WORK_CLEANUP,
+            );
+            expect(alias).toEqual({
+                provide: ANON_CLEANUP_WORK_CLEANUP,
+                useExisting: AnonymousUserWorkCleanupService,
+            });
         });
 
         it('declares the EVER_WORKS_DEPLOY_QUOTA_COUNTER factory provider so the quota service has a live counter', () => {
@@ -329,7 +354,8 @@ describe('WorkModule', () => {
                     provider === EverWorksGitProvider ||
                     provider === EverWorksK8sDeployProvider ||
                     provider === EverWorksDnsService ||
-                    provider === AgentRepository
+                    provider === AgentRepository ||
+                    provider === AnonymousUserWorkCleanupService
                 ) {
                     // EW-614: EverWorksGitProvider is consumed inside the
                     // module (by WorkLifecycleService.createWork); not exported.
@@ -337,6 +363,8 @@ describe('WorkModule', () => {
                     // by DeployService and not exported through WorkModule.
                     // EW-617 G5: EverWorksDnsService is consumed by DeployService;
                     // not exported through WorkModule.
+                    // Handover C4b: AnonymousUserWorkCleanupService is consumed by
+                    // AnonymousUserCleanupService only (ANON_CLEANUP_WORK_CLEANUP); not exported.
                     expect(exports).not.toContain(provider);
                 } else {
                     expect(exports).toContain(provider);
