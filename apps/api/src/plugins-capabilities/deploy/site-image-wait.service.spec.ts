@@ -16,6 +16,7 @@ jest.mock('@ever-works/agent/plugins', () => ({ PluginRegistryService: class {} 
 jest.mock('./deploy.service', () => ({ DeployService: class {} }));
 jest.mock('./tasks/deployment-verifier.service', () => ({ DeploymentVerifierService: class {} }));
 
+import { createHash } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import {
     FIRST_CHECK_AFTER_MS,
@@ -29,9 +30,12 @@ import {
     siteImageWaitKey,
     siteTemplateWaitKey,
 } from './site-image-wait.service';
+import { SITE_IMAGE_DATA_LABEL, createImageLabelReader } from './site-image-label';
 import { siteRebuildLastRequestedKey } from './site-rebuild.keys';
 
 const DATA = 'a'.repeat(40);
+/** A made-up GHCR pull token, never a real credential. */
+const PULL_TOKEN = ['fake', 'pull', 'token'].join('-');
 const NEWER = 'b'.repeat(40);
 const OLDER = 'c'.repeat(40);
 const T0 = Date.UTC(2026, 11, 1, 4, 0, 0);
@@ -138,6 +142,7 @@ describe('SiteImageWaitService', () => {
                 target: 'k8s:ever-works',
             }),
             deploy: jest.fn().mockResolvedValue({ dispatched: true, deploymentId: 'deployment-9' }),
+            resolveGhcrReadToken: jest.fn().mockResolvedValue(PULL_TOKEN),
         };
         const deploymentVerifier = { startVerification: jest.fn().mockResolvedValue(undefined) };
         const taskLockService = {
@@ -167,6 +172,9 @@ describe('SiteImageWaitService', () => {
             cache as any,
             repo as any,
         );
+        // An image without the label (built before the builder set it): the status decides, as before.
+        const readImageLabels = jest.fn().mockResolvedValue({});
+        service.readImageLabels = readImageLabels;
         const wait = () => (rows.has(KEY) ? JSON.parse(rows.get(KEY)!.value) : undefined);
         const add = (dataSha = DATA, at = T0, workId = WORK_ID) =>
             service.add(
@@ -196,8 +204,10 @@ describe('SiteImageWaitService', () => {
             wait,
             add,
             due,
+            readImageLabels,
         };
     };
+    const labelled = (sha: string) => ({ [SITE_IMAGE_DATA_LABEL]: sha });
 
     it('stores one row per Work, first checked after FIRST_CHECK_AFTER_MS; a newer data commit replaces it', async () => {
         const { add, wait, rows } = build();
@@ -390,6 +400,151 @@ describe('SiteImageWaitService', () => {
         expect(gitFacade.getLatestCommit).toHaveBeenCalledTimes(2);
         expect(deployService.deploy).not.toHaveBeenCalled();
         expect(wait().headReadFor).toBe(OLDER.slice(0, 12));
+    });
+
+    it('redeploys from the image label alone when it names the waited data commit: no commit status read', async () => {
+        const { add, service, github, gitFacade, deployService, readImageLabels, work, rows } =
+            build();
+        await add();
+        // GitHub keeps at most 1000 statuses per commit and context: past that, the status still names an older build
+        github.getCommitStatus.mockResolvedValue(built(OLDER));
+        readImageLabels.mockResolvedValue(labelled(DATA));
+
+        await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS);
+
+        expect(deployService.resolveGhcrReadToken).toHaveBeenCalledWith(work, 'owner-1', 'token');
+        expect(readImageLabels).toHaveBeenCalledWith('ghcr.io/ever-works/blog-website:prod', {
+            username: 'ever-works',
+            password: PULL_TOKEN,
+        });
+        expect(github.getCommitStatus).not.toHaveBeenCalled();
+        expect(gitFacade.getLatestCommit).not.toHaveBeenCalled(); // the waited commit itself: no data read
+        expect(deployService.deploy).toHaveBeenCalledWith(WORK_ID, 'owner-1', {
+            triggerSource: 'data-change',
+        });
+        expect(rows.size).toBe(0);
+    });
+
+    it('takes an image labelled with the data head when the builder saw a newer commit than the sync', async () => {
+        const { add, service, github, gitFacade, deployService, readImageLabels, store, rows } =
+            build();
+        await add(DATA);
+        readImageLabels.mockResolvedValue(labelled(NEWER));
+        gitFacade.getLatestCommit.mockResolvedValue({ sha: NEWER });
+
+        await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS);
+
+        expect(github.getCommitStatus).not.toHaveBeenCalled();
+        expect(deployService.deploy).toHaveBeenCalledTimes(1);
+        expect(store.get(siteRebuildLastRequestedKey(WORK_ID))).toBe(NEWER);
+        expect(rows.size).toBe(0);
+    });
+
+    it('believes the label over the status: an image of older data waits, even on a success naming the data', async () => {
+        const { add, service, github, gitFacade, deployService, readImageLabels, wait, due } =
+            build();
+        await add(DATA);
+        readImageLabels.mockResolvedValue(labelled(OLDER)); // the head is still DATA
+        github.getCommitStatus.mockResolvedValue(built(DATA));
+
+        await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS);
+        await service.sweepOnce(due());
+
+        expect(deployService.deploy).not.toHaveBeenCalled();
+        expect(gitFacade.getLatestCommit).toHaveBeenCalledTimes(1); // once per labelled commit
+        expect(wait()).toMatchObject({ dataSha: DATA, headReadFor: OLDER.slice(0, 12) });
+
+        // ... and the image built with it is taken on the next look
+        readImageLabels.mockResolvedValue(labelled(DATA));
+        await service.sweepOnce(due());
+        expect(deployService.deploy).toHaveBeenCalledTimes(1);
+    });
+
+    it('with an image of older data, a failed build of the waited data still ends the wait', async () => {
+        const { add, service, github, deployService, readImageLabels, rows } = build();
+        await add(DATA);
+        readImageLabels.mockResolvedValue(labelled(OLDER));
+        github.getCommitStatus.mockResolvedValue(built(DATA, 'failure'));
+
+        await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS);
+
+        expect(deployService.deploy).not.toHaveBeenCalled();
+        expect(rows.size).toBe(0);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('failed'));
+    });
+
+    it('lets the status decide when the image names no data commit or cannot be read', async () => {
+        for (const setup of [
+            (b: ReturnType<typeof build>) => b.readImageLabels.mockResolvedValue({}),
+            (b: ReturnType<typeof build>) => b.readImageLabels.mockResolvedValue(null),
+            (b: ReturnType<typeof build>) => b.readImageLabels.mockResolvedValue(labelled('main')),
+            (b: ReturnType<typeof build>) => b.readImageLabels.mockRejectedValue(new Error('boom')),
+            (b: ReturnType<typeof build>) =>
+                b.deployService.resolveGhcrReadToken.mockRejectedValue(new Error('db down')),
+        ]) {
+            const b = build();
+            await b.add();
+            setup(b);
+            b.github.getCommitStatus.mockResolvedValue(built(DATA));
+
+            await b.service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS);
+
+            expect(b.github.getCommitStatus).toHaveBeenCalledTimes(1);
+            expect(b.deployService.deploy).toHaveBeenCalledTimes(1);
+        }
+    });
+
+    it('reads the image anonymously when the deploy has no GHCR token', async () => {
+        const { add, service, deployService, readImageLabels } = build();
+        await add();
+        deployService.resolveGhcrReadToken.mockResolvedValue('');
+        readImageLabels.mockResolvedValue(labelled(DATA));
+
+        await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS);
+
+        expect(readImageLabels).toHaveBeenCalledWith(
+            'ghcr.io/ever-works/blog-website:prod',
+            undefined,
+        );
+        expect(deployService.deploy).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads the label over the registry API: one token, one manifest, one config blob per look', async () => {
+        const config = JSON.stringify({ config: { Labels: labelled(DATA) } });
+        const digest = `sha256:${createHash('sha256').update(config).digest('hex')}`;
+        const urls: string[] = [];
+        const fetchImpl = (async (input: string | URL | Request) => {
+            const url = String(input);
+            urls.push(url.split('?')[0]);
+            if (url.includes('/token?')) return Response.json({ token: 'registry-token' });
+            if (url.includes('/manifests/prod')) return Response.json({ config: { digest } });
+            if (url.endsWith(`/blobs/${digest}`)) return new Response(config);
+            return new Response('not found', { status: 404 });
+        }) as typeof fetch;
+        const { add, service, github, deployService } = build();
+        service.readImageLabels = createImageLabelReader(fetchImpl);
+        await add();
+
+        await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS);
+
+        expect(urls).toEqual([
+            'https://ghcr.io/token',
+            'https://ghcr.io/v2/ever-works/blog-website/manifests/prod',
+            `https://ghcr.io/v2/ever-works/blog-website/blobs/${digest}`,
+        ]);
+        expect(github.getCommitStatus).not.toHaveBeenCalled();
+        expect(deployService.deploy).toHaveBeenCalledTimes(1);
+
+        // GHCR refusing the token (a package the token cannot read): the status, as before
+        const refused = build();
+        refused.service.readImageLabels = createImageLabelReader(
+            (async () => new Response('denied', { status: 401 })) as unknown as typeof fetch,
+        );
+        await refused.add();
+        refused.github.getCommitStatus.mockResolvedValue(built(DATA));
+        await refused.service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS);
+        expect(refused.github.getCommitStatus).toHaveBeenCalledTimes(1);
+        expect(refused.deployService.deploy).toHaveBeenCalledTimes(1);
     });
 
     it('gives up when the build with the data failed', async () => {

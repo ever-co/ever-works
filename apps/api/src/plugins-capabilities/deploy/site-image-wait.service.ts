@@ -10,6 +10,12 @@ import { PluginRegistryService } from '@ever-works/agent/plugins';
 import { isTemplateSyncRedeployEnabled } from '../../works/tasks/website-template-synced.event';
 import { DeployService } from './deploy.service';
 import {
+    type ImageLabelReader,
+    imageDataCommit,
+    readSiteImageLabels,
+    siteImageRef,
+} from './site-image-label';
+import {
     SITE_REBUILD_LAST_REQUESTED_TTL_MS,
     isSiteRebuildOnDataChangeEnabled,
     siteRebuildLastRequestedKey,
@@ -143,11 +149,17 @@ export type SiteTemplateWaitDecision =
     | { action: 'drop' }
     | { action: 'redeploy'; built: string };
 
-/** One read of the image build status: the status, or what to do with the wait instead. */
-type BuildStatusRead =
-    | { kind: 'status'; work: Work; status: CommitStatus }
+/** What a wait may read with: the Work and its git token, or what to do with the wait instead. */
+type WorkAccess =
+    | { kind: 'ok'; work: Work; token: string }
     /** `message` absent: dropped without a word (the Work is gone). */
     | { kind: 'drop'; message?: string }
+    | { kind: 'later'; stop: boolean };
+
+/** One read of the image build status: the status, or what to do with the wait instead. */
+type BuildStatusRead =
+    | { kind: 'status'; status: CommitStatus }
+    | { kind: 'drop'; message: string }
     | { kind: 'later'; stop: boolean };
 
 /**
@@ -165,8 +177,23 @@ type BuildStatusRead =
  * that one or a newer one).
  *
  * {@link SiteRebuildService} registers a wait per data commit ({@link add});
- * a sweep every minute (one replica, under the task lock) reads the status on
- * the website branch, one REST call per due wait:
+ * a sweep every minute (one replica, under the task lock) first reads the
+ * data commit the site's newest image names (label
+ * `co.ever.works.data-sha` on `ghcr.io/<owner>/<site>:<alias>`, which the
+ * builder sets with the commit its status names; one GHCR token, one manifest
+ * and one config blob read, with the token the deploy pulls that image with):
+ *
+ * - the waited data commit, or the data repository's current HEAD (read once
+ *   per named commit): redeployed as below, without reading the status. This
+ *   needs no commit status, of which GitHub keeps at most 1000 per commit and
+ *   context (a site with that many data-only rebuilds on one site commit gets
+ *   no newer one);
+ * - another commit: the image is not ready; the status is still read, but
+ *   only a `failure` naming the waited commit counts (given up, as below);
+ * - no label (an image built before the builder set it, or a builder that
+ *   does not), or the image could not be read: the status decides, as below.
+ *
+ * The status on the website branch, one REST call per due wait:
  *
  * - `success` naming the waited data commit, or naming the data
  *   repository's current HEAD (read once per named commit: the builder saw a
@@ -208,6 +235,8 @@ type BuildStatusRead =
 @Injectable()
 export class SiteImageWaitService {
     private readonly logger = new Logger(SiteImageWaitService.name);
+    /** Reads an image's labels from its registry (a test seam). */
+    readImageLabels: ImageLabelReader = readSiteImageLabels;
 
     constructor(
         private readonly workRepository: WorkRepository,
@@ -448,22 +477,58 @@ export class SiteImageWaitService {
                     `was not redeployed (its next deploy or data commit tries again).`,
             );
         }
-        const read = await this.readBuildStatus(wait, wait.branch, label, 'data changes');
-        if (read.kind === 'drop') return read.message ? drop(read.message) : { action: 'drop' };
-        if (read.kind === 'later') return later({}, read.stop);
-        const { work, status } = read;
+        const access = await this.workAccess(wait, label);
+        if (access.kind === 'drop')
+            return access.message ? drop(access.message) : { action: 'drop' };
+        if (access.kind === 'later') return later({}, access.stop);
+        const { work, token } = access;
+
+        let extra: Partial<SiteImageWait> = {};
+        const image = await this.imageData(work, wait, token);
+        if (image) {
+            const named = `${image.ref} labelled with data ${image.dataSha.slice(0, 12)}`;
+            if (image.dataSha === wait.dataSha) {
+                return { action: 'redeploy', dataSha: image.dataSha, built: named };
+            }
+            const short = image.dataSha.slice(0, 12);
+            if (wait.headReadFor !== short) {
+                // A newer data commit than the sync announced is just as good,
+                // when it is the data repository's current HEAD.
+                const head = await this.dataHead(work, wait.ownerId);
+                if (head) {
+                    extra = { headReadFor: short };
+                    if (head === image.dataSha) {
+                        return { action: 'redeploy', dataSha: head, built: named };
+                    }
+                }
+            }
+        }
+
+        const read = await this.readBuildStatus(work, token, wait.branch, label, 'data changes');
+        if (read.kind === 'drop') return drop(read.message);
+        if (read.kind === 'later') return later(extra, read.stop);
+        const { status } = read;
 
         const built = status?.description?.match(DATA_NOTE)?.[1];
-        if (!status || !built) return later();
+        if (!status || !built) return later(extra);
+        if (image) {
+            // The image names the data it holds, and it is not the waited
+            // data: only a failed build of the waited data ends the wait.
+            if (status.state === 'failure' && wait.dataSha.startsWith(built)) {
+                return drop(
+                    `the image build with this data failed (${status.description}); the managed site was not redeployed.`,
+                );
+            }
+            return later(extra);
+        }
         let dataSha = wait.dataSha;
         let matches = dataSha.startsWith(built);
-        let extra: Partial<SiteImageWait> = {};
         if (!matches && status.state === 'success' && wait.headReadFor !== built) {
             // The builder may have seen a newer data commit than the data sync
             // announced so far: an image of the CURRENT head is what we want.
             const head = await this.dataHead(work, wait.ownerId);
             if (head) {
-                extra = { headReadFor: built };
+                extra = { ...extra, headReadFor: built };
                 if (head.startsWith(built)) {
                     matches = true;
                     dataSha = head;
@@ -505,8 +570,18 @@ export class SiteImageWaitService {
             return { action: 'drop' };
         };
         const ref = wait.followBranch ? wait.branch : wait.websiteSha;
-        const read = await this.readBuildStatus(wait, ref, label, 'template updates');
-        if (read.kind === 'drop') return read.message ? drop(read.message) : { action: 'drop' };
+        const access = await this.workAccess(wait, label);
+        if (access.kind === 'drop')
+            return access.message ? drop(access.message) : { action: 'drop' };
+        if (access.kind === 'later') return later({}, access.stop);
+        const read = await this.readBuildStatus(
+            access.work,
+            access.token,
+            ref,
+            label,
+            'template updates',
+        );
+        if (read.kind === 'drop') return drop(read.message);
         if (read.kind === 'later') return later({}, read.stop);
         // A status from before this wait is from an earlier build of the same
         // commit: not the image of this sync. GitHub always sends a status's
@@ -540,17 +615,14 @@ export class SiteImageWaitService {
     }
 
     /**
-     * One read of the image build status on `ref` of the Work's website
-     * repository, with the Work's git token. Never throws: a failed read is
-     * "later" (a rate limit stops the sweep for this minute), a Work that is
-     * gone or whose token cannot read statuses is "drop".
+     * The Work and its git token, which every read of a wait needs. Never
+     * throws: a failed lookup is "later", a Work that is gone, not on GitHub
+     * or without a token is "drop".
      */
-    private async readBuildStatus(
+    private async workAccess(
         wait: { workId: string; ownerId: string },
-        ref: string,
         label: string,
-        notRedeployedAfter: 'data changes' | 'template updates',
-    ): Promise<BuildStatusRead> {
+    ): Promise<WorkAccess> {
         try {
             const work = await this.workRepository.findById(wait.workId);
             if (!work) return { kind: 'drop' };
@@ -571,6 +643,31 @@ export class SiteImageWaitService {
                     message: `no git token to read the image build status; not redeployed.`,
                 };
             }
+            return { kind: 'ok', work, token };
+        } catch (error: unknown) {
+            this.logger.warn(
+                `${label}: reading the image build status failed (${
+                    error instanceof Error ? error.message : String(error)
+                }); tried again later.`,
+            );
+            return { kind: 'later', stop: false };
+        }
+    }
+
+    /**
+     * One read of the image build status on `ref` of the Work's website
+     * repository, with the Work's git token. Never throws: a failed read is
+     * "later" (a rate limit stops the sweep for this minute), a token that
+     * cannot read statuses is "drop".
+     */
+    private async readBuildStatus(
+        work: Work,
+        token: string,
+        ref: string,
+        label: string,
+        notRedeployedAfter: 'data changes' | 'template updates',
+    ): Promise<BuildStatusRead> {
+        try {
             const github = this.githubPlugin();
             if (typeof github?.getCommitStatus !== 'function') {
                 return {
@@ -588,7 +685,7 @@ export class SiteImageWaitService {
                     },
                     token,
                 );
-                return { kind: 'status', work, status };
+                return { kind: 'status', status };
             } catch (error: unknown) {
                 const code = (error as { status?: number })?.status;
                 if (SiteImageWaitService.isRateLimit(error)) {
@@ -614,6 +711,43 @@ export class SiteImageWaitService {
                 }); tried again later.`,
             );
             return { kind: 'later', stop: false };
+        }
+    }
+
+    /**
+     * The data commit the site's newest image names (`co.ever.works.data-sha`
+     * on the tag the deploy runs), read from GHCR with the credential the
+     * deploy pulls that image with (`resolveGhcrReadToken`: no other token,
+     * no new scope), else anonymously. `null` when the image names none or
+     * could not be read: the status decides then. Never throws.
+     */
+    private async imageData(
+        work: Work,
+        wait: SiteImageWait,
+        gitToken: string,
+    ): Promise<{ ref: string; dataSha: string } | null> {
+        try {
+            const owner = work.getRepoOwner('website');
+            const ref = siteImageRef(owner, work.getWebsiteRepo(), wait.branch);
+            const password = await this.deployService.resolveGhcrReadToken(
+                work,
+                wait.ownerId,
+                gitToken,
+            );
+            const dataSha = imageDataCommit(
+                await this.readImageLabels(
+                    ref,
+                    password ? { username: owner, password } : undefined,
+                ),
+            );
+            return dataSha ? { ref, dataSha } : null;
+        } catch (error: unknown) {
+            this.logger.debug(
+                `Work ${wait.workId}: the image labels could not be read (${
+                    error instanceof Error ? error.message : String(error)
+                }); the build status decides.`,
+            );
+            return null;
         }
     }
 

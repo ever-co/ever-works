@@ -64,6 +64,7 @@ import type {
     SettingSource,
 } from '@ever-works/plugin';
 import { deployTargetOf, legacyDeployTargetOf } from './deploy-target';
+import { siteImageTag } from './site-image-label';
 import { ReadPackagesTokenScopeService } from '../oauth/read-packages-token-scope.service';
 import type { BatchDeployItemDto, BatchDeployItemResultDto } from './dto/batch-deploy.dto';
 import {
@@ -2234,19 +2235,9 @@ export class DeployService {
         }
     }
 
-    /** develop→dev, stage→stage, main|master→prod — mirrors k8s-build.yml. */
+    /** develop→dev, stage→stage, main|master→prod — mirrors k8s-build.yml ({@link siteImageTag}). */
     private static branchImageAlias(branch: string): string {
-        switch (branch) {
-            case 'develop':
-                return 'dev';
-            case 'stage':
-                return 'stage';
-            case 'main':
-            case 'master':
-                return 'prod';
-            default:
-                return branch.replace(/\//g, '-');
-        }
+        return siteImageTag(branch);
     }
 
     /**
@@ -2469,12 +2460,11 @@ export class DeployService {
      * Never throws: a missing token is not worth failing a deploy that might be
      * pulling a public image, and the plugin raises GITHUB_NOT_CONNECTED with a
      * far better message if it turns out one was needed.
+     *
+     * Also read by `SiteImageWaitService`, to read a managed site's image labels
+     * with the credential its deploy pulls that image with (no other token).
      */
-    private async resolveGhcrReadToken(
-        work: Work,
-        userId: string,
-        gitToken?: string,
-    ): Promise<string> {
+    async resolveGhcrReadToken(work: Work, userId: string, gitToken?: string): Promise<string> {
         try {
             const githubSettings = await this.deployFacade.getOtherPluginSettings('github', {
                 userId,
