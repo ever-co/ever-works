@@ -1,0 +1,167 @@
+import type { AiProviderFetch, EverAiServiceRef } from '@ever-works/plugin';
+import { prepareChatRequest } from './request';
+import { classifyRefusal, unreachable, type Refusal } from './refusal';
+import { tapStreamUsage, usageOfAnswer, type EverAiUsage } from './usage';
+
+/**
+ * The Ever AI TRANSPORT: the `fetch` an OpenAI-compatible client (LangChain's
+ * OpenAI client, the AI SDK's) is configured with, that carries each chat
+ * completion request to Ever Platform through the host's Ever AI service — and
+ * nowhere else.
+ *
+ * The client is pointed at a placeholder origin ({@link EVER_AI_BASE_URL},
+ * `.invalid` by RFC 6761, never resolvable) with a placeholder key (not a
+ * secret: the host adds the installation's credential itself). The transport:
+ *
+ *   - brings the request within what Ever Platform accepts (`request.ts`),
+ *     and asks a stream for its usage chunk;
+ *   - answers a success as it came, and notes its usage (the credits debited);
+ *   - turns every refusal into ONE answer no client retries (`404`,
+ *     `ever_ai_unavailable`) and notes why on the call ({@link EverAiCall}),
+ *     telling the host when Ever AI is not available for now: the plugin
+ *     then throws, and the AI facade answers with the installation's own keys.
+ *
+ * It never logs a prompt or an answer.
+ */
+
+export const EVER_AI_ORIGIN = 'https://ever-ai.invalid';
+export const EVER_AI_BASE_URL = `${EVER_AI_ORIGIN}/v1`;
+/** The key clients are configured with. Not a secret: the transport never sends it anywhere. */
+export const EVER_AI_API_KEY = 'ever-ai';
+
+/** What one call learned: the refusal that ended it, or the usage of its answer. */
+export class EverAiCall {
+	refusal: Refusal | null = null;
+	usage: EverAiUsage | null = null;
+}
+
+export interface EverAiFetchOptions {
+	/** The host's Ever AI service; absent where the process has no connection to Ever Platform. */
+	readonly service: EverAiServiceRef | undefined;
+	/** The default model, for a request that names none. */
+	readonly model?: string;
+	/** Where the call's outcome is noted. */
+	readonly call: EverAiCall;
+}
+
+function json(status: number, body: unknown): Response {
+	return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+}
+
+/** The one answer a refusal becomes: a status neither the OpenAI client nor LangChain retries. */
+function unavailableResponse(refusal: Refusal): Response {
+	return json(404, {
+		error: {
+			message: `Ever AI is not available (${refusal.reason})`,
+			type: 'ever_ai_unavailable',
+			code: 'ever_ai_unavailable'
+		}
+	});
+}
+
+function abortError(): Error {
+	const error = new Error('The operation was aborted.');
+	error.name = 'AbortError';
+	return error;
+}
+
+async function readBody(input: string | URL | Request, init: RequestInit | undefined): Promise<string | null> {
+	const body = init?.body ?? (input instanceof Request ? await input.clone().text() : null);
+	if (body === null || body === undefined) return null;
+	if (typeof body === 'string') return body;
+	if (body instanceof ArrayBuffer) return new TextDecoder().decode(body);
+	if (ArrayBuffer.isView(body)) return new TextDecoder().decode(body as ArrayBufferView);
+	return new Response(body as BodyInit).text();
+}
+
+/** The `fetch` that carries an OpenAI-compatible client's chat completions to Ever Platform. */
+export function createEverAiFetch(options: EverAiFetchOptions): AiProviderFetch {
+	const { call } = options;
+	const refuse = (refusal: Refusal): Response => {
+		call.refusal = refusal;
+		if (refusal.remember) options.service?.refused(refusal.reason);
+		return unavailableResponse(refusal);
+	};
+
+	return async (input, init) => {
+		const url = new URL(input instanceof Request ? input.url : String(input));
+		if (url.origin !== EVER_AI_ORIGIN) {
+			// Never a network call of its own: this transport only understands its own origin.
+			throw new TypeError(`The Ever AI transport does not send requests to ${url.origin}`);
+		}
+		const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+		const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined) ?? undefined;
+		if (signal?.aborted) throw abortError();
+
+		const path = url.pathname.replace(/\/+$/, '');
+		if (method !== 'POST' || !path.endsWith('/chat/completions')) {
+			return json(404, {
+				error: {
+					message: `Ever AI serves no ${method} ${url.pathname}`,
+					type: 'invalid_request_error',
+					code: 'not_found'
+				}
+			});
+		}
+
+		const service = options.service;
+		if (!service) return refuse({ reason: 'not_connected', remember: false });
+
+		const text = await readBody(input, init);
+		let parsed: unknown;
+		try {
+			parsed = text ? JSON.parse(text) : null;
+		} catch {
+			parsed = null;
+		}
+		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+			return json(400, {
+				error: {
+					message: 'The request body is not a JSON object',
+					type: 'invalid_request_error',
+					code: 'invalid_json'
+				}
+			});
+		}
+		const prepared = prepareChatRequest(parsed as Record<string, unknown>, options.model);
+		if (prepared.unservable) {
+			// Ever Platform would refuse it as asked: this request only goes to the own keys.
+			return refuse({ reason: 'refused', remember: false, code: prepared.unservable });
+		}
+
+		let response: Response;
+		try {
+			response = await service.send({
+				body: JSON.stringify(prepared.body),
+				stream: prepared.stream,
+				...(signal ? { signal } : {})
+			});
+		} catch (error) {
+			if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw abortError();
+			return refuse(unreachable());
+		}
+
+		if (response.status < 200 || response.status >= 300) {
+			const bodyText = await response.text().catch(() => '');
+			return refuse(classifyRefusal(response.status, bodyText));
+		}
+
+		const contentType = response.headers.get('content-type') ?? '';
+		if (prepared.stream && contentType.includes('text/event-stream') && response.body) {
+			const body = tapStreamUsage(response.body, (usage) => {
+				call.usage = usage;
+			});
+			return new Response(body, {
+				status: response.status,
+				headers: { 'content-type': contentType, 'cache-control': 'no-cache' }
+			});
+		}
+		const bodyText = await response.text();
+		call.usage = usageOfAnswer(bodyText) ?? call.usage;
+		// Headers of its own: the body was decoded already, so the original encoding and length no longer hold.
+		return new Response(bodyText, {
+			status: response.status,
+			headers: { 'content-type': contentType || 'application/json' }
+		});
+	};
+}

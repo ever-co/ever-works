@@ -5,6 +5,7 @@ import {
     everLicenceCoveredMembers,
     everLicenceStateOf,
     everPlatformBillingUrl,
+    type EverAiSummaryView,
     type EverLicenceConnectAction,
     type EverLicenceSummaryView,
     type EverLicenceView,
@@ -16,6 +17,7 @@ import {
 } from '@ever-works/agent/database';
 import { SeatsService } from '@ever-works/agent/subscriptions';
 import { EverConnectEntitlementService } from '../entitlements/ever-connect-entitlement.service';
+import { EverAiService } from '../ever-ai/ever-ai.service';
 import { EverConnectService } from '../ever-connect.service';
 import { isEverOperatedInstall } from './licence-install';
 
@@ -61,6 +63,10 @@ const LICENSED_TIERS: ReadonlySet<string> = new Set(['paid', 'bundle', 'included
  * - **The members covered** are `limits.members` of the stored document.
  *   `-1`, no document, and a document past its grace period are unknown
  *   (`null`), and with an unknown number nobody is told they are over it.
+ * - **Ever AI** (`everAi`, only while `EVER_CONNECT_EVER_AI_ENABLED` is on):
+ *   the monthly credits of the stored document's plan and why Ever AI is not
+ *   used right now. The balance is not known here (`null`): Ever Platform has
+ *   no balance read for an installation yet.
  */
 @Injectable()
 export class LicenceSummaryService {
@@ -71,6 +77,7 @@ export class LicenceSummaryService {
         private readonly members: OrganizationMemberRepository,
         @Optional() private readonly connection?: EverConnectService,
         @Optional() private readonly entitlements?: EverConnectEntitlementService,
+        @Optional() private readonly everAi?: EverAiService,
     ) {}
 
     /**
@@ -126,6 +133,7 @@ export class LicenceSummaryService {
             stored && stored.status !== 'paused'
                 ? everLicenceCoveredMembers(stored.membersLimit)
                 : null;
+        const everAi = await this.everAiView(stored?.planCode ?? null);
         const state = everLicenceStateOf({
             cloud,
             connected,
@@ -140,6 +148,7 @@ export class LicenceSummaryService {
             members: { used, covered },
             state,
             connectAction: this.connectAction(cloud, connected, user?.isPlatformAdmin === true),
+            ...(everAi ? { everAi } : {}),
             links: {
                 connect: EVER_PLATFORM_SETTINGS_PATH,
                 addMembers: everPlatformBillingUrl(stored?.handle),
@@ -171,6 +180,20 @@ export class LicenceSummaryService {
             return Math.max(1, members + agents);
         } catch {
             return 1;
+        }
+    }
+
+    /**
+     * Ever AI, while its switch is on: listed or not, the plan's monthly
+     * credits (from the stored document), and why it is not used right now.
+     * Read from memory and the stored document; nothing is asked of Ever Platform.
+     */
+    private async everAiView(planCode: string | null): Promise<EverAiSummaryView | null> {
+        if (!this.everAi) return null;
+        try {
+            return await this.everAi.view(planCode);
+        } catch {
+            return null;
         }
     }
 

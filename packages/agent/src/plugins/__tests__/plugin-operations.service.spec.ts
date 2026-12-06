@@ -7,6 +7,7 @@ import { PluginEntity } from '../entities/plugin.entity';
 import { UserPluginEntity } from '../entities/user-plugin.entity';
 import { WorkPluginEntity } from '../entities/work-plugin.entity';
 import { PluginRegistryService } from '../services/plugin-registry.service';
+import { setPluginListingGate } from '../services/plugin-listing-gates';
 import { SettingsSchemaValidatorService } from '../services/settings-schema-validator.service';
 import { PluginSettingsService } from '../services/plugin-settings.service';
 import { WorkOwnershipService } from '../../services/work-ownership.service';
@@ -468,6 +469,29 @@ describe('PluginOperationsService', () => {
 
             expect(result.plugins).toHaveLength(1);
             expect(result.plugins[0].pluginId).toBe('openai');
+        });
+
+        it('leaves out a plugin its listing gate withholds (Ever AI while not connected)', async () => {
+            const aiPlugin = createRegisteredPlugin();
+            aiPlugin.plugin = { ...aiPlugin.plugin, id: 'openai' } as IPlugin;
+            aiPlugin.manifest = { ...aiPlugin.manifest, id: 'openai' } as PluginManifest;
+            const everAi = createRegisteredPlugin();
+            everAi.plugin = { ...everAi.plugin, id: 'ever-ai' } as IPlugin;
+            everAi.manifest = { ...everAi.manifest, id: 'ever-ai' } as PluginManifest;
+            jest.spyOn(pluginRegistryService, 'getAll').mockReturnValue([aiPlugin, everAi]);
+            jest.spyOn(userPluginRepository, 'find').mockResolvedValue([]);
+
+            // Withheld by default: no connection to Ever Platform in this process.
+            let result = await service.listPlugins('user-1');
+            expect(result.plugins.map((p) => p.pluginId)).toEqual(['openai']);
+
+            setPluginListingGate('ever-ai', () => true);
+            try {
+                result = await service.listPlugins('user-1');
+                expect(result.plugins.map((p) => p.pluginId).sort()).toEqual(['ever-ai', 'openai']);
+            } finally {
+                setPluginListingGate('ever-ai', null);
+            }
         });
 
         it('should only return enabled plugins when category is provided', async () => {

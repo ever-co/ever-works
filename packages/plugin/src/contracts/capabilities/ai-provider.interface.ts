@@ -238,6 +238,12 @@ export interface TokenUsage {
 	readonly promptTokens: number;
 	readonly completionTokens: number;
 	readonly totalTokens: number;
+	/**
+	 * What the call cost, in US cents, as the provider stated it (Ever AI:
+	 * the credits Ever Platform debited, 1 credit = 1 cent). When present the
+	 * facade records it instead of an estimate from the model's prices.
+	 */
+	readonly costCents?: number;
 }
 
 /**
@@ -248,6 +254,12 @@ export interface ChatCompletionChunk {
 	readonly model: string;
 	readonly choices: readonly ChatCompletionChunkChoice[];
 	readonly created: number;
+	/**
+	 * The usage of the whole answer, on the stream's last chunk (whose
+	 * `choices` is empty), when the provider reports it. The facade records it
+	 * and does not pass the chunk on.
+	 */
+	readonly usage?: TokenUsage;
 }
 
 /**

@@ -1,0 +1,363 @@
+import {
+    Inject,
+    Injectable,
+    Logger,
+    type OnModuleDestroy,
+    type OnModuleInit,
+    Optional,
+} from '@nestjs/common';
+import { OnEvent } from '@nestjs/event-emitter';
+import { CONSTANTS, isLocalHost, SDK_VERSION, signClientAssertion } from '@ever-co/connect-sdk';
+import {
+    EVER_AI_PLUGIN_ID,
+    everAiMonthlyCreditsOf,
+    type EverAiSummaryView,
+    type EverAiUnavailableReason,
+} from '@ever-works/contracts';
+import type { EverAiSendRequest, EverAiServiceRef, EverAiStatus } from '@ever-works/plugin';
+import { PluginContextFactoryService, setPluginListingGate } from '@ever-works/agent/plugins';
+import { getBuildInfo } from '../../health/build-info';
+import { versionAndChannel } from '../../instance-stats/instance-stats.mapping';
+import { EVER_CONNECT_CONFIG, type EverConnectConfig } from '../ever-connect.config';
+import { EverConnectConnectionChangedEvent } from '../ever-connect.events';
+import { EverConnectKeyService } from '../ever-connect-key.service';
+import { EverConnectService } from '../ever-connect.service';
+import { isEverAiEnabled } from '../ever-connect.switches';
+import { platformFailure } from '../identity/platform-answer';
+
+/** The path of Ever Platform's hosted chat completions. */
+export const EVER_AI_COMPLETIONS_PATH = '/v1/ai/chat/completions';
+
+/**
+ * How long a refusal keeps Ever AI unavailable: the next requests go to the
+ * installation's own keys without a round trip, and the settings say why.
+ * Ever Platform not answering is retried soonest.
+ */
+export const EVER_AI_REMEMBER_MS: Readonly<Record<EverAiUnavailableReason, number>> = Object.freeze(
+    {
+        switched_off: 0,
+        not_connected: 10 * 60_000,
+        not_offered: 15 * 60_000,
+        not_consented: 10 * 60_000,
+        credits_exhausted: 15 * 60_000,
+        refused: 10 * 60_000,
+        unreachable: 60_000,
+    },
+);
+
+/** How long the connection row read is trusted (a connection change clears it at once). */
+const CONNECTION_TTL_MS = 30_000;
+
+/**
+ * How long Ever Platform may take to start answering: the headers of a stream
+ * (its first byte), the whole of an answer that is not one. Its own budget for
+ * one call is 120 s by default (`EVER_AI_TIMEOUT_S`).
+ */
+const STREAM_HEADERS_TIMEOUT_MS = 60_000;
+const ANSWER_TIMEOUT_MS = 180_000;
+
+interface HeldToken {
+    readonly value: string;
+    /** Epoch ms after which a new one is asked for. */
+    readonly refreshAt: number;
+}
+
+/**
+ * EVER AI on the installation: the host side of the Ever AI provider plugin
+ * (`packages/plugins/ever-ai`), handed to that plugin alone as
+ * `PluginContext.services.everAi`.
+ *
+ * - **The credential stays here.** The plugin gives a request body; this
+ *   service adds the installation's instance token (got with a client
+ *   assertion signed by the connect key, like every Ever Connect call, and
+ *   kept in memory only) and sends it to `<Ever Platform API>/v1/ai/chat/completions`.
+ *   Nothing else is sent anywhere, no redirect is followed, and neither the
+ *   request nor the answer is logged.
+ * - **It never blocks the software.** Off (`EVER_CONNECT_EVER_AI_ENABLED`),
+ *   not connected, or after Ever Platform refused (no consent, credits used
+ *   up, not offered, unreachable) it says so ({@link status}); the AI facade
+ *   then answers with the installation's own keys. A refusal is remembered for
+ *   a while ({@link EVER_AI_REMEMBER_MS}), per replica, in memory.
+ * - **Listed only while offered**: the switch is on and the installation is
+ *   connected (`setPluginListingGate`). Without this service (Ever Connect off,
+ *   the Trigger.dev worker) Ever AI is never listed.
+ */
+@Injectable()
+export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDestroy {
+    private readonly logger = new Logger(EverAiService.name);
+    private remembered: { reason: EverAiUnavailableReason; until: number } | null = null;
+    private connected: { value: boolean; until: number } | null = null;
+    private token: HeldToken | null = null;
+    private acquiring: Promise<string | null> | null = null;
+
+    constructor(
+        private readonly connection: EverConnectService,
+        private readonly keys: EverConnectKeyService,
+        @Inject(EVER_CONNECT_CONFIG) private readonly config: EverConnectConfig,
+        @Optional() private readonly contexts?: PluginContextFactoryService,
+    ) {}
+
+    onModuleInit(): void {
+        this.contexts?.injectServices({ everAi: this });
+        setPluginListingGate(EVER_AI_PLUGIN_ID, () => this.offered());
+    }
+
+    onModuleDestroy(): void {
+        setPluginListingGate(EVER_AI_PLUGIN_ID, null);
+    }
+
+    /** The switch is on and the installation is connected: Ever AI is listed among the AI providers. */
+    async offered(): Promise<boolean> {
+        return isEverAiEnabled() && (await this.isConnected());
+    }
+
+    async status(): Promise<EverAiStatus> {
+        if (!isEverAiEnabled()) return { available: false, reason: 'switched_off' };
+        if (!(await this.isConnected())) return { available: false, reason: 'not_connected' };
+        const remembered = this.rememberedReason();
+        if (remembered) return { available: false, reason: remembered };
+        return { available: true };
+    }
+
+    refused(reason: EverAiUnavailableReason): void {
+        const ms = EVER_AI_REMEMBER_MS[reason] ?? 0;
+        if (ms <= 0) return;
+        if (this.remembered?.reason !== reason || this.remembered.until <= Date.now()) {
+            this.logger.warn(
+                `Ever AI is not used for now (${reason}): the installation's own AI keys answer instead`,
+            );
+        }
+        this.remembered = { reason, until: Date.now() + ms };
+        if (reason === 'not_connected') this.connected = null;
+    }
+
+    /**
+     * Ever AI as Settings → Ever Platform shows it, or `null` while it is
+     * switched off (then nothing is shown). `planCode` is the plan of the
+     * stored entitlement document, when there is one.
+     */
+    async view(planCode: string | null | undefined): Promise<EverAiSummaryView | null> {
+        if (!isEverAiEnabled()) return null;
+        const status = await this.status();
+        return {
+            offered: await this.offered(),
+            monthlyCredits: everAiMonthlyCreditsOf(planCode),
+            // Ever Platform has no balance read for an installation yet.
+            balance: null,
+            unavailableReason: status.available ? null : (status.reason ?? 'refused'),
+        };
+    }
+
+    async send(request: EverAiSendRequest): Promise<Response> {
+        const status = await this.status();
+        if (!status.available) return unavailable(status.reason ?? 'refused');
+        const url = this.completionsUrl();
+        if (!url) return unavailable('not_connected');
+
+        let token = await this.bearer();
+        if (!token) return unavailable('not_connected');
+        let response = await this.post(url, token, request);
+        if (response.status === 401) {
+            // The token ended early (rotated key, restarted platform): one new one, once.
+            await response.body?.cancel().catch(() => undefined);
+            this.token = null;
+            token = await this.bearer();
+            if (!token) return unavailable('not_connected');
+            response = await this.post(url, token, request);
+        }
+        return response;
+    }
+
+    /** The connection changed: forget the token, the refusal and the connection read. */
+    @OnEvent(EverConnectConnectionChangedEvent.EVENT_NAME)
+    onConnectionChanged(): void {
+        this.token = null;
+        this.connected = null;
+        this.remembered = null;
+    }
+
+    private rememberedReason(): EverAiUnavailableReason | null {
+        if (!this.remembered) return null;
+        if (this.remembered.until > Date.now()) return this.remembered.reason;
+        this.remembered = null;
+        return null;
+    }
+
+    private async isConnected(): Promise<boolean> {
+        if (this.connected && this.connected.until > Date.now()) return this.connected.value;
+        let value = false;
+        try {
+            const row = await this.connection.connection();
+            value = row.status === 'active' && Boolean(row.platformInstanceId);
+        } catch {
+            value = false;
+        }
+        this.connected = { value, until: Date.now() + CONNECTION_TTL_MS };
+        return value;
+    }
+
+    /** `<Ever Platform API>/v1/ai/chat/completions`; plain `http` only to a local address, as the SDK. */
+    private completionsUrl(): string | null {
+        let base: URL;
+        try {
+            base = new URL(this.config.platformApiUrl);
+        } catch {
+            return null;
+        }
+        if (
+            base.protocol !== 'https:' &&
+            !(base.protocol === 'http:' && isLocalHost(base.hostname))
+        ) {
+            return null;
+        }
+        return `${this.config.platformApiUrl.replace(/\/+$/, '')}${EVER_AI_COMPLETIONS_PATH}`;
+    }
+
+    /** The audience of a client assertion: `<issuer>/v1/instances/token`, the issuer as the SDK reads it. */
+    private assertionAudience(): string {
+        const base = new URL(this.config.platformApiUrl);
+        let issuer = base.origin;
+        if (this.config.issuer && isLocalHost(base.hostname)) {
+            try {
+                issuer = new URL(this.config.issuer).origin;
+            } catch {
+                issuer = base.origin;
+            }
+        }
+        return `${issuer}${CONSTANTS.assertion_audience_path}`;
+    }
+
+    /**
+     * The instance token, got once and kept in memory until it is due for
+     * refresh; `null` when the installation cannot get one (not connected, no
+     * connect key, or Ever Platform refused the assertion). Ever Platform not
+     * answering rejects.
+     */
+    private async bearer(): Promise<string | null> {
+        const held = this.token;
+        if (held && Date.now() < held.refreshAt) return held.value;
+        if (!this.acquiring) {
+            this.acquiring = this.acquire().finally(() => {
+                this.acquiring = null;
+            });
+        }
+        return this.acquiring;
+    }
+
+    private async acquire(): Promise<string | null> {
+        const client = await this.connection.client();
+        const row = await this.connection.connection();
+        const signer = await this.keys.signer();
+        if (!client || !signer || row.status !== 'active' || !row.platformInstanceId) return null;
+        const assertion = await signClientAssertion({
+            signer,
+            registryInstanceId: row.platformInstanceId,
+            audience: this.assertionAudience(),
+        });
+        let answer: { access_token?: unknown; expires_in?: unknown };
+        try {
+            answer = (await client.call('instanceToken', {
+                body: {
+                    grant_type: 'client_credentials',
+                    client_assertion_type: CONSTANTS.client_assertion_type,
+                    client_assertion: assertion,
+                },
+            })) as unknown as { access_token?: unknown; expires_in?: unknown };
+        } catch (error) {
+            const failure = platformFailure(error);
+            if (failure.kind === 'problem' || failure.kind === 'refused') {
+                const why =
+                    failure.kind === 'problem' ? `${failure.status} ${failure.code}` : failure.code;
+                this.logger.warn(
+                    `Ever Platform refused the installation's token for Ever AI (${why})`,
+                );
+                return null;
+            }
+            throw error;
+        }
+        const value = answer?.access_token;
+        if (typeof value !== 'string' || !value.startsWith(CONSTANTS.instance_token_prefix)) {
+            return null;
+        }
+        const life =
+            typeof answer.expires_in === 'number' &&
+            Number.isInteger(answer.expires_in) &&
+            answer.expires_in > 0
+                ? answer.expires_in
+                : CONSTANTS.token_ttl_s;
+        const refreshAfterS = Math.min(CONSTANTS.token_refresh_after_s, Math.max(0, life - 60));
+        this.token = { value, refreshAt: Date.now() + refreshAfterS * 1000 };
+        return value;
+    }
+
+    /** The SDK's own user agent, so Ever Platform reads Ever AI requests like every other call. */
+    private userAgent(): string {
+        const version = versionAndChannel(getBuildInfo().version).version;
+        return `ever-connect-sdk/${SDK_VERSION} (works/${version})`;
+    }
+
+    /** One request to Ever Platform. Rejects only when it did not answer (or the caller aborted). */
+    private async post(url: string, token: string, request: EverAiSendRequest): Promise<Response> {
+        const timeout = new AbortController();
+        const timer = setTimeout(
+            () => timeout.abort(),
+            request.stream ? STREAM_HEADERS_TIMEOUT_MS : ANSWER_TIMEOUT_MS,
+        );
+        timer.unref?.();
+        const signal = request.signal
+            ? AbortSignal.any([request.signal, timeout.signal])
+            : timeout.signal;
+        try {
+            return await fetch(url, {
+                method: 'POST',
+                headers: {
+                    authorization: `Bearer ${token}`,
+                    'content-type': 'application/json',
+                    accept: request.stream
+                        ? 'text/event-stream, application/json, application/problem+json'
+                        : 'application/json, application/problem+json',
+                    'user-agent': this.userAgent(),
+                },
+                body: request.body,
+                // The token goes to Ever Platform's API and nowhere else.
+                redirect: 'error',
+                signal,
+            });
+        } catch (error) {
+            if (request.signal?.aborted) throw error;
+            // Our own time limit or the network: Ever Platform did not answer.
+            throw new Error(
+                timeout.signal.aborted
+                    ? 'Ever Platform did not answer in time'
+                    : 'Ever Platform could not be reached',
+            );
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+}
+
+/**
+ * The answer a request this installation does not send gets: what Ever
+ * Platform itself answers for the same reason, so the plugin reads the same
+ * reason back (`refusal.ts`).
+ */
+const UNAVAILABLE_ANSWERS: Readonly<
+    Record<EverAiUnavailableReason, { readonly status: number; readonly code: string }>
+> = Object.freeze({
+    switched_off: { status: 403, code: 'ever_ai_switched_off' },
+    not_connected: { status: 403, code: 'installation_not_connected' },
+    not_offered: { status: 404, code: 'module_disabled' },
+    not_consented: { status: 403, code: 'integration_disabled' },
+    credits_exhausted: { status: 402, code: 'credits_exhausted' },
+    refused: { status: 403, code: 'ever_ai_refused' },
+    unreachable: { status: 503, code: 'ever_ai_unreachable' },
+});
+
+function unavailable(reason: EverAiUnavailableReason): Response {
+    const { status, code } = UNAVAILABLE_ANSWERS[reason];
+    return new Response(
+        JSON.stringify({ error: { message: `Ever AI is not available (${reason})`, code } }),
+        { status, headers: { 'content-type': 'application/json' } },
+    );
+}

@@ -11,6 +11,17 @@ describe('isOwnerPaidUsage', () => {
         expect(isOwnerPaidUsage({ pluginId: 'fleet-node:claude-code' })).toBe(true);
     });
 
+    it('Ever AI usage is never debited here: Ever Platform debited its own credits', () => {
+        expect(isOwnerPaidUsage({ pluginId: 'ever-ai' })).toBe(true);
+        // Whatever the key provenance says: Ever AI has no key here at all.
+        for (const apiKeySource of ['admin', 'env', 'default', null, undefined] as const) {
+            expect(isOwnerPaidUsage({ pluginId: 'ever-ai', apiKeySource })).toBe(true);
+        }
+        // Only the exact id.
+        expect(isOwnerPaidUsage({ pluginId: 'ever-ai-2' })).toBe(false);
+        expect(isOwnerPaidUsage({ pluginId: 'EVER-AI' })).toBe(false);
+    });
+
     it('a key resolved from the user or work settings level is owner-paid', () => {
         expect(isOwnerPaidUsage({ pluginId: 'openrouter', apiKeySource: 'user' })).toBe(true);
         expect(isOwnerPaidUsage({ pluginId: 'openrouter', apiKeySource: 'work' })).toBe(true);

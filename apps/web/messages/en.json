@@ -6566,7 +6566,22 @@
                     "licenceHint": "Running it for your business? A licence covers {included, number} members, and ${price, number} per additional member per month.",
                     "connect": "Connect to Ever Platform",
                     "enableModule": "Connecting is switched off on this installation. Its operator sets <code>EVER_CONNECT_ENABLED=true</code> for the API and restarts it. The form for a connect code then appears on this page.",
-                    "askAdmin": "A platform administrator of this installation connects it to Ever Platform, on this page."
+                    "askAdmin": "A platform administrator of this installation connects it to Ever Platform, on this page.",
+                    "everAi": "Ever AI",
+                    "everAiCredits": "{credits, number} credits a month with your plan",
+                    "everAiCreditsUnknown": "Included with your plan (the monthly credits are shown once this installation has read its plan)",
+                    "everAiBalance": "{balance, number} credits left",
+                    "everAiAvailable": "Available. Enable the Ever AI provider among your AI providers to use it; a request it cannot serve is answered with your own AI keys.",
+                    "everAiOwnKeys": "Your own AI keys are used instead.",
+                    "everAiUnavailable": {
+                        "switched_off": "Ever AI is switched off on this installation.",
+                        "not_connected": "This installation is not connected to Ever Platform.",
+                        "not_offered": "Ever Platform does not offer Ever AI right now.",
+                        "not_consented": "The organization that connected this installation has not enabled hosted chat completions for it on Ever Platform.",
+                        "credits_exhausted": "The organization's Ever Platform credits are used up for now.",
+                        "refused": "Ever Platform refused the request.",
+                        "unreachable": "Ever Platform could not be reached."
+                    }
                 },
                 "installRequests": {
                     "title": "Install requests",

@@ -47,6 +47,7 @@ import {
     resolvePluginEnabled,
     staysColdForListing,
 } from './plugin-registry.service';
+import { withheldPluginIds } from './plugin-listing-gates';
 import {
     SettingsSchemaValidatorService,
     type SettingsScope,
@@ -194,10 +195,21 @@ export class PluginOperationsService {
     // ============================================
 
     /**
+     * The registered plugins a list may show: every one but those a listing
+     * gate withholds right now (Ever AI while the installation is not
+     * connected to Ever Platform; `plugin-listing-gates.ts`).
+     */
+    private async listedPlugins(): Promise<RegisteredPlugin[]> {
+        const all = this.pluginRegistryService.getAll();
+        const withheld = await withheldPluginIds();
+        return withheld.size === 0 ? all : all.filter((p) => !withheld.has(p.plugin.id));
+    }
+
+    /**
      * List all available plugins with user-specific status
      */
     async listPlugins(userId: string, category?: string): Promise<PluginListResponse> {
-        const allPlugins = this.pluginRegistryService.getAll();
+        const allPlugins = await this.listedPlugins();
 
         // Filter by category if provided
         let filteredPlugins = category
@@ -292,7 +304,7 @@ export class PluginOperationsService {
      * Returns only plugins that have user-configurable settings
      */
     async getPluginsForSettingsMenu(userId: string): Promise<SettingsMenuResponse> {
-        const allPlugins = this.pluginRegistryService.getAll();
+        const allPlugins = await this.listedPlugins();
 
         // Get user's plugin installations
         const userPlugins = await this.userPluginRepository.find({
@@ -1070,7 +1082,7 @@ export class PluginOperationsService {
         // silently skipping the check.
         await this.workOwnershipService!.ensureCanView(workId, userId);
 
-        const allPlugins = this.pluginRegistryService.getAll();
+        const allPlugins = await this.listedPlugins();
 
         const userPlugins = await this.userPluginRepository.find({
             where: { userId },

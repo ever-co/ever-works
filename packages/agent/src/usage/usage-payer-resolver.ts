@@ -1,5 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { isFleetModelPluginId } from '@ever-works/contracts';
+import { isEverAiPluginId, isFleetModelPluginId } from '@ever-works/contracts';
 import type { ResolvedSettings } from '@ever-works/plugin';
 import { UsagePayer } from '@src/entities/_types';
 import { PluginSettingsService } from '../plugins/services/plugin-settings.service';
@@ -82,7 +82,9 @@ export class SettingsUsagePayerResolver implements UsagePayerResolver {
     constructor(@Optional() private readonly settingsService?: PluginSettingsService) {}
 
     async resolve(lookup: UsagePayerLookup): Promise<UsagePayer> {
-        if (isFleetModelPluginId(lookup.pluginId)) {
+        // A fleet node's own CLI seat, or Ever AI (Ever Platform debited the
+        // organization's credits there): nothing is paid on this installation.
+        if (isFleetModelPluginId(lookup.pluginId) || isEverAiPluginId(lookup.pluginId)) {
             return UsagePayer.WORKSPACE;
         }
         if (!this.settingsService || !lookup.pluginId || !lookup.userId) {

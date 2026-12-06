@@ -14,6 +14,7 @@ import { EverConnectLeaseService } from './ever-connect-lease.service';
 import { EverConnectOutboxService, EverConnectOutboxWorker } from './ever-connect-outbox.service';
 import { EverConnectRunner } from './ever-connect.runner';
 import { EverConnectEntitlementService } from './entitlements/ever-connect-entitlement.service';
+import { EverAiService } from './ever-ai/ever-ai.service';
 import { EverConnectHeartbeatService } from './heartbeat/ever-connect-heartbeat.service';
 import { EverConnectService } from './ever-connect.service';
 import {
@@ -68,7 +69,8 @@ import {
  *   documents ({@link EverConnectEntitlementService}) here; linking an
  *   Organization with a link code and the apps mirror in modules of their own
  *   (`links/`, `app-sync/`), which join the feed and the worker's round through
- *   {@link EverConnectExtensions}.
+ *   {@link EverConnectExtensions}; Ever AI ({@link EverAiService}), the chat
+ *   completions Ever Platform pays for, handed to the Ever AI provider plugin.
  *
  * Imported only with `EVER_CONNECT_ENABLED=true` ({@link everConnectModuleImports}).
  */
@@ -109,6 +111,7 @@ import {
         // Each does nothing unless its own switch is on (`ever-connect.switches.ts`).
         EverConnectHeartbeatService,
         EverConnectEntitlementService,
+        EverAiService,
     ],
     exports: [
         EverConnectService,
@@ -119,6 +122,7 @@ import {
         EverConnectExtensions,
         EverConnectIntegrationService,
         EverConnectEntitlementService,
+        EverAiService,
         IntegrationHandlerRegistry,
     ],
 })

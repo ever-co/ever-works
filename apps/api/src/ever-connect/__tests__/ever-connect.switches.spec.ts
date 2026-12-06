@@ -15,6 +15,7 @@ import {
     isBlueprintHandoffEnabled,
     isEntitlementGatesEnabled,
     isEntitlementsEnabled,
+    isEverAiEnabled,
     isHeartbeatEnabled,
     isLinkCodesEnabled,
 } from '../ever-connect.switches';
@@ -29,6 +30,7 @@ const ALL_OFF = {
     appsWrite: false,
     appsRepository: false,
     blueprintHandoff: false,
+    everAi: false,
 };
 
 /** What writing for a person needs besides its switch: the apps that may. */
@@ -52,6 +54,7 @@ describe('Ever Connect — switches', () => {
             'blueprintHandoff',
             {},
         ],
+        ['EVER_CONNECT_EVER_AI_ENABLED', isEverAiEnabled, 'everAi', {}],
     ] as const;
 
     it.each(SWITCHES)(

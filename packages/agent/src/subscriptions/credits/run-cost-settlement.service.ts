@@ -422,7 +422,7 @@ export class RunCostSettlementService implements RunCostSettler, RunCreditsPrech
         const exempt: string[] = [];
         for (const row of spend) {
             if (row.costCents <= 0) continue;
-            // Fleet rows: the plugin id alone is the provenance.
+            // Fleet and Ever AI rows: the plugin id alone is the provenance.
             if (isOwnerPaidUsage({ pluginId: row.pluginId })) {
                 exempt.push(row.pluginId);
                 continue;

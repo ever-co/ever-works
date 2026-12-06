@@ -7,6 +7,7 @@ import {
 import { FacadePluginAvailabilityService } from '../plugins/services/facade-plugin-availability.service';
 import { readPluginString } from '../plugins/services/lazy-plugin-proxy';
 import { materializePlugin } from '../plugins/services/plugin-operation.util';
+import { withheldPluginIds } from '../plugins/services/plugin-listing-gates';
 import { PluginSettingsService } from '../plugins/services/plugin-settings.service';
 import { WorkPluginRepository } from '../plugins/repositories/work-plugin.repository';
 import type { IPlugin, FacadeOptions, PluginIcon } from '@ever-works/plugin';
@@ -306,9 +307,13 @@ export abstract class BaseFacadeService {
     protected async getEnabledPlugins(workId: string, userId: string): Promise<RegisteredPlugin[]> {
         const plugins = this.registry.getByCapability(this.CAPABILITY);
         const result: RegisteredPlugin[] = [];
+        // A plugin a listing gate withholds now (Ever AI while the installation
+        // is not connected) is never picked as the first enabled provider.
+        const withheld = await withheldPluginIds();
 
         for (const p of plugins) {
             if (p.state !== 'loaded') continue;
+            if (withheld.has(p.plugin.id)) continue;
 
             const isEnabled = await this.isPluginEnabled(p.plugin.id, workId, userId);
             if (isEnabled) {

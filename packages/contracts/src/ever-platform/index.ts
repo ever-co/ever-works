@@ -11,3 +11,6 @@ export * from './connection.js';
 // The licence and the members of a self-hosted installation: the summary an
 // owner or administrator reads, and the rules of the members notice.
 export * from './licence.js';
+// Ever AI: hosted chat completions Ever Platform pays for, its plugin id, why it
+// is not used, and the line Settings → Ever Platform shows.
+export * from './ever-ai.js';
