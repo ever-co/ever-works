@@ -1,16 +1,25 @@
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ONBOARDING_DEFAULT_STATE } from '@ever-works/contracts/api';
 import type { OnboardingCatalogResponse, OnboardingStateResponse } from '@ever-works/contracts/api';
 
-const { push, quickCreateWorkAction, completeOnboarding, getWorkGenerationStatusAction } =
-    vi.hoisted(() => ({
-        push: vi.fn(),
-        quickCreateWorkAction: vi.fn(),
-        completeOnboarding: vi.fn(),
-        getWorkGenerationStatusAction: vi.fn(),
-    }));
+const {
+    push,
+    quickCreateWorkAction,
+    completeOnboarding,
+    getWorkGenerationStatusAction,
+    turnstile,
+} = vi.hoisted(() => ({
+    push: vi.fn(),
+    quickCreateWorkAction: vi.fn(),
+    completeOnboarding: vi.fn(),
+    getWorkGenerationStatusAction: vi.fn(),
+    // `ready: false` is the page before (or without) the captcha script: the
+    // generation does not start by itself and "Generate now" is pressed.
+    turnstile: { ready: true },
+}));
 
 vi.mock('next-intl', () => ({
     useTranslations: () => (key: string) => key,
@@ -29,7 +38,7 @@ vi.mock('@/i18n/navigation', () => ({
 }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }));
 vi.mock('./use-turnstile', () => ({
-    useTurnstile: () => ({ getToken: async () => '', ready: true }),
+    useTurnstile: () => ({ getToken: async () => '', ready: turnstile.ready }),
 }));
 vi.mock('@/app/actions/onboarding/track', () => ({
     trackOnboardingEvent: vi.fn().mockResolvedValue(undefined),
@@ -119,6 +128,7 @@ function renderWizard(onClose = vi.fn()) {
 
 beforeEach(() => {
     window.history.replaceState({}, '', '/onboarding');
+    turnstile.ready = true;
     push.mockReset();
     quickCreateWorkAction.mockReset();
     completeOnboarding.mockReset();
@@ -131,6 +141,9 @@ afterEach(() => {
 
 describe('EverWorksOnboardingWizard — a visitor arriving with a prompt from ever.works', () => {
     beforeEach(() => {
+        // The page as it is before the generation starts by itself (see the
+        // "starts the generation by itself" block below for that start).
+        turnstile.ready = false;
         window.history.replaceState(
             {},
             '',
@@ -262,6 +275,7 @@ describe('EverWorksOnboardingWizard — a visitor arriving with a prompt from ev
 
 describe('EverWorksOnboardingWizard — a retry after a failed run', () => {
     beforeEach(() => {
+        turnstile.ready = false;
         window.history.replaceState(
             {},
             '',
@@ -290,6 +304,141 @@ describe('EverWorksOnboardingWizard — a retry after a failed run', () => {
         await screen.findByTestId('onboarding-console-retry');
 
         expect(completeOnboarding).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('EverWorksOnboardingWizard — starts the generation by itself for a visitor from ever.works', () => {
+    const HANDOFF =
+        '/onboarding#prompt=AI%20robots%20directory&corrId=abcdef1234&type=directory-website';
+    const STARTED = {
+        success: true,
+        data: {
+            status: 'pending',
+            work: { id: 'w-1', slug: 'ai-robots-directory', name: 'AI robots directory' },
+            generation: { historyId: 'h-1', message: 'Generation started' },
+        },
+    };
+
+    function wizard() {
+        return (
+            <EverWorksOnboardingWizard
+                open
+                initialState={STATE}
+                catalog={CATALOG}
+                plugins={[]}
+                initialConnections={{}}
+                initialDeviceAuthStatuses={{}}
+                onClose={vi.fn()}
+            />
+        );
+    }
+
+    /** Lets every pending timer, effect and promise of the page settle. */
+    async function settle() {
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 30));
+        });
+    }
+
+    beforeEach(() => {
+        window.history.replaceState({}, '', HANDOFF);
+        getWorkGenerationStatusAction.mockResolvedValue({
+            ok: true,
+            status: { status: 'generating' },
+        });
+    });
+
+    it('starts once, without "Generate now", with the home-page type and funnel id', async () => {
+        quickCreateWorkAction.mockResolvedValue(STARTED);
+        render(wizard());
+
+        await waitFor(() => expect(quickCreateWorkAction).toHaveBeenCalledTimes(1));
+        expect(quickCreateWorkAction.mock.calls[0][0]).toMatchObject({
+            kind: 'directory',
+            prompt: 'AI robots directory',
+            correlationId: 'abcdef1234',
+        });
+        expect(await screen.findByTestId('onboarding-console-open-work')).toBeInTheDocument();
+        expect(screen.queryByTestId('onboarding-generate-now')).toBeNull();
+        await waitFor(() => expect(completeOnboarding).toHaveBeenCalledTimes(1));
+
+        await settle();
+        expect(quickCreateWorkAction).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts once under React Strict Mode (effects run twice there)', async () => {
+        quickCreateWorkAction.mockResolvedValue(STARTED);
+        render(<StrictMode>{wizard()}</StrictMode>);
+
+        await waitFor(() => expect(quickCreateWorkAction).toHaveBeenCalledTimes(1));
+        await settle();
+        expect(quickCreateWorkAction).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not start a second Work when the page is opened again (Back, reload)', async () => {
+        quickCreateWorkAction.mockResolvedValue(STARTED);
+        render(wizard());
+        await waitFor(() => expect(quickCreateWorkAction).toHaveBeenCalledTimes(1));
+
+        // Back to the page, or a reload: the same tab, the same address bar.
+        cleanup();
+        render(wizard());
+
+        expect(await screen.findByText(/step 1 of 11/i)).toBeInTheDocument();
+        await settle();
+        expect(quickCreateWorkAction).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for the captcha widget, then starts once', async () => {
+        quickCreateWorkAction.mockResolvedValue(STARTED);
+        turnstile.ready = false;
+        const { rerender } = render(wizard());
+
+        expect(await screen.findByTestId('onboarding-generate-now')).toBeInTheDocument();
+        await settle();
+        expect(quickCreateWorkAction).not.toHaveBeenCalled();
+
+        turnstile.ready = true;
+        rerender(wizard());
+
+        await waitFor(() => expect(quickCreateWorkAction).toHaveBeenCalledTimes(1));
+        await settle();
+        expect(quickCreateWorkAction).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows a refused start as before, and "Try again" starts it', async () => {
+        // The refusal an automatic start is most likely to meet: the human check.
+        quickCreateWorkAction
+            .mockResolvedValueOnce({ success: false, error: 'captcha verification failed' })
+            .mockResolvedValueOnce(STARTED);
+        render(wizard());
+
+        const alert = await screen.findByTestId('onboarding-generate-error');
+        expect(alert.textContent).toBe('captcha verification failed');
+        expect(quickCreateWorkAction).toHaveBeenCalledTimes(1);
+
+        await userEvent.click(screen.getByTestId('onboarding-console-retry'));
+
+        await waitFor(() => expect(quickCreateWorkAction).toHaveBeenCalledTimes(2));
+        expect(await screen.findByTestId('onboarding-console-open-work')).toBeInTheDocument();
+    });
+
+    it('starts nothing for a visitor who came without a prompt', async () => {
+        window.history.replaceState({}, '', '/onboarding');
+        render(wizard());
+
+        expect(await screen.findByText(/step 1 of 11/i)).toBeInTheDocument();
+        await settle();
+        expect(quickCreateWorkAction).not.toHaveBeenCalled();
+    });
+
+    it('starts nothing for a blank prompt', async () => {
+        window.history.replaceState({}, '', '/onboarding#prompt=%20%20%20&corrId=abcdef1234');
+        render(wizard());
+
+        expect(await screen.findByText(/step 1 of 11/i)).toBeInTheDocument();
+        await settle();
+        expect(quickCreateWorkAction).not.toHaveBeenCalled();
     });
 });
 
