@@ -76,7 +76,7 @@ export const EVER_AI_UNAVAILABLE_MESSAGES: Readonly<Record<EverAiUnavailableReas
 	not_connected: 'This installation is not connected to Ever Platform.',
 	not_offered: 'Ever Platform does not offer Ever AI right now.',
 	not_consented:
-		'The organization that connected this installation has not enabled hosted chat completions for it on Ever Platform.',
+		'The organization that connected this installation has not enabled hosted chat completions for it on Ever Platform. An owner or admin of that organization enables them for its link on app.ever.co; that consent covers every AI request this installation sends, whatever the organization or user here that sends it.',
 	credits_exhausted: "The organization's Ever Platform credits are used up for now.",
 	free_daily_limit:
 		'A daily allowance of free Ever AI credits is used up; it starts again at midnight UTC. Buying credits on Ever Platform removes this daily limit.',

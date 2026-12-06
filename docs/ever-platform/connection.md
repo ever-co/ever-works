@@ -884,9 +884,15 @@ Ever pays for with the installation's plan can answer its AI requests:
 - **The provider.** "Ever AI" is listed among the AI providers only while the
   switch is on, the installation is connected and the paying organization's
   link has the consent (never on the Trigger.dev worker, which has no
-  connection). It has no key field: an operator enables it
-  like any other provider. Its default model is `openai/gpt-6-luna`; the models
-  it offers are the ones Ever Platform serves (`EVER_AI_MODELS` there).
+  connection). It has no key field. **Only an admin of the installation** (a
+  platform admin) can enable it; any other user is refused (`403`). Its default
+  model is `openai/gpt-6-luna`; the models it offers are the ones Ever Platform
+  serves (`EVER_AI_MODELS` there).
+- **One consent for the whole installation.** The consent the paying
+  organization gives on Ever Platform covers every request this installation
+  sends, whatever the organization (tenant) or user here that sends it, and
+  every such request is paid from the paying organization's credits. That is
+  why only an admin of the installation enables the provider.
 - **The credential stays in the API.** Each chat completion is sent to
   `POST /v1/ai/chat/completions` on `EVER_PLATFORM_API_URL` with the
   installation's instance token (got with a client assertion signed by the
@@ -931,7 +937,8 @@ Ever pays for with the installation's plan can answer its AI requests:
   passes for every allowed model, keep your own AI provider enabled.
 - **Nothing is debited here.** Ever Platform debits the credits of the
   organization that connected the installation (the plan's monthly credits:
-  3,000 for Pro, 25,000 for Enterprise). The usage rows of an Ever AI answer
+  3,000 with Small Business, `selfhosted:works:small_business`, and 25,000 with
+  Enterprise, `selfhosted:works:enterprise`). The usage rows of an Ever AI answer
   record what Ever Platform reported (`usage.credits`, 1 credit = 1 US cent) as
   paid by Ever Platform, and the installation's own credit ledger is not
   touched.

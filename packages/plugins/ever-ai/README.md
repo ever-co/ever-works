@@ -79,7 +79,11 @@ Settings → Ever Platform shows why Ever AI is not in use.
 1. Connect the installation to Ever Platform (`docs/ever-platform/connection.md`).
 2. Set `EVER_CONNECT_EVER_AI_ENABLED=true` on the API (off by default).
 3. An owner or admin of the organization that connected the installation enables "Hosted chat completions"
-   (`hosted_models`) for it on Ever Platform.
+   (`hosted_models`) for that organization's link on Ever Platform. The organization must have an Organization of
+   this installation linked to it first (Settings → Ever Platform → Organization link).
+4. An admin of this installation (a platform admin) enables the Ever AI provider; no other user can. The consent
+   covers every request this installation sends, whatever the organization or user here that sends it, all paid
+   from the connecting organization's credits.
 
 ## Limits (today)
 

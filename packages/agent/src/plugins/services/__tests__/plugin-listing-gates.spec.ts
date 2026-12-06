@@ -1,4 +1,9 @@
-import { setPluginListingGate, withheldPluginIds } from '../plugin-listing-gates';
+import {
+    mayEnablePlugin,
+    setPluginEnableGate,
+    setPluginListingGate,
+    withheldPluginIds,
+} from '../plugin-listing-gates';
 
 /**
  * Plugins listed only while a condition holds. Ever AI is withheld by default
@@ -40,5 +45,40 @@ describe('plugin listing gates', () => {
         expect((await withheldPluginIds()).has('ever-ai')).toBe(true);
         setPluginListingGate('ever-ai', () => 'yes' as unknown as boolean);
         expect((await withheldPluginIds()).has('ever-ai')).toBe(true);
+    });
+});
+
+/**
+ * Plugins only some users may enable. Ever AI is enabled only by an admin of
+ * the installation: until the API's Ever AI service sets its gate, nobody may.
+ */
+describe('plugin enable gates', () => {
+    afterEach(() => {
+        setPluginEnableGate('ever-ai', null);
+        setPluginEnableGate('some-plugin', null);
+    });
+
+    it('nobody may enable Ever AI until a gate says who', async () => {
+        expect(await mayEnablePlugin('ever-ai', 'admin-1')).toBe(false);
+        setPluginEnableGate('ever-ai', (userId) => userId === 'admin-1');
+        expect(await mayEnablePlugin('ever-ai', 'admin-1')).toBe(true);
+        expect(await mayEnablePlugin('ever-ai', 'member-1')).toBe(false);
+        setPluginEnableGate('ever-ai', null);
+        expect(await mayEnablePlugin('ever-ai', 'admin-1')).toBe(false);
+    });
+
+    it('any other plugin may be enabled by anyone unless its gate says no', async () => {
+        expect(await mayEnablePlugin('some-plugin', 'member-1')).toBe(true);
+        setPluginEnableGate('some-plugin', async () => false);
+        expect(await mayEnablePlugin('some-plugin', 'member-1')).toBe(false);
+    });
+
+    it('a gate that fails, or answers anything but true, refuses', async () => {
+        setPluginEnableGate('ever-ai', () => {
+            throw new Error('database is down');
+        });
+        expect(await mayEnablePlugin('ever-ai', 'admin-1')).toBe(false);
+        setPluginEnableGate('ever-ai', () => 'yes' as unknown as boolean);
+        expect(await mayEnablePlugin('ever-ai', 'admin-1')).toBe(false);
     });
 });

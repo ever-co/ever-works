@@ -3,6 +3,10 @@
 jest.mock('@ever-works/agent/plugins', () => ({
     PluginContextFactoryService: class PluginContextFactoryService {},
     setPluginListingGate: jest.fn(),
+    setPluginEnableGate: jest.fn(),
+}));
+jest.mock('@ever-works/agent/database', () => ({
+    UserRepository: class UserRepository {},
 }));
 jest.mock('../../ever-connect.service', () => ({
     EverConnectService: class EverConnectService {},
@@ -27,7 +31,7 @@ jest.mock('@ever-co/connect-sdk', () => ({
 }));
 
 import { signClientAssertion } from '@ever-co/connect-sdk';
-import { setPluginListingGate } from '@ever-works/agent/plugins';
+import { setPluginEnableGate, setPluginListingGate } from '@ever-works/agent/plugins';
 import type { EverConnectConfig } from '../../ever-connect.config';
 import { EverConnectIntegrationChangedEvent } from '../../ever-connect.events';
 import { EVER_AI_REMEMBER_MS, EverAiService, rememberedUntil } from '../ever-ai.service';
@@ -102,6 +106,15 @@ function build(
     };
     const keys = { signer: jest.fn(async () => ({ kid: 'kid-1' })) };
     const contexts = { injectServices: jest.fn() };
+    const users = {
+        findById: jest.fn(async (id: string) =>
+            id === 'admin-1'
+                ? { id, isPlatformAdmin: true }
+                : id === 'member-1'
+                  ? { id, isPlatformAdmin: false }
+                  : null,
+        ),
+    };
     const service = new EverAiService(
         connection as never,
         keys as never,
@@ -109,9 +122,21 @@ function build(
         contexts as never,
         integrations as never,
         handlers as never,
+        users as never,
     );
     setEnv(options.env ?? ON);
-    return { service, row, client, connection, keys, contexts, consent, integrations, handlers };
+    return {
+        service,
+        row,
+        client,
+        connection,
+        keys,
+        contexts,
+        consent,
+        integrations,
+        handlers,
+        users,
+    };
 }
 
 const SWITCHES = ['EVER_CONNECT_ENABLED', 'EVER_CONNECT_EVER_AI_ENABLED'] as const;
@@ -143,6 +168,7 @@ describe('EverAiService — Ever AI on the installation', () => {
         fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => answer(200));
         jest.mocked(signClientAssertion).mockClear();
         jest.mocked(setPluginListingGate).mockClear();
+        jest.mocked(setPluginEnableGate).mockClear();
     });
 
     afterEach(() => {
@@ -697,6 +723,21 @@ describe('EverAiService — Ever AI on the installation', () => {
             expect(await service.view(null)).toMatchObject({
                 lastNotAnswered: { reason: 'credits_exhausted', ownKeys: true },
             });
+        });
+
+        it('only an admin of the installation may enable Ever AI', async () => {
+            const { service } = build();
+            service.onModuleInit();
+            const call = jest.mocked(setPluginEnableGate).mock.calls[0];
+            expect(call?.[0]).toBe('ever-ai');
+            const mayEnable = call?.[1] as (userId: string) => Promise<boolean>;
+            expect(await mayEnable('admin-1')).toBe(true);
+            expect(await mayEnable('member-1')).toBe(false);
+            expect(await mayEnable('nobody')).toBe(false);
+            expect(await mayEnable('')).toBe(false);
+
+            service.onModuleDestroy();
+            expect(setPluginEnableGate).toHaveBeenLastCalledWith('ever-ai', null);
         });
 
         it('lists Ever AI only while offered', async () => {

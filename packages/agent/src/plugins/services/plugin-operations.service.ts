@@ -47,7 +47,7 @@ import {
     resolvePluginEnabled,
     staysColdForListing,
 } from './plugin-registry.service';
-import { withheldPluginIds } from './plugin-listing-gates';
+import { mayEnablePlugin, withheldPluginIds } from './plugin-listing-gates';
 import {
     SettingsSchemaValidatorService,
     type SettingsScope,
@@ -579,6 +579,13 @@ export class PluginOperationsService {
         const registered = this.pluginRegistryService.get(pluginId);
         if (!registered) {
             throw new NotFoundException(`Plugin "${pluginId}" not found`);
+        }
+        // A plugin only some users may enable (Ever AI: an admin of the installation), before
+        // anything is written.
+        if (!(await mayEnablePlugin(pluginId, userId))) {
+            throw new ForbiddenException(
+                `Plugin "${pluginId}" can only be enabled by an admin of this installation`,
+            );
         }
         await loadPluginSchema(registered.plugin, registered);
 

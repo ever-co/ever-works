@@ -25,7 +25,12 @@ import type {
     EverAiServiceRef,
     EverAiStatus,
 } from '@ever-works/plugin';
-import { PluginContextFactoryService, setPluginListingGate } from '@ever-works/agent/plugins';
+import { UserRepository } from '@ever-works/agent/database';
+import {
+    PluginContextFactoryService,
+    setPluginEnableGate,
+    setPluginListingGate,
+} from '@ever-works/agent/plugins';
 import { getBuildInfo } from '../../health/build-info';
 import { versionAndChannel } from '../../instance-stats/instance-stats.mapping';
 import { EVER_CONNECT_CONFIG, type EverConnectConfig } from '../ever-connect.config';
@@ -134,6 +139,9 @@ interface HeldToken {
  *   connected and the paying organization's link has the consent
  *   (`setPluginListingGate`). Without this service (Ever Connect off, the
  *   Trigger.dev worker) Ever AI is never listed.
+ * - **Enabled by an admin only** (`setPluginEnableGate`): a platform admin of
+ *   the installation. The consent covers every request the installation
+ *   sends, whatever the tenant or user, so no other user turns it on.
  */
 @Injectable()
 export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDestroy {
@@ -157,11 +165,14 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
         @Optional() private readonly contexts?: PluginContextFactoryService,
         @Optional() private readonly integrations?: EverConnectIntegrationService,
         @Optional() private readonly handlers?: IntegrationHandlerRegistry,
+        @Optional() private readonly users?: UserRepository,
     ) {}
 
     onModuleInit(): void {
         this.contexts?.injectServices({ everAi: this.forThePlugin() });
         setPluginListingGate(EVER_AI_PLUGIN_ID, () => this.offered());
+        // Only an admin of the installation enables it: the consent covers every request it sends.
+        setPluginEnableGate(EVER_AI_PLUGIN_ID, (userId) => this.isAdmin(userId));
         // The handler makes `hosted_models` offerable here: its per-link states are kept from then on.
         this.handlers?.register({
             key: EVER_AI_INTEGRATION_KEY,
@@ -171,6 +182,19 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
 
     onModuleDestroy(): void {
         setPluginListingGate(EVER_AI_PLUGIN_ID, null);
+        setPluginEnableGate(EVER_AI_PLUGIN_ID, null);
+    }
+
+    /**
+     * Whether a user is an admin of this installation (a platform admin): only
+     * they enable Ever AI. The organization that connected the installation
+     * pays, and its consent on Ever Platform covers every request of the
+     * installation, whatever the tenant or user that sends it.
+     */
+    private async isAdmin(userId: string): Promise<boolean> {
+        if (!this.users || !userId) return false;
+        const user = await this.users.findById(userId);
+        return user?.isPlatformAdmin === true;
     }
 
     /**

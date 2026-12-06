@@ -55,3 +55,47 @@ export async function withheldPluginIds(): Promise<ReadonlySet<string>> {
     );
     return withheld;
 }
+
+/**
+ * Who may enable a plugin for themselves, where that is not everyone. Ever AI
+ * is enabled only by an admin of the installation (a platform admin): the
+ * organization that connected the installation pays for its requests, and
+ * the consent given on Ever Platform covers every request of the
+ * installation, whatever the tenant or user that sends it.
+ *
+ * A gate is set by the module that knows the rule (`setPluginEnableGate`)
+ * and read before a plugin is enabled (`mayEnablePlugin`). Until it is set
+ * (Ever Connect off, the Trigger.dev worker), Ever AI cannot be enabled at
+ * all; it is not listed there either.
+ */
+export type PluginEnableGate = (userId: string) => boolean | Promise<boolean>;
+
+const NOBODY: PluginEnableGate = () => false;
+
+const DEFAULT_ENABLE_GATES: ReadonlyMap<string, PluginEnableGate> = new Map([
+    [EVER_AI_PLUGIN_ID, NOBODY],
+]);
+
+const enableGates = new Map<string, PluginEnableGate>(DEFAULT_ENABLE_GATES);
+
+/**
+ * Lets `pluginId` be enabled only by a user `gate` answers true for; `null`
+ * removes the gate (back to the default one, for a plugin with a default).
+ */
+export function setPluginEnableGate(pluginId: string, gate: PluginEnableGate | null): void {
+    const fallback = DEFAULT_ENABLE_GATES.get(pluginId);
+    if (gate) enableGates.set(pluginId, gate);
+    else if (fallback) enableGates.set(pluginId, fallback);
+    else enableGates.delete(pluginId);
+}
+
+/** Whether `userId` may enable `pluginId` for themselves. A gate that fails refuses. */
+export async function mayEnablePlugin(pluginId: string, userId: string): Promise<boolean> {
+    const gate = enableGates.get(pluginId);
+    if (!gate) return true;
+    try {
+        return (await gate(userId)) === true;
+    } catch {
+        return false;
+    }
+}

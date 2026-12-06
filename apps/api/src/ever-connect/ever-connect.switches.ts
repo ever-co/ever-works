@@ -63,9 +63,11 @@
  *   members. Off, those events are read past and nothing changes.
  * - `EVER_CONNECT_EVER_AI_ENABLED`: Ever AI, the AI Ever pays for with the
  *   plan of this installation. The Ever AI provider is listed among the AI
- *   providers while the installation is connected (an operator still enables
- *   it there), and its chat completions go to Ever Platform with the
- *   installation's own credential; the credits are Ever Platform's, so nothing
+ *   providers while the installation is connected and the paying organization
+ *   consented on Ever Platform; only an admin of the installation (a platform
+ *   admin) can enable it, since that consent covers every request the
+ *   installation sends, whatever the tenant or user. Its chat completions go
+ *   to Ever Platform with the installation's own credential; the credits are Ever Platform's, so nothing
  *   is debited here. Whenever Ever Platform does not serve a request (no
  *   consent, credits used up, not offered, unreachable), it is answered with
  *   the installation's own AI keys and Settings → Ever Platform says why. Off,
