@@ -2308,7 +2308,7 @@
             },
             "editDialog": {
                 "title": "Edit Mission",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Başlığı ve açıklamayı değiştirin. Açıklama Markdown olarak kaydedilir: düzenleyiciyi seçmek için Zengin metin / Markdown anahtarını kullanın, boyutunu değiştirmek için kutuyu sürükleyin.",
                 "saved": "Mission updated"
             },
             "guardrails": {
@@ -9399,7 +9399,7 @@
             },
             "editDialog": {
                 "title": "Edit Goal",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Başlığı ve açıklamayı değiştirin. Açıklama Markdown olarak kaydedilir: düzenleyiciyi seçmek için Zengin metin / Markdown anahtarını kullanın, boyutunu değiştirmek için kutuyu sürükleyin.",
                 "saved": "Goal updated"
             },
             "sections": {

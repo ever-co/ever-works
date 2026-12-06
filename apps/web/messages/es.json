@@ -2339,7 +2339,7 @@
             },
             "editDialog": {
                 "title": "Edit Mission",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Cambia el título y la descripción. La descripción se guarda como Markdown: usa el selector Texto enriquecido / Markdown para elegir el editor y arrastra el cuadro para cambiar su tamaño.",
                 "saved": "Mission updated"
             },
             "guardrails": {
@@ -9472,7 +9472,7 @@
             },
             "editDialog": {
                 "title": "Edit Goal",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Cambia el título y la descripción. La descripción se guarda como Markdown: usa el selector Texto enriquecido / Markdown para elegir el editor y arrastra el cuadro para cambiar su tamaño.",
                 "saved": "Goal updated"
             },
             "sections": {
