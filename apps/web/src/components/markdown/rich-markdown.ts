@@ -12,7 +12,7 @@ import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
 import { Markdown } from 'tiptap-markdown';
 import { RepresentableEmphasis } from './representable-emphasis';
-import { SoftBreak } from './soft-break';
+import { SoftBreak, SoftBreakText } from './soft-break';
 import {
     isParseableMarkdown,
     markdownLines,
@@ -36,7 +36,8 @@ import {
  *  - `document`: a record's Markdown description. Single newlines are soft
  *    breaks (`breaks: false`), as on the detail pages, which render without
  *    `remark-breaks`; a soft break is kept as typed (`SoftBreak`, written back
- *    as `\n`); pasted Markdown is formatted.
+ *    as `\n`, with the line it begins escaped where it would start a block:
+ *    `SoftBreakText`); pasted Markdown is formatted.
  *  - `lines`: one item per line (a Goal's Definition-of-Done criteria, split
  *    by `parseDodLines`). Each line is one paragraph of INLINE Markdown, as the
  *    Goal page renders a criterion: Enter starts the next criterion, and no
@@ -95,12 +96,14 @@ export function richMarkdownExtensions({
     return [
         ...(variant === 'inline' ? [SingleParagraphDocument, SingleLine] : []),
         RepresentableEmphasis,
-        ...(variant === 'document' ? [SoftBreak] : []),
+        // The soft break, and the text node that escapes a line it begins.
+        ...(variant === 'document' ? [SoftBreak, SoftBreakText] : []),
         StarterKit.configure({
             link: false,
             underline: false,
             trailingNode: false,
             ...(variant === 'inline' ? { document: false } : {}),
+            ...(variant === 'document' ? { text: false } : {}),
             ...(inlineOnly
                 ? {
                       blockquote: false,
