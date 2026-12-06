@@ -23,10 +23,10 @@
     "packageManager": "pnpm@10.13.1",
     "devDependencies": {
         "@types/fs-extra": "^11.0.4",
-        "@types/inquirer": "^9.0.9",
+        "@types/inquirer": "^10.0.0",
         "@types/node": "^26.6.11",
         "esbuild": "^0.28.2",
-        "typescript": "^5.9.3",
+        "typescript": "^7.0.2",
         "vitest": "^5.1.2"
     },
     "dependencies": {
@@ -34,11 +34,11 @@
         "@ever-works/contracts": "workspace:*",
         "@ever-works/plugin": "workspace:*",
         "axios": "^1.22.0",
-        "chalk": "^4.1.2",
-        "commander": "^14.0.2",
-        "dotenv": "^17.2.3",
+        "chalk": "^6.0.1",
+        "commander": "^15.1.0",
+        "dotenv": "^18.0.10",
         "fs-extra": "^11.4.1",
-        "inquirer": "^12.11.1",
-        "ora": "^5.4.1"
+        "inquirer": "^14.3.2",
+        "ora": "^10.0.0"
     }
 }
