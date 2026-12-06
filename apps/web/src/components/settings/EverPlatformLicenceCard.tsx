@@ -222,7 +222,9 @@ export function EverPlatformLicenceCard({ summary }: { summary: EverLicenceSumma
  * Ever AI, while the operator switched it on (`EVER_CONNECT_EVER_AI_ENABLED`):
  * the credits a month the plan includes, the balance when it is known (Ever
  * Platform gives an installation none yet), and, when Ever AI is not used right
- * now, why, and that the installation's own AI keys answer instead.
+ * now, why, and that the installation's own AI keys answer instead. Then the
+ * last request Ever AI did not answer, when there was one: when, and whether it
+ * went to the own keys or failed because Ever Platform debits it.
  */
 function EverAiRow({ everAi }: { everAi: EverAiSummaryView }) {
     const t = useTranslations('dashboard.settings.everPlatform.licence');
@@ -253,9 +255,37 @@ function EverAiRow({ everAi }: { everAi: EverAiSummaryView }) {
                         ? `${unavailableText(t, reason, everAi.freeLimit)} ${t('everAiOwnKeys')}`
                         : t('everAiAvailable')}
                 </span>
+                {everAi.lastNotAnswered ? (
+                    <span
+                        className="block text-xs text-text-muted dark:text-text-muted-dark"
+                        data-testid="ever-platform-ever-ai-last-not-answered"
+                        data-own-keys={String(everAi.lastNotAnswered.ownKeys)}
+                    >
+                        {lastNotAnsweredText(t, everAi.lastNotAnswered)}
+                    </span>
+                ) : null}
             </dd>
         </>
     );
+}
+
+/**
+ * The last request Ever AI did not answer: when (`YYYY-MM-DD HH:MM` UTC), and
+ * that it went to the own keys, or that it failed because Ever Platform debits
+ * the call it had started (with the credits, when it said).
+ */
+function lastNotAnsweredText(
+    t: ReturnType<typeof useTranslations>,
+    last: NonNullable<EverAiSummaryView['lastNotAnswered']>,
+): string {
+    const date = new Date(last.at);
+    const at = Number.isNaN(date.getTime())
+        ? last.at
+        : date.toISOString().slice(0, 16).replace('T', ' ');
+    if (last.ownKeys) return t('everAiLastOwnKeys', { at });
+    return last.credits === null
+        ? t('everAiLastFailed', { at })
+        : t('everAiLastFailedCredits', { at, credits: last.credits });
 }
 
 /**

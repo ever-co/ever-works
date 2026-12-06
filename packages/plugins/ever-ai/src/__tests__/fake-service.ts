@@ -1,5 +1,11 @@
 import type { EverAiUnavailableReason } from '@ever-works/contracts';
-import type { EverAiRefusalDetail, EverAiSendRequest, EverAiServiceRef, EverAiStatus } from '@ever-works/plugin';
+import type {
+	EverAiNotAnswered,
+	EverAiRefusalDetail,
+	EverAiSendRequest,
+	EverAiServiceRef,
+	EverAiStatus
+} from '@ever-works/plugin';
 
 /** One request the fake host received: the parsed body, as Ever Platform would read it. */
 export interface SentRequest {
@@ -19,6 +25,8 @@ export interface FakeService extends EverAiServiceRef {
 	readonly untils: Array<number | undefined>;
 	/** The `detail` each refusal came with (`undefined` when none), in order. */
 	readonly details: Array<EverAiRefusalDetail | undefined>;
+	/** Each request Ever AI did not answer, as it was told, in order. */
+	readonly missed: EverAiNotAnswered[];
 	status(): Promise<EverAiStatus>;
 	setStatus(status: EverAiStatus): void;
 }
@@ -30,12 +38,17 @@ export function fakeService(
 	const refusals: EverAiUnavailableReason[] = [];
 	const untils: Array<number | undefined> = [];
 	const details: Array<EverAiRefusalDetail | undefined> = [];
+	const missed: EverAiNotAnswered[] = [];
 	let current: EverAiStatus = { available: true };
 	return {
 		requests,
 		refusals,
 		untils,
 		details,
+		missed,
+		notAnswered: (outcome) => {
+			missed.push(outcome);
+		},
 		status: async () => current,
 		setStatus: (status) => {
 			current = status;
@@ -111,10 +124,17 @@ export function streamed(pieces: readonly string[], usage: UsageFixture | null =
 	return eventStream(events);
 }
 
-/** A refusal as Ever Platform answers it. */
-export function refusal(status: number, code: string): Response {
+/** A refusal as Ever Platform answers it; `credits`: what it debited for a call that had started. */
+export function refusal(status: number, code: string, credits?: number): Response {
 	return new Response(
-		JSON.stringify({ error: { message: `refused: ${code}`, type: 'invalid_request_error', code } }),
+		JSON.stringify({
+			error: {
+				message: `refused: ${code}`,
+				type: 'invalid_request_error',
+				code,
+				...(credits === undefined ? {} : { credits })
+			}
+		}),
 		{
 			status,
 			headers: { 'content-type': 'application/json' }

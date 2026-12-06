@@ -129,6 +129,22 @@ export function everAiMonthlyCreditsOf(planCode: string | null | undefined): num
 		: null;
 }
 
+/** The last request Ever AI did not answer on this replica, as Settings shows it. */
+export interface EverAiNotAnsweredView {
+	/** When (ISO 8601, UTC). */
+	readonly at: string;
+	/** Why. */
+	readonly reason: EverAiUnavailableReason;
+	/**
+	 * `true`: it was sent to the installation's own AI keys instead. `false`:
+	 * Ever Platform had started the call and debits it, so it failed rather
+	 * than be paid twice.
+	 */
+	readonly ownKeys: boolean;
+	/** With `ownKeys: false`: the credits Ever Platform debited, when it said; else `null`. */
+	readonly credits: number | null;
+}
+
 /** Ever AI as Settings → Ever Platform shows it (part of the licence summary). */
 export interface EverAiSummaryView {
 	/** The switch is on and the installation is connected: Ever AI is listed among the AI providers. */
@@ -147,4 +163,9 @@ export interface EverAiSummaryView {
 	 * again. `null` (or absent) otherwise.
 	 */
 	readonly freeLimit?: EverAiFreeLimitView | null;
+	/**
+	 * The last request Ever AI did not answer since the API started (per
+	 * replica, in memory); `null` (or absent) when there was none.
+	 */
+	readonly lastNotAnswered?: EverAiNotAnsweredView | null;
 }

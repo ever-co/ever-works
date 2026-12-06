@@ -233,6 +233,16 @@ export function classifyRefusal(
 	return withCode({ reason: 'refused' as const, remember: false, status });
 }
 
+/**
+ * The credits a refusal says Ever Platform debited (`error.credits`, more than
+ * 0): the call had started on the model. Such a request is not sent to the
+ * installation's own keys: it would be paid twice.
+ */
+export function refusalCredits(bodyText: string): number | undefined {
+	const credits = bodyFields(bodyText)?.error.credits;
+	return typeof credits === 'number' && Number.isFinite(credits) && credits > 0 ? credits : undefined;
+}
+
 /** Ever Platform did not answer (a network failure, a timeout before any status). */
 export function unreachable(): Refusal {
 	return { reason: 'unreachable', remember: true };

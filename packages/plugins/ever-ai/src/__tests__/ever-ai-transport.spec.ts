@@ -91,6 +91,39 @@ describe('createEverAiFetch', () => {
 		}
 	);
 
+	it('a 502 that says what it debited (error.credits): failed, never the own keys as well', async () => {
+		const service = fakeService(() => refusal(502, 'model_upstream', 7));
+		const call = new EverAiCall();
+		const response = await createEverAiFetch({ service, call })(...post(REQUEST));
+		expect(response.status).toBe(404);
+		expect(await response.json()).toMatchObject({ error: { code: 'ever_ai_failed' } });
+		expect(call.refusal).toBeNull();
+		expect(call.failed).toEqual({ code: 'model_upstream', credits: 7 });
+		// Nothing remembered: the next request tries Ever AI again.
+		expect(service.refusals).toEqual([]);
+		expect(service.missed).toEqual([{ reason: 'refused', code: 'model_upstream', ownKeys: false, credits: 7 }]);
+	});
+
+	it('every refusal is told to the host as a request the own keys answer', async () => {
+		const service = fakeService(() => refusal(504, 'model_timeout'));
+		await createEverAiFetch({ service, call: new EverAiCall() })(...post(REQUEST));
+		expect(service.missed).toEqual([{ reason: 'refused', code: 'model_timeout', ownKeys: true }]);
+	});
+
+	it("a stream's error chunk is noted as failed (the caller has part of the answer already)", async () => {
+		const service = fakeService(() =>
+			eventStream([
+				chunk({ role: 'assistant', content: 'Direc' }),
+				{ error: { message: 'x', type: 'api_error', code: 'model_upstream', credits: 3 } }
+			])
+		);
+		const call = new EverAiCall();
+		const response = await createEverAiFetch({ service, call })(...post({ ...REQUEST, stream: true }));
+		expect(await response.text()).toContain('model_upstream');
+		expect(call.failed).toEqual({ code: 'model_upstream', credits: 3 });
+		expect(service.missed).toEqual([{ reason: 'refused', code: 'model_upstream', ownKeys: false, credits: 3 }]);
+	});
+
 	it('a 429 is remembered until its Retry-After: nothing is sent during the cool-down', async () => {
 		const service = fakeService(() => {
 			const answer = refusal(429, 'cooling_down');
@@ -331,12 +364,30 @@ describe('createEverAiFetch: a whole answer is asked as a stream and rebuilt', (
 		expect(service.requests).toHaveLength(1);
 	});
 
-	it('a stream that ends before its finish reason is not an answer', async () => {
+	it('a stream that ends before its finish reason is not an answer, and is not sent to the own keys (Ever Platform debits it)', async () => {
 		const service = fakeService(() => eventStream([chunk({ role: 'assistant', content: 'Direc' })]));
 		const call = new EverAiCall();
 		const response = await createEverAiFetch({ service, call })(...post(REQUEST));
 		expect(response.status).toBe(404);
-		expect(call.refusal).toMatchObject({ reason: 'refused', remember: false, code: 'answer_incomplete' });
+		expect(await response.json()).toMatchObject({ error: { code: 'ever_ai_failed' } });
+		expect(call.refusal).toBeNull();
+		expect(call.failed).toEqual({ code: 'answer_incomplete' });
+		expect(service.missed).toEqual([{ reason: 'refused', code: 'answer_incomplete', ownKeys: false }]);
+	});
+
+	it('an error in the stream with credits debited: failed, never the own keys as well', async () => {
+		const service = fakeService(() =>
+			eventStream([
+				chunk({ role: 'assistant', content: 'Direc' }),
+				{ error: { message: 'x', type: 'api_error', code: 'model_timeout', credits: 4 } }
+			])
+		);
+		const call = new EverAiCall();
+		const response = await createEverAiFetch({ service, call })(...post(REQUEST));
+		expect(response.status).toBe(404);
+		expect(call.refusal).toBeNull();
+		expect(call.failed).toEqual({ code: 'model_timeout', credits: 4 });
+		expect(service.missed).toEqual([{ reason: 'refused', code: 'model_timeout', ownKeys: false, credits: 4 }]);
 	});
 
 	it('a server that answers whole anyway is answered as it came', async () => {

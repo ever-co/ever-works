@@ -14,10 +14,12 @@ import {
     EVER_AI_PLUGIN_ID,
     everAiMonthlyCreditsOf,
     type EverAiFreeLimitView,
+    type EverAiNotAnsweredView,
     type EverAiSummaryView,
     type EverAiUnavailableReason,
 } from '@ever-works/contracts';
 import type {
+    EverAiNotAnswered,
     EverAiRefusalDetail,
     EverAiSendRequest,
     EverAiServiceRef,
@@ -140,6 +142,8 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
     } | null = null;
     private connected: { value: boolean; until: number } | null = null;
     private payer: { links: ReadonlySet<string>; until: number } | null = null;
+    /** The last request Ever AI did not answer, for Settings (in memory, this replica). */
+    private lastNotAnswered: (EverAiNotAnswered & { readonly at: number }) | null = null;
     private token: HeldToken | null = null;
     private acquiring: Promise<string | null> | null = null;
 
@@ -200,6 +204,25 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
     }
 
     /**
+     * One request Ever AI did not answer: kept for Settings. One that is not
+     * sent to the own keys either (Ever Platform debits a call it started and
+     * could not finish) is logged here, by its code only; a fallback is logged
+     * by the AI facade, which names the provider that answers it.
+     */
+    notAnswered(outcome: EverAiNotAnswered): void {
+        this.lastNotAnswered = { ...outcome, at: Date.now() };
+        if (!outcome.ownKeys) {
+            const debited =
+                outcome.credits === undefined
+                    ? 'Ever Platform charges what the call used'
+                    : `Ever Platform debited ${outcome.credits} credits`;
+            this.logger.warn(
+                `Ever AI could not finish a request (${outcome.code ?? outcome.reason}); ${debited}, so it is not sent to the installation's own AI keys`,
+            );
+        }
+    }
+
+    /**
      * Ever AI as Settings → Ever Platform shows it, or `null` while it is
      * switched off (then nothing is shown). `planCode` is the plan of the
      * stored entitlement document, when there is one.
@@ -215,6 +238,18 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
             unavailableReason: status.available ? null : (status.reason ?? 'refused'),
             freeLimit:
                 !status.available && status.reason === 'free_daily_limit' ? this.freeLimit() : null,
+            lastNotAnswered: this.lastNotAnsweredView(),
+        };
+    }
+
+    private lastNotAnsweredView(): EverAiNotAnsweredView | null {
+        const last = this.lastNotAnswered;
+        if (!last) return null;
+        return {
+            at: new Date(last.at).toISOString(),
+            reason: last.reason,
+            ownKeys: last.ownKeys,
+            credits: last.ownKeys ? null : (last.credits ?? null),
         };
     }
 

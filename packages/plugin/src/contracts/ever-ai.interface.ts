@@ -35,6 +35,28 @@ export interface EverAiServiceRef {
 	 * beyond its reason.
 	 */
 	refused(reason: EverAiUnavailableReason, until?: number, detail?: EverAiRefusalDetail): void;
+	/**
+	 * Ever AI did not answer one request: kept for Settings (the last time,
+	 * why, and whether the installation's own keys were asked instead) and,
+	 * when they were not, logged. Never the prompt or the answer.
+	 */
+	notAnswered(outcome: EverAiNotAnswered): void;
+}
+
+/** One request Ever AI did not answer. */
+export interface EverAiNotAnswered {
+	/** Why. */
+	readonly reason: EverAiUnavailableReason;
+	/** The code Ever Platform answered with, when it named one. */
+	readonly code?: string;
+	/**
+	 * `true`: the request goes to the installation's own keys. `false`: Ever
+	 * Platform had started the call and debits it (`credits`, when it said how
+	 * many), so the request fails instead of being paid twice.
+	 */
+	readonly ownKeys: boolean;
+	/** The credits Ever Platform debited for a call it could not finish. */
+	readonly credits?: number;
 }
 
 /** What a refusal said beyond its reason. */
@@ -82,6 +104,35 @@ export class EverAiUnavailableError extends Error {
 	) {
 		super(message ?? `Ever AI is not available (${reason})`);
 		this.name = 'EverAiUnavailableError';
+	}
+}
+
+/** The `code` of an {@link EverAiFailedError}. */
+export const EVER_AI_FAILED_CODE = 'ever_ai_failed';
+
+/**
+ * Ever AI started a request and could not finish it, and Ever Platform debits
+ * what the call used (`credits`, when it said how many): the request is NOT
+ * answered with the installation's own keys (it would be paid twice). The AI
+ * facade lets it fail like any provider's error.
+ */
+export class EverAiFailedError extends Error {
+	readonly code = EVER_AI_FAILED_CODE;
+
+	constructor(
+		/** Ever Platform's code (`model_timeout`, `model_upstream`, ...), or why the answer is incomplete. */
+		readonly failure: string | undefined,
+		/** The credits Ever Platform debited, when it said. */
+		readonly credits: number | undefined
+	) {
+		super(
+			`Ever AI could not finish this answer${failure ? ` (${failure})` : ''}. ` +
+				(credits === undefined
+					? 'Ever Platform charges the organization for what the call used'
+					: `Ever Platform debited ${credits} credits for what the call used`) +
+				", so it is not sent to the installation's own AI keys again. Try it again."
+		);
+		this.name = 'EverAiFailedError';
 	}
 }
 

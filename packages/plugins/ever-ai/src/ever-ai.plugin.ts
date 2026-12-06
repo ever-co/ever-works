@@ -3,6 +3,7 @@ import { EVER_AI_PLUGIN_ID, EVER_AI_UNAVAILABLE_MESSAGES } from '@ever-works/con
 import { BaseAiProvider } from '@ever-works/plugin/abstract';
 import { AiOperations, type AiOperationsConfig } from '@ever-works/plugin/ai';
 import {
+	EverAiFailedError,
 	EverAiUnavailableError,
 	type AiModel,
 	type AiModelCapabilities,
@@ -161,11 +162,20 @@ export class EverAiPlugin extends BaseAiProvider {
 		const service = this.service;
 		if (!service) throw new EverAiUnavailableError('not_connected', false);
 		const status = await service.status();
-		if (!status.available) throw new EverAiUnavailableError(status.reason ?? 'refused', true);
+		if (!status.available) {
+			const reason = status.reason ?? 'refused';
+			service.notAnswered({ reason, ownKeys: true });
+			throw new EverAiUnavailableError(reason, true);
+		}
 	}
 
-	/** An error a call ended with, as the facade must see it: unavailable when Ever Platform refused. */
+	/**
+	 * An error a call ended with, as the facade must see it: unavailable when
+	 * Ever Platform refused (the own keys answer), failed when it debits a call
+	 * it could not finish (nobody answers: it would be paid twice).
+	 */
 	private failure(error: unknown, call: EverAiCall): unknown {
+		if (call.failed) return new EverAiFailedError(call.failed.code, call.failed.credits);
 		if (call.refusal) {
 			return new EverAiUnavailableError(call.refusal.reason, call.refusal.remember);
 		}

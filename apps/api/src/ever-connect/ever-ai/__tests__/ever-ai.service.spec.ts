@@ -582,6 +582,7 @@ describe('EverAiService — Ever AI on the installation', () => {
                 balance: null,
                 unavailableReason: null,
                 freeLimit: null,
+                lastNotAnswered: null,
             });
             expect(await service.view('selfhosted:works:enterprise')).toMatchObject({
                 monthlyCredits: 25000,
@@ -603,7 +604,38 @@ describe('EverAiService — Ever AI on the installation', () => {
                 balance: null,
                 unavailableReason: 'not_connected',
                 freeLimit: null,
+                lastNotAnswered: null,
             });
+        });
+
+        it('the last request Ever AI did not answer: when, why, and whether the own keys answered it', async () => {
+            const { service } = build();
+            service.notAnswered({ reason: 'refused', code: 'model_timeout', ownKeys: true });
+            expect(await service.view(null)).toMatchObject({
+                lastNotAnswered: {
+                    at: new Date(now).toISOString(),
+                    reason: 'refused',
+                    ownKeys: true,
+                    credits: null,
+                },
+            });
+
+            now += 60_000;
+            service.notAnswered({
+                reason: 'refused',
+                code: 'model_upstream',
+                ownKeys: false,
+                credits: 7,
+            });
+            expect(await service.view(null)).toMatchObject({
+                lastNotAnswered: {
+                    at: new Date(now).toISOString(),
+                    ownKeys: false,
+                    credits: 7,
+                },
+            });
+            // Kept for Settings only: Ever AI stays available.
+            expect(await service.status()).toEqual({ available: true });
         });
     });
 

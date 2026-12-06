@@ -1,7 +1,7 @@
 import type { AiProviderFetch, EverAiServiceRef } from '@ever-works/plugin';
 import { rebuildAnswer } from './answer';
 import { prepareChatRequest } from './request';
-import { classifyRefusal, unreachable, type Refusal } from './refusal';
+import { classifyRefusal, refusalCode, refusalCredits, unreachable, type Refusal } from './refusal';
 import { tapStreamUsage, usageOfAnswer, type EverAiUsage } from './usage';
 
 /**
@@ -24,7 +24,13 @@ import { tapStreamUsage, usageOfAnswer, type EverAiUsage } from './usage';
  *   - turns every refusal into ONE answer no client retries (`404`,
  *     `ever_ai_unavailable`) and notes why on the call ({@link EverAiCall}),
  *     telling the host when Ever AI is not available for now: the plugin
- *     then throws, and the AI facade answers with the installation's own keys.
+ *     then throws, and the AI facade answers with the installation's own keys;
+ *   - never lets a call Ever Platform debits go to the own keys as well: a
+ *     failure after the call started (`error.credits`, an error in the
+ *     stream, a stream cut before its end) is noted as failed, and the plugin
+ *     throws an error the facade does not fall back on;
+ *   - tells the host about every request it did not answer (Settings shows
+ *     the last one).
  *
  * It never logs a prompt or an answer.
  */
@@ -42,9 +48,14 @@ export const EVER_AI_API_KEY = 'ever-ai';
  */
 export const EVER_AI_ANSWER_DEADLINE_MS = 180_000;
 
-/** What one call learned: the refusal that ended it, or the usage of its answer. */
+/**
+ * What one call learned: the refusal that ended it, the failure Ever Platform
+ * debits, or the usage of its answer.
+ */
 export class EverAiCall {
 	refusal: Refusal | null = null;
+	/** The call started and could not finish; Ever Platform debits it (`credits`, when it said). */
+	failed: { readonly code?: string; readonly credits?: number } | null = null;
 	usage: EverAiUsage | null = null;
 }
 
@@ -93,7 +104,25 @@ export function createEverAiFetch(options: EverAiFetchOptions): AiProviderFetch 
 	const refuse = (refusal: Refusal): Response => {
 		call.refusal = refusal;
 		if (refusal.remember) options.service?.refused(refusal.reason, refusal.until, refusal.detail);
+		options.service?.notAnswered({
+			reason: refusal.reason,
+			...(refusal.code === undefined ? {} : { code: refusal.code }),
+			ownKeys: true
+		});
 		return unavailableResponse(refusal);
+	};
+	/** A call Ever Platform started and debits: failed, never sent to the own keys as well. */
+	const fail = (code: string | undefined, credits: number | undefined): Response => {
+		call.failed = { ...(code === undefined ? {} : { code }), ...(credits === undefined ? {} : { credits }) };
+		options.service?.notAnswered({
+			reason: 'refused',
+			...(code === undefined ? {} : { code }),
+			ownKeys: false,
+			...(credits === undefined ? {} : { credits })
+		});
+		return json(404, {
+			error: { message: 'Ever AI could not finish this answer', type: 'ever_ai_failed', code: 'ever_ai_failed' }
+		});
 	};
 
 	return async (input, init) => {
@@ -156,15 +185,37 @@ export function createEverAiFetch(options: EverAiFetchOptions): AiProviderFetch 
 
 		if (response.status < 200 || response.status >= 300) {
 			const bodyText = await response.text().catch(() => '');
+			// Debited for a call that had started (a 502, a 504): not paid a second time by the own keys.
+			const debited = refusalCredits(bodyText);
+			if (debited !== undefined) return fail(refusalCode(bodyText), debited);
 			return refuse(classifyRefusal(response.status, bodyText, Date.now(), response.headers.get('retry-after')));
 		}
 
 		const contentType = response.headers.get('content-type') ?? '';
 		if (contentType.includes('text/event-stream') && response.body) {
 			if (prepared.stream) {
-				const body = tapStreamUsage(response.body, (usage) => {
-					call.usage = usage;
-				});
+				const body = tapStreamUsage(
+					response.body,
+					(usage) => {
+						call.usage = usage;
+					},
+					(error) => {
+						// The call failed after it started: the caller already has part of the answer.
+						const code = typeof error.code === 'string' ? error.code : undefined;
+						const credits =
+							typeof error.credits === 'number' && error.credits > 0 ? error.credits : undefined;
+						call.failed = {
+							...(code === undefined ? {} : { code }),
+							...(credits === undefined ? {} : { credits })
+						};
+						options.service?.notAnswered({
+							reason: 'refused',
+							...(code === undefined ? {} : { code }),
+							ownKeys: false,
+							...(credits === undefined ? {} : { credits })
+						});
+					}
+				);
 				return new Response(body, {
 					status: response.status,
 					headers: { 'content-type': contentType, 'cache-control': 'no-cache' }
@@ -180,11 +231,14 @@ export function createEverAiFetch(options: EverAiFetchOptions): AiProviderFetch 
 				return new Response(rebuilt.body, { status: 200, headers: { 'content-type': 'application/json' } });
 			}
 			if (rebuilt.kind === 'failed') {
-				// What Ever Platform would have answered without a stream (`504 model_timeout`, ...).
+				// Debited for what the call used: failed. Else what Ever Platform would have answered
+				// without a stream (`504 model_timeout` with nothing debited, ...).
+				if (rebuilt.credits !== undefined) return fail(refusalCode(rebuilt.body), rebuilt.credits);
 				return refuse(classifyRefusal(rebuilt.status, rebuilt.body));
 			}
+			// Cut before its end: Ever Platform takes a call it started to its end and debits it.
 			call.usage = rebuilt.usage ?? call.usage;
-			return refuse({ reason: 'refused', remember: false, code: 'answer_incomplete' });
+			return fail('answer_incomplete', rebuilt.usage?.credits);
 		}
 		// A whole answer (a server that answered without a stream): as it came.
 		const bodyText = await response.text();

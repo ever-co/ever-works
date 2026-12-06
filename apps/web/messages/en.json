@@ -6573,6 +6573,9 @@
                     "everAiBalance": "{balance, number} credits left",
                     "everAiAvailable": "Available. Enable the Ever AI provider among your AI providers to use it; a request it cannot serve is answered with your own AI keys.",
                     "everAiOwnKeys": "Your own AI keys are used instead.",
+                    "everAiLastOwnKeys": "Last request Ever AI did not answer: {at} UTC, sent to your own AI keys instead.",
+                    "everAiLastFailed": "Last request Ever AI could not finish: {at} UTC. Ever Platform charges what the call used, so it was not sent to your own AI keys as well.",
+                    "everAiLastFailedCredits": "Last request Ever AI could not finish: {at} UTC. Ever Platform debited {credits, number} credits for it, so it was not sent to your own AI keys as well.",
                     "everAiFreeDailyLimitAt": "{scope, select, person {Today's free Ever AI credits shared by the organizations of the person who created this organization on Ever Platform are used up} platform {Ever Platform's free Ever AI credits for today are used up} other {Today's free Ever AI credits of the organization are used up}}; they come back at {time} UTC. Buying credits on Ever Platform removes this daily limit.",
                     "everAiFreeCreditsOff": "{scope, select, person {Free credits of the person who created this organization on Ever Platform do} platform {Free credits do} other {The organization's free credits do}} not pay for Ever AI on Ever Platform. Buying credits on Ever Platform lets Ever AI answer.",
                     "everAiUnavailable": {

@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isEverAiUnavailableError, type PluginContext } from '@ever-works/plugin';
+import { EVER_AI_FAILED_CODE, isEverAiUnavailableError, type PluginContext } from '@ever-works/plugin';
 import { EVER_AI_DEFAULT_MODEL, EverAiPlugin, usageWithCredits } from '../ever-ai.plugin';
-import { completion, fakeService, refusal, streamed, USAGE, type FakeService } from './fake-service';
+import {
+	chunk,
+	completion,
+	eventStream,
+	fakeService,
+	refusal,
+	streamed,
+	USAGE,
+	type FakeService
+} from './fake-service';
 
 /**
  * The plugin the AI facade calls: its requests go through the host's Ever AI
@@ -154,6 +163,34 @@ describe('EverAiPlugin', () => {
 			expect(service.refusals).toEqual(remembered ? [reason] : []);
 		});
 
+		it('a call Ever Platform started and debited (502 error.credits): EverAiFailedError, not the own keys', async () => {
+			const service = fakeService(() => refusal(502, 'model_upstream', 7));
+			const plugin = await loaded(service);
+
+			const error = await caught(plugin.createChatCompletion({ messages: MESSAGES, scope: SCOPE }));
+
+			expect(isEverAiUnavailableError(error)).toBe(false);
+			expect(error).toMatchObject({ code: EVER_AI_FAILED_CODE, failure: 'model_upstream', credits: 7 });
+			expect((error as Error).message).toContain('debited 7 credits');
+			expect(service.requests).toHaveLength(1);
+			expect(service.missed).toEqual([{ reason: 'refused', code: 'model_upstream', ownKeys: false, credits: 7 }]);
+		});
+
+		it('askJson debited and cut short: EverAiFailedError, not the own keys', async () => {
+			const { z } = await import('zod');
+			const service = fakeService(() =>
+				eventStream([
+					chunk({ role: 'assistant', content: '{"ti' }),
+					{ error: { message: 'x', type: 'api_error', code: 'model_timeout', credits: 5 } }
+				])
+			);
+			const plugin = await loaded(service);
+			const error = await caught(
+				plugin.askJson('Name the site', { schema: z.object({ title: z.string() }), scope: SCOPE })
+			);
+			expect(error).toMatchObject({ code: EVER_AI_FAILED_CODE, failure: 'model_timeout', credits: 5 });
+		});
+
 		it('a stream refused before its first chunk: EverAiUnavailableError', async () => {
 			const service = fakeService(() => refusal(402, 'credits_exhausted'));
 			const plugin = await loaded(service);
@@ -187,6 +224,8 @@ describe('EverAiPlugin', () => {
 			const error = await caught(plugin.createChatCompletion({ messages: MESSAGES, scope: SCOPE }));
 			expect(error).toMatchObject({ code: 'ever_ai_unavailable', reason: 'credits_exhausted', remembered: true });
 			expect(service.requests).toEqual([]);
+			// Settings shows it as the last request the own keys answered.
+			expect(service.missed).toEqual([{ reason: 'credits_exhausted', ownKeys: true }]);
 		});
 
 		it('no connection in this process: not connected, nothing sent', async () => {

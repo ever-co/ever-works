@@ -940,7 +940,15 @@ Ever pays for with the installation's plan can answer its AI requests:
     | `429` (`cooling_down`, `rate_limit_exceeded`, `concurrency_limit_exceeded`, the installation's `rate_limited`)                                                           | until its `Retry-After`, at most 5 minutes (1 minute without one): nothing is sent meanwhile                                                                                                     |
     | `503` (`overloaded`, `service_unavailable`, `ledger_unavailable`, the model not available)                                                                               | until its `Retry-After`, at most 5 minutes (1 minute without one): nothing is sent meanwhile                                                                                                     |
     | another server error, or no answer                                                                                                                                       | 1 minute                                                                                                                                                                                         |
-    | `400` (`unsupported_by_model` among them), `401`, `504 model_timeout`, a stream that ended early, ... (this request only)                                                | not at all: only that request uses your own keys                                                                                                                                                 |
+    | `400` (`unsupported_by_model` among them), `401`, `504 model_timeout` with nothing debited, ... (this request only)                                                      | not at all: only that request uses your own keys                                                                                                                                                 |
+
+    A call Ever Platform had started and debits is never sent to your own
+    keys as well, since it would be paid twice: a `502` or `504` that says
+    what it debited (`error.credits`), an error in the stream after it
+    started, or a stream cut before its end. That request fails with a
+    message that says so (the next one tries Ever AI again), and the API logs
+    it by its code. Each request your own keys answer instead is logged by the
+    AI facade, with the provider that answers it.
 
     A connection change forgets all of it at once. With no other AI provider
     enabled, the request fails with a message that says why. Ever Works does
@@ -950,9 +958,11 @@ Ever pays for with the installation's plan can answer its AI requests:
 Settings → Ever Platform → Licence shows a line for it while the switch is on:
 "Ever AI: N credits a month with your plan" (N from the stored entitlement
 document, so it needs `EVER_CONNECT_ENTITLEMENTS_ENABLED=true`; without it the
-line says the credits are included and gives no number), and why it is not
-used right now. The balance is not shown: Ever Platform has no balance read
-for an installation yet.
+line says the credits are included and gives no number), why it is not
+used right now, and the last request it did not answer since the API started
+(on the replica that answers Settings): when, and whether your own keys
+answered it or it failed because Ever Platform debits it. The balance is not
+shown: Ever Platform has no balance read for an installation yet.
 
 The organization that connected the installation enables **Hosted chat
 completions** (`hosted_models`) for its link on app.ever.co; until Ever Platform

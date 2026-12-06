@@ -369,6 +369,46 @@ describe('EverPlatformLicenceCard', () => {
             expect(errors).toEqual([]);
         });
 
+        it('the last request Ever AI did not answer: sent to the own keys, or failed because it was debited', () => {
+            const { errors } = renderCard({
+                ...licensed(5, 25, 'covered'),
+                everAi: everAi({
+                    lastNotAnswered: {
+                        at: '2026-12-06T16:42:10.000Z',
+                        reason: 'refused',
+                        ownKeys: true,
+                        credits: null,
+                    },
+                }),
+            });
+            const last = screen.getByTestId('ever-platform-ever-ai-last-not-answered');
+            expect(last).toHaveAttribute('data-own-keys', 'true');
+            expect(last.textContent).toBe(
+                'Last request Ever AI did not answer: 2026-12-06 16:42 UTC, sent to your own AI keys instead.',
+            );
+            expect(errors).toEqual([]);
+            cleanup();
+
+            renderCard({
+                ...licensed(5, 25, 'covered'),
+                everAi: everAi({
+                    lastNotAnswered: {
+                        at: '2026-12-06T16:42:10.000Z',
+                        reason: 'refused',
+                        ownKeys: false,
+                        credits: 12,
+                    },
+                }),
+            });
+            expect(text('ever-platform-ever-ai-last-not-answered')).toContain(
+                'Ever Platform debited 12 credits for it, so it was not sent to your own AI keys as well.',
+            );
+            cleanup();
+
+            renderCard({ ...licensed(5, 25, 'covered'), everAi: everAi() });
+            expect(screen.queryByTestId('ever-platform-ever-ai-last-not-answered')).toBeNull();
+        });
+
         it('the balance, when it is known', () => {
             renderCard({ ...licensed(5, 25, 'covered'), everAi: everAi({ balance: 1234 }) });
             expect(text('ever-platform-ever-ai-balance')).toBe('1,234 credits left');

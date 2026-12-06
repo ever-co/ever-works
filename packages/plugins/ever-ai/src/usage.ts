@@ -49,12 +49,14 @@ const MAX_LINE_CHARS = 4 * 1024 * 1024;
 
 /**
  * Passes a server-sent event stream through unchanged and reports the usage
- * its chunks carry (the last one wins). Each line is read and let go: nothing
- * of the answer is kept.
+ * its chunks carry (the last one wins), and the error a chunk carries
+ * (`{"error": ...}`: the call failed after it started). Each line is read and
+ * let go: nothing of the answer is kept.
  */
 export function tapStreamUsage(
 	body: ReadableStream<Uint8Array>,
-	onUsage: (usage: EverAiUsage) => void
+	onUsage: (usage: EverAiUsage) => void,
+	onError?: (error: Record<string, unknown>) => void
 ): ReadableStream<Uint8Array> {
 	const decoder = new TextDecoder();
 	let pending = '';
@@ -62,11 +64,17 @@ export function tapStreamUsage(
 		const trimmed = line.trim();
 		if (!trimmed.startsWith('data:')) return;
 		const data = trimmed.slice('data:'.length).trim();
-		if (!data.includes('"usage"')) return;
+		if (!data.includes('"usage"') && !data.includes('"error"')) return;
 		try {
 			const parsed: unknown = JSON.parse(data);
 			if (typeof parsed !== 'object' || parsed === null) return;
-			const usage = usageOf((parsed as Record<string, unknown>).usage);
+			const record = parsed as Record<string, unknown>;
+			const error = record.error;
+			if (typeof error === 'object' && error !== null && !Array.isArray(error)) {
+				onError?.(error as Record<string, unknown>);
+				return;
+			}
+			const usage = usageOf(record.usage);
 			if (usage) onUsage(usage);
 		} catch {
 			// Not JSON: not a chunk this reads.
