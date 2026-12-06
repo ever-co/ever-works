@@ -8,7 +8,9 @@ jest.mock('@ever-works/agent/plugins', () => ({
 
 import { Logger } from '@nestjs/common';
 import {
+    REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV,
     ReadPackagesTokenRevocationService,
+    revokeReplacedReadPackagesTokenEnabled,
     type TokenRevokeFetch,
 } from './read-packages-token-revocation.service';
 
@@ -44,6 +46,7 @@ describe('ReadPackagesTokenRevocationService', () => {
     let workPlugins: { findByPlugin: jest.Mock };
     let fetchImpl: jest.Mock;
     let service: TestableRevocationService;
+    let savedSwitch: string | undefined;
 
     const revoke = (
         overrides: Partial<
@@ -61,6 +64,9 @@ describe('ReadPackagesTokenRevocationService', () => {
         });
 
     beforeEach(() => {
+        // Every test below the switch's own block runs with revoking turned on.
+        savedSwitch = process.env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV];
+        process.env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV] = 'true';
         authAccounts = {
             findProviderAccountsByUserId: jest.fn().mockResolvedValue([
                 {
@@ -107,7 +113,77 @@ describe('ReadPackagesTokenRevocationService', () => {
     });
 
     afterEach(() => {
+        if (savedSwitch === undefined) delete process.env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV];
+        else process.env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV] = savedSwitch;
         jest.restoreAllMocks();
+    });
+
+    describe('the operator switch (GITHUB_REVOKE_REPLACED_READ_PACKAGES_TOKEN)', () => {
+        it.each([
+            ['unset', undefined],
+            ['empty', ''],
+            ['false', 'false'],
+            ['1', '1'],
+            ['yes', 'yes'],
+        ])('is off when %s (the default)', (_name, value) => {
+            const env =
+                value === undefined ? {} : { [REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV]: value };
+
+            expect(revokeReplacedReadPackagesTokenEnabled(env)).toBe(false);
+        });
+
+        it.each(['true', 'TRUE', ' True '])('is on for %p', (value) => {
+            expect(
+                revokeReplacedReadPackagesTokenEnabled({
+                    [REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV]: value,
+                }),
+            ).toBe(true);
+        });
+
+        it.each([
+            ['unset', undefined],
+            ['false', 'false'],
+        ])(
+            'off (%s): keeps the replaced token, asks GitHub and the records nothing, logs at debug without the token',
+            async (_name, value) => {
+                if (value === undefined)
+                    delete process.env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV];
+                else process.env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV] = value;
+                const debug = jest
+                    .spyOn(Logger.prototype, 'debug')
+                    .mockImplementation(() => undefined);
+                const warn = jest.spyOn(Logger.prototype, 'warn');
+
+                await expect(revoke()).resolves.toBe('kept');
+
+                expect(fetchImpl).not.toHaveBeenCalled();
+                expect(authAccounts.findProviderAccountsByUserId).not.toHaveBeenCalled();
+                expect(userPlugins.findByPlugin).not.toHaveBeenCalled();
+                expect(workPlugins.findByPlugin).not.toHaveBeenCalled();
+                expect(plugins.findByPluginId).not.toHaveBeenCalled();
+                expect(debug).toHaveBeenCalledTimes(1);
+                const logged = JSON.stringify(debug.mock.calls);
+                expect(logged).toContain('user-1');
+                expect(logged).toContain(REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV);
+                expect(logged).not.toContain(OLD);
+                expect(warn).not.toHaveBeenCalled();
+            },
+        );
+
+        it('off: still answers skipped, without a log, when nothing was replaced', async () => {
+            delete process.env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV];
+            const debug = jest.spyOn(Logger.prototype, 'debug').mockImplementation(() => undefined);
+
+            await expect(revoke({ newToken: OLD })).resolves.toBe('skipped');
+            expect(debug).not.toHaveBeenCalled();
+        });
+
+        it('on: revokes the replaced token (the behaviour below)', async () => {
+            process.env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV] = 'true';
+
+            await expect(revoke()).resolves.toBe('revoked');
+            expect(fetchImpl).toHaveBeenCalledTimes(1);
+        });
     });
 
     describe('storedToken', () => {

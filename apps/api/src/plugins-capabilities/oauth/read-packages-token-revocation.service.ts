@@ -19,6 +19,26 @@ const REQUEST_TIMEOUT_MS = 5000;
  */
 const PERSONAL_ACCESS_TOKEN_PREFIXES = ['ghp_', 'github_pat_'];
 
+/** The operator switch of {@link ReadPackagesTokenRevocationService}. */
+export const REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV = 'GITHUB_REVOKE_REPLACED_READ_PACKAGES_TOKEN';
+
+/**
+ * Operator switch: `GITHUB_REVOKE_REPLACED_READ_PACKAGES_TOKEN=true` (any case)
+ * revokes, on GitHub, the read-packages token a member's Connect replaced.
+ * Anything else, including unset, keeps it valid.
+ *
+ * Off by default: a deploy copies the token into each k8s site's image-pull
+ * Secret and the website repository's `REGISTRY_*` secrets, and the old one
+ * stays there until that site deploys again. Revoked at reconnect, the next
+ * pull of a private image with it (a pod moved to another node, a restart of
+ * an image not pinned to a digest) fails until that redeploy.
+ */
+export function revokeReplacedReadPackagesTokenEnabled(
+    env: NodeJS.ProcessEnv = process.env,
+): boolean {
+    return (env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV] ?? '').trim().toLowerCase() === 'true';
+}
+
 /** The one HTTP call this needs; the real `fetch` satisfies it. */
 export type TokenRevokeFetch = (
     url: string,
@@ -35,6 +55,8 @@ export type TokenRevokeFetch = (
  * What became of a replaced read-packages token:
  *
  * - `revoked`: GitHub revoked it (or no longer knew it: 404).
+ * - `kept`: the switch is off ({@link revokeReplacedReadPackagesTokenEnabled},
+ *   the default), so it stays valid on GitHub; logged at debug.
  * - `in-use`: another stored record holds the same token, so it was kept.
  * - `skipped`: nothing to revoke (no previous token, the same token, not the
  *   GitHub plugin, no OAuth app credentials, or a pasted personal access
@@ -42,10 +64,14 @@ export type TokenRevokeFetch = (
  * - `failed`: the revoke (or the in-use check) did not succeed; logged, the
  *   token stays valid on GitHub.
  */
-export type ReadPackagesTokenRevocation = 'revoked' | 'in-use' | 'skipped' | 'failed';
+export type ReadPackagesTokenRevocation = 'revoked' | 'kept' | 'in-use' | 'skipped' | 'failed';
 
 /**
- * Revokes the GitHub plugin's read-packages Connect token a member replaced.
+ * Revokes the GitHub plugin's read-packages Connect token a member replaced,
+ * when the operator turned that on
+ * (`GITHUB_REVOKE_REPLACED_READ_PACKAGES_TOKEN=true`,
+ * {@link revokeReplacedReadPackagesTokenEnabled}). Off, the default, nothing
+ * is revoked: see the last paragraph for why.
  *
  * Clicking Connect again stores a new token as the member's `readPackagesPat`
  * (`OAuthService.handleReadPackagesOAuthCallback`), but GitHub keeps the old
@@ -110,8 +136,9 @@ export class ReadPackagesTokenRevocationService {
     }
 
     /**
-     * Revoke `oldToken` on GitHub once `newToken` has replaced it. Call after
-     * the new token is stored. Never throws.
+     * Revoke `oldToken` on GitHub once `newToken` has replaced it, if the
+     * switch is on (`kept` otherwise). Call after the new token is stored.
+     * Never throws.
      */
     async revokeReplaced(input: {
         readonly userId: string;
@@ -126,6 +153,13 @@ export class ReadPackagesTokenRevocationService {
         const newToken = String(input.newToken ?? '').trim();
         if (providerId !== GITHUB_PLUGIN_ID || !oldToken || oldToken === newToken) {
             return 'skipped';
+        }
+        if (!revokeReplacedReadPackagesTokenEnabled()) {
+            this.logger.debug(
+                `Kept the replaced read-packages token of user ${userId} valid on GitHub: ` +
+                    `${REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV} is not true (sites may still pull with it)`,
+            );
+            return 'kept';
         }
         if (PERSONAL_ACCESS_TOKEN_PREFIXES.some((prefix) => oldToken.startsWith(prefix))) {
             this.logger.log(

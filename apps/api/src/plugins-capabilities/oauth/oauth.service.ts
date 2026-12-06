@@ -250,10 +250,11 @@ export class OAuthService {
      * end up in a site's image-pull Secret. One reported without scopes is
      * stored as before.
      *
-     * A Connect that replaces the member's stored token revokes the old one
-     * on GitHub once the new one is stored, unless another stored record
-     * still holds it ({@link ReadPackagesTokenRevocationService}). Best
-     * effort: a failed revoke is logged and the Connect stands.
+     * With `GITHUB_REVOKE_REPLACED_READ_PACKAGES_TOKEN=true` (off by
+     * default), a Connect that replaces the member's stored token revokes the
+     * old one on GitHub once the new one is stored, unless another stored
+     * record still holds it ({@link ReadPackagesTokenRevocationService}).
+     * Best effort: a failed revoke is logged and the Connect stands.
      */
     async handleReadPackagesOAuthCallback(
         userId: string,

@@ -18,6 +18,11 @@ import {
     READ_PACKAGES_OAUTH_SCOPES,
     scopesBeyondReadPackages,
 } from './oauth.service';
+import {
+    REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV,
+    ReadPackagesTokenRevocationService,
+    type TokenRevokeFetch,
+} from './read-packages-token-revocation.service';
 import type { OAuthFacadeService } from '@ever-works/agent/facades';
 import type { AuthAccountRepository } from '@ever-works/agent/database';
 import type { PluginSettingsService } from '@ever-works/agent/plugins';
@@ -806,6 +811,79 @@ describe('OAuthService', () => {
                     ),
                 ).rejects.toThrow('db down');
                 expect(revocation.revokeReplaced).not.toHaveBeenCalled();
+            });
+
+            describe(`with the real revocation service (${REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV})`, () => {
+                class FetchSeamRevocation extends ReadPackagesTokenRevocationService {
+                    setFetch(fetchImpl: TokenRevokeFetch): void {
+                        this.fetchImpl = fetchImpl;
+                    }
+                }
+                let savedSwitch: string | undefined;
+                let fetchImpl: jest.Mock;
+                let connect: () => Promise<unknown>;
+
+                beforeEach(() => {
+                    savedSwitch = process.env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV];
+                    fetchImpl = jest.fn().mockResolvedValue({ status: 204 });
+                    const revocation = new FetchSeamRevocation(
+                        { findProviderAccountsByUserId: jest.fn().mockResolvedValue([]) } as any,
+                        { findByPluginId: jest.fn().mockResolvedValue(null) } as any,
+                        {
+                            findByUserAndPlugin: jest.fn().mockResolvedValue({
+                                secretSettings: { readPackagesPat: 'gho_fake_old_connect_token' },
+                            }),
+                            findByPlugin: jest.fn().mockResolvedValue([]),
+                        } as any,
+                        { findByPlugin: jest.fn().mockResolvedValue([]) } as any,
+                    );
+                    revocation.setFetch(fetchImpl);
+                    connect = () =>
+                        new OAuthService(
+                            oauthFacade as unknown as OAuthFacadeService,
+                            authAccountRepository as unknown as AuthAccountRepository,
+                            pluginSettingsService as unknown as PluginSettingsService,
+                            undefined,
+                            revocation,
+                        ).handleReadPackagesOAuthCallback('user-1', 'github', 'code-abc');
+                });
+
+                afterEach(() => {
+                    if (savedSwitch === undefined) {
+                        delete process.env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV];
+                    } else {
+                        process.env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV] = savedSwitch;
+                    }
+                });
+
+                it('off (the default): connects and leaves the replaced token valid on GitHub', async () => {
+                    delete process.env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV];
+
+                    await expect(connect()).resolves.toEqual({
+                        providerId: 'github',
+                        connected: true,
+                    });
+
+                    expect(pluginSettingsService.updateUserSettings).toHaveBeenCalledTimes(1);
+                    expect(fetchImpl).not.toHaveBeenCalled();
+                });
+
+                it('on: connects, then revokes the replaced token on GitHub', async () => {
+                    process.env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV] = 'true';
+
+                    await expect(connect()).resolves.toEqual({
+                        providerId: 'github',
+                        connected: true,
+                    });
+
+                    expect(fetchImpl).toHaveBeenCalledTimes(1);
+                    const [url, init] = fetchImpl.mock.calls[0];
+                    expect(url).toBe('https://api.github.com/applications/cid/token');
+                    expect(init.method).toBe('DELETE');
+                    expect(JSON.parse(init.body)).toEqual({
+                        access_token: 'gho_fake_old_connect_token',
+                    });
+                });
             });
         });
     });

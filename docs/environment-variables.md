@@ -346,12 +346,15 @@ Once statistics are on, the operator can also switch them off in **Settings → 
 
 Separate from the GitHub OAuth configuration above -- used for work Git operations:
 
-| Variable                      | Description                                   | Type     | Default | Required |
-| ----------------------------- | --------------------------------------------- | -------- | ------- | -------- |
-| `PLUGIN_GITHUB_CLIENT_ID`     | GitHub OAuth App ID for plugin operations     | `string` | --      | No       |
-| `PLUGIN_GITHUB_CLIENT_SECRET` | GitHub OAuth App Secret for plugin operations | `string` | --      | No       |
+| Variable                                     | Description                                                                              | Type      | Default | Required |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------- | --------- | ------- | -------- |
+| `PLUGIN_GITHUB_CLIENT_ID`                    | GitHub OAuth App ID for plugin operations                                                | `string`  | --      | No       |
+| `PLUGIN_GITHUB_CLIENT_SECRET`                | GitHub OAuth App Secret for plugin operations                                            | `string`  | --      | No       |
+| `GITHUB_REVOKE_REPLACED_READ_PACKAGES_TOKEN` | `true`: revoke on GitHub the read-packages token a member's Connect replaces (see below) | `boolean` | `false` | No       |
 
 Callback URL: `{WEB_URL}/api/oauth/github/callback/plugins`
+
+`GITHUB_REVOKE_REPLACED_READ_PACKAGES_TOKEN`: when a member clicks Connect again for the GitHub plugin's read-packages token, the new token replaces their stored one. With `true` (any case), the old token is then revoked on GitHub (`DELETE /applications/{client_id}/token`, with the OAuth app credentials above), unless another stored record still holds it; a failed revoke never fails the Connect. Anything else, including unset, keeps the old token valid and logs that at debug level. It is off by default because a deploy copies the token into each k8s site's image-pull Secret (and the website repository's `REGISTRY_*` secrets), and the old token stays there until that site redeploys: revoked at reconnect, the site's next pull of a private image (a pod moved to another node, a restart of an image not pinned to a digest) fails until that redeploy.
 
 ### Tavily Plugin (Search)
 
