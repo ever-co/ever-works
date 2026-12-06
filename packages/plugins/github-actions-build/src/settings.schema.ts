@@ -60,8 +60,12 @@ export interface GitHubActionsBuildSettingsSchema extends JsonSchema {
 	readonly properties?: Record<string, JsonSchema | PlatformManagedJsonSchema>;
 }
 
-/** `largerRunnerLabel` (plan §4.4): private repositories only, when set. */
-export const LARGER_RUNNER_LABEL_PATTERN = '^[A-Za-z0-9._-]{1,64}$';
+/**
+ * `largerRunnerLabel` (plan §4.4): private repositories only, when set. Blank is
+ * the default ("use the standard runner") and must validate too: with
+ * `{1,64}` alone the default `''` was refused.
+ */
+export const LARGER_RUNNER_LABEL_PATTERN = '^(?:[A-Za-z0-9._-]{1,64})?$';
 
 /** Memory the platform reserves before a declared `memoryGiB` is allowed to fit (plan §4.4: `memory − 2`). */
 export const LARGER_RUNNER_MEMORY_MIN_GIB = 8;
@@ -168,23 +172,24 @@ export const gitHubActionsBuildSettingsSchema: GitHubActionsBuildSettingsSchema 
 			description:
 				'Label of a larger GitHub-hosted runner to use for private repositories, when one is configured. Leave blank to use the standard runner.'
 		},
+		// The default 0 means "not set", so 0 is valid here and the plan §4.4
+		// floor applies to any other value (`allOf` below). With the floor on the
+		// property itself, the default could not be saved (400 "must be >= 8").
 		largerRunnerMemoryGiB: {
 			type: 'integer',
 			title: 'Larger runner memory (GiB)',
 			default: GITHUB_ACTIONS_BUILD_SETTING_DEFAULTS.largerRunnerMemoryGiB,
-			minimum: LARGER_RUNNER_MEMORY_MIN_GIB,
+			minimum: 0,
 			maximum: LARGER_RUNNER_MEMORY_MAX_GIB,
-			description:
-				'Memory the larger runner provides. Required when a larger runner label is set — the memory check cannot run without it. 0 means "no larger runner".'
+			description: `Memory the larger runner provides, ${LARGER_RUNNER_MEMORY_MIN_GIB}–${LARGER_RUNNER_MEMORY_MAX_GIB} GiB. Required when a larger runner label is set — the memory check cannot run without it. 0 means "no larger runner".`
 		},
 		largerRunnerVcpu: {
 			type: 'integer',
 			title: 'Larger runner vCPU',
 			default: GITHUB_ACTIONS_BUILD_SETTING_DEFAULTS.largerRunnerVcpu,
-			minimum: LARGER_RUNNER_VCPU_MIN,
+			minimum: 0,
 			maximum: LARGER_RUNNER_VCPU_MAX,
-			description:
-				'CPU the larger runner provides. Informational: a declared CPU above it produces a warning, never a blocked Build.'
+			description: `CPU the larger runner provides, ${LARGER_RUNNER_VCPU_MIN}–${LARGER_RUNNER_VCPU_MAX}. Informational: a declared CPU above it produces a warning, never a blocked Build. 0 means "not stated".`
 		},
 		reclaimDisk: {
 			type: 'boolean',
@@ -239,10 +244,25 @@ export const gitHubActionsBuildSettingsSchema: GitHubActionsBuildSettingsSchema 
 	// before a Build exists, and the platform's validator runs with
 	// `useDefaults: false`, so an absent key stays absent and this `required`
 	// really fires.
+	//
+	// The two runner numbers default to 0 ("not set"), so 0 is always valid and
+	// the plan §4.4 floors (8 GiB, 2 vCPU) bind every other value. A label needs
+	// a real memory: 0 there is "no larger runner", which the label contradicts.
 	allOf: [
 		{
 			if: { properties: { largerRunnerLabel: { minLength: 1 } }, required: ['largerRunnerLabel'] },
-			then: { required: ['largerRunnerMemoryGiB'] }
+			then: {
+				required: ['largerRunnerMemoryGiB'],
+				properties: { largerRunnerMemoryGiB: { minimum: LARGER_RUNNER_MEMORY_MIN_GIB } }
+			}
+		},
+		{
+			if: { properties: { largerRunnerMemoryGiB: { not: { const: 0 } } }, required: ['largerRunnerMemoryGiB'] },
+			then: { properties: { largerRunnerMemoryGiB: { minimum: LARGER_RUNNER_MEMORY_MIN_GIB } } }
+		},
+		{
+			if: { properties: { largerRunnerVcpu: { not: { const: 0 } } }, required: ['largerRunnerVcpu'] },
+			then: { properties: { largerRunnerVcpu: { minimum: LARGER_RUNNER_VCPU_MIN } } }
 		}
 	]
 };
