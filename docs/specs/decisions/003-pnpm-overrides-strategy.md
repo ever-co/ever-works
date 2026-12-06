@@ -150,15 +150,15 @@ are no longer ignored; the next two are `extract-zip`, reached via `packages/plu
 then `http-cache-semantics` and `braces`; the last row is the 19 `tar` 7 advisories of 2026-12-01/05, reached
 only via `packages/agent > pacote` (see below):
 
-| GHSA                      | Issue                                                          | Why it's ignored                                                                                                             |
-| ------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| ~~`GHSA-w3rx-r6r6-pgpr`~~ | ICNS parser infinite loop (event-loop DoS)                     | **Removed 2026-10-09** (fixed in 2.0.3). Was: runs only while **building** the docs site, over images committed to this repo |
-| ~~`GHSA-5p2g-fcmc-qvqq`~~ | JXL/HEIF parser infinite loop (event-loop DoS)                 | **Removed 2026-10-09** (fixed in 2.0.3). Was: same path — no request-time, attacker-supplied image ever reaches it           |
-| `GHSA-jmr9-qjv8-65gv`     | `extract-zip` unvalidated symlink traversal                    | No fix exists (2.0.1 is both the latest release and the vulnerable one) and the call site is hardened — see below            |
-| `GHSA-7pqw-9j4j-h8q3`     | `extract-zip` write through a planted same-name symlink entry  | No fix exists (`patched_versions` is `<0.0.0`); same call site, same symlink vector — see below                              |
-| `GHSA-ch52-4w7c-c8xp`     | `http-cache-semantics` `max-stale` cross-user cache disclosure | No fix exists (`<=4.2.0`, `patched_versions` `<0.0.0`); no shared cache serves one user's response to another — see below    |
-| `GHSA-vfj7-8cjw-p6xm`     | `braces` stack exhaustion on deeply nested patterns            | No fix exists (`<=3.0.3`, `patched_versions` `<0.0.0`); every pattern is ours or the docs build's — see below                |
-| 19 `tar` GHSAs (below)    | `tar` 7 extraction: symlinks, PAX framing, exhaustion          | Only fix is `tar` 8, which `pacote` cannot use; allowlisted packages only, links dropped — see below                         |
+| GHSA                      | Issue                                                                | Why it's ignored                                                                                                             |
+| ------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| ~~`GHSA-w3rx-r6r6-pgpr`~~ | ICNS parser infinite loop (event-loop DoS)                           | **Removed 2026-10-09** (fixed in 2.0.3). Was: runs only while **building** the docs site, over images committed to this repo |
+| ~~`GHSA-5p2g-fcmc-qvqq`~~ | JXL/HEIF parser infinite loop (event-loop DoS)                       | **Removed 2026-10-09** (fixed in 2.0.3). Was: same path — no request-time, attacker-supplied image ever reaches it           |
+| `GHSA-jmr9-qjv8-65gv`     | `extract-zip` unvalidated symlink traversal                          | No fix exists (2.0.1 is both the latest release and the vulnerable one) and the call site is hardened — see below            |
+| `GHSA-7pqw-9j4j-h8q3`     | `extract-zip` write through a planted same-name symlink entry        | No fix exists (`patched_versions` is `<0.0.0`); same call site, same symlink vector — see below                              |
+| `GHSA-ch52-4w7c-c8xp`     | `http-cache-semantics` `max-stale` cross-user cache disclosure       | No fix exists (`<=4.2.0`, `patched_versions` `<0.0.0`); no shared cache serves one user's response to another — see below    |
+| `GHSA-vfj7-8cjw-p6xm`     | `braces` stack exhaustion on deeply nested patterns                  | No fix exists (`<=3.0.3`, `patched_versions` `<0.0.0`); every pattern is ours or the docs build's — see below                |
+| 19 `tar` GHSAs (below)    | `tar` 7 extraction: symlinks, PAX framing, CPU and memory exhaustion | Only fix is `tar` 8, which `pacote` cannot use; allowlisted packages only, links dropped — see below                         |
 
 **Removed 2026-10-09:** `GHSA-w3rx-r6r6-pgpr` and `GHSA-5p2g-fcmc-qvqq` (`image-size`) came out of `ignoreGhsas` — `image-size` 2.0.3 fixed both and the lockfile now resolves 2.0.4, inside `@docusaurus/mdx-loader`'s `^2.0.2`.
 
@@ -269,7 +269,11 @@ hold unchanged: `pacote` cannot take `tar` 8, and the archive comes only from a 
 package whose integrity is checked against the registry. Point 3 (links filtered) does not apply to it: like the
 header-framing and exhaustion advisories, it stays reachable by the publisher of an allowlisted package, and here the
 worst case is that the process running the install (the API or a worker) runs out of memory and restarts. It is
-ignored with the other 18 for points 1 and 2, and leaves under the same trigger.
+ignored with the other 18 for points 1 and 2, and leaves under the same trigger. On the bar above ("not reachable
+with attacker-controlled input"): the publisher of a first-party or operator-allowlisted package is not treated as an
+attacker here, because installing that package already means running its code with the same trust, which a hostile
+publisher could abuse far more directly than by exhausting memory. The header-framing and exhaustion entries among the
+18 rely on the same reading; it is why the allowlist, not the archive parser, is the control.
 
 **Re-check trigger:** drop these entries the moment `pacote` releases a version on `tar` 8 (then bump it), or
 if anything else starts extracting a `tar` 7 archive from input we do not choose. The other way out is to stop
