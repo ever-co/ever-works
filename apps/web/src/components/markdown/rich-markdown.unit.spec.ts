@@ -204,6 +204,88 @@ describe('soft line breaks (document)', () => {
         expect(readEditorMarkdown(split, 'document')).toBe('one\n\ntwo');
     });
 
+    /** Retype the text right after the `nth` soft break (to the next node), keeping its marks. */
+    function retypeAfterSoftBreak(editor: Editor, text: string, nth = 0) {
+        const breaks: number[] = [];
+        editor.state.doc.descendants((node, pos) => {
+            if (node.type.name === 'softBreak') breaks.push(pos + 1);
+        });
+        const from = breaks[nth];
+        const after = editor.state.doc.resolve(from).nodeAfter!;
+        editor.view.dispatch(editor.state.tr.insertText(text, from, from + after.nodeSize));
+    }
+
+    it.each([
+        ['a heading', 'a | b\nline', '# two', 'a | b\n\\# two'],
+        ['a bullet', 'a | b\nline', '- two', 'a | b\n\\- two'],
+        ['a plus bullet', 'a | b\nline', '+ two', 'a | b\n\\+ two'],
+        ['an ordered item', 'a | b\nline', '1. two', 'a | b\n1\\. two'],
+        ['an ordered item written 1)', 'a | b\nline', '1) two', 'a | b\n1\\) two'],
+        ['a setext underline (-)', 'a | b\nline', '---', 'a | b\n\\---'],
+        ['a setext underline (=)', 'a | b\nline', '===', 'a | b\n\\==='],
+        ['a table delimiter row', 'a | b\nline', '| --- | --- |', 'a | b\n\\| --- | --- |'],
+        ['a block start behind spaces', 'a | b\nline', '  + two', 'a | b\n  \\+ two'],
+        ['a heading in a quote', '> a\n> line', '# two', '> a\n> \\# two'],
+        ['a bullet in a list item', '- a\n  line', '- two', '- a\n  \\- two'],
+        ['a heading inside emphasis', '*a\nline* end', '# two', '*a\n\\# two* end'],
+    ])(
+        'escapes %s typed at the start of a line a soft break began',
+        (_name, value, typed, written) => {
+            const editor = open(value);
+            retypeAfterSoftBreak(editor, typed);
+            const out = readEditorMarkdown(editor, 'document');
+            expect(out).toBe(written);
+            // Read back, it is the same paragraph, as typed (minus leading spaces,
+            // which Markdown drops at the start of any line).
+            const typedDoc = open(value);
+            retypeAfterSoftBreak(typedDoc, typed.trimStart());
+            expect(open(out).getJSON()).toEqual(typedDoc.getJSON());
+        },
+    );
+
+    it('escapes only a line that would start a block', () => {
+        // A line opened by a delimiter, and lines a continuation cannot start a
+        // block with, are written as they were.
+        const editor = open('a\nline\n**bold**\n-5 degrees\n2. two\n--x');
+        retypeAfterSoftBreak(editor, '# two');
+        retypeAfterSoftBreak(editor, '# three', 1);
+        const out = readEditorMarkdown(editor, 'document');
+        expect(out).toBe('a\n\\# two\n**# three**\n-5 degrees\n2. two\n--x');
+        expect(open(out).getJSON()).toEqual(editor.getJSON());
+    });
+
+    it('keeps a soft break as a line of the code block its paragraph becomes', () => {
+        const editor = open('one\ntwo\nthree\n\nnext');
+        editor.commands.setTextSelection(2);
+        editor.commands.toggleCodeBlock();
+        expect(editor.state.doc.firstChild?.type.name).toBe('codeBlock');
+        expect(editor.state.doc.firstChild?.textContent).toBe('one\ntwo\nthree');
+        expect(readEditorMarkdown(editor, 'document')).toBe('```\none\ntwo\nthree\n```\n\nnext');
+        // One undo step takes the change back, and a redo writes each line once.
+        editor.commands.undo();
+        expect(readEditorMarkdown(editor, 'document')).toBe('one\ntwo\nthree\n\nnext');
+        editor.commands.redo();
+        expect(editor.state.doc.firstChild?.textContent).toBe('one\ntwo\nthree');
+    });
+
+    it('keeps a soft break as a line when its paragraph is joined into a code block', () => {
+        const editor = open('```\ncode\n```\n\none\ntwo');
+        const second = editor.state.doc.firstChild!.nodeSize + 1;
+        editor.commands.setTextSelection(second);
+        editor.commands.joinBackward();
+        expect(editor.state.doc.childCount).toBe(1);
+        expect(editor.state.doc.firstChild?.textContent).toBe('codeone\ntwo');
+    });
+
+    it('adds no line for a soft break right after a hard break (the page shows one)', () => {
+        const editor = open('one\ntwo\nthree');
+        editor.commands.setTextSelection(4);
+        editor.commands.setHardBreak();
+        expect(readEditorMarkdown(editor, 'document')).toBe('one\\\ntwo\nthree');
+        editor.commands.toggleCodeBlock();
+        expect(editor.state.doc.firstChild?.textContent).toBe('one\ntwo\nthree');
+    });
+
     it('does not add the node to the one-line variants', () => {
         for (const variant of ['lines', 'inline'] as const) {
             const names = richMarkdownExtensions({ variant }).map((extension) => extension.name);
