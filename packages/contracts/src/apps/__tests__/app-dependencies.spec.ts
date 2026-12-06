@@ -82,23 +82,9 @@ type HasDuplicates<T extends readonly string[], Seen extends string = never> = T
  */
 type SpecAppDependencyKind = 'postgres' | 'redis' | 'objectStorage' | 'smtp'; // plan.md:296, FR-35
 type SpecAppDependencyStatus =
-	| 'pending'
-	| 'awaiting_config'
-	| 'provisioning'
-	| 'ready'
-	| 'degraded'
-	| 'failed'
-	| 'kept'
-	| 'deleting'
-	| 'deleted'; // plan.md:210 + plan.md:641, spec.md:433
+	'pending' | 'awaiting_config' | 'provisioning' | 'ready' | 'degraded' | 'failed' | 'kept' | 'deleting' | 'deleted'; // plan.md:210 + plan.md:641, spec.md:433
 type SpecAppDependencyBackupState =
-	| 'none'
-	| 'not_configured'
-	| 'healthy'
-	| 'overdue'
-	| 'failing'
-	| 'external'
-	| 'unknown'; // plan.md:221, spec FR-48
+	'none' | 'not_configured' | 'healthy' | 'overdue' | 'failing' | 'external' | 'unknown'; // plan.md:221, spec FR-48
 type SpecAppDependencyReason =
 	| 'noDefaultStorageClass'
 	| 'clusterUnreachable'

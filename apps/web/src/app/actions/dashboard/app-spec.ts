@@ -122,10 +122,7 @@ const BLUEPRINT_REFUSAL_CODES = [
 ] as const;
 
 export type BlueprintRefusalCode =
-    | (typeof BLUEPRINT_REFUSAL_CODES)[number]
-    | 'throttled'
-    | 'forbidden'
-    | 'unknown';
+    (typeof BLUEPRINT_REFUSAL_CODES)[number] | 'throttled' | 'forbidden' | 'unknown';
 
 export type BlueprintActionResult<T> =
     | { success: true; data: T; code: null }
@@ -205,8 +202,7 @@ export interface AppSpecCheckRow {
 }
 
 export type AppSpecChecksActionResult =
-    | { success: true; checks: AppSpecCheckRow[] }
-    | { success: false; checks: null };
+    { success: true; checks: AppSpecCheckRow[] } | { success: false; checks: null };
 
 /**
  * The App spec's `checks[]` from the EFFECTIVE spec (`GET /api/works/:id/app-spec`) — the

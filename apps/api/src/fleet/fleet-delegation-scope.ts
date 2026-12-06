@@ -75,8 +75,7 @@
 export const FLEET_DELEGATION_SCOPE_UNENFORCEABLE = 'fleet-delegation-scope-unenforceable' as const;
 export const FLEET_DELEGATION_SCOPE_UNVERIFIABLE = 'fleet-delegation-scope-unverifiable' as const;
 export type FleetDelegationScopeRefusalCode =
-    | typeof FLEET_DELEGATION_SCOPE_UNENFORCEABLE
-    | typeof FLEET_DELEGATION_SCOPE_UNVERIFIABLE;
+    typeof FLEET_DELEGATION_SCOPE_UNENFORCEABLE | typeof FLEET_DELEGATION_SCOPE_UNVERIFIABLE;
 
 /** The only tool wildcard `SubAgentScope` defines (mirrors `TOOL_WILDCARD` in contracts). */
 const TOOL_WILDCARD = '*';

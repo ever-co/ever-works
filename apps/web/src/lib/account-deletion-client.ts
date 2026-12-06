@@ -1,8 +1,7 @@
 import type { AccountDeletionPreview, AccountDeletionResult } from '@/lib/api/account-deletion';
 
 export type DeletionCallResult<T> =
-    | { success: true; data: T }
-    | { success: false; error: string; gone?: boolean };
+    { success: true; data: T } | { success: false; error: string; gone?: boolean };
 
 /**
  * Browser side of the public deletion pages. Posts to the same-origin route

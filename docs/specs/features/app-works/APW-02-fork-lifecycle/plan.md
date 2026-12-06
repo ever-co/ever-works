@@ -558,7 +558,7 @@ owner { login } } } }` filtered to `owner.login == target` (case-insensitive), t
   **`forkRepository` calls this method** (T52): the three steps run before `POST /forks`, and step (2)/(3) are the
   only reason a renamed fork is found (FR-10, S2). The lookup is bounded at 3 fork pages per request, and a
   provider that answers neither step leaves behaviour exactly as it is today — the request proceeds to `POST
-  /forks`, which GitHub answers with the existing fork rather than creating a second one.
+/forks`, which GitHub answers with the existing fork rather than creating a second one.
 - **`syncForkBranch`**: `POST /repos/{fork}/merge-upstream { branch }` → 200 `merge_type` `fast-forward` ⇒
   `fast_forwarded`, `merge` ⇒ `merged`, `none` ⇒ `up_to_date`; 409 ⇒ `conflict`; 422 ⇒ `unprocessable` (e.g. branch
   missing upstream after a rename). APW-02 calls it only on a behind-only fork, so `merged` indicates a race and is

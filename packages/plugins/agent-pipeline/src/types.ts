@@ -57,11 +57,7 @@ export class TokenUsageAccumulator {
 }
 
 export type AgentPipelineStepId =
-	| 'prepare-context'
-	| 'generate-items'
-	| 'collect-results'
-	| 'capture-screenshots'
-	| 'cleanup';
+	'prepare-context' | 'generate-items' | 'collect-results' | 'capture-screenshots' | 'cleanup';
 
 export const AGENT_PIPELINE_STEP_IDS: readonly AgentPipelineStepId[] = [
 	'prepare-context',

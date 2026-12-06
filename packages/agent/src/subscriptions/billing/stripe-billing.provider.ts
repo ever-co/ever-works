@@ -1605,8 +1605,7 @@ function readCurrentPeriodEnd(subscription: Stripe.Subscription): Date | null {
         return toUnixDate(root);
     }
     const firstItem = subscription.items?.data?.[0] as unknown as
-        | Record<string, unknown>
-        | undefined;
+        Record<string, unknown> | undefined;
     const itemEnd = firstItem?.['current_period_end'];
     return typeof itemEnd === 'number' ? toUnixDate(itemEnd) : null;
 }

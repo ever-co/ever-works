@@ -10,13 +10,7 @@ import type { IDeploymentPlugin } from '@ever-works/plugin';
 type CancelVerification = () => void;
 
 type DeploymentReadyState =
-    | 'BUILDING'
-    | 'ERROR'
-    | 'INITIALIZING'
-    | 'QUEUED'
-    | 'READY'
-    | 'CANCELED'
-    | 'TIMEOUT';
+    'BUILDING' | 'ERROR' | 'INITIALIZING' | 'QUEUED' | 'READY' | 'CANCELED' | 'TIMEOUT';
 type DeploymentTerminalState = 'READY' | 'ERROR' | 'CANCELED' | 'TIMEOUT';
 
 const isTerminalState = (state: DeploymentReadyState): state is DeploymentTerminalState =>

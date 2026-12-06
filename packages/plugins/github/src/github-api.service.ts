@@ -3112,17 +3112,15 @@ export class GitHubApiService {
 			// `commit.author.name` field is set but `data.author` (the
 			// repo-user record) is null — fall back to the commit-level
 			// author so the dialog still shows a meaningful display name.
-			return data.map(
-				(row): GitCommit => ({
-					sha: row.sha,
-					message: row.commit.message,
-					author: {
-						name: row.commit.author?.name ?? row.author?.login ?? '',
-						email: row.commit.author?.email ?? ''
-					},
-					date: row.commit.author?.date ?? row.commit.committer?.date ?? ''
-				})
-			);
+			return data.map((row): GitCommit => ({
+				sha: row.sha,
+				message: row.commit.message,
+				author: {
+					name: row.commit.author?.name ?? row.author?.login ?? '',
+					email: row.commit.author?.email ?? ''
+				},
+				date: row.commit.author?.date ?? row.commit.committer?.date ?? ''
+			}));
 		} catch (err) {
 			if (err instanceof RequestError && err.status === 404) {
 				return [];

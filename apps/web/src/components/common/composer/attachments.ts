@@ -55,15 +55,7 @@ export function isImageAttachment(a: ComposerAttachment): a is ComposerImageAtta
 
 /** Which glyph a document card shows. Mapped to a lucide icon by the strip. */
 export type FileIconKind =
-    | 'image'
-    | 'pdf'
-    | 'text'
-    | 'sheet'
-    | 'code'
-    | 'archive'
-    | 'audio'
-    | 'video'
-    | 'file';
+    'image' | 'pdf' | 'text' | 'sheet' | 'code' | 'archive' | 'audio' | 'video' | 'file';
 
 // Extension first, MIME as the fallback: browsers routinely hand us
 // `application/octet-stream` (or ``) for .md, .csv and most code files, so

@@ -33,11 +33,7 @@ export interface SlackSignatureResult {
 	readonly valid: boolean;
 	/** Stable machine-readable reason on failure (never echoes secrets). */
 	readonly reason?:
-		| 'missing-signing-secret'
-		| 'missing-headers'
-		| 'invalid-timestamp'
-		| 'stale-timestamp'
-		| 'signature-mismatch';
+		'missing-signing-secret' | 'missing-headers' | 'invalid-timestamp' | 'stale-timestamp' | 'signature-mismatch';
 }
 
 /** Compute the expected `v0=<hex>` signature for a delivery. */

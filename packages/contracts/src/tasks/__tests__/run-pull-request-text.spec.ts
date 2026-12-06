@@ -59,7 +59,7 @@ function withoutInlineCode(text: string): string {
 		while (text[end] === '`') end += 1;
 		const run = end - index;
 		let close = -1;
-		for (let scan = end; scan < text.length; ) {
+		for (let scan = end; scan < text.length;) {
 			if (text[scan] !== '`') {
 				scan += 1;
 				continue;

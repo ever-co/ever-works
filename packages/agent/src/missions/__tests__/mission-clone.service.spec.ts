@@ -47,8 +47,7 @@ function makeStore() {
     function matchesWhere(
         row: Record<string, unknown>,
         where:
-            | FindOptionsWhere<Record<string, unknown>>
-            | FindOptionsWhere<Record<string, unknown>>[],
+            FindOptionsWhere<Record<string, unknown>> | FindOptionsWhere<Record<string, unknown>>[],
     ): boolean {
         if (Array.isArray(where)) return where.some((branch) => matchesWhere(row, branch));
         return Object.entries(where).every(([key, expected]) => {

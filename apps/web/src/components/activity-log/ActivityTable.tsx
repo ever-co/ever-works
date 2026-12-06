@@ -268,8 +268,7 @@ export function ActivityTable({ activities, loading, onStopRequested }: Activity
                             const isExpanded = expandedIds.includes(activity.id);
                             const hydratedActivity = hydratedActivities[activity.id] ?? activity;
                             const liveLogs = hydratedActivity.details?.liveLogs as
-                                | GenerationStepLog[]
-                                | undefined;
+                                GenerationStepLog[] | undefined;
                             const resolvedSummary = formatActivitySummary(
                                 hydratedActivity,
                                 tSummary,

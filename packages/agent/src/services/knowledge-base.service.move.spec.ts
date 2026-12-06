@@ -202,9 +202,9 @@ describe('KnowledgeBaseService.moveDocument — rename a Work document', () => {
         args[10] = embedDispatcher;
         args[16] = workRepository;
         args[21] = domainEvents;
-        return new (KnowledgeBaseService as unknown as new (
-            ...a: unknown[]
-        ) => KnowledgeBaseService)(...args);
+        return new (
+            KnowledgeBaseService as unknown as new (...a: unknown[]) => KnowledgeBaseService
+        )(...args);
     }
 
     const events = () =>

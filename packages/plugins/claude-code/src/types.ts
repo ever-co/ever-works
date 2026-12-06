@@ -3,12 +3,7 @@
  * All steps run sequentially (non-parallelizable).
  */
 export type ClaudeCodeStepId =
-	| 'setup-claude-code'
-	| 'prepare-context'
-	| 'generate-items'
-	| 'collect-results'
-	| 'capture-screenshots'
-	| 'cleanup';
+	'setup-claude-code' | 'prepare-context' | 'generate-items' | 'collect-results' | 'capture-screenshots' | 'cleanup';
 
 /**
  * All step IDs as an array for iteration

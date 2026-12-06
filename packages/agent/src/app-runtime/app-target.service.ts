@@ -1500,9 +1500,7 @@ export class AppTargetService {
                 state: opStateOf(String(deployment.state ?? '')),
                 at: iso(
                     (deployment.completedAt ?? deployment.startedAt ?? deployment.createdAt) as
-                        | Date
-                        | string
-                        | null,
+                        Date | string | null,
                 ),
                 deploymentId: String(deployment.id),
                 ...(trigger ? { trigger } : {}),

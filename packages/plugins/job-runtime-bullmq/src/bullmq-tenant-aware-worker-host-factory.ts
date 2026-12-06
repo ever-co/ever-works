@@ -111,8 +111,7 @@ export class TenantAwareBullMqWorkerHostFactory {
 	private readonly deps: BullMqDeps;
 	private readonly plugin: BullMqJobRuntimePlugin;
 	private readonly resolveSnapshot:
-		| ((tenantId: string) => TenantCredentialSnapshot | Promise<TenantCredentialSnapshot>)
-		| undefined;
+		((tenantId: string) => TenantCredentialSnapshot | Promise<TenantCredentialSnapshot>) | undefined;
 
 	constructor(private readonly opts: TenantAwareBullMqWorkerHostFactoryOptions) {
 		this.deps = opts.deps;

@@ -76,12 +76,7 @@ export function runGlyph(status: FleetCommandRunView['status']): string {
 
 /** A run status as an i18n leaf key (camelCase, CONTRACTS §11.4). */
 export type RunStatusKey =
-    | 'running'
-    | 'done'
-    | 'failed'
-    | 'timeout'
-    | 'skippedOverlap'
-    | 'skippedOffline';
+    'running' | 'done' | 'failed' | 'timeout' | 'skippedOverlap' | 'skippedOffline';
 
 export function runStatusKey(status: FleetCommandRunView['status']): RunStatusKey {
     if (status === 'skipped-overlap') return 'skippedOverlap';

@@ -236,12 +236,10 @@ test.describe('App Works — delivery chips (APW-08 T29)', () => {
         expect(untrackedRow, 'the untracked Task is listed').toBeDefined();
         expect(untrackedRow, 'untracked Task has delivery: null').toHaveProperty('delivery', null);
         const rolledBack = byId.get(board.tasks.get('deploy_failed_rolled_back')!.id)?.delivery as
-            | { state: string; outcome: string | null }
-            | undefined;
+            { state: string; outcome: string | null } | undefined;
         expect(rolledBack).toMatchObject({ state: 'deploy_failed', outcome: 'rolled_back' });
         const live = byId.get(board.tasks.get('live')!.id)?.delivery as
-            | { state: string; liveUrl: string | null }
-            | undefined;
+            { state: string; liveUrl: string | null } | undefined;
         expect(live).toMatchObject({ state: 'live', liveUrl: LIVE_URL });
 
         await openBoard(page, board.workId);

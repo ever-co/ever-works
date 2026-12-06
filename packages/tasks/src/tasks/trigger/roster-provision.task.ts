@@ -59,12 +59,10 @@ export const rosterProvisionTask = task<'roster-provision', RosterProvisionPaylo
                 organizationId: payload.organizationId ?? null,
                 runId: payload.runId,
                 blueprintSlug: payload.blueprintSlug as RosterBlueprintSlug,
-                lanes: payload.lanes.map(
-                    (lane): RosterProvisionLaneRequest => ({
-                        laneKey: lane.laneKey as RosterLaneKey,
-                        name: lane.name,
-                    }),
-                ),
+                lanes: payload.lanes.map((lane): RosterProvisionLaneRequest => ({
+                    laneKey: lane.laneKey as RosterLaneKey,
+                    name: lane.name,
+                })),
             });
 
             logger.info('roster-provision finished', {

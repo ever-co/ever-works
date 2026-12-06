@@ -889,7 +889,7 @@ function splitInlineCode(piece: string): Array<{ code: boolean; text: string }> 
  */
 function indexBacktickRuns(piece: string): { next(length: number, from: number): number } {
 	const starts = new Map<number, number[]>();
-	for (let index = 0; index < piece.length; ) {
+	for (let index = 0; index < piece.length;) {
 		if (piece[index] !== '`') {
 			index += 1;
 			continue;
@@ -951,7 +951,7 @@ function sanitizeProseText(value: string, allowed: ReadonlySet<string>): string 
 function decodeMarkdownEscapes(text: string): { decoded: string; start: number[] } {
 	const start: number[] = [];
 	let decoded = '';
-	for (let index = 0; index < text.length; ) {
+	for (let index = 0; index < text.length;) {
 		start.push(index);
 		if (text[index] === '\\' && index + 1 < text.length && ASCII_PUNCTUATION.test(text[index + 1]!)) {
 			decoded += text[index + 1];

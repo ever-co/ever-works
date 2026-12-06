@@ -23,8 +23,7 @@ import { WorkAgentService } from './work-agent.service';
  * real build would.
  */
 export type SyntheticBuildOutcome =
-    | { kind: 'success'; workId: string }
-    | { kind: 'failure'; error: unknown };
+    { kind: 'success'; workId: string } | { kind: 'failure'; error: unknown };
 
 export type IdeaBuildExecuteResult =
     | { status: 'skipped'; reason: string }

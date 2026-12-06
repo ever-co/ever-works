@@ -783,8 +783,7 @@ export async function createWorkWithAI(request: AIWorkOptions) {
 }
 
 export type CheckWorkSlugResult =
-    | { available: boolean; slug: string; suggestion?: string }
-    | { error: string };
+    { available: boolean; slug: string; suggestion?: string } | { error: string };
 
 /**
  * Live slug-availability check for the create-Work form (GitHub-style

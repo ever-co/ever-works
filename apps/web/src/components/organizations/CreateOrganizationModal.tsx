@@ -283,8 +283,7 @@ export function CreateOrganizationModal({ open, onOpenChange }: CreateOrganizati
                         return;
                     }
                     const payload = (await res.json()) as
-                        | OrganizationResponse
-                        | { organization: OrganizationResponse };
+                        OrganizationResponse | { organization: OrganizationResponse };
                     // The importer wraps the org in a report envelope;
                     // the plain create returns it bare.
                     const org =

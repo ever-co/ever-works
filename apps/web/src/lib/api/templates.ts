@@ -54,12 +54,7 @@ export interface TemplateCustomizationSummary {
 }
 
 export type TemplateCustomizationStatus =
-    | 'pending'
-    | 'forking'
-    | 'customizing'
-    | 'pushing'
-    | 'succeeded'
-    | 'failed';
+    'pending' | 'forking' | 'customizing' | 'pushing' | 'succeeded' | 'failed';
 
 export interface TemplateCustomization {
     id: string;

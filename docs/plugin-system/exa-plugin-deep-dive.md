@@ -64,11 +64,11 @@ interface ExaSettings {
 
 ### Content Extraction
 
-| Method                | Signature                                                                            | Description                             |
+| Method | Signature | Description |
 | --------------------- | ------------------------------------------------------------------------------------ | --------------------------------------- | -------------- | ------------------ |
-| `extract`             | `(options: ContentExtractionOptions) => Promise<ContentExtractionResult>`            | Extracts text content from a single URL |
-| `extractBatch`        | `(urls: readonly string[], options?) => Promise<readonly ContentExtractionResult[]>` | Batch extracts text from multiple URLs  |
-| `canExtract`          | `(url: string) => Promise<boolean>`                                                  | Returns `true` for HTTP/HTTPS URLs      |
+| `extract` | `(options: ContentExtractionOptions) => Promise<ContentExtractionResult>` | Extracts text content from a single URL |
+| `extractBatch` | `(urls: readonly string[], options?) => Promise<readonly ContentExtractionResult[]>` | Batch extracts text from multiple URLs |
+| `canExtract` | `(url: string) => Promise<boolean>` | Returns `true` for HTTP/HTTPS URLs |
 | `getSupportedFormats` | `() => readonly ('text'                                                              | 'html'                                  | 'markdown')[]` | Returns `['text']` |
 
 ## Implementation Details

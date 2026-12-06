@@ -20,9 +20,7 @@ export function formatCents(cents: number, currency: string, locale: string): st
 }
 
 type State =
-    | { kind: 'loading' }
-    | { kind: 'unavailable' }
-    | { kind: 'ready'; cost: WorkCostRollup };
+    { kind: 'loading' } | { kind: 'unavailable' } | { kind: 'ready'; cost: WorkCostRollup };
 
 /**
  * APW-08 T27/T56 (`WorkCostSummary`) — this month's spend for the Work against its own budget,

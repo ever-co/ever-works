@@ -10,13 +10,7 @@ export const WORKSPACE_SEARCH_THROTTLE_PAUSE_MS = 5000;
 export const WORKSPACE_SEARCH_MIN_LENGTH = 2;
 
 export type WorkspaceSearchStatus =
-    | 'idle'
-    | 'loading'
-    | 'ready'
-    | 'timeout'
-    | 'error'
-    | 'offline'
-    | 'throttled';
+    'idle' | 'loading' | 'ready' | 'timeout' | 'error' | 'offline' | 'throttled';
 
 export interface UseWorkspaceSearchOptions {
     query: string;

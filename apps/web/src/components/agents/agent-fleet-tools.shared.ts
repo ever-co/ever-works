@@ -17,9 +17,7 @@ import { ROUTES } from '@/lib/constants';
 
 /** What the page could read: the view, nothing (Fleet off — the block hides), or an error. */
 export type AgentFleetToolsData =
-    | { kind: 'ready'; view: FleetToolsGateView }
-    | { kind: 'error' }
-    | null;
+    { kind: 'ready'; view: FleetToolsGateView } | { kind: 'error' } | null;
 
 export type AgentFleetToolsActCell =
     | { kind: 'none' }

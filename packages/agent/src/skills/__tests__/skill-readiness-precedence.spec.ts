@@ -214,14 +214,11 @@ describe('decideSkillReadiness — detail', () => {
     });
 
     it('truncates at 20 rows and counts the overflow', () => {
-        const rows = Array.from(
-            { length: 23 },
-            (_, i): SkillRequirement => ({
-                kind: 'tool',
-                id: `tool_${i}`,
-                status: 'met',
-            }),
-        );
+        const rows = Array.from({ length: 23 }, (_, i): SkillRequirement => ({
+            kind: 'tool',
+            id: `tool_${i}`,
+            status: 'met',
+        }));
         const { detail } = decideSkillReadiness(findings({ requirements: rows }));
         expect(detail.requirements).toHaveLength(20);
         expect(detail.truncated).toBe(true);

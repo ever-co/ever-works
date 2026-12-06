@@ -77,17 +77,15 @@ export default async function CatalogPage() {
             .then((result): CatalogIndexData['workflows'] =>
                 result.ok
                     ? {
-                          items: result.data.items.map(
-                              (row): CatalogWorkflowCard => ({
-                                  id: row.id,
-                                  name: row.name,
-                                  description: row.description ?? '',
-                                  status: row.status,
-                                  nodeCount: row.graph?.nodes?.length ?? 0,
-                                  runCount: row.runCount ?? 0,
-                                  lastRunAt: row.lastRunAt ?? null,
-                              }),
-                          ),
+                          items: result.data.items.map((row): CatalogWorkflowCard => ({
+                              id: row.id,
+                              name: row.name,
+                              description: row.description ?? '',
+                              status: row.status,
+                              nodeCount: row.graph?.nodes?.length ?? 0,
+                              runCount: row.runCount ?? 0,
+                              lastRunAt: row.lastRunAt ?? null,
+                          })),
                           total: result.data.total,
                           error: false,
                       }
@@ -111,12 +109,10 @@ export default async function CatalogPage() {
             .catch((): CatalogIndexData['taskTemplates'] => failed()),
         Promise.all(STARTING_POINT_KINDS.map((kind) => templatesAPI.list(kind)))
             .then((responses): CatalogIndexData['startingPoints'] => {
-                const items = responses.map(
-                    (response, index): CatalogStartingPoint => ({
-                        kind: STARTING_POINT_KINDS[index],
-                        count: response.templates?.length ?? 0,
-                    }),
-                );
+                const items = responses.map((response, index): CatalogStartingPoint => ({
+                    kind: STARTING_POINT_KINDS[index],
+                    count: response.templates?.length ?? 0,
+                }));
                 return { items, total: items.length, error: false };
             })
             .catch((): CatalogIndexData['startingPoints'] => failed()),

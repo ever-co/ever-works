@@ -38,15 +38,15 @@ The root layout wraps every page in the application. It performs locale validati
 
 **Responsibilities**:
 
-| Concern           | Implementation                                                                 |
+| Concern | Implementation |
 | ----------------- | ------------------------------------------------------------------------------ | ----------- |
 | Locale validation | `hasLocale(routing.locales, locale)` -- calls `notFound()` for invalid locales |
-| Fonts             | Geist Sans and Geist Mono from `next/font/google` as CSS variables             |
-| Theme             | Injects `themeInitScript` in `<head>` to prevent flash of wrong theme          |
-| i18n              | Wraps children in `NextIntlClientProvider`                                     |
-| Toasts            | Global `Toaster` from `sonner` positioned top-right with theme-aware styling   |
-| Page loader       | `TopLoader` component for route transition indicators                          |
-| Metadata          | Template-based titles: `%s                                                     | {APP_NAME}` |
+| Fonts | Geist Sans and Geist Mono from `next/font/google` as CSS variables |
+| Theme | Injects `themeInitScript` in `<head>` to prevent flash of wrong theme |
+| i18n | Wraps children in `NextIntlClientProvider` |
+| Toasts | Global `Toaster` from `sonner` positioned top-right with theme-aware styling |
+| Page loader | `TopLoader` component for route transition indicators |
+| Metadata | Template-based titles: `%s                                                     | {APP_NAME}` |
 
 **Theme Init Script**: The `themeInitScript` runs before React hydrates, reading the theme from `localStorage` and applying the `dark` class to `<html>` immediately to prevent a flash of light theme.
 
@@ -116,16 +116,16 @@ export async function getAuthFromRequest(): Promise<{
 
 The JWT payload (`JwtPayload`) extends `AuthUser` with token metadata:
 
-| Field           | Type      | Description                           |
+| Field | Type | Description |
 | --------------- | --------- | ------------------------------------- | ---------- |
-| `sub`           | `string`  | User ID                               |
-| `email`         | `string`  | User email                            |
-| `provider`      | `string`  | Auth provider                         |
-| `username`      | `string`  | Display name                          |
-| `emailVerified` | `boolean` | Email verification status             |
-| `isActive`      | `boolean` | Account active status                 |
-| `avatar`        | `string   | null`                                 | Avatar URL |
-| `iat`, `exp`    | `number`  | Token issue and expiration timestamps |
+| `sub` | `string` | User ID |
+| `email` | `string` | User email |
+| `provider` | `string` | Auth provider |
+| `username` | `string` | Display name |
+| `emailVerified` | `boolean` | Email verification status |
+| `isActive` | `boolean` | Account active status |
+| `avatar` | `string   | null` | Avatar URL |
+| `iat`, `exp` | `number` | Token issue and expiration timestamps |
 
 ### Dashboard Auth Guard
 

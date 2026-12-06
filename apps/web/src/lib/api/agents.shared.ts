@@ -135,10 +135,7 @@ export function isFleetRun(run: Pick<AgentRunSession, 'runnerKind'>): boolean {
 // (AgentsController.getRunSessionDetail).
 
 export type AgentRunTimelineEntryKind =
-    | 'assistant-message'
-    | 'user-message'
-    | 'tool-call'
-    | 'marker';
+    'assistant-message' | 'user-message' | 'tool-call' | 'marker';
 
 /**
  * One rendered row of the session-detail timeline. Message rows carry

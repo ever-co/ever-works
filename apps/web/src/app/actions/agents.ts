@@ -129,8 +129,7 @@ export async function deleteAgentHardAction(
  * real message is still intact.
  */
 export type WriteAgentFileResult =
-    | { ok: true; newHash: string }
-    | { ok: false; conflict: boolean; message: string };
+    { ok: true; newHash: string } | { ok: false; conflict: boolean; message: string };
 
 export async function writeAgentFileAction(
     id: string,

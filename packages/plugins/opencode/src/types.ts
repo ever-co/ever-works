@@ -6,12 +6,7 @@ import * as path from 'path';
  * All steps run sequentially (non-parallelizable).
  */
 export type OpenCodeStepId =
-	| 'setup-opencode'
-	| 'prepare-context'
-	| 'generate-items'
-	| 'collect-results'
-	| 'capture-screenshots'
-	| 'cleanup';
+	'setup-opencode' | 'prepare-context' | 'generate-items' | 'collect-results' | 'capture-screenshots' | 'cleanup';
 
 /**
  * All step IDs as an array for iteration

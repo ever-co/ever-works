@@ -112,11 +112,7 @@ export interface HitlApprovalQuestion extends HitlQuestionBase {
 }
 
 export type HitlQuestion =
-	| HitlConfirmQuestion
-	| HitlChoiceQuestion
-	| HitlMultiChoiceQuestion
-	| HitlTextQuestion
-	| HitlApprovalQuestion;
+	HitlConfirmQuestion | HitlChoiceQuestion | HitlMultiChoiceQuestion | HitlTextQuestion | HitlApprovalQuestion;
 
 interface HitlAnswerBase {
 	readonly questionId: string;
@@ -152,11 +148,7 @@ export interface HitlApprovalAnswer extends HitlAnswerBase {
 }
 
 export type HitlAnswer =
-	| HitlConfirmAnswer
-	| HitlChoiceAnswer
-	| HitlMultiChoiceAnswer
-	| HitlTextAnswer
-	| HitlApprovalAnswer;
+	HitlConfirmAnswer | HitlChoiceAnswer | HitlMultiChoiceAnswer | HitlTextAnswer | HitlApprovalAnswer;
 
 export function isHitlQuestionKind(value: unknown): value is HitlQuestionKind {
 	return typeof value === 'string' && (HITL_QUESTION_KINDS as readonly string[]).includes(value);

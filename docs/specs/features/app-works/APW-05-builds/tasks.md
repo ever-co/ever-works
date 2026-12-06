@@ -124,8 +124,8 @@ selection, digests, deployability, diagnosis, receipts, pull tokens, runner veri
       migration on `develop`.
 
 - [ ] **T6. `AppBuildRepository`.**
-      **Create** `packages/agent/src/database/repositories/app-build.repository.ts` with `insertWithNextNumber(workId, data,
-      { stampFromPreparation })` (transaction; the Work-row pessimistic lock on postgres/mysql/mariadb with
+      **Create** `packages/agent/src/database/repositories/app-build.repository.ts` with
+      `insertWithNextNumber(workId, data, { stampFromPreparation })` (transaction; the Work-row pessimistic lock on postgres/mysql/mariadb with
       `loadEagerRelations: false`, skipped on the SQLite family; `MAX(number)+1` through the query builder with no
       `FOR UPDATE`; 3 retries on a unique violation, detected across drivers as `CreditLedgerRepository.isUniqueViolation`
       does — plan §3.1, `APW05-G10`), `upsertByProviderRun`, `findPage(workId, filters,
@@ -501,8 +501,8 @@ APP_BUILD_SWEEP_CRON })` from `@ever-works/contracts`, same shape as
       **Status (2026-09-25, first slice):** `AppBuildSweepService` runs two passes under `app-builds:sweep` (90 s
       lease, 5 min hard lifetime): the §9.2 re-drive (a queued manual or verification Build with `dispatchedAt IS NULL`
       and a queue age in [90 s, 450 s) gets `requestPrepare(workId, 'sweep')` once per Work) and the never-adopted
-      half of §7.4's lost rule (`providerRunId IS NULL`, open, past `max(queuedAt, dispatchedAt) + 5 min +
-      timeoutMinutes + 30` → `markLost`, then `finalize` only for rows the pass moved). The Trigger task and the API
+      half of §7.4's lost rule (`providerRunId IS NULL`, open, past
+      `max(queuedAt, dispatchedAt) + 5 min + timeoutMinutes + 30` → `markLost`, then `finalize` only for rows the pass moved). The Trigger task and the API
       cron fallback both call `runSweep()`. Still open in T21: the silent-Build watch dispatch, the adopted half of the
       lost rule (`startedAt + timeoutMinutes + 30`), the `digestUnconfirmed` recheck, deleting orphaned verification
       secrets and T21a's discovery — all in the same service. Dormant in production until a Work can be prepared (the
@@ -877,8 +877,8 @@ suggestion }` templates with `{param}` placeholders equal to plan §8's `failure
       object satisfies `AppBuildFailureHandoff` (ACC-05-19).
       `apps/web/src/lib/api/app-build-failure-copy.parity.unit.spec.ts` — for every class, the `en.json` leaves
       `dashboard.workDetail.builds.failure.<class>.title|suggestion` equal `APP_BUILD_FAILURE_COPY_EN` (ACC-05-19).
-      **Done when**: `pnpm --filter @ever-works/agent test -- app-build-failure-copy` and `pnpm --filter ever-works-web test --
-      app-build-failure-copy.parity` are green.
+      **Done when**: `pnpm --filter @ever-works/agent test -- app-build-failure-copy` and
+      `pnpm --filter ever-works-web test -- app-build-failure-copy.parity` are green.
 
 - [x] **T45 (P1, lands with T4–T5; recheck with T34). Classify new tables for workspace backup (R-25).** _(2026-10-27, #2964: `builds.jsonl` + `build-preparations.jsonl`, `buildInputsHash` dropped on both; `failureDetail`, `verificationResult`, `repositoryBlock` reviewed per entity.)_
       **Modify** `packages/agent/src/account-transfer/backup/collectors/domain-specs.ts` — append to the `works` domain:

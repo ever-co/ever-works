@@ -1948,8 +1948,7 @@ export class PluginOperationsService {
         }
 
         const isAvailable = plugin.isAvailable as
-            | ((s?: Record<string, unknown>) => Promise<boolean>)
-            | undefined;
+            ((s?: Record<string, unknown>) => Promise<boolean>) | undefined;
 
         if (typeof isAvailable === 'function') {
             try {

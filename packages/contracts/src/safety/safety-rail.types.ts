@@ -25,14 +25,7 @@ import type { TrustRung } from './trust-rung.types.js';
  * rail that never ran.
  */
 export type SafetyRailId =
-	| 'platform-stop'
-	| 'workspace-pause'
-	| 'scope-pause'
-	| 'grants'
-	| 'ladder'
-	| 'caps'
-	| 'rules'
-	| 'taxonomy';
+	'platform-stop' | 'workspace-pause' | 'scope-pause' | 'grants' | 'ladder' | 'caps' | 'rules' | 'taxonomy';
 
 /**
  * The published evaluation order (FR-19). First refusal wins.

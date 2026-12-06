@@ -45,13 +45,7 @@ import { describeOpenRefusal, type ComputerOpenRefusal } from './computer-sessio
  */
 
 export type ComputerAttachState =
-    | 'idle'
-    | 'opening'
-    | 'connecting'
-    | 'live'
-    | 'ended'
-    | 'refused'
-    | 'cannot-connect';
+    'idle' | 'opening' | 'connecting' | 'live' | 'ended' | 'refused' | 'cannot-connect';
 
 export interface ComputerAttachCallbacks {
     onPicture: (frame: ComputerScreenFrame) => void;

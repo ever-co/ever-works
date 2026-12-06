@@ -27,8 +27,7 @@
 
 /** Shared result envelope — uniform across all KB tool calls. */
 export type KbToolFacadeResult<T> =
-	| { readonly ok: true; readonly data: T }
-	| { readonly ok: false; readonly error: string };
+	{ readonly ok: true; readonly data: T } | { readonly ok: false; readonly error: string };
 
 /** Input to `kbSearch` — same shape as `KbSearchToolInput` on the
  *  agent side. */

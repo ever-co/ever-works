@@ -43,13 +43,7 @@ export const CLIENT_READ_MAX_MS = 5 * 60_000;
  *   app.ever.co makes Ever Platform issue a new secret.
  */
 export type EverIdLoginClientStatus =
-    | 'off'
-    | 'requesting'
-    | 'pending'
-    | 'ready'
-    | 'failed'
-    | 'revoked'
-    | 'secret_lost';
+    'off' | 'requesting' | 'pending' | 'ready' | 'failed' | 'revoked' | 'secret_lost';
 
 /**
  * Sign in with Ever ID for a connected installation: asks Ever Platform for the

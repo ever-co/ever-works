@@ -85,11 +85,9 @@ function bearerOf(req: IncomingMessage): string | null {
 export function accountImportCallerCheck(deps: {
     authenticateSession: () => ((headers: Headers) => Promise<unknown>) | undefined;
     validatePersonalKey: () =>
-        | ((rawKey: string) => Promise<{ userId: string } | null | undefined>)
-        | undefined;
+        ((rawKey: string) => Promise<{ userId: string } | null | undefined>) | undefined;
     findKeyOwner: () =>
-        | ((userId: string) => Promise<{ isActive?: boolean | null } | null | undefined>)
-        | undefined;
+        ((userId: string) => Promise<{ isActive?: boolean | null } | null | undefined>) | undefined;
 }): AccountImportCallerCheck {
     return async (req) => {
         try {

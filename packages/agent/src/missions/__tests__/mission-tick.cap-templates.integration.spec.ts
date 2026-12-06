@@ -128,9 +128,9 @@ describe('Mission Task output: recurring templates do not count against the open
                 { workId: WORK, relation: 'improves', workKind: 'app', workName: 'Bookings' },
             ]),
         };
-        const service = new (MissionTickService as unknown as new (
-            ...args: unknown[]
-        ) => MissionTickService)(
+        const service = new (
+            MissionTickService as unknown as new (...args: unknown[]) => MissionTickService
+        )(
             missionRows,
             { generate: jest.fn() }, // workProposals
             { countOutstandingByMission: jest.fn(async () => 0) }, // workProposalRepo

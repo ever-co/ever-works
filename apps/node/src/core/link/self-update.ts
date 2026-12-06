@@ -59,9 +59,7 @@ export const SELF_UPDATE_DETECT_TIMEOUT_MS = 20_000;
 
 /** How this daemon was installed, as far as it can tell. */
 export type NodeInstall =
-	| { kind: 'npm-global'; root: string }
-	| { kind: 'checkout' }
-	| { kind: 'unknown'; detail: string };
+	{ kind: 'npm-global'; root: string } | { kind: 'checkout' } | { kind: 'unknown'; detail: string };
 
 function normalizePath(path: string, platform: string): string {
 	const slashed = path.replace(/\\/g, '/').replace(/\/+$/, '');

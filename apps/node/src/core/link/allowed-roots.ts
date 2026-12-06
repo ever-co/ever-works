@@ -227,8 +227,7 @@ export async function resolveCanonicalAllowedRoots(
 }
 
 export type UnderRootsResult =
-	| { ok: true; canonical: string; root: AllowedRoot }
-	| { ok: false; reason: 'not-absolute' | 'missing' | 'outside' };
+	{ ok: true; canonical: string; root: AllowedRoot } | { ok: false; reason: 'not-absolute' | 'missing' | 'outside' };
 
 /**
  * Prove a typed path sits under one of `roots` ({@link resolveCanonicalAllowedRoots}'

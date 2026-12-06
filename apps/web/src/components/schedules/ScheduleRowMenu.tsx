@@ -44,12 +44,7 @@ import {
 } from '@/components/ui/dialog';
 
 type OwnerEntryKey =
-    | 'openTask'
-    | 'openAgent'
-    | 'openMission'
-    | 'openWork'
-    | 'openTriggers'
-    | 'openComputer';
+    'openTask' | 'openAgent' | 'openMission' | 'openWork' | 'openTriggers' | 'openComputer';
 
 /** What the owner entry opens, named per source (never a generic "Open"). */
 export function ownerEntryKey(schedule: Pick<ScheduleEntry, 'sourceType'>): OwnerEntryKey {

@@ -12,10 +12,7 @@ import { FacadeError } from './base.facade';
 
 /** Why no `stats-sink` provider can take a report. */
 export type StatsSinkUnavailableReason =
-    | 'not_registered'
-    | 'missing_capability'
-    | 'load_failed'
-    | 'not_a_stats_sink';
+    'not_registered' | 'missing_capability' | 'load_failed' | 'not_a_stats_sink';
 
 export class StatsSinkUnavailableError extends FacadeError {
     constructor(readonly reason: StatsSinkUnavailableReason) {

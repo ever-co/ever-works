@@ -1,11 +1,6 @@
 /** Step IDs for the Composio pipeline. */
 export type ComposioStepId =
-	| 'validate-composio'
-	| 'prepare-payload'
-	| 'execute-tool'
-	| 'collect-results'
-	| 'capture-screenshots'
-	| 'cleanup';
+	'validate-composio' | 'prepare-payload' | 'execute-tool' | 'collect-results' | 'capture-screenshots' | 'cleanup';
 
 export const COMPOSIO_STEP_IDS: readonly ComposioStepId[] = [
 	'validate-composio',

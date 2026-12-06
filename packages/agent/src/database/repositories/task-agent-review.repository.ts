@@ -70,10 +70,7 @@ export interface RecordAgentVerdictInput {
  *    closes it — an older verdict must not overwrite a newer one.
  */
 export type RecordAgentVerdictOutcome =
-    | 'recorded'
-    | 'review-not-open'
-    | 'approver-not-written'
-    | 'superseded';
+    'recorded' | 'review-not-open' | 'approver-not-written' | 'superseded';
 
 /** Internal: aborts the verdict transaction when the approver write missed. */
 class ApproverNotWrittenRollback extends Error {

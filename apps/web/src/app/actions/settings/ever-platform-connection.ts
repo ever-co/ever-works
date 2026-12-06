@@ -41,8 +41,7 @@ export type EverPlatformActionCode =
     | 'failed';
 
 export type EverPlatformActionResult<T> =
-    | { success: true; data: T }
-    | { success: false; code: EverPlatformActionCode };
+    { success: true; data: T } | { success: false; code: EverPlatformActionCode };
 
 const KNOWN_CODES = new Set<EverPlatformActionCode>([
     'code_invalid',

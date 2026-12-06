@@ -54,18 +54,7 @@ export function isWorkflowEdgeKind(value: unknown): value is WorkflowEdgeKind {
  * over model-authored text is exactly the thing this design avoids.
  */
 export type WorkflowConditionOperator =
-	| 'eq'
-	| 'neq'
-	| 'gt'
-	| 'gte'
-	| 'lt'
-	| 'lte'
-	| 'exists'
-	| 'not_exists'
-	| 'truthy'
-	| 'falsy'
-	| 'contains'
-	| 'in';
+	'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'exists' | 'not_exists' | 'truthy' | 'falsy' | 'contains' | 'in';
 
 export const WORKFLOW_CONDITION_OPERATORS: readonly WorkflowConditionOperator[] = [
 	'eq',
@@ -163,10 +152,7 @@ export interface WorkflowLlmDecideEdge extends WorkflowEdgeBase {
 }
 
 export type WorkflowEdge =
-	| WorkflowSequentialEdge
-	| WorkflowOnFailureEdge
-	| WorkflowConditionalEdge
-	| WorkflowLlmDecideEdge;
+	WorkflowSequentialEdge | WorkflowOnFailureEdge | WorkflowConditionalEdge | WorkflowLlmDecideEdge;
 
 /**
  * One unit of work. `kind` is an opaque key the host's node runner

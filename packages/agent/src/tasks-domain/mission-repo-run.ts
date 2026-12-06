@@ -21,9 +21,7 @@ export const MISSION_TASK_LABEL = 'mission-task';
  *     the loop, and the Mission has not opted in (`taskOutput.allowAgentMerge: true`).
  */
 export type MissionRepoRunRefusal =
-    | 'agent-cannot-open-pull-requests'
-    | 'isolation-off'
-    | 'agent-merge-allowed';
+    'agent-cannot-open-pull-requests' | 'isolation-off' | 'agent-merge-allowed';
 
 /** The stable code that prefixes a dispatch refusal, so a reader (and a spec) can match it. */
 export const MISSION_REPO_RUN_REFUSAL_CODES: Readonly<Record<MissionRepoRunRefusal, string>> =

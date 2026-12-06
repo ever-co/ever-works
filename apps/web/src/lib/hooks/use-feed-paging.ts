@@ -15,8 +15,7 @@ import { FEED_MAX_AUTO_PAGES, type FeedEntryDto, type FeedPageDto } from '@ever-
  */
 
 export type FeedFetchResult =
-    | { success: true; data: FeedPageDto }
-    | { success: false; error: string };
+    { success: true; data: FeedPageDto } | { success: false; error: string };
 
 export type FeedPageFetcher = (cursor: string | null) => Promise<FeedFetchResult>;
 

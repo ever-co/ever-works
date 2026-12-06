@@ -58,8 +58,7 @@ export async function setRecordVisibilityAction(
  * instead of the API's reason (for instance a personal record that cannot be shared).
  */
 export type RecordVisibilityResult =
-    | { ok: true; view: RecordVisibilityView }
-    | { ok: false; message: string };
+    { ok: true; view: RecordVisibilityView } | { ok: false; message: string };
 
 async function asResult(
     work: () => Promise<RecordVisibilityView>,

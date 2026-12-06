@@ -152,12 +152,7 @@ export interface FleetWakeRoute {
  *  - `kill-switch` — live actions are paused while all computers are stopped.
  */
 export type FleetWakeUnavailableReason =
-	| 'not-offline'
-	| 'no-hardware-address'
-	| 'no-sibling'
-	| 'rate-limited'
-	| 'not-allowed'
-	| 'kill-switch';
+	'not-offline' | 'no-hardware-address' | 'no-sibling' | 'rate-limited' | 'not-allowed' | 'kill-switch';
 
 export const FLEET_WAKE_UNAVAILABLE_REASONS: readonly FleetWakeUnavailableReason[] = [
 	'not-offline',
@@ -319,11 +314,7 @@ export interface FleetHealthNowResult {
  *  - `link-disabled` — this deployment does not accept node links.
  */
 export type FleetHealthRefreshUnavailableReason =
-	| 'offline'
-	| 'no-link'
-	| 'not-connected'
-	| 'kill-switch'
-	| 'link-disabled';
+	'offline' | 'no-link' | 'not-connected' | 'kill-switch' | 'link-disabled';
 
 export interface FleetHealthRefreshAvailability {
 	available: boolean;

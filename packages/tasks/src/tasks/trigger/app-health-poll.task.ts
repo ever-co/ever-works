@@ -286,8 +286,7 @@ async function sweepExpiredCacheEntries(appContext: {
 }): Promise<AppHealthPollCacheSweep> {
     try {
         const cache = appContext.get(CACHE_MANAGER, { strict: false }) as
-            | { cleanExpired?: () => Promise<number> }
-            | undefined;
+            { cleanExpired?: () => Promise<number> } | undefined;
 
         if (typeof cache?.cleanExpired !== 'function') {
             return {

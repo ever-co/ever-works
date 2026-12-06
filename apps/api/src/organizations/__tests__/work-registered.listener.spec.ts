@@ -64,13 +64,15 @@ describe('WorkRegisteredListener (EW-665 Phase 13)', () => {
             newStatus: string;
         }> = {},
     ) {
-        return new (WorkStatusChangedEvent as never as new (
-            workId: string,
-            userId: string,
-            kind: string,
-            previousStatus: string,
-            newStatus: string,
-        ) => WorkStatusChangedEvent)(
+        return new (
+            WorkStatusChangedEvent as never as new (
+                workId: string,
+                userId: string,
+                kind: string,
+                previousStatus: string,
+                newStatus: string,
+            ) => WorkStatusChangedEvent
+        )(
             overrides.workId ?? 'w-1',
             overrides.userId ?? 'u-1',
             overrides.kind ?? 'company',

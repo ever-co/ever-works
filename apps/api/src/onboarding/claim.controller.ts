@@ -146,8 +146,7 @@ export class ClaimController {
         claimantUserId: string,
     ): Promise<ClaimAcceptResponseDto> {
         const expectedUsername = invitation.metadata?.expectedProviderUsername as
-            | string
-            | undefined;
+            string | undefined;
         if (!expectedUsername) {
             throw new BadRequestException('owner_claim_missing_provider_username');
         }

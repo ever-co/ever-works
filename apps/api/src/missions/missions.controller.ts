@@ -146,9 +146,7 @@ export class MissionsController {
                 autoBuildWorks: body.autoBuildWorks,
                 outstandingIdeasCap: body.outstandingIdeasCap,
                 guardrailsOverride: body.guardrailsOverride as
-                    | MissionGuardrailsOverride
-                    | null
-                    | undefined,
+                    MissionGuardrailsOverride | null | undefined,
                 missionTemplateRepo: body.missionTemplateRepo ?? null,
                 // APW-08 T34 (FR-51) — validated and normalized by the service.
                 outputMode: body.outputMode,
@@ -234,9 +232,7 @@ export class MissionsController {
                 autoBuildWorks: body.autoBuildWorks,
                 outstandingIdeasCap: body.outstandingIdeasCap,
                 guardrailsOverride: body.guardrailsOverride as
-                    | MissionGuardrailsOverride
-                    | null
-                    | undefined,
+                    MissionGuardrailsOverride | null | undefined,
                 missionTemplateRepo: body.missionTemplateRepo,
                 // APW-08 T34 (FR-51) — validated and normalized by the service.
                 outputMode: body.outputMode,

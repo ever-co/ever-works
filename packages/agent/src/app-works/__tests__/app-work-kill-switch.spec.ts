@@ -228,9 +228,9 @@ describe('APW-08 T49 — TaskTransitionService.dispatchAgentRun (board, Goal, re
         const agents = {
             findByIdAndUser: jest.fn(async (id: string, userId: string) => ({ id, userId })),
         };
-        return new (TaskTransitionService as unknown as new (
-            ...args: unknown[]
-        ) => TaskTransitionService)(
+        return new (
+            TaskTransitionService as unknown as new (...args: unknown[]) => TaskTransitionService
+        )(
             { casUpdateStatus: jest.fn(), findById: jest.fn() },
             { findByTaskId: jest.fn().mockResolvedValue([]) },
             { allApproved: jest.fn().mockResolvedValue(true) },

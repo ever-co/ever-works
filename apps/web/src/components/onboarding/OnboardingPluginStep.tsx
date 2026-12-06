@@ -80,9 +80,7 @@ function FieldBasedPluginStep({
                 throw new Error(result.error);
             }
             const validation = (result.data as Record<string, unknown>)?.validation as
-                | { success: boolean; message: string }
-                | null
-                | undefined;
+                { success: boolean; message: string } | null | undefined;
 
             if (validation && !validation.success) {
                 return { validationError: validation.message };

@@ -137,16 +137,14 @@ const V2: ModelListPriceListVersion = Object.freeze({
     version: 2,
     effectiveFrom: '2026-10-27',
     entries: Object.freeze(
-        V1.entries.map(
-            (entry): ModelListPriceEntry => ({
-                ...entry,
-                match: [...entry.match],
-                perMillionUsd: {
-                    ...entry.perMillionUsd,
-                    ...MODEL_LIST_PRICEBOOK_V2_CORRECTIONS[entry.model],
-                },
-            }),
-        ),
+        V1.entries.map((entry): ModelListPriceEntry => ({
+            ...entry,
+            match: [...entry.match],
+            perMillionUsd: {
+                ...entry.perMillionUsd,
+                ...MODEL_LIST_PRICEBOOK_V2_CORRECTIONS[entry.model],
+            },
+        })),
     ) as readonly ModelListPriceEntry[],
 });
 

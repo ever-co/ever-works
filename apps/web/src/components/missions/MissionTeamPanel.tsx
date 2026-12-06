@@ -13,9 +13,7 @@ const sectionCard =
     'rounded-xl border border-border/60 dark:border-border-dark/60 bg-card dark:bg-card-primary-dark p-5';
 
 type Load =
-    | { kind: 'loading' }
-    | { kind: 'unavailable' }
-    | { kind: 'ready'; view: MissionTeamView };
+    { kind: 'loading' } | { kind: 'unavailable' } | { kind: 'ready'; view: MissionTeamView };
 
 /** The card's status labels, by agent status. */
 const STATUS_KEYS = {

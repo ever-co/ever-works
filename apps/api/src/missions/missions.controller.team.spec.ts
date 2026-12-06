@@ -36,9 +36,9 @@ const session = { userId: 'u1', authMethod: 'session' } as never;
 function build(teamService?: { getForUser: jest.Mock }) {
     const service = { getReadable: jest.fn(async () => ({ id: MISSION })) };
     const scopeContext = { getScope: jest.fn(() => SCOPE) };
-    const controller = new (MissionsController as unknown as new (
-        ...args: unknown[]
-    ) => MissionsController)(service, {}, {}, {}, scopeContext, teamService);
+    const controller = new (
+        MissionsController as unknown as new (...args: unknown[]) => MissionsController
+    )(service, {}, {}, {}, scopeContext, teamService);
     return { controller, service };
 }
 

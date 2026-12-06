@@ -31,8 +31,7 @@ export interface WorkerSafetyState {
 }
 
 export type WorkerSafetyAcquisition =
-	| { kind: 'acquired'; sessionId: string }
-	| { kind: 'blocked'; state: WorkerSafetyState };
+	{ kind: 'acquired'; sessionId: string } | { kind: 'blocked'; state: WorkerSafetyState };
 
 export interface WorkerSafetyGate {
 	acquire(): Promise<WorkerSafetyAcquisition>;

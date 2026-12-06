@@ -41,9 +41,9 @@ function build() {
         })),
         update: jest.fn(async () => ({ id: MISSION, outputMode: 'both' })),
     };
-    const controller = new (MissionsController as unknown as new (
-        ...args: unknown[]
-    ) => MissionsController)(service, {}, {}, {});
+    const controller = new (
+        MissionsController as unknown as new (...args: unknown[]) => MissionsController
+    )(service, {}, {}, {});
     return { controller, service };
 }
 
@@ -126,9 +126,9 @@ describe('MissionsController — Mission templates (APW-08 T38–T40)', () => {
     it('GET templates/:templateId/manifest answers the service view; a malformed id is 400', async () => {
         const view = { templateId: 'build-on-open-source-app', warnings: [] };
         const service = { readTemplateManifest: jest.fn(async () => view) };
-        const controller = new (MissionsController as unknown as new (
-            ...args: unknown[]
-        ) => MissionsController)(service, {}, {}, {});
+        const controller = new (
+            MissionsController as unknown as new (...args: unknown[]) => MissionsController
+        )(service, {}, {}, {});
 
         await expect(
             controller.readTemplateManifest(session, 'build-on-open-source-app'),

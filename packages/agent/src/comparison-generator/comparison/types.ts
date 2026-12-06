@@ -42,11 +42,7 @@ export const DEFAULT_COMPARISON_SETTINGS: ComparisonPluginSettings = {
 };
 
 export type ComparisonProgressStage =
-    | 'researching'
-    | 'analyzing'
-    | 'writing'
-    | 'writing_extended'
-    | 'saving';
+    'researching' | 'analyzing' | 'writing' | 'writing_extended' | 'saving';
 
 export type ComparisonProgressCallback = (stage: ComparisonProgressStage) => void;
 

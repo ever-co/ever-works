@@ -296,17 +296,21 @@ understands, so an owner never sees a bare code:
 ### 3.2 `SelfCheck`, `UsageReport`, `AbuseSignal`, `AppBuild`
 
 ```yaml
-kind: SelfCheck      # spec: { runId, items: [LG-02 …], requestedAt }  status: { phase: Running|Completed|Failed,
-                     #   startedAt, finishedAt, results: [ { id, outcome: passed|failed|inconclusive|error,
-                     #   reasonCode, durationMs } ], policyRevision, controllerVersion }
-kind: UsageReport    # name ur-<workId>-<windowStart epoch>; spec: { workId, windowStart, windowEnd,
-                     #   cpuCoreSeconds, memoryMiBHours, egressMiB, storageGiBHours, buildMinutes }
-                     #   status: { acknowledgedAt }   (zone GC: acknowledged and > 7 days old)
-kind: AbuseSignal    # spec: { workId, kind: runtime|mining|mail|bandwidth, severity: low|medium|high,
-                     #   observedAt, summary ≤ 500, ruleId, test: bool }  status: { acknowledgedAt, autoQuarantined }
-kind: AppBuild       # P3, APW-05's apps-builder: spec: { workId, buildId, sourceRepo, commitSha, dockerfile,
-                     #   context, target, args, sealedSourceToken, caps }  status: { phase, imageDigest,
-                     #   scanSummary, signatureState, blockedEgressHosts, startedAt, finishedAt }
+kind:
+    SelfCheck # spec: { runId, items: [LG-02 …], requestedAt }  status: { phase: Running|Completed|Failed,
+    #   startedAt, finishedAt, results: [ { id, outcome: passed|failed|inconclusive|error,
+    #   reasonCode, durationMs } ], policyRevision, controllerVersion }
+kind:
+    UsageReport # name ur-<workId>-<windowStart epoch>; spec: { workId, windowStart, windowEnd,
+    #   cpuCoreSeconds, memoryMiBHours, egressMiB, storageGiBHours, buildMinutes }
+    #   status: { acknowledgedAt }   (zone GC: acknowledged and > 7 days old)
+kind:
+    AbuseSignal # spec: { workId, kind: runtime|mining|mail|bandwidth, severity: low|medium|high,
+    #   observedAt, summary ≤ 500, ruleId, test: bool }  status: { acknowledgedAt, autoQuarantined }
+kind:
+    AppBuild # P3, APW-05's apps-builder: spec: { workId, buildId, sourceRepo, commitSha, dockerfile,
+    #   context, target, args, sealedSourceToken, caps }  status: { phase, imageDigest,
+    #   scanSummary, signatureState, blockedEgressHosts, startedAt, finishedAt }
 ```
 
 ### 3.3 The platform's credential (LG-12)

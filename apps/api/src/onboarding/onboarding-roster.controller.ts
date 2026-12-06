@@ -182,14 +182,12 @@ export class OnboardingRosterController {
             state: 'queued',
             startedAt: new Date().toISOString(),
             finishedAt: null,
-            lanes: body.lanes.map(
-                (lane, index): RosterLaneResult => ({
-                    laneKey: lane.laneKey,
-                    templateSlug: specs[index].templateSlug,
-                    requestedName: lane.name,
-                    outcome: 'pending',
-                }),
-            ),
+            lanes: body.lanes.map((lane, index): RosterLaneResult => ({
+                laneKey: lane.laneKey,
+                templateSlug: specs[index].templateSlug,
+                requestedName: lane.name,
+                outcome: 'pending',
+            })),
         };
 
         // Compare-and-set on the row the check above read. Two tabs

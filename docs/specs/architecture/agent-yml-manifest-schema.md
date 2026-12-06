@@ -145,18 +145,18 @@ export type AgentManifest = z.infer<typeof agentManifestSchema>;
 
 Implemented in the `.refine()` clauses + service-layer checks:
 
-| Rule                                                                                               | Where                                      |
+| Rule | Where |
 | -------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------ |
-| `scope = 'tenant'` ⇒ all of `missionId / ideaId / workId` MUST be null.                            | `scopeAndTargetIdConsistent`               |
-| `scope = 'mission'` ⇒ `missionId` MUST be set; others null.                                        | Same.                                      |
-| `scope = 'idea'` ⇒ `ideaId` MUST be set; others null.                                              | Same.                                      |
-| `scope = 'work'` ⇒ `workId` MUST be set; others null.                                              | Same.                                      |
-| `targets` only valid when `scope = 'tenant'`.                                                      | Custom refine.                             |
-| `avatar.mode = 'image'` requires tenant storage plugin enabled.                                    | Service-layer check at write time.         |
-| `avatar.mode = 'icon'` ⇒ `icon` must be in the platform's curated icon set (validated at runtime). | Service-layer check.                       |
-| `heartbeatCadence` cron string must validate via `cron-parser`.                                    | Schema-level via the `cronOrManual` union. |
-| `permissions.canOpenPullRequests` requires `permissions.canCommitToRepo`.                          | Custom refine.                             |
-| `budget.intervalUnit` in v1 is `month                                                              | unlimited` only (per QUESTIONS N6).        | Already in schema. |
+| `scope = 'tenant'` ⇒ all of `missionId / ideaId / workId` MUST be null. | `scopeAndTargetIdConsistent` |
+| `scope = 'mission'` ⇒ `missionId` MUST be set; others null. | Same. |
+| `scope = 'idea'` ⇒ `ideaId` MUST be set; others null. | Same. |
+| `scope = 'work'` ⇒ `workId` MUST be set; others null. | Same. |
+| `targets` only valid when `scope = 'tenant'`. | Custom refine. |
+| `avatar.mode = 'image'` requires tenant storage plugin enabled. | Service-layer check at write time. |
+| `avatar.mode = 'icon'` ⇒ `icon` must be in the platform's curated icon set (validated at runtime). | Service-layer check. |
+| `heartbeatCadence` cron string must validate via `cron-parser`. | Schema-level via the `cronOrManual` union. |
+| `permissions.canOpenPullRequests` requires `permissions.canCommitToRepo`. | Custom refine. |
+| `budget.intervalUnit` in v1 is `month                                                              | unlimited` only (per QUESTIONS N6). | Already in schema. |
 
 ## 4. Defaults and "use account default" semantics
 

@@ -146,9 +146,7 @@ Builds and executes generation pipelines using plugin-contributed steps:
 		PipelineOrchestratorService,
 		PipelineFacadeService
 	],
-	exports: [
-		/* all providers */
-	]
+	exports: [/* all providers */]
 })
 export class PipelineModule {}
 ```

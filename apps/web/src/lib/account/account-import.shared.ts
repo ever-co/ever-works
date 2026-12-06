@@ -38,5 +38,4 @@ export function formatImportLimit(bytes: number): string {
 
 /** What the import routes answer — the shape the `previewImport` / `applyImport` actions had. */
 export type AccountImportAnswer<T> =
-    | { success: true; data: T; error: null }
-    | { success: false; data: null; error: string };
+    { success: true; data: T; error: null } | { success: false; data: null; error: string };

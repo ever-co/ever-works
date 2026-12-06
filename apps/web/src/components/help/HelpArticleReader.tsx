@@ -14,9 +14,7 @@ import { HelpArticleBlocks, isModifiedHelpClick } from './HelpArticleBlocks';
 import { helpSectionMessageKey } from './help-section-label';
 
 type BodyState =
-    | { status: 'loading' }
-    | { status: 'ready'; body: HelpArticleBody }
-    | { status: 'unavailable' };
+    { status: 'loading' } | { status: 'ready'; body: HelpArticleBody } | { status: 'unavailable' };
 
 export interface HelpArticleReaderProps {
     article: HelpArticleMeta;

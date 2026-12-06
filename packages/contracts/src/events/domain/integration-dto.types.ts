@@ -341,13 +341,7 @@ export type IntegrationIdeaStatus = 'pending' | 'dismissed' | 'accepted' | 'queu
 
 /** Where an Idea came from; integration creates are always `external` (EW-P2-1). */
 export type IntegrationIdeaSource =
-	| 'auto-signup'
-	| 'user-refresh'
-	| 'discover'
-	| 'scheduled'
-	| 'user-manual'
-	| 'mission'
-	| 'external';
+	'auto-signup' | 'user-refresh' | 'discover' | 'scheduled' | 'user-manual' | 'mission' | 'external';
 
 /**
  * Idea DTO (B.6, `GET /ideas`, `GET /ideas/:id`) and the `data` of `idea.*` events.

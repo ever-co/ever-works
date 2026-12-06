@@ -158,8 +158,7 @@ describe('FleetSessionService.answer', () => {
         expect(h.sink.attentionCleared).toHaveBeenCalledTimes(1);
         const details = (
             (h.audit.tryRecord.mock.calls.at(-1) as unknown[] | undefined)?.[0] as
-                | { details?: unknown }
-                | undefined
+                { details?: unknown } | undefined
         )?.details;
         expect(details).toMatchObject({
             key: permission().key,

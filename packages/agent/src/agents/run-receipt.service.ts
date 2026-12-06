@@ -108,14 +108,12 @@ export class RunReceiptService {
             filesTouched,
             captureTruncated: truncatedMarkers > 0,
             ...(this.fleetUsage ? { fleetUsage } : {}),
-            knowledge: citations.map(
-                (citation): RunKnowledgeCitation => ({
-                    documentId: citation.documentId,
-                    workId: citation.workId,
-                    relevanceScore: citation.relevanceScore ?? null,
-                    citedAt: new Date(citation.createdAt).toISOString(),
-                }),
-            ),
+            knowledge: citations.map((citation): RunKnowledgeCitation => ({
+                documentId: citation.documentId,
+                workId: citation.workId,
+                relevanceScore: citation.relevanceScore ?? null,
+                citedAt: new Date(citation.createdAt).toISOString(),
+            })),
         };
     }
 

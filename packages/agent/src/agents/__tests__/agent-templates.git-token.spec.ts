@@ -37,8 +37,7 @@ describe('AgentTemplatesService — the git facade is injected by token', () => 
     it('receives the git facade its module provides, when design:paramtypes says Object', async () => {
         // The shipped metadata, whatever this compiler emitted: `Object` for constructor[3].
         const emitted = Reflect.getMetadata('design:paramtypes', AgentTemplatesService) as
-            | unknown[]
-            | undefined;
+            unknown[] | undefined;
         const shipped = [...(emitted ?? [])];
         shipped[3] = Object;
         Reflect.defineMetadata('design:paramtypes', shipped, AgentTemplatesService);

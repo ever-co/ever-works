@@ -87,9 +87,7 @@ export function PluginSettings({ plugin, oauthConnection, deviceAuthStatus }: Pl
             }
 
             const validation = (result.data as Record<string, unknown>)?.validation as
-                | { success: boolean; message: string }
-                | null
-                | undefined;
+                { success: boolean; message: string } | null | undefined;
 
             if (validation && !validation.success) {
                 return { validationError: validation.message };

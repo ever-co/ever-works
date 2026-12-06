@@ -295,13 +295,7 @@ export type GenerateStatus = {
 };
 
 export type GetProjectsReadyState =
-    | 'BUILDING'
-    | 'ERROR'
-    | 'INITIALIZING'
-    | 'QUEUED'
-    | 'READY'
-    | 'CANCELED'
-    | 'TIMEOUT';
+    'BUILDING' | 'ERROR' | 'INITIALIZING' | 'QUEUED' | 'READY' | 'CANCELED' | 'TIMEOUT';
 
 export type SourceRepositoryAuth =
     | {

@@ -1,11 +1,6 @@
 /** Step IDs for the SIM AI pipeline. */
 export type SimAiStepId =
-	| 'validate-sim'
-	| 'prepare-payload'
-	| 'execute-workflow'
-	| 'collect-results'
-	| 'capture-screenshots'
-	| 'cleanup';
+	'validate-sim' | 'prepare-payload' | 'execute-workflow' | 'collect-results' | 'capture-screenshots' | 'cleanup';
 
 export const SIM_AI_STEP_IDS: readonly SimAiStepId[] = [
 	'validate-sim',

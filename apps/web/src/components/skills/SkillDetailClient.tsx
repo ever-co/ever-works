@@ -350,9 +350,7 @@ function FilesSection({ skillId, initialFiles }: { skillId: string; initialFiles
                     { method: 'POST', body: form },
                 );
                 const body = (await res.json().catch(() => null)) as
-                    | (SkillFile & { message?: string })
-                    | { message?: string }
-                    | null;
+                    (SkillFile & { message?: string }) | { message?: string } | null;
                 if (!res.ok) {
                     const message =
                         body && typeof body.message === 'string' ? body.message : t('uploadFailed');

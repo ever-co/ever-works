@@ -391,9 +391,7 @@ apps/web/src/components/activity-log/
 // useActivitySocket.ts hook
 function useActivitySocket(userId: string) {
 	useEffect(() => {
-		const socket = io('/activity', {
-			/* ... */
-		});
+		const socket = io('/activity', {/* ... */});
 		socket.emit('join', userId);
 
 		socket.on('activity', (activity) => {

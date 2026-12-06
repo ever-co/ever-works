@@ -183,8 +183,7 @@ type CatalogPlatformWithIcon = Omit<CatalogPlatformEntry, 'icon'> & { iconDataUr
 
 /** What the cache holds: the read, or the fact that the read just failed. */
 type CatalogCacheEntry =
-    | { kind: 'catalog'; catalog: CatalogDocumentWithIcons }
-    | { kind: 'failure'; reason: string };
+    { kind: 'catalog'; catalog: CatalogDocumentWithIcons } | { kind: 'failure'; reason: string };
 
 /** A catalog document whose platforms already carry their inlined icons. */
 interface CatalogDocumentWithIcons {

@@ -239,13 +239,7 @@ every field **added**, none changed or removed, so `GET /api/schedules` stays wi
 
 ```ts
 export type ScheduleHealthReason =
-	| 'impossible-date'
-	| 'ended'
-	| 'exhausted'
-	| 'past-one-shot'
-	| 'unparseable'
-	| 'no-agent'
-	| 'owner-archived';
+	'impossible-date' | 'ended' | 'exhausted' | 'past-one-shot' | 'unparseable' | 'no-agent' | 'owner-archived';
 
 export type ScheduleRepairClass = 'automatic' | 'choice' | 'none';
 

@@ -2,12 +2,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 export type HermesAgentStepId =
-	| 'setup-hermes'
-	| 'prepare-context'
-	| 'generate-items'
-	| 'collect-results'
-	| 'capture-screenshots'
-	| 'cleanup';
+	'setup-hermes' | 'prepare-context' | 'generate-items' | 'collect-results' | 'capture-screenshots' | 'cleanup';
 
 export const HERMES_AGENT_STEP_IDS: readonly HermesAgentStepId[] = [
 	'setup-hermes',

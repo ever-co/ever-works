@@ -378,13 +378,7 @@ export function installStatusReport(input: {
 
 /** Where an install request stands on this installation. */
 export type EverInstallRequestState =
-	| 'requested'
-	| 'installing'
-	| 'installed'
-	| 'failed'
-	| 'declined'
-	| 'withdrawn'
-	| 'removed';
+	'requested' | 'installing' | 'installed' | 'failed' | 'declined' | 'withdrawn' | 'removed';
 
 /** The package's place on the plugin allow-list (first-party packages are always allowed). */
 export type EverInstallAllowlistState = 'first_party' | 'allowed' | 'disabled' | 'absent';

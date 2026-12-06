@@ -303,10 +303,7 @@ export const APP_RUNTIME_ENV_SOURCE = Symbol('APP_RUNTIME_ENV_SOURCE');
 
 /** Why a dependency target could not be prepared — the closed set of `plan.md` §9.6:1434 / §9.9:1559–1562. */
 export type AppRuntimeTargetUnavailable =
-    | 'target_none'
-    | 'target_not_checked'
-    | 'namespace_owned_elsewhere'
-    | 'cluster_unreachable';
+    'target_none' | 'target_not_checked' | 'namespace_owned_elsewhere' | 'cluster_unreachable';
 
 /**
  * Runtime target resolver (added, GAP-06 / APW06-G08). Worker-only, and the **only** place cluster

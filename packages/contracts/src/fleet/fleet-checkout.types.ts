@@ -754,8 +754,7 @@ export interface FleetCheckoutChangesEvidence {
 
 /** Where a new checkout comes from (spec FR-16). Container isolation is P3. */
 export type FleetCheckoutCreateSource =
-	| { kind: 'clone'; repoUrl: string }
-	| { kind: 'worktree'; parentCheckoutId: string };
+	{ kind: 'clone'; repoUrl: string } | { kind: 'worktree'; parentCheckoutId: string };
 
 /** `POST /api/fleet/checkouts`. */
 export interface FleetCheckoutCreateRequest {

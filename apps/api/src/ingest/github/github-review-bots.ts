@@ -133,9 +133,7 @@ export type ReviewAuthorClass = ReviewerClass | 'outside-human';
  */
 export function classifyReviewAuthor(
     author:
-        | { user?: ReviewerIdentity | null; author_association?: string | null }
-        | null
-        | undefined,
+        { user?: ReviewerIdentity | null; author_association?: string | null } | null | undefined,
     policy: ReviewBotPolicy,
 ): ReviewAuthorClass {
     const who = classifyReviewer(author?.user, policy);

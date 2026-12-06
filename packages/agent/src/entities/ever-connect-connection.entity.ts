@@ -13,10 +13,7 @@ export const EVER_CONNECT_CONNECTION_ROW_ID = 'self';
  * - `revoked`: Ever Platform revoked the installation's credential.
  */
 export type EverConnectConnectionStatus =
-    | 'disconnected'
-    | 'pending_approval'
-    | 'active'
-    | 'revoked';
+    'disconnected' | 'pending_approval' | 'active' | 'revoked';
 
 /**
  * This installation's connection to Ever Platform: ONE row (`id = 'self'`).

@@ -62,17 +62,17 @@ And the existing managed path has three real defects:
 
 ## 3. Current state (authoritative references)
 
-| Concern                  | Where                                                                                                                                       | Behavior                                                                                                                        |
+| Concern | Where | Behavior |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | --- | ------------------------------------ |
-| Managed subdomain derive | `deploy.service.ts:483-524`                                                                                                                 | `ever-works` only; `${slug}.ever.works`; fire-and-forget DNS                                                                    |
-| Subdomain string         | `cloudflare-dns.provider.ts:245-253` `ingressHostFor(slug)`                                                                                 | `${slug}.${EVER_WORKS_DOMAIN                                                                                                    |     | 'ever.works'}`; validates slug regex |
-| Record create            | `cloudflare-dns.provider.ts:78-112` `ensureWorkSubdomain`                                                                                   | CNAME `{slug}.ever.works → EVER_WORKS_DEPLOY_LB_HOSTNAME`, `proxied:false`; idempotent + drift-correcting                       |
-| Record delete            | `…:115-124`, `work-lifecycle.service.ts:954-956`                                                                                            | on Work delete, `ever-works` only                                                                                               |
-| Env vars                 | `cloudflare-dns.provider.ts:222-225`                                                                                                        | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ZONE_ID`, `EVER_WORKS_DEPLOY_LB_HOSTNAME`, `EVER_WORKS_DOMAIN` (zone-scoped; no account id) |
-| k8s host (no DNS)        | `deploy.service.ts:532-546`                                                                                                                 | derives Ingress host from `work.website`; **no record created**                                                                 |
-| Custom domains           | `WorkCustomDomain` (`@Unique(['workId','domain'])`), `/works/:id/domains` (`deploy.controller.ts:563-728`), `DeployFacadeService.addDomain` | DB source of truth + provider sync                                                                                              |
-| Plugin settings model    | `json-schema.types.ts:16-24` (`x-secret`/`x-envVar`/`x-scope`), `plugin-settings.service.ts:582-642`                                        | resolution **work > user > admin > env > default**; pure `x-envVar` rejected from user writes (`:886-916`)                      |
-| Slug uniqueness          | `work.repository.ts:32-41`                                                                                                                  | **per-user only**; no global unique index                                                                                       |
+| Managed subdomain derive | `deploy.service.ts:483-524` | `ever-works` only; `${slug}.ever.works`; fire-and-forget DNS |
+| Subdomain string | `cloudflare-dns.provider.ts:245-253` `ingressHostFor(slug)` | `${slug}.${EVER_WORKS_DOMAIN                                                                                                    |     | 'ever.works'}`; validates slug regex |
+| Record create | `cloudflare-dns.provider.ts:78-112` `ensureWorkSubdomain` | CNAME `{slug}.ever.works → EVER_WORKS_DEPLOY_LB_HOSTNAME`, `proxied:false`; idempotent + drift-correcting |
+| Record delete | `…:115-124`, `work-lifecycle.service.ts:954-956` | on Work delete, `ever-works` only |
+| Env vars | `cloudflare-dns.provider.ts:222-225` | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ZONE_ID`, `EVER_WORKS_DEPLOY_LB_HOSTNAME`, `EVER_WORKS_DOMAIN` (zone-scoped; no account id) |
+| k8s host (no DNS) | `deploy.service.ts:532-546` | derives Ingress host from `work.website`; **no record created** |
+| Custom domains | `WorkCustomDomain` (`@Unique(['workId','domain'])`), `/works/:id/domains` (`deploy.controller.ts:563-728`), `DeployFacadeService.addDomain` | DB source of truth + provider sync |
+| Plugin settings model | `json-schema.types.ts:16-24` (`x-secret`/`x-envVar`/`x-scope`), `plugin-settings.service.ts:582-642` | resolution **work > user > admin > env > default**; pure `x-envVar` rejected from user writes (`:886-916`) |
+| Slug uniqueness | `work.repository.ts:32-41` | **per-user only**; no global unique index |
 
 ## 4. Design
 

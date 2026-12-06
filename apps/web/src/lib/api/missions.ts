@@ -23,11 +23,7 @@ export type MissionType = 'one-shot' | 'scheduled';
  * NULL until a human records one at Complete.
  */
 export type MissionOutcome =
-    | 'succeeded'
-    | 'partially_succeeded'
-    | 'failed'
-    | 'cancelled'
-    | 'superseded';
+    'succeeded' | 'partially_succeeded' | 'failed' | 'cancelled' | 'superseded';
 
 /** APW-08 T34/T36 — `ideas` (every Mission before P2), `tasks` or `both`. */
 export type MissionOutputMode = 'ideas' | 'tasks' | 'both';

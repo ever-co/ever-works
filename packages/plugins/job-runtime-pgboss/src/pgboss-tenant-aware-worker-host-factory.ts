@@ -116,8 +116,7 @@ export class TenantAwarePgBossWorkerHostFactory {
 	private started = false;
 	private readonly plugin: PgBossJobRuntimePlugin;
 	private readonly resolveSnapshot:
-		| ((tenantId: string) => TenantCredentialSnapshot | Promise<TenantCredentialSnapshot>)
-		| undefined;
+		((tenantId: string) => TenantCredentialSnapshot | Promise<TenantCredentialSnapshot>) | undefined;
 
 	constructor(private readonly opts: TenantAwarePgBossWorkerHostFactoryOptions) {
 		this.plugin = opts.plugin;

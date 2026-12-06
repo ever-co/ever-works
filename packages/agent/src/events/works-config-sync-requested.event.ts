@@ -1,10 +1,7 @@
 import { BaseEvent } from './base';
 
 export type WorksConfigSyncReason =
-    | 'schedule_updated'
-    | 'schedule_cancelled'
-    | 'provider_changed'
-    | 'pipeline_settings_changed';
+    'schedule_updated' | 'schedule_cancelled' | 'provider_changed' | 'pipeline_settings_changed';
 
 export class WorksConfigSyncRequestedEvent extends BaseEvent {
     static EVENT_NAME = 'work.works_config.sync_requested';

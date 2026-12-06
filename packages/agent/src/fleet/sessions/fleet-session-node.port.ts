@@ -22,8 +22,7 @@ import type {
 
 /** Who the request is for: a person, or the platform itself (reconciliation, drain). */
 export type FleetSessionPortCaller =
-    | { kind: 'user'; userId: string }
-    | { kind: 'system'; job: string };
+    { kind: 'user'; userId: string } | { kind: 'system'; job: string };
 
 export interface FleetSessionNodeRequest {
     nodeId: string;

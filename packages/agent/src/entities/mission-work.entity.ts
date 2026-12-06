@@ -26,12 +26,7 @@ import { Work } from './work.entity';
  *   - `retires`    — the Mission winds the Work down.
  */
 export type MissionWorkRelation =
-    | 'created'
-    | 'improves'
-    | 'operates'
-    | 'markets'
-    | 'researches'
-    | 'retires';
+    'created' | 'improves' | 'operates' | 'markets' | 'researches' | 'retires';
 
 export const MISSION_WORK_RELATIONS: readonly MissionWorkRelation[] = [
     'created',

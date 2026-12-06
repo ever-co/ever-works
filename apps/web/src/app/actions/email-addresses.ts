@@ -18,8 +18,7 @@ import { ROUTES } from '@/lib/constants';
  * minute before sending another", …).
  */
 export type EmailAddressActionResult<T = undefined> =
-    | { success: true; data: T; error: null }
-    | { success: false; data: null; error: string };
+    { success: true; data: T; error: null } | { success: false; data: null; error: string };
 
 async function requireUser(): Promise<void> {
     const user = await getAuthFromCookie();

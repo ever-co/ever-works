@@ -26,8 +26,7 @@ const RESERVED_LEGACY_ORGANIZATION_SLUGS = new Set([
 ]);
 
 export type WorkspaceScope =
-    | { readonly kind: 'personal' }
-    | { readonly kind: 'organization'; readonly slug: string };
+    { readonly kind: 'personal' } | { readonly kind: 'organization'; readonly slug: string };
 
 function splitPathSuffix(value: string): { pathname: string; suffix: string } {
     const suffixIndex = value.search(/[?#]/);

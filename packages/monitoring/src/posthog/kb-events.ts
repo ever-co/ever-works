@@ -68,16 +68,7 @@ export type KbDocumentSource = 'user' | 'upload' | 'agent' | 'inherited' | 'cli'
 
 /** Coarse MIME family for upload events — picked because page-by-page leakage isn't possible from a category. */
 export type KbMimeFamily =
-    | 'pdf'
-    | 'doc'
-    | 'sheet'
-    | 'slide'
-    | 'image'
-    | 'video'
-    | 'audio'
-    | 'text'
-    | 'html'
-    | 'other';
+    'pdf' | 'doc' | 'sheet' | 'slide' | 'image' | 'video' | 'audio' | 'text' | 'html' | 'other';
 
 export type KbActorType = 'user' | 'agent' | 'cli' | 'mcp' | 'system';
 

@@ -22,8 +22,7 @@ async function ensureAuth() {
 }
 
 type ActionResult<T> =
-    | { success: true; data: T; error: null }
-    | { success: false; data: null; error: string };
+    { success: true; data: T; error: null } | { success: false; data: null; error: string };
 
 async function run<T>(fn: () => Promise<T>, fallback: string): Promise<ActionResult<T>> {
     await ensureAuth();

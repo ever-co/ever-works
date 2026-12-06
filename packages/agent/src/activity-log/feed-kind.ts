@@ -24,12 +24,7 @@ import {
  * once completed they are `delivery`.
  */
 export type FeedKindRule =
-    | 'work'
-    | 'decision'
-    | 'delivery'
-    | 'deliveryWhenCompleted'
-    | 'system'
-    | 'problem';
+    'work' | 'decision' | 'delivery' | 'deliveryWhenCompleted' | 'system' | 'problem';
 
 /** Any record with one of these statuses is a problem, whatever its type (spec FR-18). */
 export const FEED_PROBLEM_STATUSES: readonly string[] = [

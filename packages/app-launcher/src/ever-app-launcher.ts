@@ -296,17 +296,19 @@ export class EverAppLauncher extends LitElement {
 			</div>
 			<div class="footer" part="footer" role="presentation">
 				<p class="helper" role="presentation">${strings.footerHelper}</p>
-				${this.signInAvailable
-					? html`<button
-							class="sign-in"
-							part="sign-in"
-							type="button"
-							role="menuitem"
-							@click=${this._onSignIn}
-						>
-							${strings.signIn}
-						</button>`
-					: nothing}
+				${
+					this.signInAvailable
+						? html`<button
+								class="sign-in"
+								part="sign-in"
+								type="button"
+								role="menuitem"
+								@click=${this._onSignIn}
+							>
+								${strings.signIn}
+							</button>`
+						: nothing
+				}
 				<button class="manage" part="manage" type="button" role="menuitem" @click=${this._onManage}>
 					${strings.manageLink}
 				</button>
@@ -332,16 +334,20 @@ export class EverAppLauncher extends LitElement {
 		const pinned = this._itemsIn('pinned');
 		const platforms = this._itemsIn('platforms');
 		const works = this._itemsIn('works');
-		return html`${pinned.length > 0
-			? this._renderSection('pinned', this._strings.sectionPinned, pinned, flat, nothing)
-			: nothing}${this._renderSection(
+		return html`${
+			pinned.length > 0
+				? this._renderSection('pinned', this._strings.sectionPinned, pinned, flat, nothing)
+				: nothing
+		}${this._renderSection(
 			'platforms',
 			this._strings.sectionPlatforms,
 			platforms,
 			flat,
-			html`${this._renderAddApp()}${this.error === 'catalog'
-				? this._renderError('catalog', 'platforms', this._strings.catalogError)
-				: nothing}`
+			html`${this._renderAddApp()}${
+				this.error === 'catalog'
+					? this._renderError('catalog', 'platforms', this._strings.catalogError)
+					: nothing
+			}`
 		)}${this._renderSection(
 			'works',
 			this._strings.sectionWorks,

@@ -99,9 +99,10 @@ export const MentionExtension = Extension.create<MentionOptions>({
                         })
                             .then((r) => (r.ok ? r.json() : { items: [] }))
                             .then((json: { items?: Array<Omit<MentionDoc, 'kind'>> }) =>
-                                (json.items ?? []).map(
-                                    (doc): MentionDoc => ({ ...doc, kind: 'doc' }),
-                                ),
+                                (json.items ?? []).map((doc): MentionDoc => ({
+                                    ...doc,
+                                    kind: 'doc',
+                                })),
                             )
                             .catch(() => [] as MentionDoc[]),
                         options.fetchAgents!(options.workId, trimmed).catch(

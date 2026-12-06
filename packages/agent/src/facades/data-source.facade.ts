@@ -60,8 +60,7 @@ export class DataSourceFacadeService implements IDataSourceFacade {
             }
 
             const pluginSettings = options.pluginConfig?.[pluginId] as
-                | Record<string, unknown>
-                | undefined;
+                Record<string, unknown> | undefined;
 
             try {
                 const plugin = registered.plugin as IDataSourcePlugin;

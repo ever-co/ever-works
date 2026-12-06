@@ -1110,8 +1110,7 @@ export class AgentToolService {
         const appWorkTask = runContext.appWorkTask === true;
         let tools = this.resolveAllowedTools(agent, { ...runContext, appWorkTask: false });
         let appWorkPolicy:
-            | { denied: AppWorkTaskToolDenial[]; counts: AppWorkTaskToolPolicyCounts }
-            | undefined;
+            { denied: AppWorkTaskToolDenial[]; counts: AppWorkTaskToolPolicyCounts } | undefined;
         if (appWorkTask) {
             const split = applyAppWorkTaskToolPolicy(tools);
             tools = split.kept;

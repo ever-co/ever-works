@@ -39,12 +39,7 @@ import {
  * A watcher's `sendInput` is a no-op (the relay and the node refuse it again).
  */
 export type SessionAttachState =
-    | 'starting'
-    | 'attached'
-    | 'reconnecting'
-    | 'ended'
-    | 'refused'
-    | 'detached';
+    'starting' | 'attached' | 'reconnecting' | 'ended' | 'refused' | 'detached';
 
 export interface SessionAttachCallbacks {
     onBytes(bytes: Uint8Array): void;

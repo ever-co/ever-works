@@ -218,9 +218,9 @@ function build(
         ),
     };
 
-    const service = new (MissionTickService as unknown as new (
-        ...args: unknown[]
-    ) => MissionTickService)(
+    const service = new (
+        MissionTickService as unknown as new (...args: unknown[]) => MissionTickService
+    )(
         missionRepo as unknown as Repository<Mission>,
         proposals,
         proposalRepo,

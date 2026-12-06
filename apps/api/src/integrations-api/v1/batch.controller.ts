@@ -175,8 +175,7 @@ export class IntegrationBatchController {
     /** This process's own listener (loopback), whatever port it was given. */
     private baseUrl(): string {
         const server = this.adapterHost.httpAdapter?.getHttpServer() as
-            | { address(): AddressInfo | string | null }
-            | undefined;
+            { address(): AddressInfo | string | null } | undefined;
         const address = server?.address();
         const port =
             address && typeof address === 'object'

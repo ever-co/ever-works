@@ -267,16 +267,14 @@ export class OnboardingCatalogService {
         await loadPluginsForListing(candidates);
         return candidates
             .filter((entry) => entry.manifest.uiHints?.includeInOnboarding === true)
-            .map(
-                (entry): OnboardingPluginCard => ({
-                    pluginId: entry.manifest.id,
-                    name: entry.manifest.name,
-                    category: entry.manifest.category,
-                    description: entry.manifest.description ?? '',
-                    onboardingPriority:
-                        entry.manifest.uiHints?.onboardingPriority ?? Number.MAX_SAFE_INTEGER,
-                }),
-            )
+            .map((entry): OnboardingPluginCard => ({
+                pluginId: entry.manifest.id,
+                name: entry.manifest.name,
+                category: entry.manifest.category,
+                description: entry.manifest.description ?? '',
+                onboardingPriority:
+                    entry.manifest.uiHints?.onboardingPriority ?? Number.MAX_SAFE_INTEGER,
+            }))
             .sort((a, b) => a.onboardingPriority - b.onboardingPriority);
     }
 }

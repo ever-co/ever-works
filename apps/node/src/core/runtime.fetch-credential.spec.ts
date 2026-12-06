@@ -195,8 +195,7 @@ async function withFetchSession(options: {
 						harness.events.push('provision:start');
 						const provider = (
 							args[3] as
-								| { fetchCredentials?: { credentialFor(url: string): Promise<unknown> } }
-								| undefined
+								{ fetchCredentials?: { credentialFor(url: string): Promise<unknown> } } | undefined
 						)?.fetchCredentials;
 						if (provider) harness.decisions.push(await provider.credentialFor(REPO_URL));
 						harness.events.push('provision:end');

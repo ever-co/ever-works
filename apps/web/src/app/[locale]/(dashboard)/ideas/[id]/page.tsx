@@ -45,9 +45,8 @@ const getIdea = cache((id: string) => workProposalsAPI.get(id).catch(() => null)
  * an empty list so the panel reads "not built yet" rather than erroring
  * the whole page.
  */
-const getIdeaWorks = cache(
-    (id: string): Promise<{ links: IdeaWorkLink[] }> =>
-        workProposalsAPI.listWorks(id).catch(() => ({ links: [] })),
+const getIdeaWorks = cache((id: string): Promise<{ links: IdeaWorkLink[] }> =>
+    workProposalsAPI.listWorks(id).catch(() => ({ links: [] })),
 );
 
 /**
@@ -59,12 +58,11 @@ const getIdeaWorks = cache(
  */
 const MATCH_CANDIDATE_LIMIT = 25;
 
-const getWorkCandidates = cache(
-    (title: string): Promise<Work[]> =>
-        workAPI
-            .getAll({ search: title, limit: MATCH_CANDIDATE_LIMIT })
-            .then((r) => r.works)
-            .catch(() => []),
+const getWorkCandidates = cache((title: string): Promise<Work[]> =>
+    workAPI
+        .getAll({ search: title, limit: MATCH_CANDIDATE_LIMIT })
+        .then((r) => r.works)
+        .catch(() => []),
 );
 
 /** Per-population cap; the rail is a summary panel, not the roster. */
@@ -100,9 +98,8 @@ const getAgents = cache(
     },
 );
 
-const getAttachments = cache(
-    (id: string): Promise<WorkProposalAttachmentRow[]> =>
-        workProposalsAPI.listAttachments(id).catch(() => []),
+const getAttachments = cache((id: string): Promise<WorkProposalAttachmentRow[]> =>
+    workProposalsAPI.listAttachments(id).catch(() => []),
 );
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {

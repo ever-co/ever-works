@@ -252,23 +252,23 @@ add `onboardingPriority: 4` and `onboardingDescription`. No code changes.
 
 ## 8. Telemetry events
 
-| Event                                           | Required props                       | When                            |
+| Event | Required props | When |
 | ----------------------------------------------- | ------------------------------------ | ------------------------------- | -------------- | ----------------------------- |
-| `onboarding_opened`                             | `trigger: 'auto'                     | 'badge'                         | 'help'`        | First render with wizard open |
-| `onboarding_closed`                             | `completed: bool`, `lastStepIndex`   | Modal closes                    |
-| `onboarding_completed`                          | none beyond defaults                 | Server flag flipped             |
-| `onboarding_step_viewed`                        | `stepKind`, `stepIndex`, `pluginId?` | Step paints                     |
-| `onboarding_step_next` / `_back` / `_skipped`   | `stepKind`                           | Footer action                   |
-| `onboarding_ai_choice_selected`                 | `choice`                             | AI step Next/Skip               |
-| `onboarding_storage_choice_selected`            | `choice`                             | Storage step Next/Skip          |
-| `onboarding_deploy_choice_selected`             | `choice`                             | Deploy step Next/Skip           |
-| `onboarding_plugin_connected`                   | `pluginId`, `via: 'oauth'            | 'fields'                        | 'device-auth'` | A config step reports success |
-| `onboarding_plugin_refresh_clicked`             | `pluginId`                           | Refresh button on a config step |
-| `onboarding_planned_card_clicked`               | `card`                               | Click on a greyed Planned card  |
-| `onboarding_byok_skipped`                       | `choice`                             | Skip on a BYOK config step      |
-| `onboarding_plugins_step_expanded`              | `pluginId`                           | A card opens its inline form    |
-| `onboarding_plugins_step_skipped` / `_advanced` | none                                 | Step 8 exit path                |
-| `onboarding_ever_works_quota_blocked`           | `limit`                              | API returns `quota_exceeded`    |
+| `onboarding_opened` | `trigger: 'auto'                     | 'badge'                         | 'help'` | First render with wizard open |
+| `onboarding_closed` | `completed: bool`, `lastStepIndex` | Modal closes |
+| `onboarding_completed` | none beyond defaults | Server flag flipped |
+| `onboarding_step_viewed` | `stepKind`, `stepIndex`, `pluginId?` | Step paints |
+| `onboarding_step_next` / `_back` / `_skipped` | `stepKind` | Footer action |
+| `onboarding_ai_choice_selected` | `choice` | AI step Next/Skip |
+| `onboarding_storage_choice_selected` | `choice` | Storage step Next/Skip |
+| `onboarding_deploy_choice_selected` | `choice` | Deploy step Next/Skip |
+| `onboarding_plugin_connected` | `pluginId`, `via: 'oauth'            | 'fields'                        | 'device-auth'` | A config step reports success |
+| `onboarding_plugin_refresh_clicked` | `pluginId` | Refresh button on a config step |
+| `onboarding_planned_card_clicked` | `card` | Click on a greyed Planned card |
+| `onboarding_byok_skipped` | `choice` | Skip on a BYOK config step |
+| `onboarding_plugins_step_expanded` | `pluginId` | A card opens its inline form |
+| `onboarding_plugins_step_skipped` / `_advanced` | none | Step 8 exit path |
+| `onboarding_ever_works_quota_blocked` | `limit` | API returns `quota_exceeded` |
 
 All events carry `userId` and `wizardVersion: 'v2'`.
 

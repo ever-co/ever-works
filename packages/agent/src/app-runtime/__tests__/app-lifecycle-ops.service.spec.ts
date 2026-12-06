@@ -162,19 +162,17 @@ function pluginFake(overrides: Record<string, unknown> = {}) {
 /** T20's facade, answering one target or one refusal. */
 function facadeFake(plugin: Record<string, unknown>) {
     return {
-        resolveClusterAccess: jest.fn(
-            async (_workId: string): Promise<unknown> => ({
-                outcome: 'access',
-                access: {
-                    target: 'your-cluster',
-                    ref: REF,
-                    credential: KUBECONFIG,
-                    pluginId: 'k8s',
-                    plugin,
-                    clusterSource: 'custom-kubeconfig',
-                },
-            }),
-        ),
+        resolveClusterAccess: jest.fn(async (_workId: string): Promise<unknown> => ({
+            outcome: 'access',
+            access: {
+                target: 'your-cluster',
+                ref: REF,
+                credential: KUBECONFIG,
+                pluginId: 'k8s',
+                plugin,
+                clusterSource: 'custom-kubeconfig',
+            },
+        })),
     };
 }
 
@@ -1133,12 +1131,10 @@ describe('app-lifecycle-ops — R-5 (APW-06 T70)', () => {
     it('dials no plugin member when the facade refuses — on every op', async () => {
         const plugin = pluginFake();
         const facade = {
-            resolveClusterAccess: jest.fn(
-                async (_workId: string): Promise<unknown> => ({
-                    outcome: 'refused',
-                    refusal: 'target_unavailable',
-                }),
-            ),
+            resolveClusterAccess: jest.fn(async (_workId: string): Promise<unknown> => ({
+                outcome: 'refused',
+                refusal: 'target_unavailable',
+            })),
         };
         const { service } = build({ plugin, facade });
 

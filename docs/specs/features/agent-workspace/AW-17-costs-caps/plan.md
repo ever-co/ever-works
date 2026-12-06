@@ -336,9 +336,7 @@ export interface CreditPrice {
 }
 export const CREDIT_PRICEBOOK_VERSION = 4;
 export const CREDIT_PRICEBOOK_EFFECTIVE_FROM = '2026-09-12';
-export const CREDIT_PRICEBOOK: readonly CreditPrice[] = [
-	/* spec §6.4, verbatim */
-];
+export const CREDIT_PRICEBOOK: readonly CreditPrice[] = [/* spec §6.4, verbatim */];
 ```
 
 Historical versions are kept in the same file as a frozen map

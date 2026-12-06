@@ -16,8 +16,7 @@ const DEMO_ERROR_KEYS = {
  * lasts its whole life and is not "for today".
  */
 export type DemoErrorKey =
-    | (typeof DEMO_ERROR_KEYS)[keyof typeof DEMO_ERROR_KEYS]
-    | 'aiQuotaSandbox';
+    (typeof DEMO_ERROR_KEYS)[keyof typeof DEMO_ERROR_KEYS] | 'aiQuotaSandbox';
 
 /** Where demo visitors sign up when the instance names nowhere else (`DEMO_SIGN_UP_URL`'s default). */
 export const DEFAULT_DEMO_SIGN_UP_URL = 'https://app.ever.works/register';

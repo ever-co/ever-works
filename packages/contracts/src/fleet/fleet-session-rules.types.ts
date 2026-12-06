@@ -76,8 +76,7 @@ export interface FleetSessionRulesFile {
 }
 
 export type FleetSessionRulesValidation =
-	| { ok: true; file: FleetSessionRulesFile }
-	| { ok: false; ruleId: string | null; problem: string };
+	{ ok: true; file: FleetSessionRulesFile } | { ok: false; ruleId: string | null; problem: string };
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 

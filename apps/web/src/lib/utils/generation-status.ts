@@ -10,12 +10,7 @@ import {
 import { GenerateStatusType } from '@/lib/api/enums';
 
 export type GenerationStatusLabelKey =
-    | 'generating'
-    | 'generated'
-    | 'generatedWithWarnings'
-    | 'error'
-    | 'cancelled'
-    | 'notStarted';
+    'generating' | 'generated' | 'generatedWithWarnings' | 'error' | 'cancelled' | 'notStarted';
 
 export interface GenerationStatusConfig {
     icon: LucideIcon;

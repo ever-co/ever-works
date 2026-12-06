@@ -16,9 +16,7 @@ export interface ClusterSourceValidationFailure {
 }
 
 export type DeploymentContextResolutionErrorCode =
-    | 'DEPLOY_MATRIX_VIOLATION'
-    | 'PLATFORM_KUBECONFIG_MISSING'
-    | 'RESERVED_NAMESPACE';
+    'DEPLOY_MATRIX_VIOLATION' | 'PLATFORM_KUBECONFIG_MISSING' | 'RESERVED_NAMESPACE';
 
 /** Plugin id of the Cloudflare Workers deploy provider (`@ever-works/cloudflare-workers-plugin`). */
 export const CLOUDFLARE_DEPLOY_PROVIDER_ID = 'cloudflare';

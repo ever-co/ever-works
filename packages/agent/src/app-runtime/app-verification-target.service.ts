@@ -252,9 +252,7 @@ export interface AppVerificationDestroyOp {
 }
 
 export type AppVerificationOp =
-    | AppVerificationDeployOp
-    | AppVerificationStatusOp
-    | AppVerificationDestroyOp;
+    AppVerificationDeployOp | AppVerificationStatusOp | AppVerificationDestroyOp;
 
 /* -------------------------------------------------------------------------- *
  * Result shapes
