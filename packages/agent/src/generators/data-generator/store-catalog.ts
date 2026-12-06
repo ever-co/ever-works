@@ -157,7 +157,9 @@ const isSeparator = (char: string) => /[\s(,;:—–-]/u.test(char);
 export function storeDescriptionWithoutPrice(description: unknown): string | undefined {
     const suffix = readStorePriceSuffix(description);
     if (!suffix) return undefined;
-    const text = description as string;
+    // `suffix.start` indexes the description without its trailing whitespace,
+    // the text `readStorePriceSuffix` reads; cut that same text.
+    const text = (description as string).trimEnd();
     let end = suffix.start;
     while (end > 0 && isSeparator(text[end - 1])) end--;
     const rest = text.slice(0, end);

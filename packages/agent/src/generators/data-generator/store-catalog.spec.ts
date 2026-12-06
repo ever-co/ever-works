@@ -84,6 +84,11 @@ describe('store prices', () => {
         ['A mug. Price: $24 (VAT incl)', '$24 (VAT incl)', 'A mug.'],
         ['A mug. Price: $24.00 (was $30.00)', '$24.00 (was $30.00)', 'A mug.'],
         ['Great price: lowest in town. Price: $24.00', '$24.00', 'Great price: lowest in town.'],
+        // The colon that led into the price goes with it; one in the copy stays.
+        ['A mug: Price: $24', '$24', 'A mug'],
+        ['Glaze: celadon; Price: $24', '$24', 'Glaze: celadon'],
+        // Trailing whitespace after the price does not shift the cut.
+        ['A stoneware mug. Price: $24.00 \n\t ', '$24.00', 'A stoneware mug.'],
         [
             `${'A long description. '.repeat(20)}Price: $24.00`,
             '$24.00',
