@@ -811,6 +811,20 @@ describe('SiteImageWaitService', () => {
             expect(rows.has(TKEY)).toBe(true);
         });
 
+        it.each([null, 'not a time'])(
+            'takes a status whose time is unreadable (%p) as current',
+            async (updatedAt) => {
+                const { addTemplate, service, github, deployService, rows } = setup();
+                await addTemplate();
+                github.getCommitStatus.mockResolvedValueOnce({ ...buildOf(), updatedAt });
+
+                await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS, ON);
+
+                expect(deployService.deploy).toHaveBeenCalledTimes(1);
+                expect(rows.has(TKEY)).toBe(false);
+            },
+        );
+
         it('paces the redeploys: one per sweep, TEMPLATE_REDEPLOY_SPACING_MS apart, oldest sync first', async () => {
             const { addTemplate, service, github, deployService, workRepository, work, rows } =
                 setup();

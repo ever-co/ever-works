@@ -45,18 +45,6 @@ export const isSiteRebuildOnDataChangeEnabled = (): boolean =>
     (process.env[SITE_REBUILD_ENV] || '').trim().toLowerCase() !== 'false';
 
 /**
- * Opt-in switch: `SITE_REDEPLOY_AFTER_TEMPLATE_SYNC=true` redeploys a managed
- * (server-side, digest-pinned) site once its image is rebuilt after the
- * hourly website template sync changed its website repository. Off unless set
- * to `true`: every such redeploy writes the site's build secrets again (about
- * a hundred GitHub REST calls on the Work owner's token).
- */
-export const TEMPLATE_SYNC_REDEPLOY_ENV = 'SITE_REDEPLOY_AFTER_TEMPLATE_SYNC';
-
-export const isTemplateSyncRedeployEnabled = (): boolean =>
-    (process.env[TEMPLATE_SYNC_REDEPLOY_ENV] || '').trim().toLowerCase() === 'true';
-
-/**
  * One redeploy request per website commit: the last website commit (left on
  * the production branch by a template sync) a managed site's redeploy was
  * asked for.

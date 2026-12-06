@@ -17,7 +17,10 @@ import {
     resolveGenerationProfile,
 } from '@ever-works/agent/generators';
 import { DataRepositoryChangedEvent } from '../../data-sync/data-repository-changed.event';
-import { WebsiteTemplateSyncedEvent } from '../../works/tasks/website-template-synced.event';
+import {
+    WebsiteTemplateSyncedEvent,
+    isTemplateSyncRedeployEnabled,
+} from '../../works/tasks/website-template-synced.event';
 import { DeployService } from './deploy.service';
 import {
     CUSTOM_KUBECONFIG_TARGET,
@@ -29,7 +32,6 @@ import {
     SITE_REBUILD_ENV,
     SITE_REBUILD_LAST_REQUESTED_TTL_MS,
     isSiteRebuildOnDataChangeEnabled,
-    isTemplateSyncRedeployEnabled,
     legacySiteRebuildLastRequestedKey,
     siteRebuildLastRequestedKey,
     siteRebuildLastWebsiteShaKey,

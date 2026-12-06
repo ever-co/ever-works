@@ -7,11 +7,11 @@ import { WorkRepository } from '@ever-works/agent/database';
 import { CacheEntry, DeploymentTriggerSource, type Work } from '@ever-works/agent/entities';
 import { GitFacadeService } from '@ever-works/agent/facades';
 import { PluginRegistryService } from '@ever-works/agent/plugins';
+import { isTemplateSyncRedeployEnabled } from '../../works/tasks/website-template-synced.event';
 import { DeployService } from './deploy.service';
 import {
     SITE_REBUILD_LAST_REQUESTED_TTL_MS,
     isSiteRebuildOnDataChangeEnabled,
-    isTemplateSyncRedeployEnabled,
     siteRebuildLastRequestedKey,
     workCacheKeyPart,
 } from './site-rebuild.keys';
@@ -509,11 +509,12 @@ export class SiteImageWaitService {
         if (read.kind === 'drop') return read.message ? drop(read.message) : { action: 'drop' };
         if (read.kind === 'later') return later({}, read.stop);
         // A status from before this wait is from an earlier build of the same
-        // commit: not the image of this sync.
-        const updatedAt = read.status?.updatedAt;
-        const stale = updatedAt
-            ? Date.parse(updatedAt) < wait.since - STALE_STATUS_MARGIN_MS
-            : false;
+        // commit: not the image of this sync. GitHub always sends a status's
+        // `updated_at`; one without a readable time is taken as current, so a
+        // missing or malformed time never leaves the site waiting to the 2 h
+        // give-up.
+        const updatedMs = Date.parse(read.status?.updatedAt ?? '');
+        const stale = Number.isFinite(updatedMs) && updatedMs < wait.since - STALE_STATUS_MARGIN_MS;
         const status = stale ? null : read.status;
         if (status?.state === 'success') {
             return { action: 'redeploy', built: status.description ?? '' };

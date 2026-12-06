@@ -45,11 +45,8 @@ jest.mock('./site-image-wait.service', () => ({ SiteImageWaitService: class {} }
 
 import { Logger } from '@nestjs/common';
 import { SiteRebuildService, SITE_REBUILD_ENV } from './site-rebuild.service';
-import {
-    TEMPLATE_SYNC_REDEPLOY_ENV,
-    siteRebuildLastRequestedKey,
-    siteRebuildLastWebsiteShaKey,
-} from './site-rebuild.keys';
+import { siteRebuildLastRequestedKey, siteRebuildLastWebsiteShaKey } from './site-rebuild.keys';
+import { TEMPLATE_SYNC_REDEPLOY_ENV } from '../../works/tasks/website-template-synced.event';
 
 const WEB = { id: 'web', owner: 'ever-works', repo: 'web-template', branch: 'main' };
 const DATA_SHA = 'a'.repeat(40);

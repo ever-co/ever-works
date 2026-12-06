@@ -8,8 +8,10 @@ import { WorkRepository } from '@ever-works/agent/database';
 import { User, Work } from '@ever-works/agent/entities';
 import { GitFacadeService } from '@ever-works/agent/facades';
 import { WebsiteTemplateResolverService, WebsiteUpdateService } from '@ever-works/agent/generators';
-import { isTemplateSyncRedeployEnabled } from '../../plugins-capabilities/deploy/site-rebuild.keys';
-import { WebsiteTemplateSyncedEvent } from './website-template-synced.event';
+import {
+    WebsiteTemplateSyncedEvent,
+    isTemplateSyncRedeployEnabled,
+} from './website-template-synced.event';
 
 /** The head of the website branch a production site is built from. */
 interface ProductionHead {
