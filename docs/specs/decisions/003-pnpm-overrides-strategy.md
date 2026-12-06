@@ -147,7 +147,7 @@ the root `package.json`. The bar is both of:
 Current entries. The first two rows (struck through) are `image-size`, reached via
 `apps/docs > @docusaurus/core > @docusaurus/mdx-loader`, and are kept for the record only — they
 are no longer ignored; the next two are `extract-zip`, reached via `packages/plugins/opencode`;
-then `http-cache-semantics` and `braces`; the last row is the 18 `tar` 7 advisories of 2026-12-01/02, reached
+then `http-cache-semantics` and `braces`; the last row is the 19 `tar` 7 advisories of 2026-12-01/05, reached
 only via `packages/agent > pacote` (see below):
 
 | GHSA                      | Issue                                                          | Why it's ignored                                                                                                             |
@@ -158,7 +158,7 @@ only via `packages/agent > pacote` (see below):
 | `GHSA-7pqw-9j4j-h8q3`     | `extract-zip` write through a planted same-name symlink entry  | No fix exists (`patched_versions` is `<0.0.0`); same call site, same symlink vector — see below                              |
 | `GHSA-ch52-4w7c-c8xp`     | `http-cache-semantics` `max-stale` cross-user cache disclosure | No fix exists (`<=4.2.0`, `patched_versions` `<0.0.0`); no shared cache serves one user's response to another — see below    |
 | `GHSA-vfj7-8cjw-p6xm`     | `braces` stack exhaustion on deeply nested patterns            | No fix exists (`<=3.0.3`, `patched_versions` `<0.0.0`); every pattern is ours or the docs build's — see below                |
-| 18 `tar` GHSAs (below)    | `tar` 7 extraction: symlinks, PAX framing, exhaustion          | Only fix is `tar` 8, which `pacote` cannot use; allowlisted packages only, links dropped — see below                         |
+| 19 `tar` GHSAs (below)    | `tar` 7 extraction: symlinks, PAX framing, exhaustion          | Only fix is `tar` 8, which `pacote` cannot use; allowlisted packages only, links dropped — see below                         |
 
 **Removed 2026-10-09:** `GHSA-w3rx-r6r6-pgpr` and `GHSA-5p2g-fcmc-qvqq` (`image-size`) came out of `ignoreGhsas` — `image-size` 2.0.3 fixed both and the lockfile now resolves 2.0.4, inside `@docusaurus/mdx-loader`'s `^2.0.2`.
 
@@ -261,6 +261,13 @@ being ignored. What is left is `@ever-works/agent > pacote > tar` 7.5.24:
    `jmj2`, `mhqm`) have no link to create. The header-framing and exhaustion advisories remain reachable by
    the publisher of an allowlisted package; the impact there is a crash or a wrong file set inside the
    extraction directory of one install.
+
+**Update 2026-12-06: a 19th advisory.** `GHSA-9239-v992-p74f` (published 2026-12-05, high) lets a crafted
+archive allocate memory without bound, getting past `maxDecompressionRatio`; it covers every `tar` below 8.0.0 and has
+no 7.x fix. It is an exhaustion advisory like the others above and reaches us by the same single path
+(`@ever-works/agent > pacote > tar` 7.5.24), so the same three points hold: `pacote` cannot take `tar` 8, the
+archive comes only from a first-party or operator-allowlisted package with a checked integrity, and the worst case is
+one failed plugin install. It is ignored with the other 18 and leaves under the same trigger.
 
 **Re-check trigger:** drop these entries the moment `pacote` releases a version on `tar` 8 (then bump it), or
 if anything else starts extracting a `tar` 7 archive from input we do not choose. The other way out is to stop
