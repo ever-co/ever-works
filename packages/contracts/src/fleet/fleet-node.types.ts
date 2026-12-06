@@ -29,9 +29,7 @@
  * the body. Every invalid path answers with one undifferentiated 401.
  */
 
-import type { FleetJobView } from './fleet-jobs.types';
-
-import type { FleetNodeLoadView } from './fleet-jobs.types.js';
+import type { FleetJobView, FleetNodeLoadView } from './fleet-jobs.types.js';
 import type { FleetNodeModelThrottleView } from './fleet-model-usage-limit.types.js';
 import type { FleetNodeHealthSnapshot, FleetNodeHealthStored } from './fleet-node-health.types.js';
 import type { FleetWakeRoute } from './fleet-node-wake.types.js';

@@ -32,17 +32,17 @@
 		"test:coverage": "vitest run --coverage"
 	},
 	"dependencies": {
-		"screenshotone-api-sdk": "^1.1.6"
+		"screenshotone-api-sdk": "^1.3.0"
 	},
 	"peerDependencies": {
 		"@ever-works/plugin": "workspace:*"
 	},
 	"devDependencies": {
 		"@ever-works/plugin": "workspace:*",
-		"@types/node": "^26.6.4",
+		"@types/node": "^26.6.11",
 		"tsup": "^8.4.0",
 		"typescript": "^5.7.3",
-		"vitest": "^5.0.5"
+		"vitest": "^5.1.2"
 	},
 	"everworks": {
 		"plugin": {

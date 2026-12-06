@@ -35,12 +35,12 @@
 		"@ever-works/plugin": "workspace:*"
 	},
 	"devDependencies": {
-		"@types/node": "^26.6.4",
-		"pg": "^8.13.0",
+		"@types/node": "^26.6.11",
+		"pg": "^8.23.1",
 		"tsup": "^8.0.0",
 		"typeorm": "0.3.31",
 		"typescript": "^5.9.3",
-		"vitest": "^5.0.5"
+		"vitest": "^5.1.2"
 	},
 	"peerDependencies": {
 		"pg": "^8.13.0",

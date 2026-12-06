@@ -53,8 +53,10 @@ describe('parseWorksYaml', () => {
     ])(
         'refuses %s that points into its own anchor, without overflowing the stack',
         (_label, text) => {
-            // What every read did before: the parser itself never returns.
-            expect(() => yaml.parse(text)).toThrow(RangeError);
+            // What every read did before: the parser itself never returns a
+            // value. yaml < 2.9 overflowed the stack (RangeError); 2.9 stops at
+            // its alias limit first (ReferenceError "Excessive alias count").
+            expect(() => yaml.parse(text)).toThrow(/Maximum call stack|Excessive alias count/);
 
             const error = refusal(text);
 
