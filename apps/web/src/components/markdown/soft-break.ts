@@ -4,6 +4,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/p
 import { isHistoryTransaction } from '@tiptap/pm/history';
 // The node's name: `RepresentableEmphasis` counts a soft break as part of an emphasis run.
 import { SOFT_BREAK_NODE } from './representable-emphasis';
+import { escapeMarkdownText, textPosition } from './markdown-text';
 
 /**
  * What the Markdown writers here use of `tiptap-markdown`'s serializer state
@@ -69,20 +70,17 @@ function escapeContinuationLineStart(state: MarkdownSerializerState, text: strin
     );
 }
 
-/** `tiptap-markdown`'s own escape for a text (it writes every `<` and `>` as an entity). */
-function escapeHTML(text: string): string {
-    return text.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
 /**
- * The text node, written as `tiptap-markdown` writes it, except at the start
- * of a line a soft break began. There the serializer escaped nothing (it
- * escapes a line start only at the start of a block), so a line typed as
- * `# two`, `- two`, `1. two` or `===` was saved as is and read back as a
- * heading, a list, or a heading made of the line above: the next load changed
- * what the user wrote. It is escaped there as the serializer escapes the start
- * of a block. Only when the text itself starts the line: a line opened by a
- * delimiter (`**# two**`) is no block start and is left alone.
+ * The text node, written as the other variants' `MarkdownText` writes it
+ * (`escapeMarkdownText`: `&`, `<` and `>` as typed unless Markdown would read
+ * them as something else), except at the start of a line a soft break began.
+ * There the serializer escaped nothing (it escapes a line start only at the
+ * start of a block), so a line typed as `# two`, `- two`, `1. two` or `===`
+ * was saved as is and read back as a heading, a list, or a heading made of the
+ * line above: the next load changed what the user wrote. It is escaped there
+ * as the serializer escapes the start of a block. Only when the text itself
+ * starts the line: a line opened by a delimiter (`**# two**`) is no block
+ * start and is left alone.
  *
  * It replaces StarterKit's `text` node in the `document` variant (the one with
  * `SoftBreak`); the node is the same, only its Markdown differs.
@@ -99,7 +97,7 @@ export const SoftBreakText = Node.create({
                     parent: ProseMirrorNode,
                     index: number,
                 ) {
-                    const text = escapeHTML(node.text ?? '');
+                    const text = escapeMarkdownText(node.text ?? '', textPosition(parent, index));
                     const startsLine =
                         index > 0 &&
                         parent.child(index - 1).type.name === SOFT_BREAK_NODE &&

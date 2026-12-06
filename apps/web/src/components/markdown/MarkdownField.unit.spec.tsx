@@ -67,6 +67,19 @@ describe('MarkdownField — rich text (the default)', () => {
         expect(element.getAttribute('aria-labelledby')).toBeTruthy();
     });
 
+    it.each([
+        ['document', 'true'],
+        ['lines', 'true'],
+        ['inline', null],
+    ] as const)(
+        'announces a %s field as multi-line only when it has lines (%s)',
+        async (variant, multiline) => {
+            render(<Harness initial="" variant={variant} />);
+            const { element } = await richEditor();
+            expect(element.getAttribute('aria-multiline')).toBe(multiline);
+        },
+    );
+
     it('switches to Markdown and back without changing a byte', async () => {
         const onValue = vi.fn();
         render(<Harness initial={DOC} onValue={onValue} />);
