@@ -60,6 +60,14 @@ export interface CreateWorkStepProps {
      * the Work overview once it is generated.
      */
     readonly onOpenWork?: (work: StartedWork, href: string) => void;
+    /**
+     * Start the generation by itself, once, as if "Generate now" had been
+     * pressed: the visitor arriving from the home-page prompt box already
+     * pressed Start there. Only acts while the step is in its prompt mode and
+     * nothing was started yet. A refused start shows the same error and
+     * "Try again" as a pressed one.
+     */
+    readonly autoStart?: boolean;
     /** Status source for the console; defaults to the one the Work page polls. */
     readonly fetchWorkStatus?: FetchWorkStatus;
     readonly pollIntervalMs?: number;
@@ -99,6 +107,7 @@ export function CreateWorkStep({
     onBusyChange,
     onGenerationStarted,
     onOpenWork,
+    autoStart = false,
     fetchWorkStatus = fetchWorkStatusFromApi,
     pollIntervalMs,
 }: CreateWorkStepProps) {
@@ -131,9 +140,14 @@ export function CreateWorkStep({
         onOpenWork?.(work, workLandingHref(work.id, 'generated'));
     }, [phase, work, onOpenWork]);
 
+    // Any start, pressed or automatic, uses up the automatic one: it never
+    // fires after "Generate now", and never twice (re-renders, Strict Mode).
+    const startAttemptedRef = useRef(false);
+
     const handleQuickCreate = async () => {
         const value = editablePrompt.trim();
         if (!onQuickCreate || submitting || !value) return;
+        startAttemptedRef.current = true;
         setSubmitting(true);
         onBusyChange?.(true);
         run.start();
@@ -160,6 +174,25 @@ export function CreateWorkStep({
             setSubmitting(false);
         }
     };
+
+    // The latest handler, for the deferred automatic start below.
+    const quickCreateRef = useRef(handleQuickCreate);
+    useEffect(() => {
+        quickCreateRef.current = handleQuickCreate;
+    });
+
+    // `autoStart`: one task later rather than inside this effect, so the start
+    // runs after every effect of this commit. The wizard renders its Turnstile
+    // widget in its own effect, which React runs after this child's, and the
+    // captcha token quick-create sends comes from that widget.
+    useEffect(() => {
+        if (!autoStart || !hasPrompt || startAttemptedRef.current) return;
+        const timer = setTimeout(() => {
+            if (startAttemptedRef.current) return;
+            void quickCreateRef.current();
+        }, 0);
+        return () => clearTimeout(timer);
+    }, [autoStart, hasPrompt]);
 
     const handlePromptChange = (value: string) => {
         setEditablePrompt(value);
