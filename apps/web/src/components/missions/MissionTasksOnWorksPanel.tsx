@@ -14,9 +14,7 @@ const sectionCard =
 export const MISSION_TASKS_PAGE_SIZE = 20;
 
 type Load =
-    | { kind: 'loading' }
-    | { kind: 'unavailable' }
-    | { kind: 'ready'; rows: Task[]; total: number };
+    { kind: 'loading' } | { kind: 'unavailable' } | { kind: 'ready'; rows: Task[]; total: number };
 
 /**
  * APW-08 T36 (FR-55) — **Tasks on attached Works**: the Tasks this Mission filed on its App

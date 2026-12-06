@@ -32,9 +32,7 @@ const FAILED_REASON_LEAVES = new Set([
 ]);
 
 export type AppSourceFailureCopy =
-    | { kind: 'access' }
-    | { kind: 'setupPrClosed' }
-    | { kind: 'other'; leaf: string };
+    { kind: 'access' } | { kind: 'setupPrClosed' } | { kind: 'other'; leaf: string };
 
 /**
  * Spec §6.4's "Failed reasons" rules: the card never shows a raw code. A

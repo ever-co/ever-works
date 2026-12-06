@@ -82,14 +82,10 @@ import { IngressStrategy, defaultIngressStrategyRegistry } from '@ever-works/k8s
 class HaProxyIngressStrategy implements IngressStrategy {
 	readonly controller = 'haproxy.org/ingress-controller';
 	annotations(input) {
-		return {
-			/* HAProxy-specific annotations */
-		};
+		return {/* HAProxy-specific annotations */};
 	}
 	tls(input) {
-		return [
-			/* TLS entries */
-		];
+		return [/* TLS entries */];
 	}
 }
 

@@ -53,11 +53,7 @@ export const APP_RUN_BRIEF_REAL_HOME_LINE =
 
 /** Why an instruction file was not included. Codes only. */
 export type AppRunInstructionFileRefusal =
-    | 'outside-repository'
-    | 'symlink'
-    | 'unreadable'
-    | 'over-file-limit'
-    | 'over-total-limit';
+    'outside-repository' | 'symlink' | 'unreadable' | 'over-file-limit' | 'over-total-limit';
 
 /** One instruction file as the reader found it at the base commit. */
 export interface AppRunInstructionFileRead {

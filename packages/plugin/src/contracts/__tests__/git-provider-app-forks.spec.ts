@@ -77,15 +77,7 @@ type ForkLifecycleMember =
 
 /** The nine `GitRepository` facts APW-02 T9 adds, all optional. */
 type RepositoryFact =
-	| 'source'
-	| 'allowForking'
-	| 'archived'
-	| 'visibility'
-	| 'stars'
-	| 'sizeKb'
-	| 'licenseSpdx'
-	| 'empty'
-	| 'movedFrom';
+	'source' | 'allowForking' | 'archived' | 'visibility' | 'stars' | 'sizeKb' | 'licenseSpdx' | 'empty' | 'movedFrom';
 
 /**
  * A git-provider plugin as it could be written BEFORE APW-02 P1: the same

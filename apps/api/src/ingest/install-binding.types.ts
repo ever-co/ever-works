@@ -67,8 +67,4 @@ export type IngestBindingRefusal =
  * a forged host picks a secret that fails the signature.
  */
 export type IngestBindingMatch =
-    | 'binding'
-    | 'single-install'
-    | 'signature'
-    | 'app-install'
-    | 'site-match';
+    'binding' | 'single-install' | 'signature' | 'app-install' | 'site-match';

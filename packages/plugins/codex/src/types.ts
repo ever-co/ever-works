@@ -1,10 +1,5 @@
 export type CodexStepId =
-	| 'setup-codex'
-	| 'prepare-context'
-	| 'generate-items'
-	| 'collect-results'
-	| 'capture-screenshots'
-	| 'cleanup';
+	'setup-codex' | 'prepare-context' | 'generate-items' | 'collect-results' | 'capture-screenshots' | 'cleanup';
 
 export const CODEX_STEP_IDS: readonly CodexStepId[] = [
 	'setup-codex',

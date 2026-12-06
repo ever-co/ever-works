@@ -194,9 +194,7 @@ Wraps deployment provider plugins (Vercel) for website deployment.
 		OAuthFacadeService,
 		DeployFacadeService
 	],
-	exports: [
-		/* all providers */
-	]
+	exports: [/* all providers */]
 })
 export class FacadesModule {}
 ```

@@ -47,8 +47,7 @@ describe('BuildFacadeService — the registry is injected by token', () => {
         // Reproduce the shipped metadata exactly: SWC's `Object` for the union type.
         // With the token self-declared, Nest never reads this slot.
         const paramtypes = Reflect.getMetadata('design:paramtypes', BuildFacadeService) as
-            | unknown[]
-            | undefined;
+            unknown[] | undefined;
         const swcParamtypes = [...(paramtypes ?? [])];
         swcParamtypes[0] = Object;
         Reflect.defineMetadata('design:paramtypes', swcParamtypes, BuildFacadeService);

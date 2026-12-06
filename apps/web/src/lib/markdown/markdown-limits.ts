@@ -97,8 +97,7 @@ export const INLINE_TEXT_CAPS: MarkdownTextCounts = {
 export type MarkdownTextLimitReason = 'length' | 'nesting' | keyof MarkdownTextCounts;
 
 export type MarkdownTextAssessment =
-    | { render: true }
-    | { render: false; reason: MarkdownTextLimitReason };
+    { render: true } | { render: false; reason: MarkdownTextLimitReason };
 
 function isSpace(char: string | undefined): boolean {
     return char === ' ' || char === '\t';
@@ -221,7 +220,7 @@ function assessText(
     let previousBlank = true;
     let previousPipes = 0;
 
-    for (let lineStart = 0; lineStart <= content.length; ) {
+    for (let lineStart = 0; lineStart <= content.length;) {
         let lineEnd = content.indexOf('\n', lineStart);
         if (lineEnd < 0) lineEnd = content.length;
 

@@ -2,7 +2,7 @@
     "manifest": "ever-connect.routes.v1",
     "product": "works",
     "module": "ever-connect",
-    "description": "Routes of the Ever Connect module (an installation's connection to Ever Platform). `public` lists routes that answer without a session and `inbound` lists requests Ever Platform makes to this installation: only the address statement, which answers 404 unless Ever Platform is checking the installation's published address. `routes` lists every route with the authentication it requires (`platform-admin`, or for an Organization's link `organization-member`, a member of its account, to read, and `organization-admin` to change: the account's owner or a member whose role in the Organization is `admin` or `owner`, whatever `ORG_ADMIN_ROLE_ENFORCED` says; the link routes exist only with `EVER_CONNECT_LINK_CODES_ENABLED=true`; `delegated`: another Ever app acting for a person with a delegated Ever ID access token carrying `apps:write`, and no other caller; those routes exist only with `EVER_CONNECT_APPS_WRITE_ENABLED=true`; `session`: any signed-in person in an interactive session, for their own data only: a person's export, which exists only with `EVER_CONNECT_PERSON_EXPORT_ENABLED=true`). Generated from the controllers by routes-manifest.spec.ts (UPDATE_ROUTES_MANIFEST=1 rewrites it).",
+    "description": "Routes of the Ever Connect module (an installation's connection to Ever Platform). `public` lists routes that answer without a session and `inbound` lists requests Ever Platform makes to this installation: only the address statement, which answers 404 unless Ever Platform is checking the installation's published address. `routes` lists every route with the authentication it requires (`platform-admin`, or for an Organization's link `organization-member`, a member of its account, to read, and `organization-admin` to change: the account's owner or a member whose role in the Organization is `admin` or `owner`, whatever `ORG_ADMIN_ROLE_ENFORCED` says; the link routes exist only with `EVER_CONNECT_LINK_CODES_ENABLED=true`; `delegated`: another Ever app acting for a person with a delegated Ever ID access token carrying `apps:write`, and no other caller; those routes exist only with `EVER_CONNECT_APPS_WRITE_ENABLED=true`; `session`: any signed-in person in an interactive session, for their own data only: a person's export, which exists only with `EVER_CONNECT_PERSON_EXPORT_ENABLED=true`; `owner-or-admin`: a platform admin, the owner of a workspace or an administrator of one of its Organizations, for the read-only licence summary, the one route that also exists while `EVER_CONNECT_ENABLED` is off and that makes no request to Ever Platform). Generated from the controllers by routes-manifest.spec.ts (UPDATE_ROUTES_MANIFEST=1 rewrites it).",
     "public": [
         {
             "method": "GET",
@@ -92,9 +92,19 @@
             "auth": "delegated"
         },
         {
+            "method": "POST",
+            "path": "/api/ever-connect/apps/sources",
+            "auth": "delegated"
+        },
+        {
             "method": "GET",
             "path": "/api/ever-connect/person-exports/:jobId",
             "auth": "session"
+        },
+        {
+            "method": "GET",
+            "path": "/api/ever-connect/licence-summary",
+            "auth": "owner-or-admin"
         }
     ]
 }

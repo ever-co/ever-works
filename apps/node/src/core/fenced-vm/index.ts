@@ -13,3 +13,4 @@ export * from './backends/linux-kvm';
 export * from './qcow2';
 export * from './backends/hyperv';
 export * from './backends/hyperv-ps';
+export * from './backends/macos-qemu';

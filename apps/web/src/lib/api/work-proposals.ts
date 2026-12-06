@@ -5,20 +5,10 @@ import { ApiResponseError, serverFetch, serverMutation } from './server-api';
 // Phase 1 PR A — three new statuses (`queued`/`building`/`failed`)
 // surface in the API alongside the existing three.
 export type WorkProposalStatus =
-    | 'pending'
-    | 'dismissed'
-    | 'accepted'
-    | 'queued'
-    | 'building'
-    | 'failed';
+    'pending' | 'dismissed' | 'accepted' | 'queued' | 'building' | 'failed';
 // Phase 1 PR A — two new sources (`user-manual`/`mission`).
 export type WorkProposalSource =
-    | 'auto-signup'
-    | 'user-refresh'
-    | 'discover'
-    | 'scheduled'
-    | 'user-manual'
-    | 'mission';
+    'auto-signup' | 'user-refresh' | 'discover' | 'scheduled' | 'user-manual' | 'mission';
 
 // Phase 0 PR 0.8 — failure classifier kinds. Populated only when
 // status === 'failed'; cleared when the user hits Retry.
@@ -114,14 +104,10 @@ export interface IdeaWorkLink {
  * branch to render.
  */
 export type IdeaDeleteBlockedReason =
-    | 'build-in-flight'
-    | 'linked-works'
-    | 'idea-agents'
-    | 'unknown';
+    'build-in-flight' | 'linked-works' | 'idea-agents' | 'unknown';
 
 export type DeleteIdeaResult =
-    | { deleted: true }
-    | { deleted: false; reason: IdeaDeleteBlockedReason; count: number };
+    { deleted: true } | { deleted: false; reason: IdeaDeleteBlockedReason; count: number };
 
 export const workProposalsAPI = {
     async get(id: string): Promise<WorkProposal | null> {
@@ -318,8 +304,7 @@ export const workProposalsAPI = {
         } catch (err) {
             if (err instanceof ApiResponseError && err.statusCode === 409) {
                 const details = err.details as
-                    | { reason?: IdeaDeleteBlockedReason; count?: number }
-                    | undefined;
+                    { reason?: IdeaDeleteBlockedReason; count?: number } | undefined;
                 return {
                     deleted: false,
                     reason: details?.reason ?? 'unknown',

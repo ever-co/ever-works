@@ -169,8 +169,7 @@ export async function listMissionTasksOnWorksAction(
  * limit, or a 404 for a Mission the caller may read but not change).
  */
 export type MissionDetailsResult =
-    | { success: true; mission: Mission }
-    | { success: false; error: string };
+    { success: true; mission: Mission } | { success: false; error: string };
 
 /**
  * Edit a Mission's title and/or Markdown description (`PATCH /api/me/missions/:id`).

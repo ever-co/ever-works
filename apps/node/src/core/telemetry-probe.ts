@@ -55,6 +55,21 @@ export interface DiskProbeIo {
 	 * simply reports no percentage or size.
 	 */
 	volume?(path: string): Promise<DiskVolumeReading | null> | DiskVolumeReading | null;
+	/**
+	 * Inodes on the volume containing `path`. A volume can be out of inodes
+	 * with gigabytes free (a few hundred checkouts of ~15k files each do it),
+	 * and `git worktree add` then fails with ENOSPC while `freeBytes` looks
+	 * healthy. Null means "no answer or no inode limit" (an unavailable API,
+	 * a filesystem that reports none) and never refuses. Optional: a probe
+	 * without it checks no inodes.
+	 */
+	inodes?(path: string): Promise<InodeReading | null> | InodeReading | null;
+}
+
+/** One `statfs` reading of a volume's inodes. `free` is `ffree`, `total` is `files`. */
+export interface InodeReading {
+	free: number;
+	total: number;
 }
 
 /**

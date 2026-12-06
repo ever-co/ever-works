@@ -2,14 +2,21 @@ import {
     resolveEffectiveDeploymentContext,
     type EffectiveDeploymentContextInput,
 } from '@ever-works/agent/deployment-context';
-import { createHash } from 'crypto';
+import { createHash, createHmac } from 'crypto';
 import {
     CUSTOM_KUBECONFIG_TARGET,
     DEPLOY_TARGET_MAX_LENGTH,
+    clusterFingerprintKey,
     customClusterFingerprint,
     deployTargetOf,
     isCustomClusterTarget,
+    isSameDeployTarget,
+    legacyCustomClusterFingerprint,
+    legacyDeployTargetOf,
 } from './deploy-target';
+
+/** An obvious fake; the API's real `AUTH_SECRET` never appears in a test. */
+const FAKE_AUTH_SECRET = 'fake-auth-secret-for-deploy-target-spec-0123456789';
 
 /**
  * `deployTargetOf` reads the context `resolveEffectiveDeploymentContext`
@@ -125,6 +132,15 @@ describe('deployTargetOf', () => {
     });
 
     describe("the member's own cluster: a fingerprint of the kubeconfig's server and context", () => {
+        const savedAuthSecret = process.env.AUTH_SECRET;
+        beforeEach(() => {
+            process.env.AUTH_SECRET = FAKE_AUTH_SECRET;
+        });
+        afterEach(() => {
+            if (savedAuthSecret === undefined) delete process.env.AUTH_SECRET;
+            else process.env.AUTH_SECRET = savedAuthSecret;
+        });
+
         const kubeconfig = (opts: { server?: string; token?: string; current?: string } = {}) =>
             [
                 'apiVersion: v1',
@@ -157,13 +173,43 @@ describe('deployTargetOf', () => {
                 },
             });
 
-        it('is the first 12 hex of SHA-256(server, newline, context)', () => {
-            const expected = createHash('sha256')
+        it('is the first 16 hex of HMAC-SHA-256(server, newline, context), keyed from AUTH_SECRET', () => {
+            const key = createHmac('sha256', FAKE_AUTH_SECRET)
+                .update('ever-works:deploy-target:cluster-fingerprint:v1')
+                .digest();
+            const expected = createHmac('sha256', key)
                 .update('https://k8s.acme.example:6443\nprod')
                 .digest('hex')
-                .slice(0, 12);
+                .slice(0, 16);
 
+            expect(clusterFingerprintKey()).toEqual(key);
             expect(customTarget(kubeconfig())).toBe(`k8s:custom-kubeconfig:${expected}`);
+        });
+
+        it('cannot be checked against a guessed cluster without the key', () => {
+            const guessed = createHash('sha256')
+                .update('https://k8s.acme.example:6443\nprod')
+                .digest('hex');
+            const fingerprint = customClusterFingerprint(kubeconfig()) as string;
+
+            expect(fingerprint).toMatch(/^[0-9a-f]{16}$/);
+            expect(guessed.startsWith(fingerprint)).toBe(false);
+            expect(guessed.startsWith(fingerprint.slice(0, 12))).toBe(false);
+            // Another key (another API), another fingerprint for the same cluster.
+            process.env.AUTH_SECRET = `${FAKE_AUTH_SECRET}-other`;
+            expect(customClusterFingerprint(kubeconfig())).not.toBe(fingerprint);
+        });
+
+        it.each([
+            ['no AUTH_SECRET', undefined],
+            ['an AUTH_SECRET the API refuses (too short)', 'short'],
+        ])('is left out with %s, never written unkeyed', (_name, secret) => {
+            if (secret === undefined) delete process.env.AUTH_SECRET;
+            else process.env.AUTH_SECRET = secret;
+
+            expect(clusterFingerprintKey()).toBeNull();
+            expect(customClusterFingerprint(kubeconfig())).toBeNull();
+            expect(customTarget(kubeconfig())).toBe(CUSTOM_KUBECONFIG_TARGET);
         });
 
         it('holds no credential and no host', () => {
@@ -231,7 +277,7 @@ describe('deployTargetOf', () => {
                     kubeconfig({ token: '!secret SUPERSECRETTOKEN123' }),
                 );
 
-                expect(fingerprint).toMatch(/^[0-9a-f]{12}$/);
+                expect(fingerprint).toMatch(/^[0-9a-f]{16}$/);
                 expect(emitWarning).not.toHaveBeenCalled();
                 expect(consoleWarn).not.toHaveBeenCalled();
             } finally {
@@ -273,7 +319,77 @@ describe('deployTargetOf', () => {
                 '  - name: 1',
                 '    context: { cluster: 2 }',
             ].join('\n');
-            expect(customClusterFingerprint(numeric)).toMatch(/^[0-9a-f]{12}$/);
+            expect(customClusterFingerprint(numeric)).toMatch(/^[0-9a-f]{16}$/);
+        });
+
+        describe('rows written before fingerprints were keyed', () => {
+            const legacyHex = createHash('sha256')
+                .update('https://k8s.acme.example:6443\nprod')
+                .digest('hex')
+                .slice(0, 12);
+            const legacyTargetOf = (kc: string, settings: Record<string, unknown> = {}) =>
+                legacyDeployTargetOf(
+                    'k8s',
+                    'k8s',
+                    resolved({
+                        pluginId: 'k8s',
+                        deployProvider: 'k8s',
+                        resolvedToken: kc,
+                        settings: { clusterSource: 'custom-kubeconfig', ...settings },
+                    }),
+                );
+
+            it('the legacy target is the unkeyed 12-hex SHA-256 prefix they recorded', () => {
+                expect(legacyCustomClusterFingerprint(kubeconfig())).toBe(legacyHex);
+                expect(legacyTargetOf(kubeconfig())).toBe(`k8s:custom-kubeconfig:${legacyHex}`);
+                // It does not need the key, and never equals a keyed target.
+                delete process.env.AUTH_SECRET;
+                expect(legacyTargetOf(kubeconfig())).toBe(`k8s:custom-kubeconfig:${legacyHex}`);
+            });
+
+            it('has no legacy target off a member cluster or without a fingerprint', () => {
+                expect(legacyTargetOf('clusters: [unclosed')).toBeNull();
+                expect(
+                    legacyDeployTargetOf(
+                        'k8s',
+                        'k8s',
+                        resolved({
+                            pluginId: 'k8s',
+                            deployProvider: 'k8s',
+                            resolvedToken: kubeconfig(),
+                            settings: { clusterSource: 'k8s-works-shared' },
+                        }),
+                    ),
+                ).toBeNull();
+                expect(
+                    legacyDeployTargetOf(
+                        'ever-works',
+                        'k8s',
+                        resolved({ pluginId: 'k8s', deployProvider: 'ever-works' }),
+                    ),
+                ).toBeNull();
+            });
+
+            it('isSameDeployTarget still matches a legacy row to its cluster, and only to it', () => {
+                const next = {
+                    target: customTarget(kubeconfig()),
+                    legacyTarget: legacyTargetOf(kubeconfig()),
+                };
+                const otherCluster = legacyTargetOf(
+                    kubeconfig({ server: 'https://other.example:6443' }),
+                ) as string;
+
+                expect(isSameDeployTarget(next.target, next)).toBe(true);
+                expect(isSameDeployTarget(`k8s:custom-kubeconfig:${legacyHex}`, next)).toBe(true);
+                expect(isSameDeployTarget(otherCluster, next)).toBe(false);
+                expect(isSameDeployTarget(CUSTOM_KUBECONFIG_TARGET, next)).toBe(false);
+                expect(
+                    isSameDeployTarget('k8s:k8s-works-shared', { target: 'k8s:k8s-works-shared' }),
+                ).toBe(true);
+                expect(
+                    isSameDeployTarget('vercel', { target: 'k8s:ever-works', legacyTarget: null }),
+                ).toBe(false);
+            });
         });
 
         it('isCustomClusterTarget tells the member-cluster targets apart', () => {

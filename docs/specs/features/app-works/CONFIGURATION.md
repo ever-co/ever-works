@@ -162,10 +162,10 @@ Names, defaults, ownership and the `file:line` of the normative row. `secret` = 
 Resolution **R-30** adds one operator switch per App Works **background family**, read by that family's **job
 dispatcher** and **failing closed**:
 
-> *"**'App Works off' is defined, not implied**: with every switch off, App Works stop *changing anything* —
+> _"**'App Works off' is defined, not implied**: with every switch off, App Works stop *changing anything* —
 > jobs pause (no new dispatches, running jobs finish their current step and park), the UI is read-only with a
 > banner, existing Deployments keep running, sign-in and data reads keep working. Turning a switch back on
-> resumes; nothing is deleted and no state is lost.* — [CONTRACTS.md](./CONTRACTS.md) §0, R-30
+> resumes; nothing is deleted and no state is lost._ — [CONTRACTS.md](./CONTRACTS.md) §0, R-30
 
 | Switch                                | Guards                                                      | Owner  | Default (fail-closed) |
 | ------------------------------------- | ----------------------------------------------------------- | ------ | --------------------- |

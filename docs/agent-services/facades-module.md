@@ -273,9 +273,7 @@ The NestJS module that registers all facade services:
 		DataSourceFacadeService,
 		OAuthFacadeService
 	],
-	exports: [
-		/* all facade services */
-	]
+	exports: [/* all facade services */]
 })
 export class FacadesModule {}
 ```

@@ -94,7 +94,10 @@ describe('ModelPolicyService', () => {
             ),
         } as unknown as ModelProviderCatalogService;
         agentUpdate = jest.fn(async (where: { id: string }, patch: Partial<Agent>) => {
-            Object.assign(agents.find((agent) => agent.id === where.id)!, patch);
+            Object.assign(
+                agents.find((agent) => agent.id === where.id)!,
+                patch,
+            );
         });
         const agentRepository = {
             findOne: jest.fn(async (options: { where: Array<Record<string, unknown>> }) => {

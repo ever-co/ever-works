@@ -1,11 +1,6 @@
 /** Step IDs for the Make.com pipeline. */
 export type MakeStepId =
-	| 'validate-make'
-	| 'prepare-payload'
-	| 'execute-scenario'
-	| 'collect-results'
-	| 'capture-screenshots'
-	| 'cleanup';
+	'validate-make' | 'prepare-payload' | 'execute-scenario' | 'collect-results' | 'capture-screenshots' | 'cleanup';
 
 export const MAKE_STEP_IDS: readonly MakeStepId[] = [
 	'validate-make',

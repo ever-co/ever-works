@@ -183,9 +183,9 @@ function makeHarness(
         })),
     };
     const admission = new IsolatedRunAdmissionService(opts.reads ?? readsFor(world));
-    const svc = new (TaskTransitionService as unknown as new (
-        ...args: unknown[]
-    ) => TaskTransitionService)(
+    const svc = new (
+        TaskTransitionService as unknown as new (...args: unknown[]) => TaskTransitionService
+    )(
         { casUpdateStatus: jest.fn(), findById: jest.fn() },
         { findByTaskId: jest.fn().mockResolvedValue([]) },
         { allApproved: jest.fn().mockResolvedValue(true) },

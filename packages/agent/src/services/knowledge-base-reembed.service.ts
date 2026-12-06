@@ -155,8 +155,7 @@ export class KnowledgeBaseReembedService {
                 }
 
                 const body = (doc.metadata as Record<string, unknown> | null)?.body as
-                    | string
-                    | undefined;
+                    string | undefined;
                 const chunks = chunkMarkdown(body ?? '', { maxTokens: 512, overlap: 64 });
 
                 if (chunks.length === 0) {

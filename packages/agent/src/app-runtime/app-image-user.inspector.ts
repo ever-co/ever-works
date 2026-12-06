@@ -74,8 +74,7 @@ export interface AppImagePullAuth {
 }
 
 export type AppImageUserReadResult =
-    | { status: 'read'; user: string }
-    | { status: 'unavailable'; reason: string };
+    { status: 'read'; user: string } | { status: 'unavailable'; reason: string };
 
 /** The one call the orchestrator makes. Never throws. */
 export interface AppImageUserInspector {

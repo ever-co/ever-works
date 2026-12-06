@@ -127,8 +127,7 @@ describe('TasksController — PR insights endpoints', () => {
             // here keeps the repo-content-egress rule from silently being
             // dropped in a refactor.
             const headers = Reflect.getMetadata('__headers__', TasksController.prototype.diff) as
-                | Array<{ name: string; value: string }>
-                | undefined;
+                Array<{ name: string; value: string }> | undefined;
             expect(headers).toEqual(
                 expect.arrayContaining([
                     expect.objectContaining({ name: 'Cache-Control', value: 'private, no-store' }),

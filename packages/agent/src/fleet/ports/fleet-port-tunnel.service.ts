@@ -63,8 +63,7 @@ export const FLEET_PORT_TUNNEL_LINK_PORT = 'FLEET_PORT_TUNNEL_LINK_PORT' as cons
 
 /** What the preview host learns about one request. */
 export type FleetPortTunnelAuthorization =
-    | { ok: true; tunnel: FleetPortTunnel }
-    | { ok: false; why: 'off' | 'ended' | 'not-yours' };
+    { ok: true; tunnel: FleetPortTunnel } | { ok: false; why: 'off' | 'ended' | 'not-yours' };
 
 /** A node that has not beaten for this long, with no link, has its tunnels closed `node-offline`. */
 const NODE_SILENT_MS = 2 * 60_000;

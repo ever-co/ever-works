@@ -17,12 +17,7 @@ interface WorkHistoryPageClientProps {
 }
 
 type HistoryActivityFilter =
-    | 'all'
-    | 'generation'
-    | 'items'
-    | 'comparisons'
-    | 'taxonomy'
-    | 'community_pr';
+    'all' | 'generation' | 'items' | 'comparisons' | 'taxonomy' | 'community_pr';
 
 type CachedHistoryPage = {
     entries: WorkGenerationHistoryEntry[];

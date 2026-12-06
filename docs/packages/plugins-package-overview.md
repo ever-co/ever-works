@@ -182,9 +182,7 @@ export class OpenAiPlugin extends BaseAiProvider {
 
 	async onLoad(context: PluginContext): Promise<void> {
 		await super.onLoad(context);
-		this.aiOps = new AiOperations({
-			/* ... */
-		});
+		this.aiOps = new AiOperations({/* ... */});
 	}
 
 	async createChatCompletion(options: ChatCompletionOptions): Promise<ChatCompletionResponse> {

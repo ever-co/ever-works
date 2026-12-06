@@ -73,10 +73,7 @@ export type AppSpecMergePathSegment = string | { readonly name: string };
  *  - `deleted_by_you` — the member removed it, the Blueprint changed it.
  */
 export type AppSpecMergeConflictKind =
-    | 'both_changed'
-    | 'both_added'
-    | 'deleted_by_blueprint'
-    | 'deleted_by_you';
+    'both_changed' | 'both_added' | 'deleted_by_blueprint' | 'deleted_by_you';
 
 /** `undefined` in `base` / `ours` / `theirs` means "absent on that side". */
 export interface AppSpecMergeConflict {

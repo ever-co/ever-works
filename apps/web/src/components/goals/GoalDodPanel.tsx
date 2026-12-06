@@ -35,11 +35,7 @@ interface GoalDodPanelProps {
  * guard we want against a toast key that no locale file defines.
  */
 type DodToastKey =
-    | 'toasts.added'
-    | 'toasts.removed'
-    | 'toasts.statusSaved'
-    | 'toasts.waived'
-    | 'toasts.approved';
+    'toasts.added' | 'toasts.removed' | 'toasts.statusSaved' | 'toasts.waived' | 'toasts.approved';
 
 /**
  * Autonomy layer — the Definition-of-Done tab.

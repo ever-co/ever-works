@@ -44,12 +44,7 @@ export const NODE_START_COMMAND = 'ever-works-node start';
  * or one still starting) is simply "not open".
  */
 export type LinkStateMessageKey =
-    | 'connected'
-    | 'reconnecting'
-    | 'notOpen'
-    | 'notOpenNoConsent'
-    | 'refused'
-    | 'unsupportedKind';
+    'connected' | 'reconnecting' | 'notOpen' | 'notOpenNoConsent' | 'refused' | 'unsupportedKind';
 
 /** The link state the API reported for this computer, or null when it reported none. */
 export function linkStateOf(
@@ -222,10 +217,7 @@ export function upgradeCommandRestarts(platform: string | null | undefined): boo
 
 /** What the Settings tab says about the node's self-update. */
 export type SelfUpdateMessageKey =
-    | 'selfUpdateUnknown'
-    | 'selfUpdateOff'
-    | 'selfUpdateOn'
-    | 'selfUpdateFailed';
+    'selfUpdateUnknown' | 'selfUpdateOff' | 'selfUpdateOn' | 'selfUpdateFailed';
 
 /**
  * Which self-update sentence applies: not reported (an older daemon), off,

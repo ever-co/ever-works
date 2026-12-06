@@ -75,8 +75,7 @@ export function buildAppBlueprintApplyDispatcherProvider(): FactoryProvider {
         ): AppBlueprintApplyDispatcher => ({
             dispatch: async (payload: AppBlueprintApplyJobPayload): Promise<string | null> => {
                 const dispatchers = registry?.getActive()?.dispatchers as
-                    | Record<string, unknown>
-                    | undefined;
+                    Record<string, unknown> | undefined;
                 const dispatch = dispatchers?.[BLUEPRINT_APPLY_DISPATCH_METHOD];
                 if (typeof dispatch !== 'function') {
                     return null;

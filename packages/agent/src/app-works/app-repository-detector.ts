@@ -58,14 +58,7 @@ export const APP_DETECTOR_PROBE_FILES: readonly string[] = [
 ];
 
 export type DetectedLanguage =
-    | 'node'
-    | 'python'
-    | 'go'
-    | 'ruby'
-    | 'php'
-    | 'java'
-    | 'rust'
-    | 'static';
+    'node' | 'python' | 'go' | 'ruby' | 'php' | 'java' | 'rust' | 'static';
 
 export type DetectedDependency = 'postgres' | 'redis' | 'objectStorage' | 'smtp';
 

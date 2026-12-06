@@ -14,7 +14,9 @@ export default async function SettingsLayout({ children }: { children: React.Rea
     // `EVER_CONNECT_ENABLED=true`, off by default, its routes answer 404), or,
     // for a member of an Organization, its link to an Ever organization
     // (unless `EVER_CONNECT_LINK_CODES_ENABLED=true` as well, off by default,
-    // its routes answer 404).
+    // its routes answer 404), or, for an owner or an administrator of a
+    // self-hosted installation, its licence (one route that is always there and
+    // answers 403 to everyone else).
     // Otherwise: no tab, and the page itself answers 404.
     //
     // This runs on every Settings navigation, so the Ever Connect module is
@@ -22,7 +24,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
     // the default, that 404 is the only request, and for a platform admin the
     // 200 is. An Organization's link is probed only for a person who is not a
     // platform admin on a deployment that has the module loaded.
-    const [settingsMenu, statsAvailable, everConnectAvailable] = await Promise.all([
+    const [settingsMenu, statsAvailable, everConnectAvailable, licence] = await Promise.all([
         pluginsAPI.listForSettingsMenu().catch((error: unknown): SettingsMenuResponse | null => {
             // If the API fails, we'll just show static tabs without plugin categories
             console.error('Failed to fetch settings menu:', error);
@@ -30,8 +32,10 @@ export default async function SettingsLayout({ children }: { children: React.Rea
         }),
         instanceStatsAPI.isAvailable(),
         everConnectAPI.settingsTabAvailable(),
+        // Shared with the dashboard shell's own read (one request per render).
+        everConnectAPI.licenceSummaryIfAvailable(),
     ]);
-    const everPlatformEnabled = statsAvailable || everConnectAvailable;
+    const everPlatformEnabled = statsAvailable || everConnectAvailable || licence !== null;
 
     // APW-11 T16 — the App Launcher flag is resolved HERE, in the nested server
     // layout that renders the nav, and passed down as a prop.

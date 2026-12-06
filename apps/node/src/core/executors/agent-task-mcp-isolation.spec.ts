@@ -168,14 +168,12 @@ function recordingSpawn() {
 }
 
 function proxyStart() {
-	return vi.fn(
-		async (): Promise<McpLoopbackProxy> => ({
-			url: PROXY_URL,
-			address: '127.0.0.1',
-			toolCalls: () => 0,
-			close: async () => undefined
-		})
-	);
+	return vi.fn(async (): Promise<McpLoopbackProxy> => ({
+		url: PROXY_URL,
+		address: '127.0.0.1',
+		toolCalls: () => 0,
+		close: async () => undefined
+	}));
 }
 
 function io(over: Partial<AgentTaskIo> = {}): AgentTaskIo {

@@ -99,11 +99,7 @@ export function provisioningHeadline(state: AppProvisioningState | null): AppPro
 
 /** A trigger's i18n leaf under `appProvisioning.trigger`. */
 export type AppProvisioningTriggerKey =
-    | 'autoCreate'
-    | 'manual'
-    | 'smokeFailed'
-    | 'targetUpdated'
-    | 'buildFailed';
+    'autoCreate' | 'manual' | 'smokeFailed' | 'targetUpdated' | 'buildFailed';
 
 /** The i18n leaf for a trigger, or `null` for one the card has no copy for. */
 export function provisioningTriggerKey(
@@ -153,14 +149,7 @@ export function provisioningRefusalKey(code: string | null | undefined): AppProv
 
 /** A Task status's i18n leaf under `appProvisioning.status` (camelCase, no dots). */
 export type AppProvisioningStatusKey =
-    | 'backlog'
-    | 'todo'
-    | 'inProgress'
-    | 'inReview'
-    | 'blocked'
-    | 'done'
-    | 'cancelled'
-    | 'unknown';
+    'backlog' | 'todo' | 'inProgress' | 'inReview' | 'blocked' | 'done' | 'cancelled' | 'unknown';
 
 /** The i18n leaf for a Task status. */
 export function provisioningStatusKey(status: string): AppProvisioningStatusKey {

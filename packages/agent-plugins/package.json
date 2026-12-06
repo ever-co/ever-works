@@ -13,7 +13,7 @@
 	"homepage": "https://ever.works",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/ever-co/ever-works.git",
+		"url": "https://github.com/ever-co/works.git",
 		"directory": "packages/agent-plugins"
 	},
 	"author": {
@@ -47,13 +47,13 @@
 		"test:coverage": "vitest run --coverage"
 	},
 	"dependencies": {
-		"ajv": "^8.18.0",
+		"ajv": "^8.20.0",
 		"gray-matter": "^4.0.3"
 	},
 	"devDependencies": {
-		"@types/node": "^26.6.4",
+		"@types/node": "^26.6.11",
 		"tsup": "^8.0.0",
 		"typescript": "^5.9.3",
-		"vitest": "^5.0.5"
+		"vitest": "^5.1.2"
 	}
 }

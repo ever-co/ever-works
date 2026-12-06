@@ -31,6 +31,15 @@ Variables prefixed with `NEXT_PUBLIC_` are exposed to the browser. All other var
 | `WEB_URL`         | Full URL of the web application        | `string`  | `http://localhost:3000`                       | Yes      |
 | `ALLOWED_ORIGINS` | CORS allowed origins (comma-separated) | `string`  | `http://localhost:3000,http://localhost:3001` | Yes      |
 
+The API and MCP HTTP servers also read two optional keep-alive settings (see [Keep-alive behind the ingress](./devops/kubernetes.md#keep-alive-behind-the-ingress)):
+
+| Variable                     | Description                                                                            | Type     | Default | Required |
+| ---------------------------- | -------------------------------------------------------------------------------------- | -------- | ------- | -------- |
+| `HTTP_KEEP_ALIVE_TIMEOUT_MS` | Idle-socket timeout; keep it above the proxy's upstream keep-alive (60 s). 1 to 600000 | `number` | `65000` | No       |
+| `HTTP_HEADERS_TIMEOUT_MS`    | Header read timeout; must be greater than the keep-alive timeout. 1 to 600000          | `number` | `66000` | No       |
+
+An invalid value is ignored with a startup warning and the default is used. The web image sets `KEEP_ALIVE_TIMEOUT=65000` for the same reason (read by the Next.js standalone server).
+
 ## Platform Secrets (API)
 
 | Variable                  | Description                                                                 | Type                   | Default | Required |
@@ -279,6 +288,8 @@ token that creates or deploys an App for a person (`EVER_CONNECT_APPS_WRITE_ENAB
 [Connecting Ever Works to Ever Platform](./ever-platform/connection.md#creating-and-deploying-an-app-for-a-person))
 **requires** the list: with that switch on and the list unset or empty the routes stay off (`404`) and the API logs an
 error at its start, and a token that names no app, or an app that is not listed, is refused.
+`EVER_CONNECT_APPS_REPOSITORY_ENABLED` (off by default, nothing without the switch above) lets that app also create an
+App from a repository the person names (`repository_url`), not only from a Blueprint of the Apps catalog.
 
 `EVER_CONNECT_BLUEPRINT_HANDOFF_ENABLED` (off by default) is set on the API and on the web app: on the web app it reads
 the address a marketplace install sends a person to; on the API it keeps the install that a create request names, for an
@@ -335,12 +346,15 @@ Once statistics are on, the operator can also switch them off in **Settings → 
 
 Separate from the GitHub OAuth configuration above -- used for work Git operations:
 
-| Variable                      | Description                                   | Type     | Default | Required |
-| ----------------------------- | --------------------------------------------- | -------- | ------- | -------- |
-| `PLUGIN_GITHUB_CLIENT_ID`     | GitHub OAuth App ID for plugin operations     | `string` | --      | No       |
-| `PLUGIN_GITHUB_CLIENT_SECRET` | GitHub OAuth App Secret for plugin operations | `string` | --      | No       |
+| Variable                                     | Description                                                                              | Type      | Default | Required |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------- | --------- | ------- | -------- |
+| `PLUGIN_GITHUB_CLIENT_ID`                    | GitHub OAuth App ID for plugin operations                                                | `string`  | --      | No       |
+| `PLUGIN_GITHUB_CLIENT_SECRET`                | GitHub OAuth App Secret for plugin operations                                            | `string`  | --      | No       |
+| `GITHUB_REVOKE_REPLACED_READ_PACKAGES_TOKEN` | `true`: revoke on GitHub the read-packages token a member's Connect replaces (see below) | `boolean` | `false` | No       |
 
 Callback URL: `{WEB_URL}/api/oauth/github/callback/plugins`
+
+`GITHUB_REVOKE_REPLACED_READ_PACKAGES_TOKEN`: when a member clicks Connect again for the GitHub plugin's read-packages token, the new token replaces their stored one. With `true` (any case), the old token is then revoked on GitHub (`DELETE /applications/{client_id}/token`, with the OAuth app credentials above), unless another stored record still holds it; a failed revoke never fails the Connect. Anything else, including unset, keeps the old token valid and logs that at debug level. It is off by default because a deploy copies the token into each k8s site's image-pull Secret (and the website repository's `REGISTRY_*` secrets), and the old token stays there until that site redeploys: revoked at reconnect, the site's next pull of a private image (a pod moved to another node, a restart of an image not pinned to a digest) fails until that redeploy.
 
 ### Tavily Plugin (Search)
 

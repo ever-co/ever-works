@@ -2339,7 +2339,7 @@
             },
             "editDialog": {
                 "title": "Edit Mission",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "שנו את הכותרת ואת התיאור. התיאור נשמר כ-Markdown: השתמשו במתג טקסט מעוצב / Markdown כדי לבחור עורך, וגררו את התיבה כדי לשנות את גודלה.",
                 "saved": "Mission updated"
             },
             "guardrails": {
@@ -5596,8 +5596,6 @@
                     "markdown": "תוכן (Markdown, רשות)",
                     "markdownPlaceholder": "# כותרת\n\nתיאור מפורט. תומך ב-Markdown בסגנון GitHub.",
                     "markdownHelp": "גוף מפורט לדף הפרטים של הפריט. כשריק, משתמש בטיוטה שנבנית משם + תיאור + כתובת URL. תומך ב-Markdown בסגנון GitHub.",
-                    "showPreview": "הצגת תצוגה מקדימה",
-                    "hidePreview": "הסתר תצוגה מקדימה",
                     "updateWithPR": "צור בקשת משיכה",
                     "updateWithPRHelp": "שלח שינויים כבקשת משיכה במקום מחויב ישיר",
                     "cancel": "בטל",
@@ -9474,7 +9472,7 @@
             },
             "editDialog": {
                 "title": "Edit Goal",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "שנו את הכותרת ואת התיאור. התיאור נשמר כ-Markdown: השתמשו במתג טקסט מעוצב / Markdown כדי לבחור עורך, וגררו את התיבה כדי לשנות את גודלה.",
                 "saved": "Goal updated"
             },
             "sections": {
@@ -11324,12 +11322,33 @@
         "markdown": {
             "showMore": "Show more",
             "showLess": "Show less",
-            "write": "Write",
-            "preview": "Preview",
-            "tabsLabel": "{field}: write or preview",
-            "emptyPreview": "Nothing to preview yet.",
             "hint": "Markdown: **bold**, _italic_, lists, `code`, tables and links.",
             "counter": "{count} / {max}",
+            "modeLabel": "{field}: עורך",
+            "modeRich": "טקסט מעוצב",
+            "modeMarkdown": "Markdown",
+            "loading": "טוען את העורך…",
+            "hintRich": "נשמר כ-Markdown. השתמשו בסרגל הכלים או הקלידו Markdown: ## כותרת, - רשימה, **מודגש**.",
+            "hintInline": "נשמר כ-Markdown בשורה אחת: **מודגש**, *נטוי*, `קוד` וקישורים.",
+            "richUnavailable": "מוצג כ-Markdown: בטקסט הזה יש עיצוב שהעורך המעוצב לא יכול לשמור (טבלה, תמונה, הערת שוליים, רשימת משימות או HTML).",
+            "richUnavailableComplex": "מוצג כ-Markdown: הטקסט הזה ארוך מדי או מקונן לעומק רב מדי עבור העורך המעוצב.",
+            "resizeLabel": "שינוי גודל של {field}",
+            "resizeHint": "גררו או השתמשו במקשי החצים כדי לשנות את הגודל; לחיצה כפולה מתאימה אותו שוב לטקסט.",
+            "toolbarLabel": "עיצוב",
+            "linkPrompt": "כתובת הקישור (https://…)",
+            "tooLong": "ארוך מדי: {count} מתוך {max} תווים. קצרו כדי לשמור.",
+            "toolbar": {
+                "bold": "מודגש",
+                "italic": "נטוי",
+                "strike": "קו חוצה",
+                "code": "קוד בשורה",
+                "heading": "כותרת",
+                "bulletList": "רשימת תבליטים",
+                "orderedList": "רשימה ממוספרת",
+                "blockquote": "ציטוט",
+                "codeBlock": "בלוק קוד",
+                "link": "קישור"
+            },
             "plainTextFallback": "Shown as plain text: this text is too long or too complex to format safely."
         },
         "recordEdit": {

@@ -140,8 +140,7 @@ export async function confirmProvisionCompany(
 }
 
 export type DeclineProvisionResult =
-    | { success: true; returnTo: string }
-    | { success: false; failure: ProvisionFailure };
+    { success: true; returnTo: string } | { success: false; failure: ProvisionFailure };
 
 /** "Not now": nothing is created; Ever Platform can offer to try again. */
 export async function declineProvision(): Promise<DeclineProvisionResult> {

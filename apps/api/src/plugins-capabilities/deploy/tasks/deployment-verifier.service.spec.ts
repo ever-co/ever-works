@@ -37,13 +37,7 @@ import { DeploymentVerifierService } from './deployment-verifier.service';
 import { createLazyPluginProxy } from '../../../../../../packages/agent/src/plugins/services/lazy-plugin-proxy';
 
 type DeploymentReadyState =
-    | 'BUILDING'
-    | 'ERROR'
-    | 'INITIALIZING'
-    | 'QUEUED'
-    | 'READY'
-    | 'CANCELED'
-    | 'TIMEOUT';
+    'BUILDING' | 'ERROR' | 'INITIALIZING' | 'QUEUED' | 'READY' | 'CANCELED' | 'TIMEOUT';
 
 const POLL_INTERVAL_MS = 10 * 1000;
 const FETCH_LIMIT = 18;

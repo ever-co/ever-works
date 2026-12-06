@@ -1606,6 +1606,357 @@ describe('EverConnectAppsService', () => {
         });
     });
 
+    /**
+     * With `EVER_CONNECT_APPS_REPOSITORY_ENABLED`, the app may name a repository
+     * of the person's instead of a Blueprint (`repository_url`): the create form's
+     * "run any repository", for a person who allowed it there.
+     */
+    describe('an App from a repository the person names', () => {
+        const REPOSITORY = 'https://github.com/acme-member/booking';
+        /** What the inspection of the person's own repository answers: no Blueprint. */
+        const own = (overrides: Record<string, unknown> = {}) =>
+            preview({
+                repository: {
+                    owner: 'acme-member',
+                    repo: 'booking',
+                    fullName: 'acme-member/booking',
+                    url: REPOSITORY,
+                    description: 'Our booking app',
+                    defaultBranch: 'main',
+                },
+                modes: {
+                    link: { available: true },
+                    fork: { available: false, reason: 'own_repository' },
+                    'private-copy': { available: true },
+                },
+                defaultMode: 'link',
+                blueprint: { status: 'none' },
+                ...overrides,
+            });
+        const fromRepository = (overrides: Record<string, unknown> = {}) =>
+            body({ blueprint_id: undefined, repository_url: REPOSITORY, ...overrides });
+
+        beforeEach(() => {
+            process.env.EVER_CONNECT_ENABLED = 'true';
+            process.env.EVER_CONNECT_APPS_WRITE_ENABLED = 'true';
+            process.env.EVER_ID_TRUSTED_CLIENT_IDS = 'app-ever-co';
+            process.env.EVER_CONNECT_APPS_REPOSITORY_ENABLED = 'true';
+            inspector.inspect.mockImplementation(async () => own());
+        });
+
+        it('says what an App may start from: a Blueprint, and a repository', async () => {
+            expect(await apps.sources(person, { link_id: LINK })).toEqual({
+                sources: ['blueprint', 'repository'],
+            });
+            // Nothing is read about the person or their repositories.
+            expect(inspector.inspect).not.toHaveBeenCalled();
+            expect(users.findById).not.toHaveBeenCalled();
+        });
+
+        it('creates it from that repository, read fresh, as the create form does', async () => {
+            let scopeAtCreate: unknown;
+            works.createWork.mockImplementationOnce(async (dto: { name: string }) => {
+                scopeAtCreate = scope.getScope();
+                return { status: 'success', work: { id: 'work-1', name: dto.name } };
+            });
+
+            const answer = await apps.create(
+                person,
+                'key-1',
+                fromRepository({ auto_provision: true, target: 'ever-works-apps' }),
+            );
+
+            expect(answer).toMatchObject({ status: 201, body: { id: 'work-1', name: 'Booking' } });
+            // No Blueprint of the catalog is looked up: the repository is the person's.
+            expect(catalog.get).not.toHaveBeenCalled();
+            expect(inspector.inspect).toHaveBeenCalledWith(
+                REPOSITORY,
+                expect.objectContaining({ id: PERSON }),
+                { fresh: true },
+            );
+            const [dto, user] = works.createWork.mock.calls[0];
+            expect({ ...dto }).toEqual({
+                slug: 'booking',
+                name: 'Booking',
+                description: 'Our booking app',
+                organization: false,
+                gitProvider: 'github',
+                kind: 'app',
+                repositoryUrl: REPOSITORY,
+                // The person's own repository: the App uses it as it is.
+                repositoryMode: 'link',
+                deployProvider: 'k8s-apps-tier',
+                // Asked for: the run that works out how to run the repository starts at once.
+            });
+            expect(dto).not.toHaveProperty('blueprintId');
+            expect(user).toMatchObject({ id: PERSON });
+            expect(scopeAtCreate).toEqual({ tenantId: tenant, organizationId: organization.id });
+            // Written down for the person: the repository, never a Blueprint it did not match.
+            expect(activity.log).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'app.created.delegated',
+                    metadata: expect.objectContaining({
+                        source: 'repository',
+                        repository: 'acme-member/booking',
+                        autoProvision: true,
+                        target: 'none',
+                    }),
+                }),
+            );
+            expect(activity.log.mock.calls[0][0].metadata).not.toHaveProperty('blueprintId');
+        });
+
+        it('a repository that matches a Blueprint of the catalog is created with it, and its prompts are answered', async () => {
+            inspector.inspect.mockResolvedValueOnce(preview());
+            await apps.create(
+                person,
+                'key-1',
+                fromRepository({
+                    repository_url: 'https://github.com/calcom/cal.diy',
+                    app_env: { APP_BOOTSTRAP_ADMIN_EMAIL: 'a@example.test' },
+                }),
+            );
+            const [dto] = works.createWork.mock.calls[0];
+            expect(dto).toMatchObject({
+                repositoryUrl: 'https://github.com/calcom/cal.diy',
+                repositoryMode: 'fork',
+                targetOwner: 'acme-member',
+                blueprintId: 'cal-diy',
+                appEnv: { APP_BOOTSTRAP_ADMIN_EMAIL: 'a@example.test' },
+            });
+            expect(activity.log.mock.calls[0][0].metadata).toMatchObject({
+                source: 'repository',
+                repository: 'calcom/cal.diy',
+                blueprintId: 'cal-diy',
+                promptsAnswered: 'APP_BOOTSTRAP_ADMIN_EMAIL',
+            });
+        });
+
+        it('an answer to a prompt no Blueprint asks for is refused: 400 validation app_env', async () => {
+            expect(
+                await refusalOf(
+                    apps.create(person, 'key-1', fromRepository({ app_env: { SECRET_KEY: 'x' } })),
+                ),
+            ).toMatchObject({ status: 400, code: 'validation', details: { field: 'app_env' } });
+            expect(works.createWork).not.toHaveBeenCalled();
+        });
+
+        it("a repository that cannot become the person's App: the code the create form shows", async () => {
+            inspector.inspect.mockResolvedValueOnce(
+                own({
+                    modes: {
+                        link: { available: false, reason: 'not_found' },
+                        fork: { available: false, reason: 'not_found' },
+                        'private-copy': { available: false, reason: 'not_found' },
+                    },
+                    defaultMode: null,
+                }),
+            );
+            expect(await refusalOf(apps.create(person, 'key-1', fromRepository()))).toMatchObject({
+                status: 400,
+                code: 'not_found',
+            });
+            expect(works.createWork).not.toHaveBeenCalled();
+            expect(await keys()).toEqual([]);
+        });
+
+        it('an address the inspection cannot read keeps its own code (invalid_url)', async () => {
+            inspector.inspect.mockRejectedValueOnce(
+                new BadRequestException({
+                    status: 'error',
+                    code: 'invalid_url',
+                    message: 'A repository URL is required.',
+                }),
+            );
+            expect(
+                await refusalOf(
+                    apps.create(
+                        person,
+                        'key-1',
+                        fromRepository({ repository_url: 'https://x.test/a' }),
+                    ),
+                ),
+            ).toMatchObject({ status: 400, code: 'invalid_url' });
+        });
+
+        it('the same key and repository answer the App made before; another repository is another request', async () => {
+            const first = await apps.create(person, 'key-1', fromRepository());
+            const again = await apps.create(person, 'key-1', fromRepository());
+            expect(again).toEqual({ ...first, replayed: true });
+            expect(works.createWork).toHaveBeenCalledTimes(1);
+            expect(
+                await refusalOf(
+                    apps.create(
+                        person,
+                        'key-1',
+                        fromRepository({ repository_url: 'https://github.com/acme-member/other' }),
+                    ),
+                ),
+            ).toMatchObject({ status: 409, code: 'idempotency_key_reused_with_different_body' });
+        });
+
+        it.each([
+            [
+                'a Blueprint and a repository at once',
+                fromRepository({ blueprint_id: 'cal-diy' }),
+                'repository_url',
+            ],
+            [
+                'a repository that is not text',
+                fromRepository({ repository_url: 7 }),
+                'repository_url',
+            ],
+            ['a blank repository', fromRepository({ repository_url: '   ' }), 'repository_url'],
+            [
+                'a repository with a space in it',
+                fromRepository({ repository_url: 'https://github.com/acme member/x' }),
+                'repository_url',
+            ],
+            [
+                'a repository address that is too long',
+                fromRepository({ repository_url: `https://github.com/a/${'b'.repeat(400)}` }),
+                'repository_url',
+            ],
+            ['an install with a repository', fromRepository({ install_id: INSTALL }), 'install_id'],
+        ])('refuses %s: 400 validation, naming the field', async (_name, sent, field) => {
+            expect(await refusalOf(apps.create(person, 'key-1', sent))).toMatchObject({
+                status: 400,
+                code: 'validation',
+                details: { field },
+            });
+            expect(connection.connection).not.toHaveBeenCalled();
+            expect(works.createWork).not.toHaveBeenCalled();
+        });
+
+        it('neither a Blueprint nor a repository: 422 blueprint_required, which names both', async () => {
+            const refusal = await refusalOf(
+                apps.create(person, 'key-1', body({ blueprint_id: undefined })),
+            );
+            expect(refusal).toMatchObject({ status: 422, code: 'blueprint_required' });
+            expect(String((refusal as Record<string, unknown>).message)).toContain(
+                'repository_url',
+            );
+        });
+
+        it('previews it: the prompts and targets, the repository and how it becomes the App, nothing created', async () => {
+            const answer = await apps.preview(person, {
+                link_id: LINK,
+                repository_url: REPOSITORY,
+            });
+            expect(answer).toEqual({
+                repository: { full_name: 'acme-member/booking', mode: 'link' },
+                prompts: [],
+                targets: {
+                    none: { available: true },
+                    'your-cluster': { available: true },
+                    'ever-works-apps': { available: true },
+                },
+            });
+            expect(catalog.get).not.toHaveBeenCalled();
+            expect(inspector.inspect).toHaveBeenCalledWith(
+                REPOSITORY,
+                expect.objectContaining({ id: PERSON }),
+                {},
+            );
+            expect(works.createWork).not.toHaveBeenCalled();
+            expect(activity.log).not.toHaveBeenCalled();
+        });
+
+        it("previews a repository that matches a Blueprint, and that becomes a fork in the person's account", async () => {
+            inspector.inspect.mockResolvedValueOnce(
+                preview({ existingAppWork: { id: 'work-0', name: 'Booking', slug: 'booking' } }),
+            );
+            expect(
+                await apps.preview(person, {
+                    link_id: LINK,
+                    repository_url: 'https://github.com/calcom/cal.diy',
+                }),
+            ).toMatchObject({
+                blueprint_id: 'cal-diy',
+                repository: { full_name: 'calcom/cal.diy', mode: 'fork', owner: 'acme-member' },
+                prompts: [
+                    { name: 'APP_BOOTSTRAP_ADMIN_EMAIL', required: true },
+                    { name: 'APP_BOOTSTRAP_ADMIN_PASSWORD', required: true },
+                    { name: 'GOOGLE_API_CREDENTIALS', required: false },
+                ],
+                existing_app_id: 'work-0',
+            });
+        });
+
+        it('the checks of a create come first: a person outside the link is told nothing', async () => {
+            expect(
+                await refusalOf(
+                    apps.preview(callerOf(OUTSIDER), { link_id: LINK, repository_url: REPOSITORY }),
+                ),
+            ).toMatchObject({ status: 404, code: 'link_not_found' });
+            expect(
+                await refusalOf(apps.sources(callerOf(OUTSIDER), { link_id: LINK })),
+            ).toMatchObject({ status: 404, code: 'link_not_found' });
+            expect(inspector.inspect).not.toHaveBeenCalled();
+        });
+
+        it('App Works off: 400 app_works_disabled, for the sources as for a create', async () => {
+            process.env.EVER_WORKS_APP_WORKS_ENABLED = 'false';
+            expect(await refusalOf(apps.sources(person, { link_id: LINK }))).toMatchObject({
+                status: 400,
+                code: 'app_works_disabled',
+            });
+            expect(connection.connection).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ['no body', undefined, 'body'],
+            ['no link', {}, 'link_id'],
+            ['anything else', { link_id: LINK, repository_url: REPOSITORY }, 'repository_url'],
+        ])(
+            'the sources refuse %s: 400 validation, naming the field',
+            async (_name, sent, field) => {
+                expect(await refusalOf(apps.sources(person, sent))).toMatchObject({
+                    status: 400,
+                    code: 'validation',
+                    details: { field },
+                });
+            },
+        );
+
+        describe('with its switch off', () => {
+            beforeEach(() => {
+                delete process.env.EVER_CONNECT_APPS_REPOSITORY_ENABLED;
+            });
+
+            it('a Blueprint only', async () => {
+                expect(await apps.sources(person, { link_id: LINK })).toEqual({
+                    sources: ['blueprint'],
+                });
+            });
+
+            it('a repository is a field the routes do not know, as before the switch existed', async () => {
+                for (const call of [
+                    apps.create(person, 'key-1', fromRepository()),
+                    apps.preview(person, { link_id: LINK, repository_url: REPOSITORY }),
+                ]) {
+                    expect(await refusalOf(call)).toMatchObject({
+                        status: 400,
+                        code: 'validation',
+                        details: { field: 'repository_url' },
+                    });
+                }
+                expect(inspector.inspect).not.toHaveBeenCalled();
+                expect(works.createWork).not.toHaveBeenCalled();
+            });
+
+            it('and without a Blueprint the create names only the Blueprint', async () => {
+                const refusal = await refusalOf(
+                    apps.create(person, 'key-1', body({ blueprint_id: undefined })),
+                );
+                expect(refusal).toMatchObject({ status: 422, code: 'blueprint_required' });
+                expect(String((refusal as Record<string, unknown>).message)).not.toContain(
+                    'repository_url',
+                );
+            });
+        });
+    });
+
     it('names every refusal of its own with a code that does not change', () => {
         expect(EVER_CONNECT_APPS_CODES).toEqual({
             validation: 'validation',

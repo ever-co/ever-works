@@ -160,8 +160,7 @@ defaults:
             const result = service.parse(yaml);
             expect(result.ok).toBe(true);
             const defaults = asOk(result).manifest.defaults as
-                | (MissionTemplateManifest['defaults'] & { futureDefault?: number })
-                | undefined;
+                (MissionTemplateManifest['defaults'] & { futureDefault?: number }) | undefined;
             expect(defaults?.cadence).toBe('0 9 * * *');
             expect(defaults?.futureDefault).toBe(42);
         });
@@ -176,8 +175,7 @@ defaults:
             const result = service.parse(yaml);
             expect(result.ok).toBe(true);
             const guardrails = asOk(result).manifest.defaults?.guardrails as
-                | (Record<string, unknown> & { futureGuardrail?: string })
-                | undefined;
+                (Record<string, unknown> & { futureGuardrail?: string }) | undefined;
             expect(guardrails?.maxWorksPerRun).toBe(3);
             expect(guardrails?.futureGuardrail).toBe('experimental');
         });

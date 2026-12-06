@@ -159,14 +159,14 @@ and filed against the owning feature spec rather than fixed inside a tests-only 
   `.js` suffix (ESM).
 - **Spec files are NOT type-checked by the default commands.** This trips people
   up, so verify deliberately: - `packages/contracts/tsconfig.json` **excludes `**/\*.spec.ts`**, so
-`pnpm type-check`never sees a spec.
-    -`vitest.config.ts`sets`typecheck.include: ['src/**/*.spec-d.ts']`, so the
-      reassuring `Type Errors: no errors`line in`vitest run`output covers only
-      the`.spec-d.ts`type fixtures — **not** your`.spec.ts` files.
+  `pnpm type-check`never sees a spec.
+  \-`vitest.config.ts`sets`typecheck.include: ['src/**/*.spec-d.ts']`, so the
+  reassuring `Type Errors: no errors`line in`vitest run`output covers only
+  the`.spec-d.ts`type fixtures — **not** your`.spec.ts` files.
     - Use **`pnpm --filter @ever-works/contracts type-check:tests`** (added
       2026-08-22, backed by `tsconfig.speccheck.json`) to actually type-check the
-  specs. The package is clean under it today; promoting it to a CI gate is a
-  deliberate follow-up, not something to do silently.
+      specs. The package is clean under it today; promoting it to a CI gate is a
+      deliberate follow-up, not something to do silently.
 - **`packages/agent` and `apps/api`** use **jest**.
 - **`apps/web`** uses Playwright for e2e.
 - Pin literal members, counts and ordering of exported constant lists so a silent

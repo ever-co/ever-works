@@ -21,12 +21,7 @@ import { InboxReplyComposer } from './InboxReplyComposer';
 
 /** What happened to the work behind an answer given in this session. */
 export type DecisionOutcomeKey =
-    | 'resumed'
-    | 'injected'
-    | 'queued'
-    | 'failed'
-    | 'none'
-    | 'alreadyDecided';
+    'resumed' | 'injected' | 'queued' | 'failed' | 'none' | 'alreadyDecided';
 
 interface InboxDecisionDetailProps {
     decision: InboxDecision;

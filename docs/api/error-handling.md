@@ -261,9 +261,7 @@ The API uses Helmet middleware for security headers. API documentation routes (`
 app.use((req, res, next) => {
 	if (req.path.startsWith('/api/docs')) {
 		return helmet({
-			contentSecurityPolicy: {
-				/* relaxed */
-			}
+			contentSecurityPolicy: {/* relaxed */}
 		})(req, res, next);
 	}
 	return helmet()(req, res, next);

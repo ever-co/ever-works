@@ -14,6 +14,7 @@ import {
 	type FleetWorkspaceLease
 } from './fleet-task-workspace';
 import { HARDENED_DIRTY_STATUS_ARGS, statusHardeningEnv } from './status-hardening';
+import { PROVISIONED_REPOSITORIES_FILE } from './provisioned-repositories';
 
 /**
  * Workspace inventory — everything the node can find out about the
@@ -231,6 +232,8 @@ export async function scanWorkspaceRoot(
 
 	for (const entry of await readdirSafe(root)) {
 		if (entry.name === 'repositories' && entry.isDirectory() && !entry.isSymbolicLink()) continue;
+		// The node's own record of what it provisions (provisioned-repositories.ts).
+		if (entry.name === PROVISIONED_REPOSITORIES_FILE && entry.isFile()) continue;
 		inventory.unrecognised.push(join(root, entry.name));
 	}
 	const repositoriesDir = join(root, 'repositories');

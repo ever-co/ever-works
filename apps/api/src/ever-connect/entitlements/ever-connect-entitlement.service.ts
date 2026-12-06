@@ -55,13 +55,30 @@ export function linkEntitlementSubject(platformLinkId: string): string {
     return `link:${platformLinkId}`;
 }
 
+/** A certificate id of a lifetime purchase, as Ever Platform issues it (`EVER-WORKS-SB-1A2B3C4D`). */
+const LICENCE_ID = /^EVER-[A-Z]{2,12}-[A-Z]{2}-[0-9A-F]{8}$/;
+
+/**
+ * What the installation's stored document says about its licence: read by the
+ * licence summary (`licence/licence-summary.service.ts`), which only shows it.
+ */
+export interface EverConnectInstanceLicence {
+    /** `paused`: past its grace period, so what it says may no longer be true. */
+    readonly status: EverPlatformEntitlementView['status'];
+    /** `free`, `paid`, `bundle` or `included`. */
+    readonly tier: string | null;
+    readonly planCode: string | null;
+    /** Certificate ids of the organization's lifetime purchases, sorted. */
+    readonly licenceIds: readonly string[];
+    /** The Ever organization's handle. */
+    readonly handle: string | null;
+    /** `limits.members` as the document states it (`-1`: unlimited); `null` when it names none. */
+    readonly membersLimit: number | null;
+}
+
 /** What a read came to. */
 export type EntitlementRefreshOutcome =
-    | 'stored'
-    | 'unchanged'
-    | 'refused'
-    | 'failed'
-    | 'not_connected';
+    'stored' | 'unchanged' | 'refused' | 'failed' | 'not_connected';
 
 interface Claims {
     readonly iat?: number;
@@ -71,6 +88,7 @@ interface Claims {
         readonly handle?: string;
         readonly tier?: string;
         readonly plan?: { readonly code?: string };
+        readonly licence_ids?: unknown;
         readonly features?: Record<string, unknown>;
         readonly limits?: Record<string, unknown>;
         readonly grace_s?: number;
@@ -277,6 +295,34 @@ export class EverConnectEntitlementService
     /** The installation's document, as {@link view} answers it. */
     instanceView(now: Date = new Date()): Promise<EverPlatformEntitlementView | null> {
         return this.view(EVER_CONNECT_INSTANCE_ENTITLEMENT_SUBJECT, now);
+    }
+
+    /**
+     * What the installation's stored document says about its licence, or
+     * `null` when reading documents is off, none is stored or the stored one
+     * cannot be read. Reads the database only: no request is made.
+     */
+    async instanceLicence(now: Date = new Date()): Promise<EverConnectInstanceLicence | null> {
+        if (!this.isEnabled()) return null;
+        const row = await this.documents.findOne({
+            where: { subject: EVER_CONNECT_INSTANCE_ENTITLEMENT_SUBJECT },
+        });
+        const claims = row ? this.claimsOf(row) : null;
+        if (!row || !claims) return null;
+        const view = this.viewOf(row, now);
+        if (!view) return null;
+        const ids = Array.isArray(claims.ever?.licence_ids) ? claims.ever.licence_ids : [];
+        const limit = view.limits.members;
+        return {
+            status: view.status,
+            tier: view.tier,
+            planCode: view.plan,
+            licenceIds: ids
+                .filter((id): id is string => typeof id === 'string' && LICENCE_ID.test(id))
+                .sort(),
+            handle: view.handle,
+            membersLimit: typeof limit === 'number' ? limit : null,
+        };
     }
 
     /** A link ended: its document goes with it. */

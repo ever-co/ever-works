@@ -3692,7 +3692,7 @@
             },
             "editDialog": {
                 "title": "Edit Mission",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Change the title and the description. The description is saved as Markdown: use the Rich text / Markdown toggle to pick an editor, and drag the box to resize it.",
                 "saved": "Mission updated"
             },
             "guardrails": {
@@ -6542,6 +6542,32 @@
                 }
             },
             "everPlatform": {
+                "licence": {
+                    "title": "Licence",
+                    "description": "Ever Works is free under AGPL. Nothing on this installation depends on a licence or on a connection to Ever Platform, for any number of members. Only its owners and administrators see this section.",
+                    "connection": "Ever Platform",
+                    "connected": "Connected",
+                    "notConnected": "Not connected",
+                    "licence": "Licence",
+                    "noLicence": "No licence",
+                    "subscription": "Subscription",
+                    "plan": "Plan",
+                    "members": "Members",
+                    "membersOf": "{used, number} of {covered, number} members",
+                    "membersOnly": "{used, plural, one {# member} other {# members}}",
+                    "membersCounted": "People and active agents of your workspace",
+                    "addMembers": "Add members",
+                    "seeLicences": "See licences",
+                    "open": "Open",
+                    "openAddress": "Open {address} in a new tab",
+                    "copyAddress": "Copy the address {address}",
+                    "addressCopied": "Address copied",
+                    "addressNotCopied": "Could not copy. Select the address to copy it.",
+                    "licenceHint": "Running it for your business? A licence covers {included, number} members, and ${price, number} per additional member per month.",
+                    "connect": "Connect to Ever Platform",
+                    "enableModule": "Connecting is switched off on this installation. Its operator sets <code>EVER_CONNECT_ENABLED=true</code> for the API and restarts it. The form for a connect code then appears on this page.",
+                    "askAdmin": "A platform administrator of this installation connects it to Ever Platform, on this page."
+                },
                 "installRequests": {
                     "title": "Install requests",
                     "description": "An organization owner can pick a plugin on apps.ever.co and ask for it to be installed into this installation. Nothing is installed until a platform admin approves the request here.",
@@ -7727,8 +7753,6 @@
                     "markdown": "Content (Markdown, optional)",
                     "markdownPlaceholder": "# Heading\n\nLong-form description. Supports GitHub-Flavoured Markdown.",
                     "markdownHelp": "Long-form body for the item detail page. When empty, a stub built from name + description + source URL is used. Supports GitHub-Flavoured Markdown.",
-                    "showPreview": "Preview",
-                    "hidePreview": "Hide preview",
                     "updateWithPR": "Create Pull Request",
                     "updateWithPRHelp": "Submit changes as a pull request instead of direct commit",
                     "cancel": "Cancel",
@@ -11774,7 +11798,7 @@
             },
             "editDialog": {
                 "title": "Edit Goal",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Change the title and the description. The description is saved as Markdown: use the Rich text / Markdown toggle to pick an editor, and drag the box to resize it.",
                 "saved": "Goal updated"
             },
             "sections": {
@@ -13083,6 +13107,16 @@
             "startingSession": "Starting…",
             "startFailed": "Could not start a terminal session for this run."
         },
+        "licenceNotice": {
+            "overLicence": "You have {used, number} members. Your licence covers {covered, number}.",
+            "overLicenceDetail": "Add {gap, plural, one {# member} other {# members}}: ${price, number} per member per month.",
+            "noLicence": "You have {used, number} members. Free under AGPL.",
+            "noLicenceDetail": "Running it for your business? A licence covers {included, number} members, and ${price, number} per additional member per month.",
+            "addMembers": "Add members",
+            "seeLicences": "See licences",
+            "opensInNewTab": "(opens in a new tab)",
+            "dismiss": "Dismiss"
+        },
         "jobRuntimeBanner": {
             "title": "Background job runtime is not configured.",
             "message": "Agent runs cannot execute on this install until a job runtime (e.g. Trigger.dev credentials) is set up.",
@@ -14008,12 +14042,33 @@
         "markdown": {
             "showMore": "Show more",
             "showLess": "Show less",
-            "write": "Write",
-            "preview": "Preview",
-            "tabsLabel": "{field}: write or preview",
-            "emptyPreview": "Nothing to preview yet.",
             "hint": "Markdown: **bold**, _italic_, lists, `code`, tables and links.",
             "counter": "{count} / {max}",
+            "modeLabel": "{field}: editor",
+            "modeRich": "Rich text",
+            "modeMarkdown": "Markdown",
+            "loading": "Loading the editor…",
+            "hintRich": "Saved as Markdown. Use the toolbar or type Markdown: ## heading, - list, **bold**.",
+            "hintInline": "Saved as Markdown, on one line: **bold**, *italic*, `code` and links.",
+            "richUnavailable": "Shown as Markdown: this text has formatting the rich editor can't keep (a table, image, footnote, task list or HTML).",
+            "richUnavailableComplex": "Shown as Markdown: this text is too long or too deeply nested for the rich editor.",
+            "resizeLabel": "Resize {field}",
+            "resizeHint": "Drag or use the arrow keys to resize; double-click to fit the text again.",
+            "toolbarLabel": "Formatting",
+            "linkPrompt": "Link address (https://…)",
+            "tooLong": "Too long: {count} of {max} characters. Shorten it to save.",
+            "toolbar": {
+                "bold": "Bold",
+                "italic": "Italic",
+                "strike": "Strikethrough",
+                "code": "Inline code",
+                "heading": "Heading",
+                "bulletList": "Bulleted list",
+                "orderedList": "Numbered list",
+                "blockquote": "Quote",
+                "codeBlock": "Code block",
+                "link": "Link"
+            },
             "plainTextFallback": "Shown as plain text: this text is too long or too complex to format safely."
         },
         "recordEdit": {

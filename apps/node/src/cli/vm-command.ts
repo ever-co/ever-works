@@ -184,7 +184,7 @@ export async function runFenceRound(
 		};
 		const targets = fenceTargets(ctx);
 		const omitted = fenceTargetsOmitted(ctx);
-		await backend.resetDropRecord();
+		await backend.resetDropRecord(targets.filter((t) => !t.mustConnect).map((t) => t.target));
 		// Stale results of an earlier round must never answer this one.
 		line.drop((l) => l.startsWith('FENCE'));
 		await line.send(encodeFenceRequest(stage, targets));
@@ -723,6 +723,73 @@ export async function runVmStatus(deps: VmCliDeps, name: string, options: VmName
 	deps.out(`  fence: ${findings.length === 0 ? 'intact' : `NOT INTACT: ${findings.join('; ')}`}`);
 	if (guest) deps.out(`  guest: ${guest}`);
 	if (findings.length > 0) throw new FencedVmError('fence_missing', 'the fence is not intact (vm doctor)');
+}
+
+export interface VmClaudeTokenOptions extends VmNameOptions {
+	tokenFile?: string;
+}
+
+/**
+ * `vm claude-token <name>` (FL-21 T-09, P2): sign Claude Code in inside a finished, running fenced VM. The setup-token
+ * goes over the serial line to the guest's agent (`CLAUDE <t>` → `CLAUDE-OK`), only while the fence holds; it is
+ * never printed, logged or kept on this computer (a `--token-file` is deleted after reading).
+ */
+export async function runVmClaudeToken(deps: VmCliDeps, name: string, options: VmClaudeTokenOptions): Promise<void> {
+	const { state, others, backend } = await loadVm(deps, name, options.dir);
+	if (state.step !== 'done')
+		throw new FencedVmError('guest_failed', `${name} has not finished its setup (vm create ${name} resumes it)`);
+	if ((await backend.status(state)) !== 'running')
+		throw new FencedVmError('guest_failed', `${name} is not running (vm start ${name})`);
+	const findings = await backend.verifyFence(state, others);
+	if (findings.length > 0)
+		throw new FencedVmError(
+			'fence_missing',
+			`the fence is not intact, so no token is sent: ${findings.join('; ')}`
+		);
+	const token = await claudeSetupToken(deps, options);
+	const line = await deps.connectSerial(await serialPathOf(backend, state));
+	try {
+		line.drop((l) => l.startsWith('CLAUDE-'));
+		await line.send(`CLAUDE ${token}`);
+		const reply = await line.waitFor((l) => l.startsWith('CLAUDE-'), 120_000);
+		if (reply === 'CLAUDE-OK') {
+			deps.out(`Claude Code is signed in on ${name}: its node offers Claude Code to agents from now on.`);
+			return;
+		}
+		throw new FencedVmError(
+			'guest_failed',
+			reply
+				? // A broken guest must not be able to echo the token into this message (or a log).
+					`the guest did not take the token: ${reply
+						.slice(7)
+						.split(token)
+						.join('<token>')
+						.replace(/sk-ant-[A-Za-z0-9_-]+/g, '<token>')}`
+				: 'no answer from the guest within 2 minutes'
+		);
+	} finally {
+		line.close();
+	}
+}
+
+async function claudeSetupToken(deps: VmCliDeps, options: VmClaudeTokenOptions): Promise<string> {
+	let t: string | null;
+	if (options.tokenFile) {
+		t = await deps.readSecretFile(options.tokenFile);
+		if (t === null) throw new FencedVmError('bad_name', `${options.tokenFile} does not exist`);
+	} else {
+		if (!deps.readHidden)
+			throw new FencedVmError(
+				'bad_name',
+				'pass --token-file <file> or run this in a terminal to type the setup-token'
+			);
+		deps.out('  Claude Code setup-token: run `claude setup-token` on a computer where you are signed in');
+		t = await deps.readHidden('  paste the setup-token (hidden): ');
+	}
+	t = t?.trim() ?? '';
+	if (!CLAUDE_TOKEN.test(t))
+		throw new FencedVmError('bad_name', 'that is not a Claude Code setup-token (it starts with sk-ant-oat)');
+	return t;
 }
 
 export async function runVmStart(deps: VmCliDeps, name: string, options: VmNameOptions): Promise<void> {

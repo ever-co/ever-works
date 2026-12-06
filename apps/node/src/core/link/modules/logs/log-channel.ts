@@ -63,8 +63,7 @@ export interface LogChannelDeps {
 }
 
 type QueueItem =
-	| { kind: 'data'; text: string; bytes: number; live: boolean }
-	| { kind: 'json'; message: Record<string, unknown> };
+	{ kind: 'data'; text: string; bytes: number; live: boolean } | { kind: 'json'; message: Record<string, unknown> };
 
 const utf8 = new TextEncoder();
 

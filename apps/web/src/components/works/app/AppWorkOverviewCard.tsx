@@ -20,13 +20,7 @@ const APP_SPEC_STATUS_LEAVES = new Set([
 ]);
 
 export type AppSpecStatusLeaf =
-    | 'valid'
-    | 'valid_with_warnings'
-    | 'invalid'
-    | 'missing'
-    | 'unreadable'
-    | 'pending'
-    | 'unknown';
+    'valid' | 'valid_with_warnings' | 'invalid' | 'missing' | 'unreadable' | 'pending' | 'unknown';
 
 /** Which App spec status line to show (`null` state = not read / not checked yet). */
 export function appSpecStatusLeaf(spec: WorkAppSpecStateDto | null): AppSpecStatusLeaf {

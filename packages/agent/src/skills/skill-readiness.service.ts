@@ -600,25 +600,24 @@ export class SkillReadinessService {
         }
 
         const firstAgentUnknown = agentLookupFailed && agents.length === 0;
-        return keys.map(
-            (key): SkillRequirement =>
-                available.has(key)
-                    ? { kind: 'credential', id: key, status: 'met' }
-                    : firstAgentUnknown
-                      ? {
-                            kind: 'credential',
-                            id: key,
-                            status: 'unknown',
-                            reason: 'checkFailed',
-                            fixTarget: { surface: 'credentials', ref: key },
-                        }
-                      : {
-                            kind: 'credential',
-                            id: key,
-                            status: 'missing',
-                            reason: 'notSet',
-                            fixTarget: { surface: 'credentials', ref: key },
-                        },
+        return keys.map((key): SkillRequirement =>
+            available.has(key)
+                ? { kind: 'credential', id: key, status: 'met' }
+                : firstAgentUnknown
+                  ? {
+                        kind: 'credential',
+                        id: key,
+                        status: 'unknown',
+                        reason: 'checkFailed',
+                        fixTarget: { surface: 'credentials', ref: key },
+                    }
+                  : {
+                        kind: 'credential',
+                        id: key,
+                        status: 'missing',
+                        reason: 'notSet',
+                        fixTarget: { surface: 'credentials', ref: key },
+                    },
         );
     }
 }

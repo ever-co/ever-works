@@ -26,7 +26,7 @@ pull request.
 | Spanish    | `es.json` | `inicio de sesión único`, `autenticación única`            | seeded   |
 | French     | `fr.json` | `authentification unique`, `connexion unique`              | seeded   |
 | Hebrew     | `he.json` | `כניסה חד פעמית`, `זיהוי מאוחד`                            | seeded   |
-| Hindi      | `hi.json` | `सिंगल साइन-ऑन`, `एक बार लॉगिन`                            | seeded   |
+| Hindi      | `hi.json` | `सिंगल साइन-ऑन`, `एक बार लॉगिन`                             | seeded   |
 | Indonesian | `id.json` | `masuk tunggal`, `satu kali masuk`                         | seeded   |
 | Italian    | `it.json` | `accesso unico`, `single sign-on`                          | seeded   |
 | Japanese   | `ja.json` | `シングルサインオン`, `一度のログイン`                     | seeded   |
@@ -35,7 +35,7 @@ pull request.
 | Polish     | `pl.json` | `pojedyncze logowanie`, `jednokrotne logowanie`            | seeded   |
 | Portuguese | `pt.json` | `início de sessão único`, `login único`                    | seeded   |
 | Russian    | `ru.json` | `единый вход`, `однократный вход`                          | seeded   |
-| Thai       | `th.json` | `ลงชื่อเข้าใช้ครั้งเดียว`                                  | seeded   |
+| Thai       | `th.json` | `ลงชื่อเข้าใช้ครั้งเดียว`                                         | seeded   |
 | Turkish    | `tr.json` | `tek oturum açma`, `tek seferlik giriş`                    | seeded   |
 | Ukrainian  | `uk.json` | `єдиний вхід`, `одноразовий вхід`                          | seeded   |
 | Vietnamese | `vi.json` | `đăng nhập một lần`, `đăng nhập hợp nhất`                  | seeded   |

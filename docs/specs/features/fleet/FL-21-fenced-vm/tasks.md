@@ -5,7 +5,7 @@
 
 **Feature ID**: `FL-21-fenced-vm`
 **Spec**: [`./spec.md`](./spec.md) · **Plan**: [`./plan.md`](./plan.md)
-**Status**: `P1 Linux shipped in #3504 (T-01–T-04, T-06; T-07 Linux e2e on EVERTECH3); T-05 Hyper-V + T-07 Windows e2e (EVERDESK4) in #3505; T-08/T-09 open`
+**Status**: `P1 Linux shipped in #3504 (T-01–T-04, T-06; T-07 Linux e2e on EVERTECH3); T-05 Hyper-V + T-07 Windows e2e (EVERDESK4) in #3505; T-08 macOS code + specs and T-09 `vm claude-token` built (macOS e2e waits for a Mac)`
 **Last updated**: 2026-12-04
 
 ---
@@ -89,6 +89,6 @@
 
 ## Wave 5 — macOS (P2)
 
-- [ ] **T-08** macOS backend. `fenced-vm/backends/macos-qemu.ts` + spec. Plan §5.3. Tests on generated
+- [x] **T-08** (code + unit specs; e2e waits for a Mac) macOS backend. `fenced-vm/backends/macos-qemu.ts` + spec. Plan §5.3. Tests on generated
       text (pf anchor, launchd plist, QEMU argv for arm64 and x86_64). E2E only when a Mac is available.
-- [ ] **T-09** `vm claude-token <name>` (serial `CLAUDE`), spec FR (P2).
+- [x] **T-09** `vm claude-token <name>` (serial `CLAUDE`), spec FR (P2).

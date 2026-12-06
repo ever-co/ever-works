@@ -98,14 +98,14 @@ AW-06's job.
 
 ### 1.7 Chat
 
-| What               | Where                                                                                                                                                                                                                                                                        |
+| What | Where |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Panel mount        | [`apps/web/src/app/[locale]/(dashboard)/layout-client.tsx`](<../../../../../apps/web/src/app/[locale]/(dashboard)/layout-client.tsx>) — `ChatPanel` at 413/443, `ChatPanelProvider` at 513                                                                                   |
-| Open/close control | [`apps/web/src/lib/hooks/use-chat-panel.tsx`](../../../../../apps/web/src/lib/hooks/use-chat-panel.tsx) — `useChatPanel(): { open, setOpen }                                                                                                                                 | null`                                                                                      |
-| Chat state         | [`apps/web/src/components/ai/ChatProvider.tsx`](../../../../../apps/web/src/components/ai/ChatProvider.tsx) — `ChatContextValue.sendMessage(text, attachments?)` (line 51)                                                                                                   |
-| Attachments        | [`apps/web/src/components/ai/ChatAttachments.tsx`](../../../../../apps/web/src/components/ai/ChatAttachments.tsx) and [`apps/web/src/lib/ai/attachments.ts`](../../../../../apps/web/src/lib/ai/attachments.ts) — `ChatAttachmentRef { name, url, mimeType?, kind?: 'upload' | 'github-repo' }`, `formatAttachmentsBlock` renders the fenced, sanitised attachments block |
-| Chat tools         | `apps/web/src/lib/ai/tools/` (per-domain `*.tools.ts` + `tool-selection.ts`)                                                                                                                                                                                                 |
-| Chat route         | [`apps/web/src/app/api/chat/route.ts`](../../../../../apps/web/src/app/api/chat/route.ts)                                                                                                                                                                                    |
+| Panel mount | [`apps/web/src/app/[locale]/(dashboard)/layout-client.tsx`](<../../../../../apps/web/src/app/[locale]/(dashboard)/layout-client.tsx>) — `ChatPanel` at 413/443, `ChatPanelProvider` at 513 |
+| Open/close control | [`apps/web/src/lib/hooks/use-chat-panel.tsx`](../../../../../apps/web/src/lib/hooks/use-chat-panel.tsx) — `useChatPanel(): { open, setOpen }                                                                                                                                 | null` |
+| Chat state | [`apps/web/src/components/ai/ChatProvider.tsx`](../../../../../apps/web/src/components/ai/ChatProvider.tsx) — `ChatContextValue.sendMessage(text, attachments?)` (line 51) |
+| Attachments | [`apps/web/src/components/ai/ChatAttachments.tsx`](../../../../../apps/web/src/components/ai/ChatAttachments.tsx) and [`apps/web/src/lib/ai/attachments.ts`](../../../../../apps/web/src/lib/ai/attachments.ts) — `ChatAttachmentRef { name, url, mimeType?, kind?: 'upload' | 'github-repo' }`, `formatAttachmentsBlock` renders the fenced, sanitised attachments block |
+| Chat tools | `apps/web/src/lib/ai/tools/` (per-domain `*.tools.ts` + `tool-selection.ts`) |
+| Chat route | [`apps/web/src/app/api/chat/route.ts`](../../../../../apps/web/src/app/api/chat/route.ts) |
 
 **The gap:** `ChatAttachmentRef.kind` has no value for "a context file", and no
 caller can open the panel with a message pre-filled.

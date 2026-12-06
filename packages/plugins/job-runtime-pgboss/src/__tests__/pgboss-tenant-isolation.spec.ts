@@ -174,14 +174,12 @@ describe('TenantAwarePgBossWorkerHostFactory', () => {
 	it('calls resolveSnapshot per tenant; bindings memoise via plugin.bindToTenant', async () => {
 		const boss = new FakeBoss();
 		const plugin = new PgBossJobRuntimePlugin();
-		const resolveSnapshot = vi.fn(
-			async (tenantId: string): Promise<TenantCredentialSnapshot> => ({
-				tenantId,
-				providerId: 'pgboss',
-				credentialVersion: 1,
-				credentials: { schema: `tenant_${tenantId.slice(0, 8)}` }
-			})
-		);
+		const resolveSnapshot = vi.fn(async (tenantId: string): Promise<TenantCredentialSnapshot> => ({
+			tenantId,
+			providerId: 'pgboss',
+			credentialVersion: 1,
+			credentials: { schema: `tenant_${tenantId.slice(0, 8)}` }
+		}));
 		const f = new TenantAwarePgBossWorkerHostFactory({ boss, plugin, resolveSnapshot });
 
 		const seen: IJobRuntimeProvider[] = [];

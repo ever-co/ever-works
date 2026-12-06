@@ -302,8 +302,7 @@ export function buildAppForkReadinessDispatcherProvider(): FactoryProvider {
         useFactory: (registry?: JobRuntimeProviderRegistry | null): AppForkReadinessDispatcher => ({
             dispatch: async (payload: AppForkReadinessJobPayload): Promise<string | null> => {
                 const dispatchers = registry?.getActive()?.dispatchers as
-                    | Record<string, unknown>
-                    | undefined;
+                    Record<string, unknown> | undefined;
                 const dispatch = dispatchers?.[FORK_READINESS_DISPATCH_METHOD];
                 if (typeof dispatch !== 'function') {
                     return null;
@@ -339,8 +338,7 @@ export function buildAppUpstreamSyncDispatcherProvider(): FactoryProvider {
         useFactory: (registry?: JobRuntimeProviderRegistry | null): AppUpstreamSyncDispatcher => ({
             dispatch: async (payload: AppUpstreamSyncJobPayload): Promise<string | null> => {
                 const dispatchers = registry?.getActive()?.dispatchers as
-                    | Record<string, unknown>
-                    | undefined;
+                    Record<string, unknown> | undefined;
                 const dispatch = dispatchers?.[UPSTREAM_SYNC_DISPATCH_METHOD];
                 if (typeof dispatch !== 'function') {
                     return null;

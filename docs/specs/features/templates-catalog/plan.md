@@ -26,23 +26,23 @@ flowchart TD
 
 ## 2. Tech Choices
 
-| Concern                   | Choice                                                                                                            | Rationale                                                                                              |
+| Concern | Choice | Rationale |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------- | ------ | -------------------------------------------------------------------------------------- |
-| HTTP surface              | NestJS controller `apps/api/src/template-catalog/template-catalog.controller.ts`                                  | Same per-endpoint shape as the rest of the API; SwaggerUI tags applied                                 |
-| Auth                      | Global `AuthSessionGuard` (no `@Public()` on any endpoint)                                                        | Templates are per-user resources                                                                       |
-| Validation                | `class-validator` DTOs in `dto/list-templates.dto.ts`                                                             | `@IsIn(['website','work'])` on `kind`; `@IsUrl({ protocols, require_protocol })` on URLs               |
-| Persistence (catalog)     | TypeORM `templates` table, varchar PK (`built-in id` or `'custom-<uuid>'`)                                        | Single table for built-in + custom; `sourceType` discriminates; `ownerUserId` carries custom ownership |
-| Persistence (default)     | TypeORM `user_template_preferences` table, `(userId, kind)` unique                                                | Per-kind default; falls back to env-driven `getDefaultWebsiteTemplateId()` when missing                |
-| Built-in seed             | `WebsiteTemplateConfig` array (`Classic` always, `Minimal` env-gated) → `upsert(template)`                        | Idempotent; runs on every boot; tolerates partial seed failure via try/catch wrap in `onModuleInit`    |
-| Discovery                 | `GitFacadeService.listRepositories({ owner, type: 'org' })` walked up to 50 × 100 with name filter `/template$/i` | TTL-gated (1 h via `WEBSITE_DISCOVERY_SYNC_TTL_MS`) so list endpoint stays fast in steady state        |
-| Id reconciliation         | `findBuiltInByRepositoryCoordinates` (canonical wins) → `repository.name.toLowerCase()` (discovered)              | Avoids drift when an operator renames a discovered repo; deactivates duplicate discovered rows         |
-| Custom-template id scheme | `'custom-' + randomUUID()`                                                                                        | Never collides with built-in ids; explicit prefix for fast scan in DB tooling                          |
-| URL parsing               | `parseGitHubRepositoryUrl` from `@ever-works/contracts`                                                           | Single source of truth for canonical form (`https://github.com/<owner>/<repo>` w/ `.git` stripped)     |
-| Branch defaults           | `branch ??= 'main'`, `syncBranches ??= [branch]`                                                                  | Matches the most common GitHub default; users can override                                             |
-| Update field policy       | `field === undefined ? existing : (field.trim()                                                                   |                                                                                                        | existing | null)` | Explicit-undefined preserves; explicit-empty clears (or preserves for `name`/`branch`) |
-| Fork flow                 | `gitFacade.getUser` + `getOrganizations` (parallel) → target check → `forkRepository` → upsert + `setDefault`     | Personal-vs-organization detection by case-insensitive `login` match                                   |
-| Activity-log emission     | `activityLogService.log({...}).catch(() => {})` in controller                                                     | Fire-and-forget; mutations never fail because audit emission failed                                    |
-| Error vocabulary          | `BadRequestException` / `ConflictException` / `NotFoundException` w/ `{ status, message }` body                   | Matches the rest of the API's error envelope shape                                                     |
+| HTTP surface | NestJS controller `apps/api/src/template-catalog/template-catalog.controller.ts` | Same per-endpoint shape as the rest of the API; SwaggerUI tags applied |
+| Auth | Global `AuthSessionGuard` (no `@Public()` on any endpoint) | Templates are per-user resources |
+| Validation | `class-validator` DTOs in `dto/list-templates.dto.ts` | `@IsIn(['website','work'])` on `kind`; `@IsUrl({ protocols, require_protocol })` on URLs |
+| Persistence (catalog) | TypeORM `templates` table, varchar PK (`built-in id` or `'custom-<uuid>'`) | Single table for built-in + custom; `sourceType` discriminates; `ownerUserId` carries custom ownership |
+| Persistence (default) | TypeORM `user_template_preferences` table, `(userId, kind)` unique | Per-kind default; falls back to env-driven `getDefaultWebsiteTemplateId()` when missing |
+| Built-in seed | `WebsiteTemplateConfig` array (`Classic` always, `Minimal` env-gated) → `upsert(template)` | Idempotent; runs on every boot; tolerates partial seed failure via try/catch wrap in `onModuleInit` |
+| Discovery | `GitFacadeService.listRepositories({ owner, type: 'org' })` walked up to 50 × 100 with name filter `/template$/i` | TTL-gated (1 h via `WEBSITE_DISCOVERY_SYNC_TTL_MS`) so list endpoint stays fast in steady state |
+| Id reconciliation | `findBuiltInByRepositoryCoordinates` (canonical wins) → `repository.name.toLowerCase()` (discovered) | Avoids drift when an operator renames a discovered repo; deactivates duplicate discovered rows |
+| Custom-template id scheme | `'custom-' + randomUUID()` | Never collides with built-in ids; explicit prefix for fast scan in DB tooling |
+| URL parsing | `parseGitHubRepositoryUrl` from `@ever-works/contracts` | Single source of truth for canonical form (`https://github.com/<owner>/<repo>` w/ `.git` stripped) |
+| Branch defaults | `branch ??= 'main'`, `syncBranches ??= [branch]` | Matches the most common GitHub default; users can override |
+| Update field policy | `field === undefined ? existing : (field.trim()                                                                   |                                                                                                        | existing | null)` | Explicit-undefined preserves; explicit-empty clears (or preserves for `name`/`branch`) |
+| Fork flow | `gitFacade.getUser` + `getOrganizations` (parallel) → target check → `forkRepository` → upsert + `setDefault` | Personal-vs-organization detection by case-insensitive `login` match |
+| Activity-log emission | `activityLogService.log({...}).catch(() => {})` in controller | Fire-and-forget; mutations never fail because audit emission failed |
+| Error vocabulary | `BadRequestException` / `ConflictException` / `NotFoundException` w/ `{ status, message }` body | Matches the rest of the API's error envelope shape |
 
 ## 3. Data Model
 
@@ -88,15 +88,15 @@ CREATE INDEX        user_template_pref_template_idx ON user_template_preferences
 
 ## 4. HTTP Surface
 
-| Method | Path                                        | Body / Query                                                                                       | Activity log emitted                    | Notes                                                                                          |
+| Method | Path | Body / Query | Activity log emitted | Notes |
 | ------ | ------------------------------------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| GET    | `/api/templates`                            | `?kind=website                                                                                     | work`                                   | —                                                                                              | Triggers discovery pass when stale (kind=website only) |
-| POST   | `/api/templates/custom`                     | `{ kind, repositoryUrl, name?, description?, framework?, previewImageUrl?, branch?, betaBranch? }` | `template.added`                        | `parseGitHubRepositoryUrl` validates URL                                                       |
-| PUT    | `/api/templates/custom/:templateId`         | `{ kind, name?, description?, framework?, previewImageUrl?, branch?, betaBranch? }`                | `template.updated`                      | undefined → preserve, empty-string → clear/preserve per FR-10                                  |
-| POST   | `/api/templates/custom/:templateId/archive` | `{ kind }`                                                                                         | `template.archived`                     | Soft delete via `isActive=false` + remove preference row                                       |
-| PUT    | `/api/templates/default`                    | `{ kind, templateId }`                                                                             | `template.default_set`                  | Refuses invisible/kind-mismatched template                                                     |
-| POST   | `/api/templates/fork`                       | `{ kind, templateId, targetOwner }`                                                                | `template.forked` (only when `created`) | Built-in only; short-circuits to existing fork row when (kind,user,targetOwner,repoName) match |
-| POST   | `/api/templates/refresh`                    | `{ kind }`                                                                                         | —                                       | Unconditional discovery (kind=website); falls through for kind=work                            |
+| GET | `/api/templates` | `?kind=website                                                                                     | work` | — | Triggers discovery pass when stale (kind=website only) |
+| POST | `/api/templates/custom` | `{ kind, repositoryUrl, name?, description?, framework?, previewImageUrl?, branch?, betaBranch? }` | `template.added` | `parseGitHubRepositoryUrl` validates URL |
+| PUT | `/api/templates/custom/:templateId` | `{ kind, name?, description?, framework?, previewImageUrl?, branch?, betaBranch? }` | `template.updated` | undefined → preserve, empty-string → clear/preserve per FR-10 |
+| POST | `/api/templates/custom/:templateId/archive` | `{ kind }` | `template.archived` | Soft delete via `isActive=false` + remove preference row |
+| PUT | `/api/templates/default` | `{ kind, templateId }` | `template.default_set` | Refuses invisible/kind-mismatched template |
+| POST | `/api/templates/fork` | `{ kind, templateId, targetOwner }` | `template.forked` (only when `created`) | Built-in only; short-circuits to existing fork row when (kind,user,targetOwner,repoName) match |
+| POST | `/api/templates/refresh` | `{ kind }` | — | Unconditional discovery (kind=website); falls through for kind=work |
 
 ## 5. Discovery Algorithm (Website Kind)
 

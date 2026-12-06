@@ -222,14 +222,14 @@ label "Work Repository", optional `-app` or `-website` suffix, **suffix only, no
 ### C-2 · "Top-level `owner`/`repo` = the data repository" survives in CONTRACTS
 
 - **Location:** `CONTRACTS.md:237` (the `Added by APW-01:` row of §2)
-- ✅ **FIXED WHILE WRITING** — it now reads *"top-level `sourceRepository.owner/repo` = **the Work Repository**
-  (`website` role … *not* the `data` role, which holds the Work's data)"*. **But this is now contradicted by its
+- ✅ **FIXED WHILE WRITING** — it now reads _"top-level `sourceRepository.owner/repo` = **the Work Repository**
+  (`website` role … *not* the `data` role, which holds the Work's data)"_. **But this is now contradicted by its
   own sibling `APW-01/plan.md:222`**, which still says the opposite. Fix C-1 before anyone reads `CONTRACTS.md`
   §2 alone.
 - Two neighbouring sentences still say "data repository" and were **not** fixed: `CONTRACTS.md:236` (_"how the
   data repository relates to the upstream"_) and `CONTRACTS.md:84` (_"`source: # required — written by APW-01 at
-  creation"_ is fine, but `:87` now reads "Work Repository branch" — consistent). Audit the remaining
-  pre-2026-09-17 occurrences mechanically: `grep -rn "data repository" docs/specs/features/app-works/`.
+creation"_ is fine, but `:87`now reads "Work Repository branch" — consistent). Audit the remaining
+pre-2026-09-17 occurrences mechanically:`grep -rn "data repository" docs/specs/features/app-works/`.
 
 ---
 

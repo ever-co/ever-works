@@ -95,8 +95,7 @@ function problems(spec: AppSpec): readonly string[] {
 /** The params of the first problem carrying `code`. */
 function problemFor(spec: AppSpec, code: string): Record<string, unknown> | undefined {
     return analyzeReferences(spec).problems.find((problem) => problem.code === code)?.params as
-        | Record<string, unknown>
-        | undefined;
+        Record<string, unknown> | undefined;
 }
 
 // ---------------------------------------------------------------------------

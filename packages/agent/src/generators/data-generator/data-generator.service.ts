@@ -759,14 +759,12 @@ export class DataGeneratorService {
                         const slug = slugifyText(item.slug || item.name);
                         return !generatedSlugSet.has(slug);
                     })
-                    .map(
-                        (item): WorkHistoryChangeEntry => ({
-                            entityType: 'item',
-                            action: 'removed',
-                            name: item.name,
-                            slug: slugifyText(item.slug || item.name),
-                        }),
-                    );
+                    .map((item): WorkHistoryChangeEntry => ({
+                        entityType: 'item',
+                        action: 'removed',
+                        name: item.name,
+                        slug: slugifyText(item.slug || item.name),
+                    }));
 
                 changelogEntries.push(...removedEntries);
             }

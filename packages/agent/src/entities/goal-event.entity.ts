@@ -23,13 +23,7 @@ import { Goal } from './goal.entity';
  *   `dod`      — a Definition-of-Done criterion changed state.
  */
 export type GoalEventKind =
-    | 'route'
-    | 'dispatch'
-    | 'complete'
-    | 'limit'
-    | 'nudge'
-    | 'control'
-    | 'dod';
+    'route' | 'dispatch' | 'complete' | 'limit' | 'nudge' | 'control' | 'dod';
 
 export const GOAL_EVENT_KINDS: readonly GoalEventKind[] = [
     'route',

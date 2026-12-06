@@ -32,8 +32,7 @@ export interface WindowsJobHelperTrustDependenciesInternal {
 }
 
 export type WindowsJobHelperTrustErrorCode =
-	| 'WINDOWS_JOB_INVALID_TRUST_POLICY'
-	| 'WINDOWS_JOB_TRUST_BROKER_UNAVAILABLE';
+	'WINDOWS_JOB_INVALID_TRUST_POLICY' | 'WINDOWS_JOB_TRUST_BROKER_UNAVAILABLE';
 
 export class WindowsJobHelperTrustError extends Error {
 	constructor(readonly code: WindowsJobHelperTrustErrorCode) {

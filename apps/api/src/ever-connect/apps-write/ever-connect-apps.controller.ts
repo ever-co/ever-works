@@ -29,6 +29,7 @@ import {
     type EverConnectAppCreated,
     type EverConnectAppDeployRequested,
     type EverConnectAppPreview,
+    type EverConnectAppSources,
 } from './ever-connect-apps.service';
 
 /** Answers `Idempotent-Replayed: true` on the stored answer of an earlier request. */
@@ -59,9 +60,13 @@ const callerOf = (request: DelegatedRequest): DelegatedCaller => ({
  *
  * - `POST /apps {link_id, name, blueprint_id, install_id?, auto_provision?, target?,
  *   app_env?}` with `Idempotency-Key`: create an App in the Organization the link is for.
- * - `POST /apps/preview {link_id, blueprint_id}`: what creating an App from a
- *   Blueprint asks of the person (its prompts, the targets offered), before
- *   anything is created.
+ *   With `EVER_CONNECT_APPS_REPOSITORY_ENABLED`, `repository_url` in place of
+ *   `blueprint_id`: an App from a repository the person names.
+ * - `POST /apps/preview {link_id, blueprint_id | repository_url}`: what creating
+ *   an App from a Blueprint (or that repository) asks of the person (its prompts,
+ *   the targets offered), before anything is created.
+ * - `POST /apps/sources {link_id}`: what a create here may start from
+ *   (`blueprint`, and `repository` with the switch above).
  * - `POST /apps/:workId/deploy {link_id, environment?}`: start a deployment of
  *   one.
  *
@@ -87,7 +92,7 @@ export class EverConnectAppsController {
         schema: {
             type: 'object',
             additionalProperties: false,
-            required: ['link_id', 'name', 'blueprint_id'],
+            required: ['link_id', 'name'],
             properties: {
                 link_id: {
                     type: 'string',
@@ -96,7 +101,14 @@ export class EverConnectAppsController {
                 name: { type: 'string', minLength: 1, maxLength: 100 },
                 blueprint_id: {
                     type: 'string',
-                    description: 'The id of a Blueprint of the Apps catalog the App starts from.',
+                    description:
+                        'The id of a Blueprint of the Apps catalog the App starts from. Required unless `repository_url` is given.',
+                },
+                repository_url: {
+                    type: 'string',
+                    maxLength: 400,
+                    description:
+                        "Only with `EVER_CONNECT_APPS_REPOSITORY_ENABLED` (otherwise refused as an unknown field): the repository the App starts from, any one the person's connected GitHub account can reach (`https://github.com/<owner>/<repo>`), in place of `blueprint_id`. Not with `install_id`.",
                 },
                 install_id: {
                     type: 'string',
@@ -184,7 +196,7 @@ export class EverConnectAppsController {
         schema: {
             type: 'object',
             additionalProperties: false,
-            required: ['link_id', 'blueprint_id'],
+            required: ['link_id'],
             properties: {
                 link_id: {
                     type: 'string',
@@ -193,7 +205,13 @@ export class EverConnectAppsController {
                 blueprint_id: {
                     type: 'string',
                     description:
-                        'The id of a Blueprint of the Apps catalog the App would start from.',
+                        'The id of a Blueprint of the Apps catalog the App would start from. Required unless `repository_url` is given.',
+                },
+                repository_url: {
+                    type: 'string',
+                    maxLength: 400,
+                    description:
+                        'Only with `EVER_CONNECT_APPS_REPOSITORY_ENABLED`: the repository the App would start from, in place of `blueprint_id`.',
                 },
             },
         },
@@ -207,7 +225,7 @@ export class EverConnectAppsController {
     @ApiResponse({
         status: 200,
         description:
-            '`{ blueprint_id, name?, version?, prompts: [{ name, description?, required }], targets: { none, your-cluster, ever-works-apps: { available, reason? } }, existing_app_id? }`',
+            '`{ blueprint_id?, repository?: { full_name, mode, owner? }, name?, version?, prompts: [{ name, description?, required }], targets: { none, your-cluster, ever-works-apps: { available, reason? } }, existing_app_id? }` (`repository` for a `repository_url`; `blueprint_id` then names the Blueprint it matched, if any)',
     })
     @ApiResponse({
         status: 400,
@@ -228,6 +246,51 @@ export class EverConnectAppsController {
         @Body() body: Record<string, unknown>,
     ): Promise<EverConnectAppPreview> {
         return this.apps.preview(callerOf(request), body);
+    }
+
+    @Post('sources')
+    @DelegatedWrite('apps:write')
+    @Header('Cache-Control', 'no-store')
+    @Throttle({ long: { limit: 20, ttl: 60_000 } })
+    @HttpCode(200)
+    @ApiBody({
+        schema: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['link_id'],
+            properties: {
+                link_id: {
+                    type: 'string',
+                    description: "Ever Platform's id of the link of the Organization (a ULID).",
+                },
+            },
+        },
+    })
+    @ApiOperation({
+        summary: 'What an App may be started from here, for a person',
+        description:
+            'For the app that creates the App (`POST /apps`): `blueprint` (a Blueprint of the Apps catalog, `blueprint_id`) and, with `EVER_CONNECT_APPS_REPOSITORY_ENABLED`, `repository` (a repository the person names, `repository_url`), so it offers only what a create here takes. The checks of every route run first (App Works on, the link, the membership). Nothing is read about the person or their repositories.',
+    })
+    @ApiResponse({
+        status: 200,
+        description: "`{ sources: ['blueprint'] }` or `{ sources: ['blueprint', 'repository'] }`",
+    })
+    @ApiResponse({
+        status: 400,
+        description: '`validation`, `token_in_query`, `app_works_disabled`',
+    })
+    @ApiResponse({ status: 401, description: 'The token does not verify' })
+    @ApiResponse({
+        status: 403,
+        description: '`insufficient_scope`, `no_linked_identity`, `delegated_token_required`',
+    })
+    @ApiResponse({ status: 404, description: '`link_not_found`' })
+    @ApiResponse({ status: 409, description: '`not_connected`, `link_not_active`' })
+    async sources(
+        @Request() request: DelegatedRequest,
+        @Body() body: Record<string, unknown>,
+    ): Promise<EverConnectAppSources> {
+        return this.apps.sources(callerOf(request), body);
     }
 
     @Post(':workId/deploy')

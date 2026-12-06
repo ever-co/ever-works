@@ -33,7 +33,8 @@ export type GitHubWebhookCredential = 'app-secret' | 'install-secret';
  * platform state: `installation` upserts / soft-deletes a row in
  * `github_app_installations` and can overwrite its
  * `createdByGithubUserId`; `installation_repositories` re-pulls the
- * installation's private repository list; `push` stamps
+ * installation's private repository list; `repository` (renamed /
+ * transferred) rewrites the snapshot rows of that repository id; `push` stamps
  * `pendingSyncRequestedAt` on whichever Work claims the named repo.
  *
  * Each of those acts on an identifier taken STRAIGHT OUT of the body
@@ -50,7 +51,12 @@ export type GitHubWebhookCredential = 'app-secret' | 'install-secret';
  * before: `handleWebhook` has no branch for them, so the call is an inert
  * no-op and the consolidated fan-out keeps its shape.
  */
-const APP_STATE_EVENTS: readonly string[] = ['installation', 'installation_repositories', 'push'];
+const APP_STATE_EVENTS: readonly string[] = [
+    'installation',
+    'installation_repositories',
+    'repository',
+    'push',
+];
 
 /**
  * The ONE 401 body this receiver ever returns.

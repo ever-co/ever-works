@@ -1,8 +1,12 @@
+'use client';
+
+import { useState, type FormEvent } from 'react';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { useTranslations } from 'next-intl';
 import { useSettings } from './SettingsContext';
-import { Textarea } from '@/components/ui/textarea';
+import { MarkdownField, isOverMarkdownLimit } from '@/components/markdown/MarkdownField';
+import { WORK_DESCRIPTION_MAX_LENGTH } from '../../work-description';
 import { OrganizationSelector } from '../../OrganizationSelector';
 import { Button } from '@/components/ui/button';
 import { AppLauncherExposureSetting } from './AppLauncherExposureSetting';
@@ -20,8 +24,27 @@ export interface GeneralSettingsProps {
 export function GeneralSettings({ appLauncherEnabled = false }: GeneralSettingsProps) {
     const t = useTranslations('dashboard.workDetail.settings');
 
+    const tRecord = useTranslations('common.recordEdit');
+
     const { context, handleUpdate, isPending, canEditOrganization } = useSettings();
     const { work, formData, setFormData, user } = context;
+    // The API refuses an empty description and keeps 500 characters. The
+    // rich editor has no native `required`, so the form checks both here; the
+    // field says what is wrong (its own "too long" message, or this one).
+    const [descriptionMissing, setDescriptionMissing] = useState(false);
+    const submit = (event: FormEvent) => {
+        const description = formData.description?.trim() ?? '';
+        if (!description) {
+            event.preventDefault();
+            setDescriptionMissing(true);
+            return;
+        }
+        if (isOverMarkdownLimit(description, WORK_DESCRIPTION_MAX_LENGTH)) {
+            event.preventDefault();
+            return;
+        }
+        handleUpdate(event);
+    };
 
     return (
         <div
@@ -37,7 +60,7 @@ export function GeneralSettings({ appLauncherEnabled = false }: GeneralSettingsP
                 </h3>
             </div>
 
-            <form onSubmit={handleUpdate} className="px-5 py-4 space-y-4">
+            <form onSubmit={submit} className="px-5 py-4 space-y-4">
                 <Input
                     label={t('workName')}
                     type="text"
@@ -47,13 +70,20 @@ export function GeneralSettings({ appLauncherEnabled = false }: GeneralSettingsP
                     required
                 />
 
-                <Textarea
+                <MarkdownField
+                    id="work-settings-description"
+                    variant="inline"
                     label={t('description')}
-                    value={formData.description}
-                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                    value={formData.description ?? ''}
+                    onChange={(description) => {
+                        setFormData({ ...formData, description });
+                        if (description.trim()) setDescriptionMissing(false);
+                    }}
+                    maxLength={WORK_DESCRIPTION_MAX_LENGTH}
                     rows={3}
-                    variant="form"
                     required
+                    error={descriptionMissing ? tRecord('descriptionRequired') : null}
+                    data-testid="work-settings-description"
                 />
 
                 {/* Organization fields */}

@@ -795,8 +795,7 @@ function enhancerClasses(cls: AnyClass): AnyClass[] {
         const method = (cls.prototype as Record<string, unknown>)[name] as object;
         for (const key of keys) metadataList(key, method).forEach((item) => found.add(item));
         const args = Reflect.getMetadata(ROUTE_ARGS_METADATA, cls, name) as
-            | Record<string, { pipes?: unknown[] }>
-            | undefined;
+            Record<string, { pipes?: unknown[] }> | undefined;
         for (const arg of Object.values(args ?? {})) {
             (arg.pipes ?? []).forEach((pipe) => found.add(pipe));
         }

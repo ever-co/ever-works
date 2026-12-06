@@ -22,13 +22,7 @@ export interface PromptHandoff {
 }
 
 export type HandoffWorkKind =
-    | 'website'
-    | 'landing-page'
-    | 'blog'
-    | 'directory'
-    | 'awesome-repo'
-    | 'knowledge-base'
-    | 'store';
+    'website' | 'landing-page' | 'blog' | 'directory' | 'awesome-repo' | 'knowledge-base' | 'store';
 
 const CONSUMED_KEYS = ['prompt', 'corrId', 'type'] as const;
 /** `/onboarding`, optionally locale-prefixed (`/en/onboarding`) or with a trailing slash. */

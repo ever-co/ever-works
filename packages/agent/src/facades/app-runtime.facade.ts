@@ -984,8 +984,7 @@ export class AppRuntimeFacadeService
      */
     private async materialise(registered: RegisteredPlugin): Promise<IDeploymentPlugin | null> {
         const plugin = registered?.plugin as
-            | (IDeploymentPlugin & { __materialize?: () => Promise<IDeploymentPlugin> })
-            | undefined;
+            (IDeploymentPlugin & { __materialize?: () => Promise<IDeploymentPlugin> }) | undefined;
         if (!plugin) {
             return null;
         }

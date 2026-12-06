@@ -134,8 +134,13 @@ export function isEverConnectEnabled(
 /**
  * What `ApiModule` imports for Ever Connect: `[EverConnectModule]` when
  * `EVER_CONNECT_ENABLED=true`; otherwise — by default — NOTHING: no route
- * (`/api/ever-connect/*` and `/.well-known/ever-connect` answer 404 like any
- * unknown address), no listener, no timer, no client object.
+ * (the module's `/api/ever-connect/*` and `/.well-known/ever-connect` answer
+ * 404 like any unknown address), no listener, no timer, no client object.
+ *
+ * One route under the same prefix is NOT this module's and is always there:
+ * `GET /api/ever-connect/licence-summary` (`licence/licence-summary.module.ts`).
+ * It reads the installation's own database for its owners and administrators,
+ * asks Ever Platform nothing, and with this module off says "not connected".
  */
 export function everConnectModuleImports(
     env: Readonly<Record<string, string | undefined>> = process.env,

@@ -9,11 +9,7 @@
 
 /** Message keys under `auth.resetPassword.errors` that `resetPassword` returns. */
 export type ResetPasswordFailureReason =
-    | 'expiredToken'
-    | 'invalidToken'
-    | 'rateLimited'
-    | 'upstream'
-    | 'failed';
+    'expiredToken' | 'invalidToken' | 'rateLimited' | 'upstream' | 'failed';
 
 /**
  * Which reset-password failure is this?

@@ -3,7 +3,15 @@ import type { FencedVmBackend } from '../core/fenced-vm/backend';
 import { FencedVmError } from '../core/fenced-vm/policy';
 import type { SerialLine } from '../core/fenced-vm/serial-channel';
 import type { VmState, VmStateStore } from '../core/fenced-vm/state';
-import { runVmCreate, runVmDestroy, runVmList, runVmStart, vmExitCode, type VmCliDeps } from './vm-command';
+import {
+	runVmClaudeToken,
+	runVmCreate,
+	runVmDestroy,
+	runVmList,
+	runVmStart,
+	vmExitCode,
+	type VmCliDeps
+} from './vm-command';
 import { buildProgram, type CliDeps } from './program';
 
 type GuestMode = 'ok' | 'hole' | 'refuse-token' | 'early-token' | 'chatty' | 'agent' | 'stage-two-first';
@@ -63,6 +71,13 @@ function fakeGuest(mode: GuestMode, sent: string[]): SerialLine {
 						emit('OK enroll office-vm');
 						emit('NEED-CLAUDE');
 					}
+				} else if (line.startsWith('CLAUDE ') && mode === 'agent') {
+					// The after-setup agent (guest-kit agentScript): checks the shape, answers on one line.
+					emit(
+						/^CLAUDE sk-ant-oat\d{2}-[A-Za-z0-9_-]{40,}$/.test(line)
+							? 'CLAUDE-OK'
+							: 'CLAUDE-BAD not a setup-token'
+					);
 				} else if (line.startsWith('CLAUDE')) {
 					emit('DONE office-vm');
 				} else if (line === 'STATUS' && mode === 'agent') {
@@ -123,7 +138,9 @@ function fakeBackend(calls: string[], sent: string[]): FencedVmBackend {
 		planChanges: () => ['a change'],
 		applyFence: rec('applyFence'),
 		verifyFence: async () => [],
-		resetDropRecord: async () => undefined,
+		resetDropRecord: async (targets) => {
+			calls.push(`resetDropRecord:${(targets ?? []).length}`);
+		},
 		// The fake fence "dropped" every private target of the last request (10.0.2.2 = host loopback under QEMU).
 		droppedTargets: async () => {
 			const last = [...sent]
@@ -239,7 +256,11 @@ describe('vm create (FL-21)', () => {
 			'enrolled',
 			'done'
 		]);
-		expect(x.calls).toEqual([
+		// Each fence round resets the drop record with that round's probe targets (macOS needs them in advance).
+		const resets = x.calls.filter((c) => c.startsWith('resetDropRecord:'));
+		expect(resets).toHaveLength(2);
+		expect(resets.every((c) => Number(c.split(':')[1]) > 10)).toBe(true);
+		expect(x.calls.filter((c) => !c.startsWith('resetDropRecord:'))).toEqual([
 			// The root is locked down before anything is written there.
 			'prepareRoot',
 			'applyFence',
@@ -489,6 +510,96 @@ describe('vm start / --subnet', () => {
 	});
 });
 
+describe('vm claude-token (FL-21 T-09)', () => {
+	const setupToken = `sk-ant-oat01-${'A'.repeat(48)}`;
+	async function doneVm() {
+		const x = withImage(deps('ok'));
+		await runVmCreate(x.d, { name: 'office-vm', tokenFile: '/tmp/t' });
+		x.sent.length = 0;
+		x.out.length = 0;
+		x.calls.length = 0;
+		// From now on only the after-setup agent is on the serial line.
+		x.d.connectSerial = async () => fakeGuest('agent', x.sent);
+		return x;
+	}
+
+	it('sends the setup-token to the guest once the fence is proven, and never prints it', async () => {
+		const x = await doneVm();
+		x.d.readSecretFile = async () => setupToken;
+		await runVmClaudeToken(x.d, 'office-vm', { tokenFile: '/tmp/c' });
+		expect(x.sent).toEqual([`CLAUDE ${setupToken}`]);
+		expect(x.out.join('\n')).toContain('Claude Code is signed in on office-vm');
+		expect(x.out.join('\n')).not.toContain(setupToken);
+	});
+
+	it('a refusal or silence from the guest is an error that never carries the token', async () => {
+		const x = await doneVm();
+		x.d.readSecretFile = async () => setupToken;
+		x.d.connectSerial = async () => {
+			const g = fakeGuest('agent', x.sent);
+			return { ...g, send: async (l: string) => void x.sent.push(l) }; // the guest never answers
+		};
+		const e = await runVmClaudeToken(x.d, 'office-vm', { tokenFile: '/tmp/c' }).catch((err: Error) => err);
+		expect(e).toMatchObject({ code: 'guest_failed' });
+		expect(String((e as Error).message)).not.toContain(setupToken);
+	});
+
+	it('a guest that echoes the token in its refusal never gets it into the error', async () => {
+		const x = await doneVm();
+		x.d.readSecretFile = async () => setupToken;
+		x.d.connectSerial = async () => {
+			const g = fakeGuest('agent', x.sent);
+			let queued: string | null = null;
+			return {
+				...g,
+				send: async (l: string) => {
+					x.sent.push(l);
+					queued = `CLAUDE-FAIL echo ${l.slice(7)} and sk-ant-oat99-${'Z'.repeat(44)}`;
+				},
+				waitFor: async (m: (l: string) => boolean) => (queued !== null && m(queued) ? queued : null)
+			};
+		};
+		const e = await runVmClaudeToken(x.d, 'office-vm', { tokenFile: '/tmp/c' }).catch((err: Error) => err);
+		expect(String((e as Error).message)).toContain(
+			'the guest did not take the token: FAIL echo <token> and <token>'
+		);
+		expect(String((e as Error).message)).not.toContain('sk-ant-');
+	});
+
+	it('refuses what is not a setup-token before anything is sent', async () => {
+		const x = await doneVm();
+		x.d.readSecretFile = async () => 'not-a-token';
+		await expect(runVmClaudeToken(x.d, 'office-vm', { tokenFile: '/tmp/c' })).rejects.toMatchObject({
+			code: 'bad_name'
+		});
+		expect(x.sent).toEqual([]);
+	});
+
+	it('sends nothing while the fence is not intact', async () => {
+		const x = await doneVm();
+		x.d.readSecretFile = async () => setupToken;
+		x.d.backend = () => ({
+			...fakeBackend(x.calls, x.sent),
+			verifyFence: async () => ['vSwitch EverWorks-VM is missing']
+		});
+		await expect(runVmClaudeToken(x.d, 'office-vm', { tokenFile: '/tmp/c' })).rejects.toMatchObject({
+			code: 'fence_missing'
+		});
+		expect(x.sent).toEqual([]);
+	});
+
+	it('needs a finished VM, and a terminal or --token-file', async () => {
+		const x = withImage(deps('ok'));
+		await x.store.put({ ...(await bootedState()), step: 'booted' });
+		await expect(runVmClaudeToken(x.d, 'office-vm', {})).rejects.toMatchObject({ code: 'guest_failed' });
+		const y = await doneVm();
+		delete y.d.readHidden;
+		await expect(runVmClaudeToken(y.d, 'office-vm', {})).rejects.toMatchObject({
+			message: expect.stringContaining('--token-file')
+		});
+	});
+});
+
 describe('vm wiring', () => {
 	it('maps errors to exit codes (2 usage, 3 host, 1 other)', () => {
 		expect(vmExitCode(new FencedVmError('bad_name', ''))).toBe(2);
@@ -503,6 +614,7 @@ describe('vm wiring', () => {
 		} as unknown as CliDeps);
 		const vm = program.commands.find((c) => c.name() === 'vm');
 		expect(vm?.commands.map((c) => c.name()).sort()).toEqual([
+			'claude-token',
 			'create',
 			'destroy',
 			'doctor',
@@ -516,5 +628,10 @@ describe('vm wiring', () => {
 		const flags = create?.options.map((o) => o.long) ?? [];
 		expect(flags).toContain('--token-file');
 		expect(flags).not.toContain('--token');
+		// Neither does the Claude Code setup-token.
+		const claude = vm?.commands.find((c) => c.name() === 'claude-token');
+		const claudeFlags = claude?.options.map((o) => o.long) ?? [];
+		expect(claudeFlags).toContain('--token-file');
+		expect(claudeFlags).not.toContain('--token');
 	});
 });

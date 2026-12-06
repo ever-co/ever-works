@@ -367,9 +367,7 @@ export function assertSupportedKubeconfig(kubeconfigYaml: string, contextOverrid
 
 /** What {@link findLocalCredentialSource} found — never a value from the kubeconfig, only which rule matched. */
 export type KubeconfigLocalCredentialFinding =
-	| { kind: 'field'; field: KubeconfigUnsupportedUserField }
-	| { kind: 'merge-key' }
-	| { kind: 'unreadable' };
+	{ kind: 'field'; field: KubeconfigUnsupportedUserField } | { kind: 'merge-key' } | { kind: 'unreadable' };
 
 /**
  * Would the Kubernetes client obtain a credential for this kubeconfig LOCALLY — by running a command (`exec`,

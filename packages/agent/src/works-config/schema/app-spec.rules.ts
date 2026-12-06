@@ -132,8 +132,7 @@ export interface AppSpecRuleFinding {
  * skips the rule rather than reporting it (§22:499, §22:502).
  */
 export type AppSpecDependencyProviders =
-    | Readonly<Record<string, Readonly<Record<string, boolean>>>>
-    | Readonly<Record<string, boolean>>;
+    Readonly<Record<string, Readonly<Record<string, boolean>>>> | Readonly<Record<string, boolean>>;
 
 /**
  * Everything a rule may read that is not the document itself — §22:490-500's

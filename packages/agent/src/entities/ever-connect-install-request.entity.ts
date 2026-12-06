@@ -13,13 +13,7 @@ import { PortableDateColumn } from './_types';
  * - `removed`: the plugin installed from it was uninstalled here.
  */
 export type EverConnectInstallRequestState =
-    | 'requested'
-    | 'installing'
-    | 'installed'
-    | 'failed'
-    | 'declined'
-    | 'withdrawn'
-    | 'removed';
+    'requested' | 'installing' | 'installed' | 'failed' | 'declined' | 'withdrawn' | 'removed';
 
 /** What is reported to Ever Platform (`POST /v1/installs/{install}/status`). */
 export type EverConnectInstallReportState = 'installing' | 'installed' | 'failed' | 'removed';

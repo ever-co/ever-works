@@ -62,12 +62,8 @@ masked). Real secret values are NEVER exported in this mode.
 	"includesSecrets": false,
 	"data": {
 		"profile": { "username": "...", "email": "...", "avatar": "..." },
-		"works": [
-			/* ExportedWork[] — see types.ts */
-		],
-		"userPlugins": [
-			/* ExportedUserPlugin[] */
-		]
+		"works": [/* ExportedWork[] — see types.ts */],
+		"userPlugins": [/* ExportedUserPlugin[] */]
 	}
 }
 ```
@@ -92,9 +88,7 @@ Validate a payload and surface conflicts BEFORE applying anything.
 	"version": 1,
 	"includesSecrets": false,
 	"hasMaskedSecrets": true,
-	"profile": {
-		/* ExportedProfile */
-	},
+	"profile": {/* ExportedProfile */},
 	"workCount": 3,
 	"totalItemCount": 142,
 	"userPluginCount": 7,
@@ -120,9 +114,7 @@ Apply a previously-previewed payload.
 
 ```json
 {
-	"payload": {
-		/* AccountExportPayload */
-	},
+	"payload": {/* AccountExportPayload */},
 	"resolutions": [
 		{ "slug": "my-work", "strategy": "skip" },
 		{ "slug": "other-work", "strategy": "rename", "newSlug": "other-work-v2" },
@@ -221,9 +213,7 @@ Apply a previously-previewed pull, with explicit conflict resolutions.
 
 ```json
 {
-	"resolutions": [
-		/* ConflictResolution[] */
-	]
+	"resolutions": [/* ConflictResolution[] */]
 }
 ```
 

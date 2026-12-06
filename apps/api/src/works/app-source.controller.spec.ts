@@ -275,8 +275,7 @@ function declaredRoutes(controller: { prototype: object }): DeclaredRoute[] {
         .map((handler): DeclaredRoute | null => {
             const target = prototype[handler] as object;
             const method = Reflect.getMetadata(METHOD_METADATA, target) as
-                | RequestMethod
-                | undefined;
+                RequestMethod | undefined;
             const path = Reflect.getMetadata(PATH_METADATA, target) as string | undefined;
             if (method === undefined || path === undefined) {
                 return null;
@@ -386,8 +385,7 @@ describe('AppSourceController — POST /api/works/app-source/inspect (APW-01 T17
         it('documents the route and its typed 200 in OpenAPI', () => {
             const handler = AppSourceController.prototype.inspect as unknown as object;
             const operation = Reflect.getMetadata('swagger/apiOperation', handler) as
-                | { summary?: string; description?: string }
-                | undefined;
+                { summary?: string; description?: string } | undefined;
             const responses = Reflect.getMetadata('swagger/apiResponse', handler) as Record<
                 string,
                 { type?: unknown; description?: string }

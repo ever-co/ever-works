@@ -383,8 +383,7 @@ export class EmailController {
         // the payload's `to` list — a tenant signing with their own per-user
         // key could otherwise name a victim's address beside their own.
         let dispatch:
-            | { handled: boolean; agentId?: string; mode?: string; reason?: string }
-            | undefined;
+            { handled: boolean; agentId?: string; mode?: string; reason?: string } | undefined;
         if (this.inboundDispatcher) {
             dispatch = await this.inboundDispatcher.dispatch({
                 pluginId,

@@ -8,6 +8,7 @@ import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
 import Typography from '@tiptap/extension-typography';
 import { Markdown } from 'tiptap-markdown';
+import { RepresentableEmphasis } from '@/components/markdown/representable-emphasis';
 import { cn } from '@/lib/utils/cn';
 import { updateKbDocumentAction } from '@/app/actions/works/kb-document';
 import { useAutosaveStatus, type SaveStatus } from '@/lib/kb/use-autosave-status';
@@ -171,6 +172,10 @@ export function TiptapEditor({
                 breaks: true,
                 transformPastedText: true,
             }),
+            // tiptap-markdown saves a stray `**` for emphasis Markdown cannot
+            // write as shown (bolding a sentence's final "." saved
+            // `celebrate.**`): trim or drop such emphasis in the document.
+            RepresentableEmphasis,
             WorkbenchWikilinkExtension.configure({
                 workId,
                 render: wikilinkRenderFactory,

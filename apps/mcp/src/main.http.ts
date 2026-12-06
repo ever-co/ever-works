@@ -1,5 +1,7 @@
 import 'reflect-metadata';
+import type { Server } from 'node:http';
 import { securityHeaders } from './security-headers.js';
+import { applyHttpKeepAliveTimeouts } from './http-keep-alive.js';
 
 process.env.MCP_TRANSPORT = 'streamable-http';
 
@@ -45,6 +47,10 @@ async function bootstrap() {
 	// apps/api uses helmet() for this; helmet is not a dependency of the MCP
 	// app, so the equivalent headers are set manually in security-headers.ts.
 	app.use(securityHeaders());
+
+	// Behind the same ingress as the API: keep the server's keep-alive above the
+	// proxy's 60 s upstream keep-alive so a reused idle socket is never reset.
+	applyHttpKeepAliveTimeouts(app.getHttpServer() as Server);
 
 	await app.listen(config.httpPort);
 

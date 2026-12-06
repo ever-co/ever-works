@@ -253,9 +253,10 @@ describe('SiteRebuildService', () => {
 
         expect(LAST_KEY.includes('work-1')).toBe(false);
         expect(store.get(LAST_KEY)).toBe(DATA_SHA);
-        await expect(
-            service.requestRebuild('work-1', 'data-change', DATA_SHA),
-        ).resolves.toEqual({ status: 'skipped', reason: 'already-requested' });
+        await expect(service.requestRebuild('work-1', 'data-change', DATA_SHA)).resolves.toEqual({
+            status: 'skipped',
+            reason: 'already-requested',
+        });
         expect(deployService.deploy).toHaveBeenCalledTimes(1);
     });
 
@@ -263,9 +264,10 @@ describe('SiteRebuildService', () => {
         const { service, deployService, workRepository, store } = build({ kind: 'landing-page' });
         store.set(LEGACY_LAST_KEY, DATA_SHA);
 
-        await expect(
-            service.requestRebuild('work-1', 'data-change', DATA_SHA),
-        ).resolves.toEqual({ status: 'skipped', reason: 'already-requested' });
+        await expect(service.requestRebuild('work-1', 'data-change', DATA_SHA)).resolves.toEqual({
+            status: 'skipped',
+            reason: 'already-requested',
+        });
 
         expect(workRepository.findById).not.toHaveBeenCalled();
         expect(deployService.deploy).not.toHaveBeenCalled();
@@ -290,11 +292,7 @@ describe('SiteRebuildService', () => {
 
         await service.requestRebuild('work-1', 'data-change');
 
-        expect(cache.set).toHaveBeenCalledWith(
-            LAST_KEY,
-            DATA_SHA,
-            365 * 24 * 60 * 60 * 1000,
-        );
+        expect(cache.set).toHaveBeenCalledWith(LAST_KEY, DATA_SHA, 365 * 24 * 60 * 60 * 1000);
     });
 
     it.each([
@@ -494,9 +492,12 @@ describe('SiteRebuildService', () => {
     describe('the deploy target (the provider alone is `k8s` for every cluster)', () => {
         const liveOn = (provider: string, deployTarget: string | null | undefined) =>
             new Map([['work-1', { id: 'ready-1', state: 'READY', provider, deployTarget }]]);
-        /** Two of the member's own clusters, as `deployTargetOf` fingerprints them. */
-        const CLUSTER_A = 'k8s:custom-kubeconfig:0123456789ab';
-        const CLUSTER_B = 'k8s:custom-kubeconfig:ba9876543210';
+        /** Two of the member's own clusters, as `deployTargetOf` fingerprints them (keyed). */
+        const CLUSTER_A = 'k8s:custom-kubeconfig:0123456789abcdef';
+        const CLUSTER_B = 'k8s:custom-kubeconfig:fedcba9876543210';
+        /** The same two, as rows written before fingerprints were keyed name them. */
+        const LEGACY_A = 'k8s:custom-kubeconfig:0123456789ab';
+        const LEGACY_B = 'k8s:custom-kubeconfig:ba9876543210';
 
         describe("the member's own clusters (a kubeconfig fingerprint in the target)", () => {
             const rebuildFrom = async (live: string, next: string) => {
@@ -597,6 +598,44 @@ describe('SiteRebuildService', () => {
                 reason: 'target-changed',
             });
             expect(deployService.deploy).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ['its own cluster: rebuilt', LEGACY_A, { status: 'requested' }],
+            ['another of their clusters: a target change', LEGACY_B, { reason: 'target-changed' }],
+        ])(
+            'matches a live row written before fingerprints were keyed to %s',
+            async (_name, live, expected) => {
+                const { service, deployService, deploymentRepository } = build();
+                deploymentRepository.findLatestReadyForWorks.mockResolvedValue(liveOn('k8s', live));
+                deployService.describeDeploy.mockResolvedValue({
+                    pluginId: 'k8s',
+                    prebuiltImage: false,
+                    target: CLUSTER_A,
+                    legacyTarget: LEGACY_A,
+                });
+
+                await expect(
+                    service.requestRebuild('work-1', 'data-change'),
+                ).resolves.toMatchObject(expected);
+                expect(deployService.deploy).toHaveBeenCalledTimes('status' in expected ? 1 : 0);
+            },
+        );
+
+        it('rebuilds a site live on an unkeyed fingerprint that the next deploy matches, even with no key for a keyed one', async () => {
+            const { service, deployService, deploymentRepository } = build();
+            deploymentRepository.findLatestReadyForWorks.mockResolvedValue(liveOn('k8s', LEGACY_A));
+            deployService.describeDeploy.mockResolvedValue({
+                pluginId: 'k8s',
+                prebuiltImage: false,
+                target: 'k8s:custom-kubeconfig',
+                legacyTarget: LEGACY_A,
+            });
+
+            await expect(service.requestRebuild('work-1', 'data-change')).resolves.toMatchObject({
+                status: 'requested',
+            });
+            expect(deployService.deploy).toHaveBeenCalledTimes(1);
         });
 
         it("rebuilds a site whose next deploy goes where it is live (the member's own cluster)", async () => {

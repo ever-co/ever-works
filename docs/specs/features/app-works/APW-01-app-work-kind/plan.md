@@ -566,7 +566,7 @@ manager); await this.workUpstreamStates.create(stateRow(w), manager); return w; 
     row, and the fork or shell step 9 already made stays, so the identical retry adopts it (§9.2). Steps 11 and 12
     run only after the transaction resolves.
     `stateRow(work)` is fully determined per relation — never elided as `{ workId, relation, readinessState:
-    'preparing', … }`; the table is under this list, after step 12. Write-only prompted values sent with the
+'preparing', … }`; the table is under this list, after step 12. Write-only prompted values sent with the
     request are **not** written here: they are handed to APW-07 through `APP_PROMPTED_VALUES_PORT` **(new, this
     epic)** as soon as this transaction commits, and APW-07 stores them encrypted once the App spec exists (FR-55).
 

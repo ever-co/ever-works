@@ -138,12 +138,7 @@ export interface ScheduleView {
 
 /** Why a row has no next fire — see {@link ScheduleView.nextRunReasonKey}. */
 export type ScheduleNextRunReasonKey =
-    | 'paused'
-    | 'eventDriven'
-    | 'ended'
-    | 'beyondLookahead'
-    | 'notScheduledYet'
-    | 'ownerInactive';
+    'paused' | 'eventDriven' | 'ended' | 'beyondLookahead' | 'notScheduledYet' | 'ownerInactive';
 
 /** The closed set of NEVER RUNS reasons. */
 export type ScheduleHealthReason =

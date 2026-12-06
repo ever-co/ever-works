@@ -132,8 +132,7 @@ export interface NodeChannelFamilyProvider {
 	 * session — CONTRACTS R-5).
 	 */
 	consent?:
-		| FleetLinkConsentRequirement
-		| ((params: Readonly<Record<string, unknown>>) => FleetLinkConsentRequirement);
+		FleetLinkConsentRequirement | ((params: Readonly<Record<string, unknown>>) => FleetLinkConsentRequirement);
 	open(context: NodeChannelContext): NodeChannelOpenResult | Promise<NodeChannelOpenResult>;
 }
 

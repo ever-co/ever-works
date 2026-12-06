@@ -313,9 +313,7 @@ export function ImportFlow({ onClose, initialPreview, isPullMode }: ImportFlowPr
                                                     updateResolution(
                                                         conflict.slug,
                                                         e.target.value as
-                                                            | 'skip'
-                                                            | 'overwrite'
-                                                            | 'rename',
+                                                            'skip' | 'overwrite' | 'rename',
                                                     )
                                                 }
                                                 className="text-sm rounded-lg border border-border dark:border-border-dark bg-surface dark:bg-surface-dark px-2.5 py-1.5 transition-colors duration-150"

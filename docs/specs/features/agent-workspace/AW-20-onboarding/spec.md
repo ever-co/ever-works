@@ -542,13 +542,13 @@ What is missing is a **spine** that walks a person through them in order, and a
   completion is decided server-side from a fact that already exists in the
   platform.
 - **FR-37** The completion facts are exactly:
-  | # | Milestone | Done when |
-  | --- | --- | --- |
-  | 1 | Connect your AI provider | A provider with AI capability reports a successful live check no older than **24 hours** |
-  | 2 | Meet your agents | A provisioning run reached **ready** or **partial** _and_ the introduction was acknowledged |
-  | 3 | Ship your first task | A Task owned by this person has at least one **completed** run, or has reached `done` |
-  | 4 | Answer your first decision | An approval owned by this person has been approved or rejected, or an escalation has been resolved |
-  | 5 | Put something on a schedule | At least one **enabled** entry exists in the person's schedule read-model |
+    | #   | Milestone                   | Done when                                                                                          |
+    | --- | --------------------------- | -------------------------------------------------------------------------------------------------- |
+    | 1   | Connect your AI provider    | A provider with AI capability reports a successful live check no older than **24 hours**           |
+    | 2   | Meet your agents            | A provisioning run reached **ready** or **partial** _and_ the introduction was acknowledged        |
+    | 3   | Ship your first task        | A Task owned by this person has at least one **completed** run, or has reached `done`              |
+    | 4   | Answer your first decision  | An approval owned by this person has been approved or rejected, or an escalation has been resolved |
+    | 5   | Put something on a schedule | At least one **enabled** entry exists in the person's schedule read-model                          |
 - **FR-38** The checklist is evaluated on read and cached for **60 seconds** per
   person. Any action taken through the checklist re-evaluates immediately.
 - **FR-39** An open checklist refreshes itself at most every **60 seconds** and

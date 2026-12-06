@@ -355,15 +355,15 @@ acceptance criteria.
 ### 4.4 Readiness and badges
 
 - **FR-21.** Every Skill carries exactly one readiness state, from this closed set:
-  | State | Card badge | Meaning |
-  | --- | --- | --- |
-  | `ready` | _(no badge)_ | It will be picked up on the next matching run. |
-  | `needs_setup` | **Not reaching any agent** | It has no binding, or every binding it has is muted. |
-  | `missing_requirements` | **Missing {n} requirement(s)** | It declares a tool or credential whose backing is not connected/set. |
-  | `blocked_by_access` | **Blocked by your access rules** | Every tool it declares is refused by the workspace's access rules. Nothing is missing; permission is withheld. |
-  | `needs_review` | **Needs your review** | It was drafted from a run and has not been accepted. |
-  | `disabled` | **Switched off** | A person turned it off. |
-  | `unknown` | **Couldn't check** | The check itself could not complete. |
+    | State                  | Card badge                       | Meaning                                                                                                        |
+    | ---------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+    | `ready`                | _(no badge)_                     | It will be picked up on the next matching run.                                                                 |
+    | `needs_setup`          | **Not reaching any agent**       | It has no binding, or every binding it has is muted.                                                           |
+    | `missing_requirements` | **Missing {n} requirement(s)**   | It declares a tool or credential whose backing is not connected/set.                                           |
+    | `blocked_by_access`    | **Blocked by your access rules** | Every tool it declares is refused by the workspace's access rules. Nothing is missing; permission is withheld. |
+    | `needs_review`         | **Needs your review**            | It was drafted from a run and has not been accepted.                                                           |
+    | `disabled`             | **Switched off**                 | A person turned it off.                                                                                        |
+    | `unknown`              | **Couldn't check**               | The check itself could not complete.                                                                           |
 - **FR-22.** `disabled` and `needs_review` take precedence over every other state, in that
   order. Below them, the order of precedence is `needs_setup` → `missing_requirements` →
   `blocked_by_access` → `unknown` → `ready`. A card shows exactly one readiness badge.
@@ -405,15 +405,15 @@ acceptance criteria.
 - **FR-33.** Every badge except `ready` offers at least one repair path. `ready` offers none.
 - **FR-34.** **Fix it here** is offered whenever the platform can complete the repair itself
   without judgement:
-  | State | What "Fix it here" does |
-  | --- | --- |
-  | `needs_setup` (no binding) | Opens the **Attach to…** picker and creates the binding on confirm. |
-  | `needs_setup` (all bindings muted) | Un-mutes them, after showing which ones. |
-  | `disabled` | Switches the Skill back on. |
-  | `needs_review` | Opens the review view. |
-  | `missing_requirements` | Deep-links to the exact settings row for each missing item, one link per item. |
-  | `blocked_by_access` | Deep-links to the access rules for the agent in question. |
-  | `unknown` | Re-runs the check. |
+    | State                              | What "Fix it here" does                                                        |
+    | ---------------------------------- | ------------------------------------------------------------------------------ |
+    | `needs_setup` (no binding)         | Opens the **Attach to…** picker and creates the binding on confirm.            |
+    | `needs_setup` (all bindings muted) | Un-mutes them, after showing which ones.                                       |
+    | `disabled`                         | Switches the Skill back on.                                                    |
+    | `needs_review`                     | Opens the review view.                                                         |
+    | `missing_requirements`             | Deep-links to the exact settings row for each missing item, one link per item. |
+    | `blocked_by_access`                | Deep-links to the access rules for the agent in question.                      |
+    | `unknown`                          | Re-runs the check.                                                             |
 - **FR-35.** **Ask an agent to fix this** is offered for `needs_setup`,
   `missing_requirements`, `blocked_by_access` and `unknown`. It requires choosing an agent; the
   button label renders the chosen agent's name (**"Ask Wren to fix this"**).

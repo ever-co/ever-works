@@ -39,9 +39,7 @@ export interface ModelCliProbeIo {
  * finished (a busy machine), so whether the CLI is installed is unknown.
  */
 export type PathSearchResult =
-	| { status: 'found'; hits: string[] }
-	| { status: 'not-found' }
-	| { status: 'timed-out'; detail: string };
+	{ status: 'found'; hits: string[] } | { status: 'not-found' } | { status: 'timed-out'; detail: string };
 
 export const MODEL_CLI_ENV_OVERRIDES = {
 	'claude-code': 'EVER_WORKS_NODE_CLAUDE_PATH',

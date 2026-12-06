@@ -316,10 +316,6 @@ export type ComputerServerToClientFrame =
 	| ComputerEndFrame;
 
 export type ComputerNodeToServerFrame =
-	| ComputerScreenFrame
-	| ComputerTerminalFrame
-	| ComputerStatsFrame
-	| ComputerErrorFrame
-	| ComputerEndFrame;
+	ComputerScreenFrame | ComputerTerminalFrame | ComputerStatsFrame | ComputerErrorFrame | ComputerEndFrame;
 
 export type ComputerInputFrame = ComputerPointerFrame | ComputerKeyFrame | ComputerTextFrame | ComputerScrollFrame;

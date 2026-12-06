@@ -42,6 +42,7 @@ import { readPromptHandoff, workKindLabel } from './prompt-handoff';
 import type { StartedWork } from './generation-console';
 import { SaveAccountStrip } from '@/components/anonymous/SaveAccountStrip';
 import { useAnonymousAccount } from '@/lib/anonymous/anonymous-account-context';
+import type { ConnectSuggestion } from '@/lib/ever-platform/licence-suggestions';
 
 export interface EverWorksOnboardingWizardProps {
     readonly open: boolean;
@@ -53,6 +54,12 @@ export interface EverWorksOnboardingWizardProps {
         OAuthConnectionInfo | GitProviderConnectionInfo | null
     >;
     readonly initialDeviceAuthStatuses: Record<string, PluginDeviceAuthStatus | null>;
+    /**
+     * A self-hosted installation, for a person who can connect it to Ever
+     * Platform: the optional card of the Welcome step. `null` (the default)
+     * for everyone else. Never a step of its own, and nothing waits for it.
+     */
+    readonly connectSuggestion?: ConnectSuggestion | null;
     readonly onClose: () => void;
     /**
      * "Open your Work" from the generation console. `href` is where to land
@@ -74,6 +81,7 @@ export function EverWorksOnboardingWizard({
     plugins,
     initialConnections,
     initialDeviceAuthStatuses,
+    connectSuggestion = null,
     onClose,
     onOpenWork,
 }: EverWorksOnboardingWizardProps) {
@@ -146,8 +154,11 @@ export function EverWorksOnboardingWizard({
     // EW-617 G4 + G1 — landing-page hand-off. When the wizard mounts and
     // the URL carries `#prompt=…` (or the older `?prompt=…`), the visitor
     // already said what they want: they get the prompt-first quick start
-    // (Idea → Generate → Open your Work) with the defaults named, and
-    // "Customize setup" opens the full wizard. This used to jump straight to
+    // (Idea → Generate → Open your Work) with the defaults named, and the
+    // generation starts by itself (`autoStart` below: they pressed Start on the
+    // home page already). Until it starts, "Customize setup" opens the full
+    // wizard. Removing the hand-off from the URL below is also what keeps a
+    // reload or Back from starting a second Work. This used to jump straight to
     // step 11 of 11 with every earlier step shown as done, which read as the
     // wizard skipping itself. Once per mount, and only while open: the
     // dashboard mounts this wizard closed on every page, and pages such as
@@ -362,6 +373,12 @@ export function EverWorksOnboardingWizard({
                                     intro="Review or tweak your prompt, then generate. We create the Work with the setup on the left and build its content — you can follow every step below."
                                     kindLabel={workKindLabel(handoffKind)}
                                     onQuickCreate={flow.state.prompt ? quickCreate : undefined}
+                                    // Only the home-page hand-off opens the quick start, so
+                                    // this visitor already pressed Start: generate without
+                                    // a second click, once the captcha widget can produce a
+                                    // token. Where Turnstile never loads, "Generate now"
+                                    // stays as before.
+                                    autoStart={turnstile.ready}
                                     {...runHandlers}
                                 />
                             ) : (
@@ -376,6 +393,7 @@ export function EverWorksOnboardingWizard({
                                     quickCreate={quickCreate}
                                     kindLabel={workKindLabel(handoffKind)}
                                     runHandlers={runHandlers}
+                                    connectSuggestion={connectSuggestion}
                                     onPluginConnected={(pluginId) =>
                                         void refreshConnections(pluginId)
                                     }
@@ -664,6 +682,7 @@ function StepBody({
     quickCreate,
     kindLabel,
     runHandlers,
+    connectSuggestion,
     onPluginConnected,
 }: {
     step: WizardStep;
@@ -676,6 +695,7 @@ function StepBody({
     quickCreate: (prompt: string) => Promise<QuickCreateStarted>;
     kindLabel?: string;
     runHandlers: RunHandlers;
+    connectSuggestion: ConnectSuggestion | null;
     onPluginConnected: (pluginId: string) => void;
 }) {
     switch (step.kind) {
@@ -683,6 +703,8 @@ function StepBody({
             return (
                 <WelcomeStep
                     upcomingSteps={flow.steps.filter((s) => s.kind !== 'welcome').map(labelForStep)}
+                    connectSuggestion={connectSuggestion}
+                    onConnectNotNow={flow.goNext}
                 />
             );
         case 'ai-choice':

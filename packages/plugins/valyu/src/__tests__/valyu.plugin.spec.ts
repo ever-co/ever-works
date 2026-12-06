@@ -1,13 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { PluginContext, SearchOptions, ContentExtractionOptions } from '@ever-works/plugin';
 
-const { searchMock, contentsMock, ValyuCtorMock } = vi.hoisted(() => {
+const { searchMock, contentsMock, waitForJobMock, ValyuCtorMock } = vi.hoisted(() => {
 	const search = vi.fn();
 	const contents = vi.fn();
+	const waitForJob = vi.fn();
 	const ctor = vi.fn().mockImplementation(function () {
-		return { search, contents };
+		return { search, contents, waitForJob };
 	});
-	return { searchMock: search, contentsMock: contents, ValyuCtorMock: ctor };
+	return { searchMock: search, contentsMock: contents, waitForJobMock: waitForJob, ValyuCtorMock: ctor };
 });
 
 vi.mock('valyu-js', () => ({
@@ -242,6 +243,28 @@ describe('ValyuSearchPlugin', () => {
 			expect(r.error).toMatch(/No content extracted/);
 		});
 
+		it('returns failure with the reason Valyu gives when the URL could not be fetched', async () => {
+			contentsMock.mockResolvedValueOnce({
+				results: [{ url: 'https://example.com/post', status: 'failed', error: 'Timed out' }]
+			});
+			const r = await plugin.extract(opts());
+			expect(r.success).toBe(false);
+			expect(r.error).toBe('Timed out');
+		});
+
+		it('waits for the job when Valyu answers with an async job', async () => {
+			contentsMock.mockResolvedValueOnce({ success: true, jobId: 'job-1', status: 'pending', urlsTotal: 1 });
+			waitForJobMock.mockResolvedValueOnce({
+				success: true,
+				jobId: 'job-1',
+				status: 'completed',
+				results: [{ url: 'https://example.com/post', status: 'success', title: 'T', content: 'a b' }]
+			});
+			const r = await plugin.extract(opts());
+			expect(waitForJobMock).toHaveBeenCalledWith('job-1');
+			expect(r).toMatchObject({ success: true, title: 'T', wordCount: 2 });
+		});
+
 		it('returns failure when SDK throws', async () => {
 			contentsMock.mockRejectedValueOnce(new Error('extract failed'));
 			const r = await plugin.extract(opts());
@@ -266,6 +289,20 @@ describe('ValyuSearchPlugin', () => {
 			expect(r).toHaveLength(12);
 			expect(r[0]).toMatchObject({ success: true, wordCount: 2 });
 			expect(r[10]).toMatchObject({ success: true, wordCount: 3 });
+		});
+
+		it('marks a URL Valyu could not fetch as failed and keeps the others', async () => {
+			contentsMock.mockResolvedValueOnce({
+				results: [
+					{ url: 'https://a.example', status: 'success', title: 'A', content: 'x y' },
+					{ url: 'https://b.example', status: 'not_found', error: 'Not found' }
+				]
+			});
+			const r = await plugin.extractBatch(['https://a.example', 'https://b.example'], {
+				settings: { apiKey: 'k' }
+			});
+			expect(r[0]).toMatchObject({ success: true, url: 'https://a.example', wordCount: 2 });
+			expect(r[1]).toMatchObject({ success: false, url: 'https://b.example', error: 'Not found' });
 		});
 
 		it('returns per-URL failures when the batch call throws', async () => {

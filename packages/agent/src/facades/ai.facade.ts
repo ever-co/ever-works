@@ -293,8 +293,7 @@ export class AiFacadeService extends BaseFacadeService implements IAiFacade {
         facadeOptions: FacadeOptions,
     ): Promise<boolean> {
         const service = this.settingsService as
-            | (PluginSettingsService & { getResolvedSettings?: unknown })
-            | undefined;
+            (PluginSettingsService & { getResolvedSettings?: unknown }) | undefined;
         if (!service || typeof service.getResolvedSettings !== 'function') return false;
         const resolved = await service.getResolvedSettings(pluginId, {
             userId: facadeOptions.userId,

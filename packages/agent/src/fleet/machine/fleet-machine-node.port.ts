@@ -19,8 +19,7 @@ import type { FleetActionFamily, FleetOperationView } from '@ever-works/contract
 
 /** Who asked (CONTRACTS §2.3 `requestedBy`): a person, or an Agent acting for its owner. */
 export type FleetMachineCaller =
-    | { kind: 'user'; userId: string }
-    | { kind: 'agent'; agentId: string; ownerUserId: string };
+    { kind: 'user'; userId: string } | { kind: 'agent'; agentId: string; ownerUserId: string };
 
 /** `user:<id>` · `agent:<id>`. */
 export function describeFleetMachineCaller(caller: FleetMachineCaller): string {

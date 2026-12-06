@@ -405,9 +405,9 @@ describe('run-side thread posts across the three hooks (ACC-08-24)', () => {
             createPullRequest,
         };
         workspaceArgs[13] = lifecycle;
-        const workspace = new (TaskWorkspaceService as unknown as new (
-            ...args: unknown[]
-        ) => TaskWorkspaceService)(...workspaceArgs);
+        const workspace = new (
+            TaskWorkspaceService as unknown as new (...args: unknown[]) => TaskWorkspaceService
+        )(...workspaceArgs);
         const statuses: Array<{ ciState: string; checks: unknown[] }> = [];
         const git = {
             getPullRequestStatus: jest.fn(async () => ({

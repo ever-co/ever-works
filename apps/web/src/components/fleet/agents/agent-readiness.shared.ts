@@ -162,12 +162,7 @@ export function currentAgentUsage(
  * - `ready`        — at least one can.
  */
 export type NodeAgentSummary =
-    | 'hidden'
-    | 'unknown'
-    | 'undetermined'
-    | 'no-agents'
-    | 'none-ready'
-    | 'ready';
+    'hidden' | 'unknown' | 'undetermined' | 'no-agents' | 'none-ready' | 'ready';
 
 export interface NodeAgentSummaryInput {
     status: FleetNodeStatus;

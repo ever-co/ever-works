@@ -331,6 +331,60 @@ describe('startPlanCheckout — the server prices everything', () => {
         expect(request.plan.priceCents).toBe(4900);
     });
 
+    // The shared Ever plan facts ride along with the catalog price, so Ever Platform can match
+    // the sale to one of its plans without knowing what `standard` or `selfhosted_pro` means.
+    it.each([
+        {
+            planCode: 'standard',
+            interval: 'monthly' as const,
+            facts: { hosting: 'cloud', tier: 'small_business', interval: 'monthly' },
+        },
+        {
+            planCode: 'standard',
+            interval: 'annual' as const,
+            facts: { hosting: 'cloud', tier: 'small_business', interval: 'annual' },
+        },
+        {
+            planCode: 'selfhosted_pro',
+            interval: 'monthly' as const,
+            facts: { hosting: 'selfhosted', tier: 'small_business', interval: 'monthly' },
+        },
+        {
+            // The one-time perpetual licence: the same plan, with no interval to state.
+            planCode: 'selfhosted_pro',
+            interval: 'lifetime' as const,
+            facts: { hosting: 'selfhosted', tier: 'small_business', interval: null },
+        },
+    ])(
+        'tells the provider which shared Ever plan $planCode ($interval) is',
+        async ({ planCode, interval, facts }) => {
+            const { service, provider } = build();
+
+            await service.startPlanCheckout({ ...checkoutOptions, planCode, interval });
+
+            const request = provider.createPlanCheckoutSession.mock.calls[0][0];
+            expect(request.plan.sharedPlan).toEqual({ product: 'works', ...facts });
+            // Our own plan code is still what the provider is given to echo back.
+            expect(request.plan.code).toBe(planCode);
+        },
+    );
+
+    it('resolves no shared plan for a row the catalog does not sell, so nothing extra is stamped', async () => {
+        // A row with its own price for a period the catalog has no SKU for: it is billed from the
+        // row (the unsynced-deployment path), and no tier is guessed for it.
+        const { service, provider } = build({
+            planRepository: makePlanRepository({
+                findByCode: jest.fn().mockResolvedValue({ ...STANDARD_PLAN, lifetimePrice: '999' }),
+            }),
+        });
+
+        await service.startPlanCheckout({ ...checkoutOptions, interval: 'lifetime' });
+
+        const request = provider.createPlanCheckoutSession.mock.calls[0][0];
+        expect(request.plan.lookupKey).toBeUndefined();
+        expect(request.plan.sharedPlan).toBeNull();
+    });
+
     it('bills no seat line when the buyer stays inside the plan allowance', async () => {
         const { service, provider } = build();
 

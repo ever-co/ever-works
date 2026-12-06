@@ -51,6 +51,19 @@ type InstallationRepositoriesWebhookPayload = {
     };
 };
 
+type RepositoryWebhookPayload = {
+    action?: string;
+    repository?: {
+        id?: number;
+        name?: string;
+        full_name?: string;
+        owner?: { login?: string };
+    };
+    installation?: {
+        id?: number;
+    };
+};
+
 @Injectable()
 export class GitHubAppSyncService {
     private readonly logger = new Logger(GitHubAppSyncService.name);
@@ -287,6 +300,12 @@ export class GitHubAppSyncService {
             return this.syncInstallation(String(installationId));
         }
 
+        // A renamed or transferred repository: the installation snapshot still lists its
+        // old name, and the fleet's push-scope check matches by name.
+        if (eventName === 'repository') {
+            return this.handleRepositoryEvent(payload as RepositoryWebhookPayload);
+        }
+
         // EW-628 Phase 5 — GitHub App `push` events on a Work's data repo
         // surface here. Spec: docs/specs/features/data-repo-instant-sync/
         // spec.md §5.1. The handler must:
@@ -306,6 +325,62 @@ export class GitHubAppSyncService {
         if (eventName === 'push') {
             this.refreshAppWorkSpecs(payload as PushWebhookPayload, context);
             return this.handlePushEvent(payload as PushWebhookPayload);
+        }
+    }
+
+    /**
+     * `repository` `renamed` / `transferred`: rewrite the snapshot rows of that repository
+     * by its numeric id, so the snapshot never keeps a stale name. Any other action, or a
+     * payload without an id and a name, is ignored.
+     *
+     * A transfer can also move the repository out of the installation's reach, so it is
+     * followed by a re-sync of the delivering installation (GitHub's own list is the
+     * truth), and so is a rename the row update could not apply (e.g. the new name is
+     * already held by a stale row of the same installation). The sync is best-effort: a
+     * failed one is logged and the delivery still succeeds, because the fleet re-syncs
+     * on its own when a run finds the snapshot stale.
+     */
+    private async handleRepositoryEvent(payload: RepositoryWebhookPayload): Promise<void> {
+        if (payload?.action !== 'renamed' && payload?.action !== 'transferred') {
+            return;
+        }
+        const repository = payload.repository;
+        const githubRepoId = repository?.id ? String(repository.id) : '';
+        const fullName = repository?.full_name?.trim();
+        if (!githubRepoId || !fullName || !fullName.includes('/')) {
+            return;
+        }
+        const [ownerFromName, ...rest] = fullName.split('/');
+        const owner = repository?.owner?.login || ownerFromName;
+        const repo = repository?.name || rest.join('/');
+
+        let applied = false;
+        try {
+            await this.gitHubAppInstallationRepoRepository.renameByGithubRepoId(githubRepoId, {
+                owner,
+                repo,
+                fullName,
+            });
+            applied = true;
+        } catch (error) {
+            this.logger.warn(
+                `GitHub repository ${payload.action}: updating the snapshot for repository ${githubRepoId} failed: ${
+                    error instanceof Error ? error.message : String(error)
+                }`,
+            );
+        }
+
+        const installationId = payload.installation?.id;
+        if (installationId && (!applied || payload.action === 'transferred')) {
+            try {
+                await this.syncInstallation(String(installationId));
+            } catch (error) {
+                this.logger.warn(
+                    `GitHub repository ${payload.action}: re-syncing installation ${installationId} failed: ${
+                        error instanceof Error ? error.message : String(error)
+                    }`,
+                );
+            }
         }
     }
 

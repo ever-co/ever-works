@@ -70,8 +70,16 @@ const outDir = path.join(here, 'dist-bundle');
 /** The screen helper binaries a release hosts, under their release names (see `screen-helper-release.js`). */
 const helperOutDir = path.join(here, 'dist-screen-helper');
 const helperCrateDir = path.join(here, 'native', 'ever-works-screen');
-/** The repository whose GitHub release hosts the helper by default (the published manifest's `repository`). */
-const RELEASE_REPOSITORY = 'ever-co/ever-works';
+/**
+ * The repository whose GitHub release hosts the helper by default (the published manifest's `repository`).
+ * Read from `GITHUB_REPOSITORY` and normalised exactly as `scripts/release-npm-packages.mjs` does, because npm
+ * provenance checks `repository.url` against the repository that builds the package; `ever-co/works` outside CI.
+ */
+const RELEASE_REPOSITORY = process.env.GITHUB_REPOSITORY?.trim() || 'ever-co/works';
+/** The GitHub server the build runs against, without a trailing slash. */
+const SERVER_URL = (process.env.GITHUB_SERVER_URL?.trim() || 'https://github.com').replace(/\/+$/, '');
+/** `https://github.com/<owner>/<repo>`. */
+const REPOSITORY_URL = `${SERVER_URL}/${RELEASE_REPOSITORY}`;
 /** The global `src/core/screen/helper/helper-manifest.ts` reads the baked manifest from. */
 const HELPER_MANIFEST_GLOBAL = '__EVER_WORKS_SCREEN_HELPER_MANIFEST__';
 
@@ -207,10 +215,10 @@ function buildPublishableManifest(manifest, version, externals) {
 		homepage: 'https://ever.works',
 		repository: {
 			type: 'git',
-			url: 'git+https://github.com/ever-co/ever-works.git',
+			url: `git+${REPOSITORY_URL}.git`,
 			directory: 'apps/node'
 		},
-		bugs: { url: 'https://github.com/ever-co/ever-works/issues' },
+		bugs: { url: `${REPOSITORY_URL}/issues` },
 		keywords: ['ever-works', 'fleet', 'agent', 'node', 'runner', 'claude-code', 'codex'],
 		// No leading './': npm normalises bin targets and warns (misleadingly, "script name … was invalid and
 		// removed") when the written value differs from the normalised one. It is kept, not removed.

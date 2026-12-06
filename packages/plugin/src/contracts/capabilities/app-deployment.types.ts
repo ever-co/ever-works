@@ -501,12 +501,7 @@ export interface AppJobResult {
  */
 export interface AppDeployResult {
 	readonly outcome:
-		| 'succeeded'
-		| 'succeeded-with-warnings'
-		| 'failed'
-		| 'rolled-back'
-		| 'cancelled'
-		| 'rollback-failed';
+		'succeeded' | 'succeeded-with-warnings' | 'failed' | 'rolled-back' | 'cancelled' | 'rollback-failed';
 	/** Required when the outcome is `cancelled`, or `rolled-back` because of a cancel. */
 	readonly cancelReason?: 'user' | 'quarantined' | 'app_work_deleting';
 	/** `plan.md` §5.8 — present for build strategy `image` only. */

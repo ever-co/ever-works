@@ -234,6 +234,7 @@ describe("Ever Connect — an Organization's link over HTTP", () => {
                 entitlementGates: false,
                 appSync: false,
                 appsWrite: false,
+                appsRepository: false,
                 blueprintHandoff: false,
             });
             expect(status.heartbeat).toEqual({ lastSentAt: null });
@@ -439,6 +440,7 @@ describe("Ever Connect — an Organization's link over HTTP", () => {
                 // Their own switches, which this installation did not set.
                 entitlementGates: false,
                 appsWrite: false,
+                appsRepository: false,
                 blueprintHandoff: false,
             });
             expect(status.connection.status).toBe('disconnected');

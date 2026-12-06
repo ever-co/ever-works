@@ -109,12 +109,7 @@ export type AppClusterOpId = (typeof APP_CLUSTER_OP_IDS)[number];
 
 /** Which service an op is routed to — the router's own vocabulary, reported in every result. */
 export type AppClusterOpRoute =
-    | 'registered'
-    | 'lifecycle-ops'
-    | 'deletion'
-    | 'verification'
-    | 'smoke'
-    | 'unowned';
+    'registered' | 'lifecycle-ops' | 'deletion' | 'verification' | 'smoke' | 'unowned';
 
 /** An op whose owner task has not landed: the task that will `register` it, and the file it owes. */
 export interface AppClusterOpOwner {

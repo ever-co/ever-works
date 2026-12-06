@@ -29,8 +29,7 @@ import { formatImportLimit, resolveAccountImportMaxBytes } from './account-impor
  */
 
 type ImportAnswer<T> =
-    | { success: true; data: T; error: null }
-    | { success: false; data: null; error: string };
+    { success: true; data: T; error: null } | { success: false; data: null; error: string };
 
 function answer<T>(body: ImportAnswer<T>, status = 200) {
     return NextResponse.json(body, { status });

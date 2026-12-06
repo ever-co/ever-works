@@ -28,13 +28,7 @@ export type FindingSeverity = 'fatal' | 'error' | 'warning';
  * consumer can decide what to drop without re-deriving the rule.
  */
 export type FindingScope =
-	| 'package'
-	| 'manifest'
-	| 'skills-component'
-	| 'skill'
-	| 'mcp-component'
-	| 'mcp-server'
-	| 'path';
+	'package' | 'manifest' | 'skills-component' | 'skill' | 'mcp-component' | 'mcp-server' | 'path';
 
 /**
  * Stable finding codes. These are part of the package's public contract:

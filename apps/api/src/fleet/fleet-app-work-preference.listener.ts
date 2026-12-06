@@ -20,12 +20,7 @@ export const APP_WORK_DEFAULT_EXECUTION_MODE: FleetExecutionMode = 'local-wait';
  * machine token the spec and the log line both read.
  */
 export type AppWorkPreferenceDefaultOutcome =
-    | 'not-app-work'
-    | 'work-row-exists'
-    | 'owner-chose-cloud'
-    | 'no-fleet'
-    | 'written'
-    | 'failed';
+    'not-app-work' | 'work-row-exists' | 'owner-chose-cloud' | 'no-fleet' | 'written' | 'failed';
 
 /**
  * 2026-10-21 (App Works follow-up b) — a new App Work defaults to its owner's FLEET.

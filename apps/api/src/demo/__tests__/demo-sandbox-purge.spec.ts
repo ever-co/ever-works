@@ -119,7 +119,7 @@ const LIFECYCLE_HOOKS = new Set([
 /** Every method of `type` as a refusing spy. */
 function refusing<T>(type: abstract new (...args: never[]) => T): T {
     const double = Object.create(type.prototype) as Record<string, unknown>;
-    for (let proto = type.prototype; proto && proto !== Object.prototype; ) {
+    for (let proto = type.prototype; proto && proto !== Object.prototype;) {
         for (const name of Object.getOwnPropertyNames(proto)) {
             if (name === 'constructor' || LIFECYCLE_HOOKS.has(name)) continue;
             if (typeof Object.getOwnPropertyDescriptor(proto, name)?.value !== 'function') continue;

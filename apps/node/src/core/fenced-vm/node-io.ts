@@ -88,7 +88,8 @@ export function nodeLinuxFs(runner: CommandRunner): LinuxFs {
 			await fsp.chmod(p, mode);
 		},
 		chown: async (p, user) => {
-			const r = await runner.run('chown', [`${user}:${user}`, p], { timeoutMs: 10_000, closeStdin: true });
+			// -h: never follow a link someone planted to the file's place.
+			const r = await runner.run('chown', ['-h', `${user}:${user}`, p], { timeoutMs: 10_000, closeStdin: true });
 			if (r.code !== 0) throw new Error(`chown ${user} ${p}: ${r.stderr.trim()}`);
 		},
 		exists: async (p) => {

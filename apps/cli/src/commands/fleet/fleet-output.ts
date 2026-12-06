@@ -15,8 +15,7 @@ export function readFleetCliError(error: unknown): FleetToolErrorBody {
     const response = (error as { response?: { status?: number; data?: unknown } })?.response;
     const data = response?.data as { error?: unknown; message?: unknown } | undefined;
     const envelope = data?.error as
-        | { code?: unknown; hint?: unknown; details?: unknown }
-        | undefined;
+        { code?: unknown; hint?: unknown; details?: unknown } | undefined;
     if (envelope && typeof envelope === 'object' && typeof envelope.code === 'string') {
         const body: FleetToolErrorBody = {
             code: envelope.code as FleetToolErrorBody['code'],

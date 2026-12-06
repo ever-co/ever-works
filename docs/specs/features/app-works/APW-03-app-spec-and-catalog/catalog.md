@@ -80,9 +80,7 @@ licenses use `LicenseRef-ew-fixture-*` identifiers so they cannot collide with r
 ```json
 {
 	"schemaVersion": 1,
-	"apps": [
-		/* entries */
-	]
+	"apps": [/* entries */]
 }
 ```
 

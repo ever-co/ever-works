@@ -65,12 +65,7 @@ export interface ScheduleEntry {
 }
 
 export type ScheduleNextRunReasonKey =
-    | 'paused'
-    | 'eventDriven'
-    | 'ended'
-    | 'beyondLookahead'
-    | 'notScheduledYet'
-    | 'ownerInactive';
+    'paused' | 'eventDriven' | 'ended' | 'beyondLookahead' | 'notScheduledYet' | 'ownerInactive';
 
 export type ScheduleHealthReason =
     | 'impossible-date'

@@ -607,8 +607,7 @@ export function createCheckoutsModule(options: CheckoutsModuleOptions): Checkout
 					? params.baseRef
 					: refuse('invalid', 'baseRef', { field: 'baseRef' });
 		const source = params.source as
-			| { kind?: unknown; repoUrl?: unknown; parentPath?: unknown; credential?: unknown }
-			| undefined;
+			{ kind?: unknown; repoUrl?: unknown; parentPath?: unknown; credential?: unknown } | undefined;
 		// P3 (spec FR-31, U11): container isolation is refused here — on Windows, or without Docker.
 		const container = params.isolation === 'container';
 		let containerImage: string | null = null;
@@ -774,8 +773,7 @@ export function createCheckoutsModule(options: CheckoutsModuleOptions): Checkout
 				refuse('busy', 'another git command is running in this checkout', { path: entry.path, reason: 'lock' });
 			}
 			const expected = context.params.expected as
-				| { uncommitted?: unknown; unpushedCommits?: unknown }
-				| undefined;
+				{ uncommitted?: unknown; unpushedCommits?: unknown } | undefined;
 			const confirmed =
 				expected && typeof expected.uncommitted === 'number' && typeof expected.unpushedCommits === 'number'
 					? { uncommitted: expected.uncommitted, unpushedCommits: expected.unpushedCommits }

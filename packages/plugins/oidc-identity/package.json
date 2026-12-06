@@ -41,17 +41,17 @@
 		"@ever-works/plugin": "workspace:*"
 	},
 	"dependencies": {
-		"jose": "^6",
-		"openid-client": "^6"
+		"jose": "^6.3.0",
+		"openid-client": "^6.9.1"
 	},
 	"devDependencies": {
 		"@ever-works/plugin": "workspace:*",
-		"@types/node": "^26.6.4",
-		"ajv": "^8.18.0",
+		"@types/node": "^26.6.11",
+		"ajv": "^8.20.0",
 		"ajv-formats": "^3.0.1",
 		"tsup": "^8.0.0",
 		"typescript": "^5.9.3",
-		"vitest": "^5.0.5"
+		"vitest": "^5.1.2"
 	},
 	"everworks": {
 		"plugin": {

@@ -137,14 +137,19 @@ sudo ever-works-node vm create --name office-vm      # creates, installs, proves
 sudo ever-works-node vm list | status <name> | start <name> | stop <name> | destroy <name>
 sudo ever-works-node vm fence-test <name>             # prove the fence from inside, now
 sudo ever-works-node vm doctor --fence-test
+sudo ever-works-node vm claude-token <name>           # sign Claude Code in inside the VM (setup-token, hidden)
 ```
+
+On Windows (Pro, Enterprise or Education, with Hyper-V on), run the same commands without `sudo` in a terminal
+opened with **Run as administrator**: `ever-works-node vm create --name office-vm`.
 
 The VM reaches the public internet only. The host enforces this: Linux uses nftables rules for the VM process's own
 user plus systemd's IP filter. Every private, Tailscale/CGNAT, link-local and loopback address, all IPv6, and every
 address of the host are denied. One optional exception is `--host-llm-gateway <ip>:<port>`, a model server on this
 computer. On Windows (Pro or above, elevated), Hyper-V switch port ACLs do the same on an internal switch with a NAT.
 The guest proves the fence twice, with a host canary, before it gets the one-time enrollment token. Linux (KVM) and
-Windows (Hyper-V) are supported; macOS follows. Details:
+Windows (Hyper-V) are supported; macOS (QEMU with Apple's hypervisor, a `pf` fence) is built but not yet tested on
+a Mac. Details:
 [`docs/features/fleet-fenced-vm.md`](../../docs/features/fleet-fenced-vm.md).
 
 ## Config file
@@ -409,6 +414,33 @@ switch the control off on a host whose `statfs` cannot answer. The heartbeat's `
 with the same measurement as the gates (the nearest existing ancestor of the root), so a node that has
 never provisioned still reports a figure to compare the floor against.
 
+The same two gates also check **inodes** on the workspace volume (`statfs` `ffree`): a volume with a few
+hundred checkouts of 10–17k files each can be out of inodes with gigabytes free, and `git worktree add`
+then fails with "No space left on device". Below the smaller of 200 000 free inodes and 5% of the volume's
+inodes the node refuses with "workspace filesystem is out of inodes (N free …)" and `doctor` prints an
+`inodes` line. A volume that reports no inode limit, or a reading that cannot be taken, admits (only the
+byte reading fails closed); `--no-disk-floor` switches this check off with the byte floor.
+
+**Reaping under pressure.** A volume below either floor does not wait for the max age. When a lease poll
+is refused for disk (the first one after start included) the node starts a reap in the background, and a
+provision refused for disk waits for one. The reap removes the **least recently used** worktrees that pass
+the same proof as the reaper below (no unpushed commit — re-read live right before removal — no lease, no
+pending intent, no link out of the root), never the ones a provision under way is about to use, one at a
+time, and stops as soon as both floors hold again. Worktrees of a repository the node no longer provisions
+go first. It logs what it removed and why; if nothing is eligible it leaves the refusal standing and does
+not rescan for ten minutes. `doctor --json` reports `inodesBelowFloor` beside `belowFloor`.
+
+**Repositories that are no longer provisioned.** The node keeps `.provisioned-repositories.json` in the
+workspace root: the repository URLs its provisions asked for, with the time of the last one (no
+credentials). A pool whose remote no provision has asked for in 7 days, or in the max age when that is
+longer — the old pool of a renamed repository — stops waiting for the max age: its worktrees are reaped as
+soon as they pass the safety proof, and the emptied pool with them. Nothing is orphaned until the node has
+been recording for that long, or while nothing at all was provisioned in that time.
+
+**A full disk names what is full.** When `git` fails with ENOSPC / EDQUOT, the run error says
+`workspace filesystem full (bytes)` or `workspace filesystem full (inodes)`, decided by a `statfs` read
+after the failure; the words come from a fixed vocabulary, never from `git`'s output.
+
 **What the platform sees (EW-803).** The heartbeat also reports the floor in force
 (`minFreeDiskBytes`; `null` when `--no-disk-floor` is set), what the last sweep retained
 (`workspaceCount`, `workspaceBytes`) and when it ran and what it took (`lastReclaimAt`,
@@ -430,8 +462,10 @@ gc` runs the same reaper by hand. It removes a Task worktree only when it can **
    `.mounts` is a plain directory (not a junction someone put there), and `.ever-works/` — the
    owner-question channel — is empty or absent;
 5. no commit on `HEAD` is missing from every remote-tracking ref;
-6. the remote was reachable, **and** the branch is gone from it or merged into its default branch — a
-   branch still open on the remote keeps the worktree, however old;
+6. the remote was reachable. A branch still on the remote does **not** keep a worktree once it is older than
+   the max age: rule 5 already proved every commit is on the remote, and a re-run re-provisions from that
+   branch. (Task branches are never deleted, so keeping them would never reap anything.) An open branch
+   only sorts last when `--workspace-max-count` has to trim younger worktrees;
 7. it was last provisioned longer ago than `--workspace-max-age` (default **14 days**, persisted by
    `enroll` and by `start`, which differs from the process-only ceilings on purpose:
    `install-service.ps1` re-applies `start` flags on every re-install). An optional

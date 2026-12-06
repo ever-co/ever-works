@@ -143,12 +143,7 @@ class ClaudeCodePlugin implements IPlugin, IPipelinePlugin<ClaudeCodeStepId>, IF
 
 ```typescript
 type ClaudeCodeStepId =
-	| 'setup-claude-code'
-	| 'prepare-context'
-	| 'generate-items'
-	| 'collect-results'
-	| 'capture-screenshots'
-	| 'cleanup';
+	'setup-claude-code' | 'prepare-context' | 'generate-items' | 'collect-results' | 'capture-screenshots' | 'cleanup';
 ```
 
 ## Implementation Details

@@ -609,14 +609,7 @@ export type GitCheckStatus = 'queued' | 'in_progress' | 'completed' | 'unknown';
  * their own vocabulary onto it.
  */
 export type GitCheckConclusion =
-	| 'success'
-	| 'failure'
-	| 'neutral'
-	| 'cancelled'
-	| 'timed_out'
-	| 'action_required'
-	| 'skipped'
-	| 'stale';
+	'success' | 'failure' | 'neutral' | 'cancelled' | 'timed_out' | 'action_required' | 'skipped' | 'stale';
 
 export interface GitPullRequestCheck {
 	/** Human name of the check. Plain text — never rendered as markup. */

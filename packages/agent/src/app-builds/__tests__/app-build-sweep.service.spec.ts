@@ -175,8 +175,8 @@ describe('AppBuildSweepService', () => {
             })),
         };
         const specs = {
-            read: jest.fn(
-                async (): Promise<AppBuildSpecRead | null> => specRead(specWithTimeout(60)),
+            read: jest.fn(async (): Promise<AppBuildSpecRead | null> =>
+                specRead(specWithTimeout(60)),
             ),
         };
         const lock = {

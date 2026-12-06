@@ -157,6 +157,7 @@ function harness(
 	options: {
 		files?: Record<string, string>;
 		freeBytes?: number | null;
+		inodes?: { free: number; total: number } | null;
 		inventory?: WorkspaceInventory;
 		scheduler?: Scheduler;
 	} = {}
@@ -197,17 +198,15 @@ function harness(
 					}))
 		};
 	});
-	const reap = vi.fn(
-		async (plan: WorkspaceReapPlan): Promise<WorkspaceReapResult> => ({
-			dryRun: plan.policy.dryRun === true,
-			removed: plan.remove.map((verdict) => ({ record: verdict.record, freedBytes: verdict.record.sizeBytes })),
-			kept: plan.keep,
-			removedPools: [],
-			keptPools: plan.keepPools,
-			freedBytes: plan.remove.reduce((sum, verdict) => sum + verdict.record.sizeBytes, 0),
-			errors: []
-		})
-	);
+	const reap = vi.fn(async (plan: WorkspaceReapPlan): Promise<WorkspaceReapResult> => ({
+		dryRun: plan.policy.dryRun === true,
+		removed: plan.remove.map((verdict) => ({ record: verdict.record, freedBytes: verdict.record.sizeBytes })),
+		kept: plan.keep,
+		removedPools: [],
+		keptPools: plan.keepPools,
+		freedBytes: plan.remove.reduce((sum, verdict) => sum + verdict.record.sizeBytes, 0),
+		errors: []
+	}));
 	const deps: CliDeps = {
 		io: {
 			fetchFn: okFetch,
@@ -215,7 +214,10 @@ function harness(
 			environment,
 			logger,
 			version: '0.1.0',
-			diskProbe: { freeBytes: () => (options.freeBytes === undefined ? 50 * GIB : options.freeBytes) },
+			diskProbe: {
+				freeBytes: () => (options.freeBytes === undefined ? 50 * GIB : options.freeBytes),
+				...(options.inodes === undefined ? {} : { inodes: () => options.inodes ?? null })
+			},
 			...(options.scheduler ? { scheduler: options.scheduler } : {})
 		},
 		fs,
@@ -438,6 +440,24 @@ describe('ever-works-node doctor', () => {
 		expect(h.output()).toContain('disk free    10.0 GiB on the workspace volume (floor 2.0 GiB)');
 	});
 
+	it('prints inode headroom, and says so when the volume is out of inodes', async () => {
+		const ok = harness({ freeBytes: 10 * GIB, inodes: { free: 900_000, total: 2_493_680 } });
+		expect(await runCli(['doctor', '--workspace-root', '/srv/fleet'], ok.deps)).toBe(EXIT_OK);
+		expect(ok.output()).toContain('inodes       900,000 of 2,493,680 free on the workspace volume (floor 124,684)');
+		expect(ok.output()).not.toContain('OUT OF INODES');
+
+		const full = harness({ freeBytes: 3 * GIB, inodes: { free: 1_130, total: 2_493_680 } });
+		expect(await runCli(['doctor', '--workspace-root', '/srv/fleet'], full.deps)).toBe(EXIT_OK);
+		expect(full.output()).toContain('inodes       1,130 of 2,493,680 free');
+		expect(full.output()).toContain('OUT OF INODES');
+	});
+
+	it('prints no inode line when the volume reports none', async () => {
+		const h = harness({ freeBytes: 10 * GIB, inodes: null });
+		expect(await runCli(['doctor', '--workspace-root', '/srv/fleet'], h.deps)).toBe(EXIT_OK);
+		expect(h.output()).not.toContain('inodes ');
+	});
+
 	it('honours --max-age and --offline for the verdicts without touching the config', async () => {
 		const h = harness({ files: { [CONFIG_PATH]: storedConfig }, inventory: mixed() });
 		expect(await runCli(['doctor', '--workspace-root', '/srv/fleet', '--max-age', '60'], h.deps)).toBe(EXIT_OK);
@@ -485,6 +505,33 @@ describe('ever-works-node doctor', () => {
 		expect(parsed.keep).toEqual([
 			expect.objectContaining({ bindingKey: 'fleet-dirty', reason: 'uncommitted changes' })
 		]);
+	});
+
+	it('--json says whether the inodes are below their floor, beside belowFloor', async () => {
+		const full = harness({
+			files: { [CONFIG_PATH]: storedConfig },
+			freeBytes: 10 * GIB,
+			inodes: { free: 21_000, total: 2_493_680 }
+		});
+		expect(await runCli(['doctor', '--workspace-root', '/srv/fleet', '--json'], full.deps)).toBe(EXIT_OK);
+		expect(JSON.parse(full.output())).toMatchObject({
+			belowFloor: false,
+			inodesBelowFloor: true,
+			inodesFree: 21_000,
+			inodesTotal: 2_493_680
+		});
+
+		const fine = harness({
+			files: { [CONFIG_PATH]: storedConfig },
+			freeBytes: 10 * GIB,
+			inodes: { free: 900_000, total: 2_493_680 }
+		});
+		expect(await runCli(['doctor', '--workspace-root', '/srv/fleet', '--json'], fine.deps)).toBe(EXIT_OK);
+		expect(JSON.parse(fine.output())).toMatchObject({ belowFloor: false, inodesBelowFloor: false });
+
+		const unknown = harness({ files: { [CONFIG_PATH]: storedConfig }, freeBytes: 10 * GIB, inodes: null });
+		expect(await runCli(['doctor', '--workspace-root', '/srv/fleet', '--json'], unknown.deps)).toBe(EXIT_OK);
+		expect(JSON.parse(unknown.output())).toMatchObject({ inodesBelowFloor: false, inodesFree: null });
 	});
 
 	it('rejects a relative --workspace-root as a usage error', async () => {

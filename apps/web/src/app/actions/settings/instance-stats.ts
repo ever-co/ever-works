@@ -23,16 +23,10 @@ import { instanceStatsAPI } from '@/lib/api/instance-stats';
 const SETTINGS_PAGE_PATTERN = '/[locale]/(dashboard)/settings/ever-platform';
 
 export type InstanceStatsActionCode =
-    | 'stats_disabled'
-    | 'rate_limited'
-    | 'send_in_progress'
-    | 'forbidden'
-    | 'unavailable'
-    | 'failed';
+    'stats_disabled' | 'rate_limited' | 'send_in_progress' | 'forbidden' | 'unavailable' | 'failed';
 
 export type InstanceStatsActionResult<T> =
-    | { success: true; data: T }
-    | { success: false; code: InstanceStatsActionCode };
+    { success: true; data: T } | { success: false; code: InstanceStatsActionCode };
 
 async function ensureAuth(): Promise<void> {
     const user = await getAuthFromCookie();

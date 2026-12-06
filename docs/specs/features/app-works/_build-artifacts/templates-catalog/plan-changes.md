@@ -371,9 +371,7 @@ supplies:
 > ```json
 > {
 > 	"schemaVersion": 1,
-> 	"apps": [
-> 		/* entries */
-> 	]
+> 	"apps": [/* entries */]
 > }
 > ```
 >
@@ -389,12 +387,8 @@ supplies:
 > 	"status": "live",
 > 	"catalogOrganization": "ever-works",
 > 	"updatedAt": "YYYY-MM-DD",
-> 	"templates": [
-> 		/* one row per template repository; `kind` is `website` or `app` */
-> 	],
-> 	"appSources": [
-> 		/* repositories a row refers to as its app source, that are not templates themselves */
-> 	]
+> 	"templates": [/* one row per template repository; `kind` is `website` or `app` */],
+> 	"appSources": [/* repositories a row refers to as its app source, that are not templates themselves */]
 > }
 > ```
 >

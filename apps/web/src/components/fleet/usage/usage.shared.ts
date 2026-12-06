@@ -35,8 +35,7 @@ export function usageTotalTokens(tokens: FleetUsageTokens): number {
 
 /** What the session card's cost chip shows (spec FR-10, §5.3), or null when the session has no usage yet. */
 export type SessionCostChipModel =
-    | { kind: 'cost'; cost: string }
-    | { kind: 'tokensOnly'; model: string | null; tokens: string };
+    { kind: 'cost'; cost: string } | { kind: 'tokensOnly'; model: string | null; tokens: string };
 
 export function sessionCostChipModel(input: {
     costCents?: number | null;

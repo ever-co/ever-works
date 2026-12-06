@@ -382,6 +382,16 @@ When running multiple API replicas:
 
 5. **Monitor pod restarts** -- Frequent restarts indicate OOM kills (increase memory limit) or health check failures (increase probe timeouts).
 
+## Keep-alive behind the ingress
+
+ingress-nginx keeps idle connections to its upstreams open for 60 s (`upstream-keepalive-timeout`). Node closes an idle socket after 5 s by default. When the proxy reuses a socket Node is just closing, a POST is not retried and the client sees an intermittent **HTTP 502**. The ingress log shows `recv() failed (104: Connection reset by peer)` or `upstream prematurely closed connection while reading response header from upstream`, with an empty upstream response. Fleet nodes see it as `Lease poll failed ... API error (HTTP 502)` on `/api/fleet/jobs/lease` and `/api/fleet/heartbeat`.
+
+**Rule: the server's keep-alive must stay above the ingress's upstream keep-alive**, so the proxy is always the side that closes an idle connection.
+
+The API (`apps/api`) and the MCP HTTP server (`apps/mcp`) therefore set `keepAliveTimeout` to 65 s and `headersTimeout` to 66 s at boot. Override them with `HTTP_KEEP_ALIVE_TIMEOUT_MS` and `HTTP_HEADERS_TIMEOUT_MS`: both must be positive integers (at most 600000), and the headers timeout must be greater than the keep-alive timeout. An invalid value is ignored with a warning. If you raise `upstream-keepalive-timeout` in the `ingress-nginx-controller` ConfigMap above 60 s, raise `HTTP_KEEP_ALIVE_TIMEOUT_MS` with it. When only the keep-alive timeout is set, the headers timeout becomes keep-alive + 1 s (601000 for a keep-alive of 600000).
+
+The web app (`apps/web`, the Next.js standalone `server.js`) sits behind the same ingress. Its image sets `KEEP_ALIVE_TIMEOUT=65000`, which Next.js applies to its own HTTP server; raise it with the ingress too. The hosting operator serves no HTTP, so it needs nothing.
+
 ## Troubleshooting
 
 ### Pods stuck in CrashLoopBackOff

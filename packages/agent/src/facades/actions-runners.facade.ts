@@ -79,10 +79,7 @@ export interface ActionsRunnersTarget {
 
 /** What a token is minted for — each maps to the narrowest permission that works (plan §3). */
 export type ActionsRunnersTokenPurpose =
-    | 'runners-read'
-    | 'runners-write'
-    | 'jobs-read'
-    | 'runs-write';
+    'runners-read' | 'runners-write' | 'jobs-read' | 'runs-write';
 
 /** The permission object for one purpose on one scope (spec FR-7: the narrowest that works). */
 export function actionsRunnersPermissionsFor(

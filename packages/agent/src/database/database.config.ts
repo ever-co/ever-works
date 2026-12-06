@@ -26,12 +26,7 @@ import { config } from '@src/config';
 import { getTlsOptions, parseDatabaseUrl } from './utils';
 
 export type DatabaseType =
-    | 'better-sqlite3'
-    | 'sqlite'
-    | 'sqlite3'
-    | 'postgres'
-    | 'mysql'
-    | 'mariadb';
+    'better-sqlite3' | 'sqlite' | 'sqlite3' | 'postgres' | 'mysql' | 'mariadb';
 
 export interface DatabaseConfig extends Omit<TypeOrmModuleOptions, 'type'> {
     type: DatabaseType;

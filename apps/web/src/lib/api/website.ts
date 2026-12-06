@@ -19,10 +19,7 @@ export type SwitchWebsiteTemplateResponse = APIResponse<{
     websiteTemplateId: string;
     repositoryRecreated: boolean;
     switchMode:
-        | 'no_change'
-        | 'saved_for_initialization'
-        | 'repository_reset'
-        | 'repository_recreated';
+        'no_change' | 'saved_for_initialization' | 'repository_reset' | 'repository_recreated';
     message: string;
 }>;
 

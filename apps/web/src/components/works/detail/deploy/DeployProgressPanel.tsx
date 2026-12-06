@@ -8,14 +8,7 @@ import { CheckCircle2, AlertCircle, Loader2, ExternalLink, Clock } from 'lucide-
 
 interface DeployStatus {
     deploymentState:
-        | 'INITIALIZING'
-        | 'QUEUED'
-        | 'BUILDING'
-        | 'READY'
-        | 'ERROR'
-        | 'CANCELED'
-        | string
-        | null;
+        'INITIALIZING' | 'QUEUED' | 'BUILDING' | 'READY' | 'ERROR' | 'CANCELED' | string | null;
     deploymentStartedAt: string | null;
     website: string | null;
     deployProvider: string | null;

@@ -70,8 +70,7 @@ export async function discardDraftAction(
 }
 
 export type SaveInboxSettingsResult =
-    | { ok: true; policy: AgentEmailSendPolicyView }
-    | InboxActionFailure;
+    { ok: true; policy: AgentEmailSendPolicyView } | InboxActionFailure;
 
 export async function saveAgentInboxSettingsAction(
     agentId: string,

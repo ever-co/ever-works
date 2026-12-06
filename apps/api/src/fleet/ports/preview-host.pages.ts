@@ -6,13 +6,7 @@
  */
 
 export type PreviewHostPage =
-    | 'notFound'
-    | 'ended'
-    | 'notYours'
-    | 'signIn'
-    | 'nodeDidNotAnswer'
-    | 'timeout'
-    | 'redirect';
+    'notFound' | 'ended' | 'notYours' | 'signIn' | 'nodeDidNotAnswer' | 'timeout' | 'redirect';
 
 function escapeHtml(value: string): string {
     return value

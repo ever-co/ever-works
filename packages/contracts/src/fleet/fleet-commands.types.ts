@@ -652,9 +652,7 @@ export interface FleetCommandOutputMessage {
 }
 
 export type FleetCommandNodeMessage =
-	| FleetCommandTruncatedMessage
-	| FleetCommandTimeoutMessage
-	| FleetCommandOutputMessage;
+	FleetCommandTruncatedMessage | FleetCommandTimeoutMessage | FleetCommandOutputMessage;
 
 const boundCount = (value: unknown): number =>
 	typeof value === 'number' && Number.isFinite(value)

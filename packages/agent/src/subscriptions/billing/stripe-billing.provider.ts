@@ -35,6 +35,7 @@ import {
     type SeatQuantityRequest,
     type SubscriptionMutationRequest,
 } from './billing.provider';
+import type { SharedPlanFacts } from './stripe-catalog';
 
 /**
  * Metadata keys stamped on every object we create at the provider. The
@@ -84,6 +85,60 @@ export const STRIPE_METADATA_KEYS = {
 
 /** The only value {@link STRIPE_METADATA_KEYS.licence} ever takes. */
 export const STRIPE_PERPETUAL_LICENCE = 'perpetual-commercial' as const;
+
+/**
+ * The plan keys EVERY Ever product stamps in the one shared Stripe account, in addition to its own.
+ * ever.co's checkout writes them on what it sells, and Ever Platform reads them to match a
+ * subscription or a purchase to one of its plans (`ever_product=works`, `ever_hosting=selfhosted`,
+ * `ever_tier=small_business` is its self-hosted Business plan).
+ *
+ * Ever Works never reads these back: every decision it makes still comes from
+ * {@link STRIPE_METADATA_KEYS}. They are for readers that do not know a `subscription_plans.code`.
+ *
+ * 🛑 Never add `ever_lookup_key` here. ever.co's webhook hears every checkout in the account and
+ * fulfils the sessions that carry it (certificate e-mail, sale notice); it is the one key that says
+ * "ever.co's own checkout sold this".
+ */
+export const STRIPE_SHARED_PLAN_METADATA_KEYS = {
+    product: 'ever_product',
+    hosting: 'ever_hosting',
+    tier: 'ever_tier',
+    interval: 'ever_interval',
+} as const;
+
+/**
+ * Which plan a sale is, as the shared keys say it: product, hosting and tier. Empty when the
+ * caller resolved no shared facts, so an unknown plan stamps nothing rather than a guess.
+ *
+ * Pure. The interval is deliberately NOT part of this — see {@link sharedPlanIntervalMetadata}.
+ */
+export function sharedPlanMetadata(
+    plan: SharedPlanFacts | null | undefined,
+): Record<string, string> {
+    if (!plan) return {};
+    return {
+        [STRIPE_SHARED_PLAN_METADATA_KEYS.product]: plan.product,
+        [STRIPE_SHARED_PLAN_METADATA_KEYS.hosting]: plan.hosting,
+        [STRIPE_SHARED_PLAN_METADATA_KEYS.tier]: plan.tier,
+    };
+}
+
+/**
+ * `ever_interval` (`monthly` | `annual`) for a recurring plan; empty for the one-time licence and
+ * for an unknown plan.
+ *
+ * It goes on the SUBSCRIPTION only, never on the checkout session. Ever Platform reads it from
+ * the subscription: once `ever_product` is present there it stops parsing the price's lookup key,
+ * so leaving the interval out would lose a fact it derives today. On a session it would do harm:
+ * ever.co's certificate page takes a self-hosted session carrying product, tier and interval for
+ * a term licence that ever.co sold, and would print an ever.co certificate for an Ever Works sale.
+ */
+export function sharedPlanIntervalMetadata(
+    plan: SharedPlanFacts | null | undefined,
+): Record<string, string> {
+    if (!plan?.interval) return {};
+    return { [STRIPE_SHARED_PLAN_METADATA_KEYS.interval]: plan.interval };
+}
 
 /**
  * Stripe Tax, applied to every session that actually CHARGES.
@@ -367,6 +422,26 @@ export class StripeBillingProvider extends BillingProvider {
                 String(trialDays);
         }
 
+        // The shared Ever plan keys, ADDED next to our own (ours are spread last, so nothing here
+        // can ever replace one). Ever Platform reads them from the long-lived object: the
+        // subscription for a recurring plan, the payment intent for the one-time licence.
+        //
+        // 🛑 What the checkout SESSION carries is deliberately less, because ever.co's certificate
+        // page reads sessions from this same account and prints a licence certificate for one that
+        // names a product and a tier and is either a paid one-off purchase or a self-hosted
+        // subscription with an interval. So a licence session gets none of the shared keys, and a
+        // subscription session never gets `ever_interval`: no Ever Works sale can be read there as
+        // a licence ever.co sold.
+        const sharedPlan = sharedPlanMetadata(request.plan.sharedPlan);
+        const sessionMetadata = isPerpetual ? metadata : { ...sharedPlan, ...metadata };
+        const lifecycleMetadata = isPerpetual
+            ? { ...sharedPlan, ...metadata }
+            : {
+                  ...sharedPlan,
+                  ...sharedPlanIntervalMetadata(request.plan.sharedPlan),
+                  ...metadata,
+              };
+
         const params: Stripe.Checkout.SessionCreateParams = {
             mode: isPerpetual ? 'payment' : 'subscription',
             customer: customerId,
@@ -377,7 +452,7 @@ export class StripeBillingProvider extends BillingProvider {
             cancel_url: request.cancelUrl,
             ...STRIPE_TAX_SESSION_FIELDS,
             line_items: lineItems,
-            metadata,
+            metadata: sessionMetadata,
             // A `mode: 'payment'` sale emits no `invoice.*` event unless invoice
             // creation is asked for explicitly. Turning it on routes the sale
             // through the existing invoice mirror so the buyer gets a receipt.
@@ -392,10 +467,10 @@ export class StripeBillingProvider extends BillingProvider {
             // stays at Stripe's subscription-mode default, `always`), the session settles as
             // `no_payment_required`, and the webhook already treats `trialing` as a live plan.
             ...(isPerpetual
-                ? { payment_intent_data: { metadata } }
+                ? { payment_intent_data: { metadata: lifecycleMetadata } }
                 : {
                       subscription_data: {
-                          metadata,
+                          metadata: lifecycleMetadata,
                           ...(trialDays !== null ? { trial_period_days: trialDays } : {}),
                       },
                   }),
@@ -1530,8 +1605,7 @@ function readCurrentPeriodEnd(subscription: Stripe.Subscription): Date | null {
         return toUnixDate(root);
     }
     const firstItem = subscription.items?.data?.[0] as unknown as
-        | Record<string, unknown>
-        | undefined;
+        Record<string, unknown> | undefined;
     const itemEnd = firstItem?.['current_period_end'];
     return typeof itemEnd === 'number' ? toUnixDate(itemEnd) : null;
 }

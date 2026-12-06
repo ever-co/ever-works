@@ -965,8 +965,7 @@ describe('B · resolution is by capability, never by plugin id (R-5)', () => {
         );
 
         const access = (await service.resolveDeletionTarget(WORK_ID)) as
-            | AppRuntimeDeletionAccess
-            | { unavailable: AppWorkDeletionCode };
+            AppRuntimeDeletionAccess | { unavailable: AppWorkDeletionCode };
         expect('unavailable' in access).toBe(false);
         expect((access as AppRuntimeDeletionAccess).destroyApp).toBeUndefined();
     });
@@ -1450,14 +1449,12 @@ describe('F · the seams T58 and T60 declared', () => {
         });
 
         const deletion = (await h.service.resolveDeletionTarget(WORK_ID)) as
-            | AppRuntimeDeletionAccess
-            | { unavailable: AppWorkDeletionCode };
+            AppRuntimeDeletionAccess | { unavailable: AppWorkDeletionCode };
         expect('unavailable' in deletion).toBe(false);
         expect((deletion as AppRuntimeDeletionAccess).destroyApp).toBeUndefined();
 
         const verification = (await h.service.resolveVerificationTarget(WORK_ID)) as
-            | AppVerificationAccess
-            | { unavailable: AppVerificationRefusalCode };
+            AppVerificationAccess | { unavailable: AppVerificationRefusalCode };
         expect('unavailable' in verification).toBe(false);
         expect((verification as AppVerificationAccess).getAppStatus).toBeUndefined();
         expect((verification as AppVerificationAccess).checkAppCluster).toBeDefined();

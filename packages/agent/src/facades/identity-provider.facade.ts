@@ -36,11 +36,7 @@ import { FacadeError } from './base.facade';
  * providerUnavailable` for the last two (plan §5.2).
  */
 export type IdentityProviderUnavailableReason =
-    | 'notRegistered'
-    | 'disabled'
-    | 'notConfigured'
-    | 'unavailable'
-    | 'loadFailed';
+    'notRegistered' | 'disabled' | 'notConfigured' | 'unavailable' | 'loadFailed';
 
 export class IdentityProviderUnavailableError extends FacadeError {
     constructor(readonly reason: IdentityProviderUnavailableReason) {

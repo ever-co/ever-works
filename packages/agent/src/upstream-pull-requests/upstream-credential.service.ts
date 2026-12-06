@@ -247,8 +247,7 @@ export interface UpstreamCredentialPausedResolution {
 }
 
 export type UpstreamCredentialResolution =
-    | UpstreamCredentialUsableResolution
-    | UpstreamCredentialPausedResolution;
+    UpstreamCredentialUsableResolution | UpstreamCredentialPausedResolution;
 
 /** Does this resolution mean "pause, do not act"? */
 export function isUpstreamCredentialPause(
@@ -259,10 +258,7 @@ export function isUpstreamCredentialPause(
 
 /** Why a handover did not happen — every arm is a named refusal. */
 export type UpstreamCredentialHandoverRefusal =
-    | 'not_found'
-    | 'not_edit_access'
-    | 'credential_unusable'
-    | 'handover_unavailable';
+    'not_found' | 'not_edit_access' | 'credential_unusable' | 'handover_unavailable';
 
 export type UpstreamCredentialHandover =
     | {

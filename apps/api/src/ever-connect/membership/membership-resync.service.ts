@@ -24,12 +24,7 @@ export const MEMBERSHIP_RESYNC_MAX_PAGES = 1_000;
 
 /** What one resync did, a machine code. */
 export type MembershipResyncOutcome =
-    | 'switched_off'
-    | 'not_connected'
-    | 'done'
-    | 'module_disabled'
-    | 'failed'
-    | 'lease_lost';
+    'switched_off' | 'not_connected' | 'done' | 'module_disabled' | 'failed' | 'lease_lost';
 
 /** What reading the list of one link did. */
 type LinkOutcome = 'read' | 'link_unknown' | 'module_disabled' | 'failed' | 'lease_lost';

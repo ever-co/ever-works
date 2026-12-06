@@ -291,8 +291,7 @@ describe('app-upstream-sync (APW-02 T33)', () => {
 
         it('writes the run Activity rows through the state service (no worker ActivityLogService)', () => {
             const provider = binding(ActivityLogService) as
-                | { useFactory?: (...args: unknown[]) => unknown; inject?: unknown[] }
-                | undefined;
+                { useFactory?: (...args: unknown[]) => unknown; inject?: unknown[] } | undefined;
             expect(provider?.inject).toEqual([AppUpstreamStateService]);
             const states = { recordWorkerActivity: vi.fn() };
             expect(provider?.useFactory?.(states)).toEqual({ __sinkOver: states });

@@ -144,12 +144,8 @@ Envelope:
 	"status": "seed", // "live" once the repositories exist
 	"catalogOrganization": "ever-works",
 	"updatedAt": "2026-09-17",
-	"templates": [
-		/* one row per template repository */
-	],
-	"appSources": [
-		/* repositories a template row refers to, that are not templates */
-	]
+	"templates": [/* one row per template repository */],
+	"appSources": [/* repositories a template row refers to, that are not templates */]
 }
 ```
 

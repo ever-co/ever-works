@@ -576,9 +576,7 @@ export class NetlifyPlugin implements IPlugin, IDeploymentPlugin {
 		const result = await this.callNetlifyApi('/deploys', {
 			method: 'POST',
 			token,
-			body: {
-				/* ... */
-			}
+			body: {/* ... */}
 		});
 
 		return {

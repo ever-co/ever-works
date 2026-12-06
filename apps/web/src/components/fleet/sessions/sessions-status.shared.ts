@@ -32,14 +32,7 @@ import {
  * idle — grey dot; a shell — none (its state is still named in words, FR-53).
  */
 export type SessionGlyph =
-    | 'spinner'
-    | 'question'
-    | 'redDot'
-    | 'check'
-    | 'mutedDot'
-    | 'dashedRing'
-    | 'greyDot'
-    | 'none';
+    'spinner' | 'question' | 'redDot' | 'check' | 'mutedDot' | 'dashedRing' | 'greyDot' | 'none';
 
 type StatusFields = Pick<FleetSessionView, 'state' | 'outcome' | 'provider'> & {
     attention?: FleetSessionAttention | null;

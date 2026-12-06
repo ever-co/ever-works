@@ -11,8 +11,9 @@ import { useRouter } from '@/i18n/navigation';
 import { useTranslations } from 'next-intl';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Textarea } from '@/components/ui/textarea';
+import { MarkdownField, isOverMarkdownLimit } from '@/components/markdown/MarkdownField';
 import { RepositoryOwnerCard } from './RepositoryOwnerCard';
+import { WORK_DESCRIPTION_MAX_LENGTH } from './work-description';
 import { WebsiteTemplateSelector } from './shared/WebsiteTemplateSelector';
 import { Plus, Sparkles } from 'lucide-react';
 import type { WebsiteTemplateOption } from '@/lib/api/work';
@@ -68,6 +69,8 @@ export function WorkManualForm({
             toast.error(t('descriptionRequired'));
             return;
         }
+        // The field shows its own "too long" message.
+        if (isOverMarkdownLimit(formData.description.trim(), WORK_DESCRIPTION_MAX_LENGTH)) return;
 
         startTransition(async () => {
             const result = await createWork({ ...formData, gitProvider, deployProvider });
@@ -168,16 +171,17 @@ export function WorkManualForm({
                         />
 
                         {/* Description */}
-                        <Textarea
+                        <MarkdownField
+                            id="work-manual-description"
+                            variant="inline"
                             label={t('descriptionLabel')}
                             value={formData.description}
-                            onChange={(e) =>
-                                setFormData({ ...formData, description: e.target.value })
-                            }
+                            onChange={(description) => setFormData({ ...formData, description })}
                             placeholder={t('descriptionPlaceholder')}
+                            maxLength={WORK_DESCRIPTION_MAX_LENGTH}
                             rows={3}
-                            variant="form"
                             required
+                            data-testid="work-manual-description"
                         />
 
                         <WebsiteTemplateSelector

@@ -19,7 +19,7 @@ VM, and then enrolls the node with the one-time token you paste. Agents run in t
 
 :::info Status
 
-Linux hosts with KVM and Windows Pro with Hyper-V: available. macOS: planned. Spec:
+Linux hosts with KVM and Windows Pro with Hyper-V: available. macOS (QEMU with Apple's hypervisor): built, not yet tested on a Mac. Spec:
 [FL-21](https://github.com/ever-co/ever-works/tree/develop/docs/specs/features/fleet/FL-21-fenced-vm).
 
 :::
@@ -57,19 +57,21 @@ sudo ever-works-node vm doctor --fence-test
 
 ## Commands
 
-| Command                                                                                                                               | What it does                                                                             |
-| ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `vm create [--name] [--cpus 2] [--memory 4096] [--disk 20] [--host-llm-gateway ip:port] [--token-file f] [--subnet cidr] [--dry-run]` | Create, install, prove the fence, enroll. `--dry-run` lists every change and makes none. |
-| `vm list`                                                                                                                             | The fenced VMs on this computer.                                                         |
-| `vm status <name>`                                                                                                                    | Its state, the fence, and the node's own status.                                         |
-| `vm start <name>` / `vm stop <name> [--force]`                                                                                        | Start (refused while the fence is not intact); shut down (the guest gets 2 minutes).     |
-| `vm destroy <name>`                                                                                                                   | Delete the VM, its disk and its state. Asks you to type the name; cannot be undone.      |
-| `vm fence-test <name>` / `vm doctor [name]`                                                                                           | Prove the fence now; check the host and every fence.                                     |
+| Command                                                                                                                               | What it does                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `vm create [--name] [--cpus 2] [--memory 4096] [--disk 20] [--host-llm-gateway ip:port] [--token-file f] [--subnet cidr] [--dry-run]` | Create, install, prove the fence, enroll. `--dry-run` lists every change and makes none.                                                |
+| `vm list`                                                                                                                             | The fenced VMs on this computer.                                                                                                        |
+| `vm status <name>`                                                                                                                    | Its state, the fence, and the node's own status.                                                                                        |
+| `vm start <name>` / `vm stop <name> [--force]`                                                                                        | Start (refused while the fence is not intact); shut down (the guest gets 2 minutes).                                                    |
+| `vm destroy <name>`                                                                                                                   | Delete the VM, its disk and its state. Asks you to type the name; cannot be undone.                                                     |
+| `vm fence-test <name>` / `vm doctor [name]`                                                                                           | Prove the fence now; check the host and every fence.                                                                                    |
+| `vm claude-token <name> [--token-file f]`                                                                                             | Sign Claude Code in inside a running VM. The setup-token comes from `claude setup-token`; it is never printed or kept on this computer. |
 
 The enrollment token comes from **Fleet → Add computer → Headless node**. It is valid for 15 minutes, so
 `vm create` asks for it only when the VM is ready to enroll. You can paste it (it is not shown), or pass it as a
 file with `--token-file` (mode 0600; the command waits for the file to appear and deletes it after reading).
-Claude Code stays off in the VM until you sign it in.
+Claude Code stays off in the VM until you sign it in: at create time with `--claude-token-file`, or later with
+`vm claude-token <name>` (the VM must be running and its fence intact).
 
 ## Linux details
 
@@ -123,3 +125,28 @@ touches the disk: it goes to PowerShell on its standard input.
 
 Not yet: a VM set to start with Windows starts through Hyper-V, without the checks `vm start` runs (a changed public
 address of this computer is denied only after the next `vm start`).
+
+## macOS details
+
+Built, not yet tested on a Mac: treat it as a preview until its end-to-end test has run.
+
+Requirements: root (`sudo`), Apple's hypervisor (`sysctl kern.hv_support` is 1: every Apple Silicon Mac and most
+recent Intel Macs), and QEMU from Homebrew (`brew install qemu`, which also brings the UEFI firmware). Apple Silicon
+runs an arm64 Debian guest, an Intel Mac an x86_64 one.
+
+How it works: QEMU runs as the hidden user `_everworksvm`, started by launchd, with user-mode networking. Every
+connection the VM makes is a connection of that process, so a `pf` anchor, `com.apple/250.EverWorksVM`, decides
+what it reaches. The stock `/etc/pf.conf` evaluates it, and `vm` switches pf on. The anchor drops that user's TCP
+and UDP to every private, carrier-grade NAT, link-local and IPv6 address, to every address of this Mac (`self`)
+and to its public addresses; `--host-llm-gateway` opens one TCP port.
+
+A root watchdog keeps pf on and checks, every 2 seconds, that pf still evaluates the anchor (a VPN or firewall tool
+that replaces the main pf rules can drop it), that no network interface is skipped, and that the anchor is exactly
+the fence `vm` applied. It reloads the anchor when the Mac's IPv4 addresses change, because `self` only covers the
+addresses that exist when the rules load. While anything is off, it freezes the VMs. A VM starts only while the
+watchdog confirms the fence. pf matches users for TCP and UDP only, so ICMP (ping) is not
+fenced.
+
+Files: everything lives under `/Library/Application Support/EverWorks` (root's, on every Mac): `VMs` (the image
+cache and one folder per VM), `fence` and `libexec` (the fence and its scripts), plus `works.ever.vm.*` jobs in
+`/Library/LaunchDaemons`. `vm` refuses folders that anyone but root can change.

@@ -9,6 +9,7 @@ import {
     everConnectFeatures,
     hasTrustedWriteClients,
     isAppSyncEnabled,
+    isAppsRepositoryEnabled,
     isAppsWriteEnabled,
     isAppsWriteSwitchedOn,
     isBlueprintHandoffEnabled,
@@ -26,6 +27,7 @@ const ALL_OFF = {
     entitlementGates: false,
     appSync: false,
     appsWrite: false,
+    appsRepository: false,
     blueprintHandoff: false,
 };
 
@@ -209,6 +211,48 @@ describe('Ever Connect — switches', () => {
         it('the list alone is not the switch', () => {
             expect(isAppsWriteSwitchedOn({ EVER_CONNECT_ENABLED: 'true', ...TRUSTED })).toBe(false);
             expect(isAppsWriteEnabled({ EVER_CONNECT_ENABLED: 'true', ...TRUSTED })).toBe(false);
+        });
+    });
+
+    describe('an App from a repository the person names', () => {
+        const WRITING = {
+            EVER_CONNECT_ENABLED: 'true',
+            EVER_CONNECT_APPS_WRITE_ENABLED: 'true',
+            ...TRUSTED,
+        };
+
+        it('is off by default, also while another app may write for a person', () => {
+            expect(isAppsRepositoryEnabled({})).toBe(false);
+            expect(isAppsRepositoryEnabled(WRITING)).toBe(false);
+            expect(everConnectFeatures(WRITING)).toEqual({ ...ALL_OFF, appsWrite: true });
+        });
+
+        it('is on only with `true`, and only where another app may write', () => {
+            for (const value of ['1', 'yes', 'on', '', ' ']) {
+                expect(
+                    isAppsRepositoryEnabled({
+                        ...WRITING,
+                        EVER_CONNECT_APPS_REPOSITORY_ENABLED: value,
+                    }),
+                ).toBe(false);
+            }
+            const on = { ...WRITING, EVER_CONNECT_APPS_REPOSITORY_ENABLED: ' TRUE ' };
+            expect(isAppsRepositoryEnabled(on)).toBe(true);
+            expect(everConnectFeatures(on)).toEqual({
+                ...ALL_OFF,
+                appsWrite: true,
+                appsRepository: true,
+            });
+        });
+
+        it.each([
+            ['Ever Connect is off', { EVER_CONNECT_ENABLED: 'false' }],
+            ['the writing part is off', { EVER_CONNECT_APPS_WRITE_ENABLED: 'false' }],
+            ['no app may write', { EVER_ID_TRUSTED_CLIENT_IDS: '' }],
+        ])('does nothing while %s', (_name, change) => {
+            const env = { ...WRITING, EVER_CONNECT_APPS_REPOSITORY_ENABLED: 'true', ...change };
+            expect(isAppsRepositoryEnabled(env)).toBe(false);
+            expect(everConnectFeatures(env).appsRepository).toBe(false);
         });
     });
 });

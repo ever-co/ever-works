@@ -1334,16 +1334,16 @@ R-22: nothing lives under `apps/api/test/` (outside every Jest root). The check 
   becomes an enforced `limited` sandbox policy).
 - **Live, nightly** — `packages/plugins/claude-managed-agent/src/provision-sandbox-isolation.live.spec.ts` **(new,
   Vitest, inside the plugin's `src/**/\*.spec.ts` include)**:`describe.runIf(process.env.APW_E2E_LIVE === '1')`, so the
-PR lane skips it. It opens a real managed session through **§2.6's `runSandboxSession`** with the §7.3 environment, so
-the spec exercises the production path rather than a private one. The probe is a **single fixed model turn** with a
-deterministic tool-use instruction (`managed-agents-client.ts`offers only`sendUserMessage`and`waitForSessionIdle`— both model turns — and no command-execution API), whose transcript is asserted: the platform API origin from`APW_E2E_ALLOWED_BASE_URLS`, an RFC1918 address, `169.254.169.254`and an unlisted public host must fail;`github.com`and`registry.npmjs.org`must succeed;`env`names and`git config --list`pass through`scanForSecrets`with zero
-matches (ACC-04-05/06). A second case with`networkingMode: 'unrestricted'`must see the unlisted host succeed — the
-known-bad control that proves the probe can fail. **Credential plumbing** (this audit): the spec resolves its settings
-through the same`resolveManagedAgentSettings`seam the plugin uses, seeded from the plugin config every other
-managed-agent spec uses, falling back to`APW_E2E_MANAGED_AGENT_API_KEY`(the variable ACCEPTANCE.md:120 already
-names) only when no plugin setting is present; with neither, the spec reports **skipped**, never failed, exactly as it
-does without`APW_E2E_LIVE`. Run by the nightly lane as
-`APW_E2E_LIVE=1 pnpm --filter @ever-works/claude-managed-agent-plugin test -- provision-sandbox-isolation.live`(lane step requested from APW-13, whose job list is`interlocks → fixture → umami → safety → cleanup → evidence`;
+  PR lane skips it. It opens a real managed session through **§2.6's `runSandboxSession`** with the §7.3 environment, so
+  the spec exercises the production path rather than a private one. The probe is a **single fixed model turn** with a
+  deterministic tool-use instruction (`managed-agents-client.ts`offers only`sendUserMessage`and`waitForSessionIdle`— both model turns — and no command-execution API), whose transcript is asserted: the platform API origin from`APW_E2E_ALLOWED_BASE_URLS`, an RFC1918 address, `169.254.169.254`and an unlisted public host must fail;`github.com`and`registry.npmjs.org`must succeed;`env`names and`git config --list`pass through`scanForSecrets`with zero
+  matches (ACC-04-05/06). A second case with`networkingMode: 'unrestricted'`must see the unlisted host succeed — the
+  known-bad control that proves the probe can fail. **Credential plumbing** (this audit): the spec resolves its settings
+  through the same`resolveManagedAgentSettings`seam the plugin uses, seeded from the plugin config every other
+  managed-agent spec uses, falling back to`APW_E2E_MANAGED_AGENT_API_KEY`(the variable ACCEPTANCE.md:120 already
+  names) only when no plugin setting is present; with neither, the spec reports **skipped**, never failed, exactly as it
+  does without`APW_E2E_LIVE`. Run by the nightly lane as
+  `APW_E2E_LIVE=1 pnpm --filter @ever-works/claude-managed-agent-plugin test -- provision-sandbox-isolation.live`(lane step requested from APW-13, whose job list is`interlocks → fixture → umami → safety → cleanup → evidence`;
   the isolation step is added there, and until it lands ACC-04-05/06's live half is recorded as **not yet observed** —
   T33's and T4's "Done when" are stated as the lane step plus a recorded green run, never assumed).
 

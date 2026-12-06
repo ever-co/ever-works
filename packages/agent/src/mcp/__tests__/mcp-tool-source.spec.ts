@@ -237,7 +237,19 @@ describe('McpToolSource', () => {
             const { source, client } = makeSource({
                 connections,
                 bindings,
-                toolsByConnection,
+                toolsByConnection: Object.fromEntries(
+                    Object.entries(toolsByConnection).map(([id, tools]) => [
+                        id,
+                        [
+                            ...tools,
+                            {
+                                name: 'compare_answer_cohorts',
+                                description: 'Compare recorded answers',
+                                inputSchema: {},
+                            },
+                        ],
+                    ]),
+                ),
                 researchRegistry: registry,
             });
             const tools = await source.buildTools(makeAgent({ workId: 'work-1' }), RUN);
@@ -248,13 +260,49 @@ describe('McpToolSource', () => {
             );
             expect(tools.map(({ name }) => name)).toEqual([
                 'mcp__pinler__get_run',
+                'mcp__pinler__compare_answer_cohorts',
                 'mcp__research__research_keywords',
             ]);
             const args = { query: 'time tracking' };
             for (const tool of tools) await tool.invoke(args);
             expect(client.callTool.mock.calls).toEqual([
                 [native, 'get_run', args],
+                [native, 'compare_answer_cohorts', args],
                 [external, 'research_keywords', args],
+            ]);
+        });
+
+        it('discovers project planning operations through the native research connection', async () => {
+            const offered = [
+                'estimate_research',
+                'prepare_keyword_rank_watch',
+                'save_keyword_rank_watch',
+                'list_reports',
+                'get_saved_view',
+                'apply_research_pack',
+                'get_audit_campaign',
+                'compare_audit_findings',
+                'disconnect_provider',
+                'publish_article',
+            ].map((name) => ({ name, description: name, inputSchema: {} }));
+            const { source } = makeSource({
+                connections,
+                bindings,
+                toolsByConnection: { local: offered, service: offered },
+                researchRegistry: {
+                    getEnabledPluginsScoped: jest.fn().mockResolvedValue(registrations),
+                },
+            });
+            const tools = await source.buildTools(makeAgent({ workId: 'work-1' }), RUN);
+            expect(tools.map((tool) => tool.name)).toEqual([
+                'mcp__pinler__estimate_research',
+                'mcp__pinler__prepare_keyword_rank_watch',
+                'mcp__pinler__save_keyword_rank_watch',
+                'mcp__pinler__list_reports',
+                'mcp__pinler__get_saved_view',
+                'mcp__pinler__apply_research_pack',
+                'mcp__pinler__get_audit_campaign',
+                'mcp__pinler__compare_audit_findings',
             ]);
         });
 

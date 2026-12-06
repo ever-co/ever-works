@@ -74,15 +74,13 @@ async function defaultFetchDocs(workId: string, query: string): Promise<MentionD
         const json = (await response.json()) as {
             items?: Array<Pick<KbDocumentDto, 'id' | 'title' | 'path' | 'class'>>;
         };
-        return (json.items ?? []).slice(0, 10).map(
-            (doc): MentionDocItem => ({
-                id: doc.id,
-                label: doc.title || doc.path,
-                kind: 'doc',
-                path: doc.path,
-                class: doc.class,
-            }),
-        );
+        return (json.items ?? []).slice(0, 10).map((doc): MentionDocItem => ({
+            id: doc.id,
+            label: doc.title || doc.path,
+            kind: 'doc',
+            path: doc.path,
+            class: doc.class,
+        }));
     } catch {
         return [];
     }
@@ -100,13 +98,11 @@ async function defaultFetchAgents(workId: string, query: string): Promise<Mentio
         const json = (await response.json()) as {
             items?: Array<{ id: string; name?: string }>;
         };
-        return (json.items ?? []).slice(0, 10).map(
-            (row): MentionAgentItem => ({
-                id: row.id,
-                label: row.name || row.id,
-                kind: 'agent',
-            }),
-        );
+        return (json.items ?? []).slice(0, 10).map((row): MentionAgentItem => ({
+            id: row.id,
+            label: row.name || row.id,
+            kind: 'agent',
+        }));
     } catch {
         return [];
     }

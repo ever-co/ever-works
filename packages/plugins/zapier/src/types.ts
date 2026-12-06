@@ -1,11 +1,6 @@
 /** Step IDs for the Zapier pipeline. */
 export type ZapierStepId =
-	| 'validate-zapier'
-	| 'prepare-payload'
-	| 'execute-action'
-	| 'collect-results'
-	| 'capture-screenshots'
-	| 'cleanup';
+	'validate-zapier' | 'prepare-payload' | 'execute-action' | 'collect-results' | 'capture-screenshots' | 'cleanup';
 
 export const ZAPIER_STEP_IDS: readonly ZapierStepId[] = [
 	'validate-zapier',
@@ -23,14 +18,7 @@ export const DEFAULT_TIMEOUT_MS = 180000;
 
 /** Action type enum exposed by the Zapier SDK. */
 export type ZapierActionType =
-	| 'search'
-	| 'filter'
-	| 'read'
-	| 'read_bulk'
-	| 'run'
-	| 'search_and_write'
-	| 'search_or_write'
-	| 'write';
+	'search' | 'filter' | 'read' | 'read_bulk' | 'run' | 'search_and_write' | 'search_or_write' | 'write';
 
 export const ZAPIER_ACTION_TYPES: readonly ZapierActionType[] = [
 	'search',

@@ -33,17 +33,17 @@ flowchart LR
 
 ## 2. Tech Choices
 
-| Concern              | Choice                                                                                                                    | Rationale                                                                                                                   |
+| Concern | Choice | Rationale |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Persistence          | TypeORM `Conversation` + `ConversationMessage` entities w/ `@OneToMany` cascade and `(userId, updatedAt)` composite index | Existing pattern in `packages/agent/src/entities/` — matches `User`/`Work`/`ActivityLog` modelling.                         |
-| Repository           | `ConversationRepository` (Nest `@Injectable`, uses `@InjectRepository`)                                                   | Owns all `(id, userId)` filters so cross-user reads cannot bypass it.                                                       |
-| HTTP transport       | Nest controllers + `Express`-style `Res` for SSE                                                                          | Streaming requires direct `res.write` — Nest's default Send-by-return doesn't support per-chunk flush.                      |
-| OpenAI compatibility | Hand-mapped DTOs with `class-validator` + `class-transformer`                                                             | Lets us use the same Nest validation pipeline while keeping the wire shape OpenAI-identical.                                |
-| Validation pipe      | `new ValidationPipe({whitelist: true, transform: true})` (NO `forbidNonWhitelisted`)                                      | AI SDK clients send extra fields (`stream_options`, `logprobs`, `parallel_tool_calls`, …) we don't use but must not 422 on. |
-| AI integration       | `AiFacadeService` from `@ever-works/agent/facades`                                                                        | Capability-driven Principle II — provider/model/plugin all resolved by the facade.                                          |
-| Title generation     | Background `.catch(()=>{})` from the controller, NOT a Trigger.dev task                                                   | Sub-second work, doesn't need to survive restarts; latency-of-message-append must NOT be coupled.                           |
-| SSE encoding         | `data: ${JSON.stringify(chunk)}\n\n` + `data: [DONE]\n\n` terminator                                                      | OpenAI/Vercel-AI-SDK wire compatibility.                                                                                    |
-| Error sanitisation   | Regex redaction of `(sk-                                                                                                  | key-                                                                                                                        | token- | Bearer\s+)[A-Za-z0-9_-]{10,}` + 300-char cap | Matches the secret-shape patterns used elsewhere in the codebase; never let a provider's leaked key escape to the client. |
+| Persistence | TypeORM `Conversation` + `ConversationMessage` entities w/ `@OneToMany` cascade and `(userId, updatedAt)` composite index | Existing pattern in `packages/agent/src/entities/` — matches `User`/`Work`/`ActivityLog` modelling. |
+| Repository | `ConversationRepository` (Nest `@Injectable`, uses `@InjectRepository`) | Owns all `(id, userId)` filters so cross-user reads cannot bypass it. |
+| HTTP transport | Nest controllers + `Express`-style `Res` for SSE | Streaming requires direct `res.write` — Nest's default Send-by-return doesn't support per-chunk flush. |
+| OpenAI compatibility | Hand-mapped DTOs with `class-validator` + `class-transformer` | Lets us use the same Nest validation pipeline while keeping the wire shape OpenAI-identical. |
+| Validation pipe | `new ValidationPipe({whitelist: true, transform: true})` (NO `forbidNonWhitelisted`) | AI SDK clients send extra fields (`stream_options`, `logprobs`, `parallel_tool_calls`, …) we don't use but must not 422 on. |
+| AI integration | `AiFacadeService` from `@ever-works/agent/facades` | Capability-driven Principle II — provider/model/plugin all resolved by the facade. |
+| Title generation | Background `.catch(()=>{})` from the controller, NOT a Trigger.dev task | Sub-second work, doesn't need to survive restarts; latency-of-message-append must NOT be coupled. |
+| SSE encoding | `data: ${JSON.stringify(chunk)}\n\n` + `data: [DONE]\n\n` terminator | OpenAI/Vercel-AI-SDK wire compatibility. |
+| Error sanitisation | Regex redaction of `(sk-                                                                                                  | key-                                                                                                                        | token- | Bearer\s+)[A-Za-z0-9_-]{10,}` + 300-char cap | Matches the secret-shape patterns used elsewhere in the codebase; never let a provider's leaked key escape to the client. |
 
 ## 3. Data Model
 

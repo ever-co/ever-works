@@ -368,7 +368,7 @@ legalName?, countryCode?}`, scope `org:write` — opt-in, not in the Ever Gauzy 
   always create `member`s. Today `admin` grants exactly one thing: **creating integration keys** pinned to the
   Organizations the admin administers. Such a key acts as its creator, and its usable pins are re-read on every
   request and before every webhook send, so a demoted or removed admin's key loses those pins at once (`403
-  org_not_pinned`; with no pin left the key no longer authenticates, `401`, and its webhooks pause). Its
+org_not_pinned`; with no pin left the key no longer authenticates, `401`, and its webhooks pause). Its
   `X-Act-As-User` may name only its creator or a plain `member` of the pinned Organization — never the Tenant owner or
   another admin (`403 act_as_forbidden`). The Tenant owner sees and may revoke every key of the Tenant; an admin sees
   their own.

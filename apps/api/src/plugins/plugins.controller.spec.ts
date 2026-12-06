@@ -796,4 +796,76 @@ describe('PluginsController', () => {
             expect(pluginsService.updateWorkPluginSettings).toHaveBeenCalledTimes(2);
         });
     });
+
+    describe("the GitHub plugin's classic pull PAT (refused when broader than read:packages)", () => {
+        // Obvious fake; no real token appears in this spec.
+        const BROAD_PAT = 'ghp_fake_classic_with_repo_scope';
+        const withScopeCheck = (status: 'broader' | 'within') => {
+            const check = jest.fn().mockResolvedValue({
+                status,
+                extraScopes: status === 'broader' ? ['repo', 'write:packages'] : [],
+            });
+            const scoped = new PluginsController(
+                pluginsService as unknown as PluginOperationsService,
+                ownershipService as unknown as WorkOwnershipService,
+                pluginValidationService as unknown as PluginValidationService,
+                activityLogService as unknown as ActivityLogService,
+                undefined,
+                undefined,
+                { check } as any,
+            );
+            return { scoped, check };
+        };
+        const secret = { secretSettings: { readPackagesPatClassic: BROAD_PAT } } as any;
+
+        it('refuses it on every write route before anything is saved', async () => {
+            const { scoped, check } = withScopeCheck('broader');
+
+            await expect(scoped.updatePluginSettings(auth, 'github', secret)).rejects.toMatchObject(
+                {
+                    status: 400,
+                },
+            );
+            await expect(scoped.enablePlugin(auth, 'github', secret)).rejects.toMatchObject({
+                status: 400,
+            });
+            await expect(
+                scoped.updateWorkPluginSettings(auth, 'w-1', 'github', secret),
+            ).rejects.toMatchObject({ status: 400 });
+            await expect(
+                scoped.enableWorkPlugin(auth, 'w-1', 'github', {
+                    settings: { readPackagesPatClassic: BROAD_PAT },
+                } as any),
+            ).rejects.toMatchObject({ status: 400 });
+
+            expect(check).toHaveBeenCalledTimes(4);
+            expect(check).toHaveBeenCalledWith(BROAD_PAT);
+            expect(pluginsService.updateUserPluginSettings).not.toHaveBeenCalled();
+            expect(pluginsService.enablePluginForUser).not.toHaveBeenCalled();
+            expect(pluginsService.updateWorkPluginSettings).not.toHaveBeenCalled();
+            expect(pluginsService.enablePluginForWork).not.toHaveBeenCalled();
+        });
+
+        it('checks a Work write only after the caller may edit the Work', async () => {
+            const { scoped, check } = withScopeCheck('broader');
+            ownershipService.ensureCanEdit.mockRejectedValueOnce(new Error('forbidden'));
+
+            await expect(
+                scoped.updateWorkPluginSettings(auth, 'w-1', 'github', secret),
+            ).rejects.toThrow('forbidden');
+            expect(check).not.toHaveBeenCalled();
+        });
+
+        it('saves a read-only PAT, and asks GitHub nothing for another plugin', async () => {
+            const { scoped, check } = withScopeCheck('within');
+            pluginsService.updateUserPluginSettings.mockResolvedValue({ id: 'github' });
+            pluginValidationService.tryValidateConnection.mockResolvedValue(null);
+
+            await scoped.updatePluginSettings(auth, 'github', secret);
+            expect(pluginsService.updateUserPluginSettings).toHaveBeenCalledTimes(1);
+
+            await scoped.updatePluginSettings(auth, 'openai', secret);
+            expect(check).toHaveBeenCalledTimes(1);
+        });
+    });
 });

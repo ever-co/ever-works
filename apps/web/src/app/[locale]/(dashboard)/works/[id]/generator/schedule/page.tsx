@@ -28,8 +28,7 @@ function resolveActiveProviders(
     }
 
     const selectedProviders = buildSelectedProviders(overrides ?? {}, formSchema) as
-        | ProvidersDto
-        | undefined;
+        ProvidersDto | undefined;
     if (!selectedProviders) {
         return [];
     }

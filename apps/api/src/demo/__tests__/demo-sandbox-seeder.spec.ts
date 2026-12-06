@@ -149,7 +149,7 @@ function refusingSpies<T>(type: abstract new (...args: never[]) => T): {
 } {
     const double = Object.create(type.prototype) as Record<string, unknown>;
     const spies: MethodSpies = {};
-    for (let proto = type.prototype; proto && proto !== Object.prototype; ) {
+    for (let proto = type.prototype; proto && proto !== Object.prototype;) {
         for (const name of Object.getOwnPropertyNames(proto)) {
             if (name === 'constructor' || LIFECYCLE_HOOKS.has(name) || spies[name]) continue;
             if (typeof Object.getOwnPropertyDescriptor(proto, name)?.value !== 'function') continue;

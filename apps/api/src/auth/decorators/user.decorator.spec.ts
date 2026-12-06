@@ -21,8 +21,7 @@ function getCurrentUserFactory(): (data: unknown, ctx: ExecutionContext) => unkn
     // value is `{ index, factory, data, pipes }`. We just need the factory.
     const proto = TestController.prototype;
     const meta = Reflect.getMetadata('__routeArguments__', TestController, 'handler') as
-        | Record<string, { factory: (data: unknown, ctx: ExecutionContext) => unknown }>
-        | undefined;
+        Record<string, { factory: (data: unknown, ctx: ExecutionContext) => unknown }> | undefined;
     expect(meta).toBeDefined();
     const entry = Object.values(meta ?? {})[0];
     expect(typeof entry.factory).toBe('function');

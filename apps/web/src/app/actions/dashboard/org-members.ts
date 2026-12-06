@@ -4,8 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { orgMembersAPI, type OrgInvitation, type OrgMember } from '@/lib/api/org-members';
 
 export type InviteResult =
-    | { status: 'sent'; invitation: OrgInvitation }
-    | { status: 'error'; code: InviteErrorCode };
+    { status: 'sent'; invitation: OrgInvitation } | { status: 'error'; code: InviteErrorCode };
 
 /**
  * The failures a person inviting a colleague can actually hit. Each needs a

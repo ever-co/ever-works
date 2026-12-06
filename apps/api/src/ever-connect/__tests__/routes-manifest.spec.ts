@@ -39,6 +39,12 @@ jest.mock('@ever-works/agent/integrations-api', () => ({
 jest.mock('../../organizations/organization-membership.service', () => ({
     OrganizationMembershipService: class OrganizationMembershipService {},
 }));
+// The licence summary reads the seat count; the manifest needs its controller
+// and that controller's guard only.
+jest.mock('@ever-works/agent/subscriptions', () => ({
+    SubscriptionsModule: class SubscriptionsModule {},
+    SeatsService: class SeatsService {},
+}));
 
 import 'reflect-metadata';
 import { readFileSync, writeFileSync } from 'fs';
@@ -58,6 +64,9 @@ import { EverConnectAdminController } from '../ever-connect-admin.controller';
 import { EverConnectModule } from '../ever-connect.module';
 import { EverConnectWellKnownController } from '../well-known.controller';
 import { InstallRequestsController } from '../installs/install-requests.controller';
+import { LicenceAudienceGuard } from '../licence/licence-audience.guard';
+import { LicenceSummaryController } from '../licence/licence-summary.controller';
+import { LicenceSummaryModule } from '../licence/licence-summary.module';
 import { EverConnectLinkController } from '../links/ever-connect-link.controller';
 import { EverConnectLinkModule } from '../links/ever-connect-link.module';
 import { OrganizationLinkAdminGuard } from '../links/organization-link-admin.guard';
@@ -79,7 +88,10 @@ import { EverConnectPersonDataModule } from '../person-data/person-data.module';
  * `DelegatedPrincipalGuard` on the class, `@DelegatedWrite('apps:write')` on
  * each route). So is the person-data module, whose one route gives a signed-in
  * person their own export (`session`: `SessionOnlyGuard` on the class, the
- * caller's own account only).
+ * caller's own account only). The licence summary is the one route that exists
+ * while `EVER_CONNECT_ENABLED` is off (its module is always loaded): read-only,
+ * for the installation's owners and administrators (`owner-or-admin`:
+ * `LicenceAudienceGuard`).
  *
  * A route added without a guard, or made public, changes the generated
  * manifest and fails here until the committed file is updated on purpose
@@ -94,6 +106,7 @@ interface ManifestRoute {
         | 'platform-admin'
         | 'organization-member'
         | 'organization-admin'
+        | 'owner-or-admin'
         | 'delegated';
 }
 
@@ -132,7 +145,9 @@ function routesOf(controller: Type): ManifestRoute[] {
                       ? 'organization-admin'
                       : guards.includes(OrganizationOwnershipGuard)
                         ? 'organization-member'
-                        : 'session',
+                        : guards.includes(LicenceAudienceGuard)
+                          ? 'owner-or-admin'
+                          : 'session',
         });
     }
     return out.sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
@@ -162,6 +177,7 @@ describe('Ever Connect — route manifest', () => {
         ...(Reflect.getMetadata('controllers', EverConnectLinkModule) ?? []),
         ...(Reflect.getMetadata('controllers', EverConnectAppsModule) ?? []),
         ...(Reflect.getMetadata('controllers', EverConnectPersonDataModule) ?? []),
+        ...(Reflect.getMetadata('controllers', LicenceSummaryModule) ?? []),
     ];
 
     it('is generated from every controller of the module', () => {
@@ -172,6 +188,7 @@ describe('Ever Connect — route manifest', () => {
             EverConnectLinkController,
             EverConnectAppsController,
             PersonDataExportController,
+            LicenceSummaryController,
         ]);
         const generated = generate(controllers);
         if (process.env.UPDATE_ROUTES_MANIFEST === '1') {
@@ -194,7 +211,8 @@ describe('Ever Connect — route manifest', () => {
             inbound: [{ method: 'GET', path: '/.well-known/ever-connect' }],
         });
         // Beside the platform admins' routes: an Organization's link, what another Ever
-        // app may do for a person, a person's own export, and nothing else.
+        // app may do for a person, a person's own export, the licence summary of the
+        // installation's owners and administrators, and nothing else.
         expect(
             committed.routes.filter(
                 (route) => route.auth !== 'platform-admin' && route.path.startsWith('/api/'),
@@ -218,10 +236,16 @@ describe('Ever Connect — route manifest', () => {
             { method: 'POST', path: '/api/ever-connect/apps', auth: 'delegated' },
             { method: 'POST', path: '/api/ever-connect/apps/:workId/deploy', auth: 'delegated' },
             { method: 'POST', path: '/api/ever-connect/apps/preview', auth: 'delegated' },
+            { method: 'POST', path: '/api/ever-connect/apps/sources', auth: 'delegated' },
             {
                 method: 'GET',
                 path: '/api/ever-connect/person-exports/:jobId',
                 auth: 'session',
+            },
+            {
+                method: 'GET',
+                path: '/api/ever-connect/licence-summary',
+                auth: 'owner-or-admin',
             },
         ]);
     });
@@ -232,7 +256,7 @@ describe('Ever Connect — route manifest', () => {
         expect(Reflect.getMetadata(GUARDS_METADATA, EverConnectAppsController)).toEqual([
             DelegatedPrincipalGuard,
         ]);
-        for (const name of ['create', 'deploy', 'preview']) {
+        for (const name of ['create', 'deploy', 'preview', 'sources']) {
             const handler = proto[name] as object;
             // The write scope: a token that may only read is refused by the session guard.
             expect(Reflect.getMetadata(DELEGATED_READ_SCOPE, handler)).toBe('apps:write');

@@ -1,3 +1,4 @@
+import type { InodeReading } from './telemetry-probe';
 import { effectiveMinFreeDiskBytes, type NodeResourceLimits } from './types';
 
 /**
@@ -25,6 +26,37 @@ export interface ResourceSample {
 	 * on {@link admitByResourceLimits}).
 	 */
 	diskFreeBytes?: number | null;
+	/**
+	 * Inodes on the same volume. Unlike `diskFreeBytes`, null / absent means
+	 * "unknown or no inode limit" and never blocks: the byte reading is what
+	 * fails closed.
+	 */
+	diskInodes?: InodeReading | null;
+}
+
+/**
+ * Smallest number of free inodes a provision may start with: 200 000, or 5%
+ * of the volume's inodes when that is smaller (so a small volume is not
+ * refused for being small). One checkout is 10–17k files and a dependency
+ * install adds as many again, so below this a run dies inside git or pnpm.
+ */
+export const MIN_FREE_INODES = 200_000;
+export const MIN_FREE_INODES_FRACTION = 0.05;
+
+export function inodeFloor(totalInodes: number): number {
+	return Math.min(MIN_FREE_INODES, Math.ceil(totalInodes * MIN_FREE_INODES_FRACTION));
+}
+
+/**
+ * The inode reading below its floor, or null when it is fine, unknown or the
+ * volume has no inode limit. The one wording both gates and `doctor` use.
+ */
+export function judgeInodeHeadroom(reading: InodeReading | null | undefined): { free: number; floor: number } | null {
+	if (!reading || !Number.isFinite(reading.free) || !Number.isFinite(reading.total) || reading.total <= 0) {
+		return null;
+	}
+	const floor = inodeFloor(reading.total);
+	return reading.free < floor ? { free: Math.max(Math.floor(reading.free), 0), floor } : null;
 }
 
 /** Which ceiling (or floor) refused admission. Set on refusals only. */
@@ -144,13 +176,14 @@ export function admitByResourceLimits(
  */
 export function judgeDiskFloor(
 	limits: Pick<NodeResourceLimits, 'minFreeDiskBytes'>,
-	sample: Pick<ResourceSample, 'diskFreeBytes'> | null | undefined
+	sample: Pick<ResourceSample, 'diskFreeBytes' | 'diskInodes'> | null | undefined
 ): AdmissionDecision | null {
 	const floor = effectiveMinFreeDiskBytes(limits);
 	if (typeof floor !== 'number' || !sample) return null;
 	const free = sample.diskFreeBytes;
 	// Never sampled: the control was not asked for on this poll.
 	if (free === undefined) return null;
+	const lowInodes = judgeInodeHeadroom(sample.diskInodes);
 	if (typeof free !== 'number' || !Number.isFinite(free)) {
 		return {
 			admit: false,
@@ -158,7 +191,14 @@ export function judgeDiskFloor(
 			dimension: 'disk'
 		};
 	}
-	if (free >= floor) return null;
+	if (free >= floor) {
+		if (!lowInodes) return null;
+		return {
+			admit: false,
+			reason: `workspace filesystem is out of inodes (${lowInodes.free} free, below the ${lowInodes.floor} floor)`,
+			dimension: 'disk'
+		};
+	}
 	return {
 		admit: false,
 		reason: `workspace volume has ${formatBytes(free)} free, below the ${formatBytes(floor)} floor`,

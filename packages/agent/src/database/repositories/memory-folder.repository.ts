@@ -46,8 +46,7 @@ export interface CreateOrganizationMemoryFolderInput extends CreateMemoryFolderB
 }
 
 export type CreateMemoryFolderInput =
-    | CreateUserMemoryFolderInput
-    | CreateOrganizationMemoryFolderInput;
+    CreateUserMemoryFolderInput | CreateOrganizationMemoryFolderInput;
 
 /**
  * Character (code-point) length of a path — NOT `String.length`.

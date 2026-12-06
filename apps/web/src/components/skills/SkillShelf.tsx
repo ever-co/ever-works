@@ -189,8 +189,7 @@ export function SkillShelf({
                         onChange={(event) =>
                             onFiltersChange({
                                 readiness: (event.target.value || undefined) as
-                                    | SkillReadinessFilter
-                                    | undefined,
+                                    SkillReadinessFilter | undefined,
                             })
                         }
                         className="h-8 rounded-md border border-border/60 bg-card px-2 text-xs text-text dark:border-border-dark/60 dark:bg-card-primary-dark dark:text-text-dark"

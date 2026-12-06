@@ -393,19 +393,19 @@ Notes:
 
 ## 9. Naming
 
-| Surface                        | Name                                                                                                                     |
+| Surface | Name |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
-| User-facing page               | **Activity** (renamed value)                                                                                             |
-| In-page tabs                   | **Log** / **Schedules**                                                                                                  |
-| Internal entity/table/service  | `ActivityLog` / `activity_log` / `ActivityLogService` (unchanged)                                                        |
-| New endpoint                   | `GET /api/schedules`                                                                                                     |
-| New NestJS module              | `SchedulesModule` / `SchedulesController` / `SchedulesService` (`apps/api/src/schedules/`)                               |
-| New contract types             | `ScheduleDto`, `SchedulesResponseDto`, `ScheduleSourceType`, `ScheduleControls` (`packages/contracts/src/api/schedule/`) |
-| New web components             | `apps/web/src/components/activity-log/schedules/*`                                                                       |
-| New server action / API client | `app/actions/schedules.ts`, `lib/api/schedules.ts`                                                                       |
-| New localStorage key           | `activity-tab` (values `'log'                                                                                            | 'schedules'`); optional `schedules-view-mode` |
-| New i18n keys (additive)       | `dashboard.activity.tabs.log`, `dashboard.activity.tabs.schedules`, `dashboard.activity.schedules.*`                     |
-| New action types (P2)          | `mission_tick`, `idea_generated`                                                                                         |
+| User-facing page | **Activity** (renamed value) |
+| In-page tabs | **Log** / **Schedules** |
+| Internal entity/table/service | `ActivityLog` / `activity_log` / `ActivityLogService` (unchanged) |
+| New endpoint | `GET /api/schedules` |
+| New NestJS module | `SchedulesModule` / `SchedulesController` / `SchedulesService` (`apps/api/src/schedules/`) |
+| New contract types | `ScheduleDto`, `SchedulesResponseDto`, `ScheduleSourceType`, `ScheduleControls` (`packages/contracts/src/api/schedule/`) |
+| New web components | `apps/web/src/components/activity-log/schedules/*` |
+| New server action / API client | `app/actions/schedules.ts`, `lib/api/schedules.ts` |
+| New localStorage key | `activity-tab` (values `'log'                                                                                            | 'schedules'`); optional `schedules-view-mode` |
+| New i18n keys (additive) | `dashboard.activity.tabs.log`, `dashboard.activity.tabs.schedules`, `dashboard.activity.schedules.*` |
+| New action types (P2) | `mission_tick`, `idea_generated` |
 
 ---
 

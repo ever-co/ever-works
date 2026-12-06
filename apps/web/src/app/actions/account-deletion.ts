@@ -11,8 +11,7 @@ import {
 } from '@/lib/api/account-deletion';
 
 type ActionResult<T> =
-    | { success: true; data: T }
-    | { success: false; error: string; gone?: boolean };
+    { success: true; data: T } | { success: false; error: string; gone?: boolean };
 
 /**
  * Self-serve account deletion — server actions for the public email-link

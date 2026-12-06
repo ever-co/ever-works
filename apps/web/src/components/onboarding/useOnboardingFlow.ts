@@ -343,19 +343,15 @@ export function useOnboardingFlow({
 }: UseOnboardingFlowOptions): UseOnboardingFlowResult {
     void _catalog; // referenced via consumers; not stored
 
-    const [reducerState, dispatch] = useReducer(
-        reduce,
-        undefined,
-        (): FlowReducerState => ({
-            state: initial.state ?? ONBOARDING_DEFAULT_STATE,
-            history: [],
-            stepIndex: clampToSteps(
-                initial.state?.lastStep ?? 0,
-                initial.state ?? ONBOARDING_DEFAULT_STATE,
-            ),
-            refreshNonce: 0,
-        }),
-    );
+    const [reducerState, dispatch] = useReducer(reduce, undefined, (): FlowReducerState => ({
+        state: initial.state ?? ONBOARDING_DEFAULT_STATE,
+        history: [],
+        stepIndex: clampToSteps(
+            initial.state?.lastStep ?? 0,
+            initial.state ?? ONBOARDING_DEFAULT_STATE,
+        ),
+        refreshNonce: 0,
+    }));
 
     const steps = useMemo(() => computeStepList(reducerState.state), [reducerState.state]);
     const currentStep = steps[reducerState.stepIndex] ?? steps[0];

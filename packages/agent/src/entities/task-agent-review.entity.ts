@@ -19,11 +19,7 @@ import { PortableDateColumn } from './_types';
  * indexed read.
  */
 export type TaskAgentReviewState =
-    | 'dispatched'
-    | 'approved'
-    | 'changes-requested'
-    | 'refused'
-    | 'failed';
+    'dispatched' | 'approved' | 'changes-requested' | 'refused' | 'failed';
 
 export const TASK_AGENT_REVIEW_STATES: readonly TaskAgentReviewState[] = [
     'dispatched',

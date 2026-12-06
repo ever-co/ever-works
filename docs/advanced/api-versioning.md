@@ -78,9 +78,7 @@ async function bootstrap() {
 	app.use((req, res, next) => {
 		if (req.path.startsWith('/api/docs')) {
 			return helmet({
-				contentSecurityPolicy: {
-					/* relaxed */
-				}
+				contentSecurityPolicy: {/* relaxed */}
 			})(req, res, next);
 		}
 		return helmet()(req, res, next);

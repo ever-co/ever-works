@@ -76,9 +76,7 @@ export interface ComputerControlActor {
 
 /** The fleet audit action a desktop view's control act writes (CONTRACTS §7), instead of `computer.*`. */
 type DesktopControlAuditAction =
-    | 'node.desktop.control.take'
-    | 'node.desktop.control.release'
-    | 'node.desktop.control.request';
+    'node.desktop.control.take' | 'node.desktop.control.release' | 'node.desktop.control.request';
 
 export type ComputerControlOutcome =
     | { state: ComputerControlStateView }

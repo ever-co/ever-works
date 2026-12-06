@@ -17,7 +17,7 @@ import type {
 	ConnectionValidationResult
 } from '@ever-works/plugin';
 
-import { Valyu, type SearchOptions as ValyuSearchOptions } from 'valyu-js';
+import { Valyu, type ContentResult, type SearchOptions as ValyuSearchOptions } from 'valyu-js';
 import { isSafeWebhookUrl } from '@ever-works/plugin/helpers/ssrf-guard';
 
 export class ValyuSearchPlugin implements IPlugin, ISearchPlugin, IContentExtractorPlugin {
@@ -172,9 +172,9 @@ export class ValyuSearchPlugin implements IPlugin, ISearchPlugin, IContentExtrac
 		}
 
 		try {
-			const response = await client.contents([options.url]);
+			const results = await this.contentResults(client, [options.url]);
 
-			if (!response.results || response.results.length === 0) {
+			if (results.length === 0) {
 				return {
 					success: false,
 					url: options.url,
@@ -183,7 +183,15 @@ export class ValyuSearchPlugin implements IPlugin, ISearchPlugin, IContentExtrac
 				};
 			}
 
-			const result = response.results[0];
+			const result = results[0];
+			if (isFailedResult(result)) {
+				return {
+					success: false,
+					url: options.url,
+					error: result.error || 'No content extracted',
+					duration: Date.now() - startTime
+				};
+			}
 			const content = typeof result.content === 'string' ? result.content : String(result.content || '');
 
 			return {
@@ -239,11 +247,19 @@ export class ValyuSearchPlugin implements IPlugin, ISearchPlugin, IContentExtrac
 
 			for (let i = 0; i < safeUrls.length; i += batchSize) {
 				const batch = safeUrls.slice(i, i + batchSize);
-				const response = await client.contents(batch as string[]);
+				const batchResults = await this.contentResults(client, batch);
 
-				const results = (response.results || []).map((result, index) => {
-					const content = typeof result.content === 'string' ? result.content : String(result.content || '');
+				const results = batchResults.map((result, index): ContentExtractionResult => {
 					const requestedUrl = batch[index] || result.url;
+					if (isFailedResult(result)) {
+						return {
+							success: false,
+							url: requestedUrl,
+							error: result.error || 'No content extracted',
+							duration: Date.now() - startTime
+						};
+					}
+					const content = typeof result.content === 'string' ? result.content : String(result.content || '');
 					return {
 						success: true,
 						url: requestedUrl,
@@ -283,6 +299,20 @@ export class ValyuSearchPlugin implements IPlugin, ISearchPlugin, IContentExtrac
 
 	getSupportedFormats(): readonly ('text' | 'html' | 'markdown')[] {
 		return ['text', 'markdown'];
+	}
+
+	/**
+	 * The per-URL results of one Contents call. Up to 10 URLs answer at once,
+	 * which is all this plugin sends; the SDK (2.12+) may still answer with an
+	 * async job (more URLs, or `async: true`), and that job is awaited here.
+	 */
+	private async contentResults(client: Valyu, urls: string[]): Promise<ContentResult[]> {
+		const response = await client.contents(urls);
+		if ('jobId' in response) {
+			const job = await client.waitForJob(response.jobId);
+			return job.results ?? [];
+		}
+		return response.results ?? [];
 	}
 
 	private getClient(settings?: PluginSettings): Valyu {
@@ -363,3 +393,8 @@ export class ValyuSearchPlugin implements IPlugin, ISearchPlugin, IContentExtrac
 }
 
 export default ValyuSearchPlugin;
+
+/** A result Valyu could not fetch (`failed` / `not_found`); it has no content. */
+function isFailedResult(result: ContentResult): result is Extract<ContentResult, { error: string }> {
+	return result.status === 'failed' || result.status === 'not_found';
+}

@@ -21,8 +21,7 @@ async function measurePage(page: import('@playwright/test').Page, url: string) {
     const ttfb = response
         ? await page.evaluate(() => {
               const nav = performance.getEntriesByType('navigation')[0] as
-                  | PerformanceNavigationTiming
-                  | undefined;
+                  PerformanceNavigationTiming | undefined;
               if (!nav) return null;
               return Math.max(0, nav.responseStart - nav.requestStart);
           })

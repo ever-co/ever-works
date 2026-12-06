@@ -22,8 +22,7 @@ import type {
 
 /** Who asks: a person, or an Agent acting for its owner (audited as `agent:<id>`). */
 export type FleetPortsCaller =
-    | { kind: 'user'; userId: string }
-    | { kind: 'agent'; agentId: string; ownerUserId: string };
+    { kind: 'user'; userId: string } | { kind: 'agent'; agentId: string; ownerUserId: string };
 
 export interface FleetPortsNodeRequest {
     nodeId: string;

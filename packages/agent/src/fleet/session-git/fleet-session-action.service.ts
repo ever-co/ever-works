@@ -623,8 +623,7 @@ export class FleetSessionActionService {
         try {
             const agent = await this.agents.findById(agentId);
             const permissions = agent?.permissions as unknown as
-                | Record<string, unknown>
-                | undefined;
+                Record<string, unknown> | undefined;
             return permissions?.canAnswerOtherSessions === true;
         } catch {
             return false;

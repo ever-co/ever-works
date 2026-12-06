@@ -47,15 +47,11 @@ export interface AppWorkDeletionNotifier {
  * cycle). `undefined` ⇔ APW-01 is not in the container.
  */
 export type AppWorkDeletionLifecycleResolver = () =>
-    | { completeAppWorkDeletion(workId: string): Promise<boolean> }
-    | undefined;
+    { completeAppWorkDeletion(workId: string): Promise<boolean> } | undefined;
 
 /** Why a completion was refused — reason codes only. */
 export type AppWorkDeletionCompletionRefusal =
-    | 'not_an_app_work'
-    | 'not_deleting'
-    | 'runtime_state_unreadable'
-    | 'lifecycle_unavailable';
+    'not_an_app_work' | 'not_deleting' | 'runtime_state_unreadable' | 'lifecycle_unavailable';
 
 /** The completion's typed refusal; the deletion service turns a throw into `completed: false`. */
 export class AppWorkDeletionCompletionRefusedError extends Error {

@@ -300,6 +300,10 @@ in practice, gets the fence wrong: NAT alone does **not** stop a guest from reac
 - Residual (documented): on macOS, `pf` user matching covers TCP and UDP only, so ICMP echo from the VM
   process to a private address is not matched (no data channel to a service). The serial named pipe on
   Windows is readable by administrators only. The guest's own node credential lives inside the guest.
+- Residual (documented): on macOS, pf evaluates our anchor where the main ruleset says (`anchor "com.apple/*"`):
+  a `pass quick` rule placed before it by another tool, or in an anchor sorted before ours, gets past the fence.
+  The watchdog and `vm doctor` check that the anchor is evaluated and no interface is skipped, not the rules of
+  other tools. A `pfctl -d` leaves the VMs unfenced for up to 2 s, until the watchdog freezes them.
 
 ---
 

@@ -3,7 +3,8 @@ import { ReadPackagesTokenScopeService } from './read-packages-token-scope.servi
 
 /**
  * One {@link ReadPackagesTokenScopeService} for the API: the GitHub plugin
- * settings (`OAuthModule`) and the deploys (`DeployModule`) share its cache.
+ * settings (`OAuthModule`), the plugin settings writes (`PluginsModule`) and
+ * the deploys (`DeployModule`) share its cache.
  */
 @Module({
     providers: [ReadPackagesTokenScopeService],

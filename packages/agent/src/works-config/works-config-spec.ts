@@ -32,8 +32,7 @@ export const MAX_SPEC_VALUES = 10_000;
 const DANGEROUS_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 
 export type WorksConfigSpecCopy =
-    | { spec: Record<string, unknown>; problem?: undefined }
-    | { spec?: undefined; problem: string };
+    { spec: Record<string, unknown>; problem?: undefined } | { spec?: undefined; problem: string };
 
 class SpecCopyRefused extends Error {}
 
@@ -145,8 +144,7 @@ export interface WorksConfigSpecHolder {
 }
 
 export type ImportedSpecCarry =
-    | { spec: Record<string, unknown>; problem?: undefined }
-    | { spec?: undefined; problem?: string };
+    { spec: Record<string, unknown>; problem?: undefined } | { spec?: undefined; problem?: string };
 
 /**
  * The `spec` an imported `works.yml` carries into the data repository of a

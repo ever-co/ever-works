@@ -28,10 +28,7 @@ export interface WorkScheduleDto {
 	canEnable: boolean;
 	/** Machine-readable reason the schedule cannot currently be enabled */
 	blockingCode?:
-		| 'SCHEDULED_UPDATES_DISABLED'
-		| 'INITIAL_WORK_SETUP_REQUIRED'
-		| 'SOURCE_SYNC_UNSUPPORTED'
-		| 'CONFIG_UNAVAILABLE';
+		'SCHEDULED_UPDATES_DISABLED' | 'INITIAL_WORK_SETUP_REQUIRED' | 'SOURCE_SYNC_UNSUPPORTED' | 'CONFIG_UNAVAILABLE';
 	/** Human-readable reason the schedule cannot currently be enabled */
 	blockingReason?: string;
 	/** Selected cadence (null if disabled) */

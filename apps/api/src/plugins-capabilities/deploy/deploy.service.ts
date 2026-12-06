@@ -63,7 +63,7 @@ import type {
     IDeploymentPlugin,
     SettingSource,
 } from '@ever-works/plugin';
-import { deployTargetOf } from './deploy-target';
+import { deployTargetOf, legacyDeployTargetOf } from './deploy-target';
 import { ReadPackagesTokenScopeService } from '../oauth/read-packages-token-scope.service';
 import type { BatchDeployItemDto, BatchDeployItemResultDto } from './dto/batch-deploy.dto';
 import {
@@ -633,6 +633,10 @@ export class DeployService {
      * managed tiers) instead of running the website repository's deploy
      * workflow, which builds the site; and where it would go (`target`, what
      * the deployment row records as `deployTarget`, see {@link deployTargetOf}).
+     * `legacyTarget` is the same place as a row written before cluster
+     * fingerprints were keyed names it (only for a member's own cluster, see
+     * {@link legacyDeployTargetOf}); compare a recorded target with
+     * `isSameDeployTarget`.
      * Resolved as {@link deploy} resolves it (provider, plugin, settings,
      * cluster source), with no side effect: nothing is pushed, enabled or
      * dispatched. A Work whose deploy context is refused throws, as its deploy
@@ -641,7 +645,12 @@ export class DeployService {
     async describeDeploy(
         workId: string,
         userId: string,
-    ): Promise<{ pluginId: string; prebuiltImage: boolean; target: string }> {
+    ): Promise<{
+        pluginId: string;
+        prebuiltImage: boolean;
+        target: string;
+        legacyTarget?: string;
+    }> {
         const { plugin, token, work, settings, settingSources } =
             await this.deployFacade.getPluginAndTokenAndSettings({ userId, workId });
         const context = this.resolveDeploymentContext(
@@ -653,6 +662,7 @@ export class DeployService {
             work.user as User,
             settingSources,
         );
+        const legacyTarget = legacyDeployTargetOf(work.deployProvider, plugin.id, context);
         return {
             pluginId: plugin.id,
             prebuiltImage: this.isServerSideManagedDeploy(
@@ -662,6 +672,7 @@ export class DeployService {
                 context.token,
             ),
             target: deployTargetOf(work.deployProvider, plugin.id, context),
+            ...(legacyTarget ? { legacyTarget } : {}),
         };
     }
 
@@ -1642,6 +1653,12 @@ export class DeployService {
      * `read:packages` (an older Connect token): then it is deleted, as if the
      * member had none ({@link usableReadPackagesToken}).
      *
+     * The member's classic PAT is left out the same way when GitHub reports
+     * it with more than `read:packages` (older guidance asked for `repo`,
+     * `write:packages`, `delete:packages`): the deploy goes on as if none
+     * were saved (the platform's classic PAT, else the member's Connect
+     * token, else nothing), and says so in the log.
+     *
      * A kind not in the table leaves them all as they are.
      *
      * The plugin's values were pushed by `setRequiredSecrets` just before; this
@@ -1763,10 +1780,19 @@ export class DeployService {
                 userId,
                 workId: work.id,
             });
-            const userClassic =
+            const savedClassic =
                 typeof githubSettings?.readPackagesPatClassic === 'string'
                     ? githubSettings.readPackagesPatClassic.trim()
                     : '';
+            // A classic PAT GitHub reports broader than read:packages is
+            // left out: everything below runs as if none were saved.
+            const userClassic = savedClassic
+                ? await this.usableReadPackagesToken(
+                      savedClassic,
+                      `${ctx.owner}/${ctx.repo}`,
+                      'classic',
+                  )
+                : '';
             const userFineGrained =
                 typeof githubSettings?.readPackagesPat === 'string'
                     ? githubSettings.readPackagesPat.trim()
@@ -2431,6 +2457,15 @@ export class DeployService {
      * owner), with the caller's git token as the last resort — the server-side
      * equivalent of the workflow's `secrets.GITHUB_TOKEN` fallback.
      *
+     * A member token GitHub reports with more than `read:packages` (an older
+     * Connect token, a classic PAT made with the old guidance) is skipped
+     * ({@link usableReadPackagesToken}). What stands in for it: the member's
+     * other token when usable, else the platform's classic token for a
+     * platform-org site (the one a deploy with no member token uses:
+     * `*_GHCR_PULL_TOKEN`, else `*_GITHUB_PAT_CLASSIC`), else none. Never the
+     * platform fine-grained PAT or the member's git token, the fallbacks a
+     * deploy with no member token goes on to.
+     *
      * Never throws: a missing token is not worth failing a deploy that might be
      * pulling a public image, and the plugin raises GITHUB_NOT_CONNECTED with a
      * far better message if it turns out one was needed.
@@ -2449,7 +2484,7 @@ export class DeployService {
                 typeof githubSettings?.readPackagesPat === 'string'
                     ? githubSettings.readPackagesPat.trim()
                     : '';
-            const classic =
+            const savedClassic =
                 typeof githubSettings?.readPackagesPatClassic === 'string'
                     ? githubSettings.readPackagesPatClassic.trim()
                     : '';
@@ -2458,15 +2493,28 @@ export class DeployService {
             // the fine-grained PAT returns 403, the classic ghp_ one returns 200.
             // Preferring fineGrained would silently re-break image pulls the
             // moment someone adds a fine-grained PAT to the platform secret.
-            if (classic) return classic;
+            if (savedClassic) {
+                const classic = await this.usableReadPackagesToken(
+                    savedClassic,
+                    `work ${work.id}`,
+                    'classic',
+                );
+                if (classic) return classic;
+            }
             if (fineGrained) {
                 const usable = await this.usableReadPackagesToken(fineGrained, `work ${work.id}`);
                 if (usable) return usable;
                 // Skipped as broader than read:packages. Only the platform's
-                // classic pull token may stand in for it, never a broader
-                // credential (the platform fine-grained PAT, the member's git
-                // token below). Without one, a private image stops the deploy
-                // with the k8s plugin's "read:packages token required" error.
+                // classic token for a platform-org site may stand in for it
+                // (`*_GHCR_PULL_TOKEN`, else `*_GITHUB_PAT_CLASSIC`), never the
+                // platform fine-grained PAT or the member's git token below.
+                // Without one, a private image stops the deploy with the k8s
+                // plugin's "read:packages token required" error.
+                return this.getPlatformGhcrCredentials(work.getRepoOwner('website')).classic;
+            }
+            if (savedClassic) {
+                // The classic PAT was skipped (broader than read:packages) and
+                // there is no Connect token: the same rule as above.
                 return this.getPlatformGhcrCredentials(work.getRepoOwner('website')).classic;
             }
 
@@ -2486,32 +2534,45 @@ export class DeployService {
     }
 
     /**
-     * The member's stored read-packages token (`readPackagesPat`), or `''`
-     * when GitHub reports it with more than `read:packages`.
+     * A member's stored GHCR pull token, or `''` when GitHub reports it with
+     * more than `read:packages`: the read-packages token (`readPackagesPat`,
+     * `which` = `connect`) or the classic PAT (`readPackagesPatClassic`,
+     * `classic`).
      *
      * A token from the GitHub plugin's Connect flow before 2026-11-30 also
-     * carries `write:packages`, and a deploy would copy it into the site's
-     * `REGISTRY_GHCR_READ_TOKEN` and image-pull Secret, where anyone who can
-     * read that namespace's Secrets could publish the member's packages. Such
-     * a token is skipped until the member clicks Connect again (the plugin
-     * settings say so). A token GitHub reports no scopes for (a fine-grained
-     * PAT) is used as before, and so is one the check could not answer for:
-     * a GitHub outage must not change what a deploy pulls with.
+     * carries `write:packages`, and older guidance asked for a classic PAT
+     * with `repo`, `write:packages` and `delete:packages`. A deploy would copy
+     * either into the site's repository secrets and image-pull Secret, where
+     * anyone who can read that namespace's Secrets could publish (or delete)
+     * the member's packages, or worse. Such a token is skipped until the
+     * member replaces it (clicks Connect again; saves a classic PAT with
+     * `read:packages` only, which the plugin settings now insist on). A token
+     * GitHub reports no scopes for (a fine-grained PAT) is used as before,
+     * and so is one the check could not answer for: a GitHub outage must not
+     * change what a deploy pulls with.
      */
-    private async usableReadPackagesToken(token: string, where: string): Promise<string> {
+    private async usableReadPackagesToken(
+        token: string,
+        where: string,
+        which: 'connect' | 'classic' = 'connect',
+    ): Promise<string> {
         if (!this.readPackagesTokenScope) return token;
         const scope = await this.readPackagesTokenScope.check(token);
+        const name = which === 'classic' ? 'classic read-packages PAT' : 'read-packages token';
         if (scope.status === 'broader') {
             this.logger.warn(
-                `Not using the member's read-packages token for ${where}: GitHub reports it with more than ` +
-                    `read:packages (${scope.extraScopes.join(', ')}); it stays unused until the member clicks ` +
-                    `Connect again in the GitHub plugin settings`,
+                `Not using the member's ${name} for ${where}: GitHub reports it with more than ` +
+                    `read:packages (${scope.extraScopes.join(', ')}); ` +
+                    (which === 'classic'
+                        ? 'the deploy goes on as if none were saved until the member saves a classic PAT ' +
+                          'with read:packages only in the GitHub plugin settings'
+                        : 'it stays unused until the member clicks Connect again in the GitHub plugin settings'),
             );
             return '';
         }
         if (scope.status === 'unknown') {
             this.logger.warn(
-                `Could not check the scopes of the member's read-packages token for ${where}; using it as before`,
+                `Could not check the scopes of the member's ${name} for ${where}; using it as before`,
             );
         }
         return token;

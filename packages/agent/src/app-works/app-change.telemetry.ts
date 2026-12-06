@@ -55,10 +55,7 @@ export type AppChangeTelemetryEvent =
 
 /** Plan §8.1's `guard_refused.reason`. */
 export type AppChangeGuardRefusedReason =
-    | 'protected'
-    | 'too_many_files'
-    | 'too_large'
-    | 'spec_field';
+    'protected' | 'too_many_files' | 'too_large' | 'spec_field';
 
 /** Each event's properties — plan §8.1 (additions are marked). */
 export interface AppChangeTelemetryPayloads {

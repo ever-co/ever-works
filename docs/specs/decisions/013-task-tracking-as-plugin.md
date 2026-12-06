@@ -114,9 +114,7 @@ Lives at `packages/plugins/everworks-task-tracker/`. `package.json` `everworks.p
 	"capabilities": ["task-tracker"],
 	"defaultForCapabilities": ["task-tracker"],
 	"visibility": "public",
-	"settingsSchema": {
-		/* (mostly empty — uses platform DB) */
-	}
+	"settingsSchema": {/* (mostly empty — uses platform DB) */}
 }
 ```
 

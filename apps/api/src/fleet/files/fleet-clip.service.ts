@@ -205,9 +205,7 @@ export class FleetClipService {
             if (!channel.isClosed) channel.close('normal');
         }
         const result = outcome as
-            | { pasted: number }
-            | { error: { code: string; hint: string } }
-            | null;
+            { pasted: number } | { error: { code: string; hint: string } } | null;
         if (!result) {
             await this.audit(caller, nodeId, viewId, bytes, 'failed', 'unreachable');
             throw fleetLinkError('unreachable', 'the computer did not confirm the paste in time');

@@ -74,8 +74,7 @@ export type OpenComputerSessionRefusal =
     | { refused: 'dispatcher-unavailable' };
 
 export type OpenComputerSessionOutcome =
-    | { opened: ComputerSessionView }
-    | OpenComputerSessionRefusal;
+    { opened: ComputerSessionView } | OpenComputerSessionRefusal;
 
 export interface OpenComputerSessionInput {
     userId: string;

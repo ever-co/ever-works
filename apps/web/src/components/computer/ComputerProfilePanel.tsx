@@ -81,8 +81,7 @@ export function ComputerProfilePanel({
                     { method: 'GET' },
                 );
                 const body = (await res.json().catch(() => null)) as
-                    | (NodeAgentProfileView & { reason?: string })
-                    | null;
+                    (NodeAgentProfileView & { reason?: string }) | null;
                 if (res.ok && body) {
                     next = { load: 'known', view: body };
                 } else if (res.status === 404 && body?.reason === 'profile-not-found') {
