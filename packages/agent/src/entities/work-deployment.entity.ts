@@ -26,6 +26,12 @@ export enum DeploymentTriggerSource {
      * varchar(20), so a new value needs no migration.
      */
     DATA_CHANGE = 'data-change',
+    /**
+     * The platform redeployed a managed site once its image was rebuilt after
+     * the website template sync changed its website repository
+     * (`SITE_REDEPLOY_AFTER_TEMPLATE_SYNC`).
+     */
+    TEMPLATE_UPDATE = 'template-update',
 }
 
 /**

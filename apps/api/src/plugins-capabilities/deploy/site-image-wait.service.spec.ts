@@ -5,7 +5,11 @@ jest.mock('@ever-works/agent/cache', () => ({
 jest.mock('@ever-works/agent/database', () => ({ WorkRepository: class {} }));
 jest.mock('@ever-works/agent/entities', () => ({
     CacheEntry: class {},
-    DeploymentTriggerSource: { MANUAL: 'manual', DATA_CHANGE: 'data-change' },
+    DeploymentTriggerSource: {
+        MANUAL: 'manual',
+        DATA_CHANGE: 'data-change',
+        TEMPLATE_UPDATE: 'template-update',
+    },
 }));
 jest.mock('@ever-works/agent/facades', () => ({ GitFacadeService: class {} }));
 jest.mock('@ever-works/agent/plugins', () => ({ PluginRegistryService: class {} }));
@@ -18,8 +22,12 @@ import {
     GIVE_UP_AFTER_MS,
     SITE_IMAGE_BUILD_CONTEXT,
     SITE_IMAGE_WAIT_KEY_PREFIX,
+    SITE_TEMPLATE_WAIT_KEY_PREFIX,
     SiteImageWaitService,
+    TEMPLATE_REDEPLOY_LAST_AT_KEY,
+    TEMPLATE_REDEPLOY_SPACING_MS,
     siteImageWaitKey,
+    siteTemplateWaitKey,
 } from './site-image-wait.service';
 import { siteRebuildLastRequestedKey } from './site-rebuild.keys';
 
@@ -597,5 +605,322 @@ describe('SiteImageWaitService', () => {
         process.env.SITE_REBUILD_ON_DATA_CHANGE = 'false';
         await service.sweep();
         expect(taskLockService.runExclusive).not.toHaveBeenCalled();
+    });
+
+    describe('template waits (SITE_REDEPLOY_AFTER_TEMPLATE_SYNC)', () => {
+        const SITE = 'd'.repeat(40);
+        const SITE2 = 'e'.repeat(40);
+        const OTHER_WORK = '7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+        const TKEY = siteTemplateWaitKey(WORK_ID);
+        const ON = { data: true, template: true };
+        const buildOf = (state = 'success', at = T0 + 10 * MIN) => ({
+            state,
+            description: 'built by awesome-website-main-ddddddd-9a111',
+            updatedAt: iso(at),
+        });
+        const setup = () => {
+            const built = build();
+            const addTemplate = (websiteSha = SITE, at = T0, workId = WORK_ID) =>
+                built.service.addTemplateWait(
+                    {
+                        workId,
+                        ownerId: 'owner-1',
+                        websiteSha,
+                        branch: 'main',
+                        target: 'k8s:ever-works',
+                    },
+                    at,
+                );
+            const twait = () =>
+                built.rows.has(TKEY) ? JSON.parse(built.rows.get(TKEY)!.value) : undefined;
+            return { ...built, addTemplate, twait };
+        };
+
+        afterEach(() => {
+            delete process.env.SITE_REDEPLOY_AFTER_TEMPLATE_SYNC;
+        });
+
+        it('stores one row per Work under its own prefix (keyed by a hash); a newer sync replaces it', async () => {
+            const { add, addTemplate, twait, wait, rows } = setup();
+
+            await add();
+            await addTemplate(SITE);
+            await addTemplate(SITE2, T0 + MIN);
+
+            expect([...rows.keys()].sort()).toEqual([KEY, TKEY].sort());
+            expect(TKEY.startsWith(SITE_TEMPLATE_WAIT_KEY_PREFIX)).toBe(true);
+            expect(TKEY.startsWith(SITE_IMAGE_WAIT_KEY_PREFIX)).toBe(false);
+            expect(TKEY).not.toContain(WORK_ID);
+            expect(twait()).toMatchObject({
+                websiteSha: SITE2,
+                since: T0 + MIN,
+                nextCheckAt: T0 + MIN + FIRST_CHECK_AFTER_MS,
+            });
+            expect(wait().dataSha).toBe(DATA);
+        });
+
+        it('throws when the wait cannot be stored', async () => {
+            const { addTemplate, repo } = setup();
+            repo.upsert.mockRejectedValueOnce(new Error('connection reset'));
+
+            await expect(addTemplate()).rejects.toThrow('connection reset');
+        });
+
+        it('is neither read nor dropped while the switch is off (the default)', async () => {
+            const { addTemplate, service, github, rows, repo } = setup();
+            await addTemplate();
+
+            await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS);
+
+            expect(github.getCommitStatus).not.toHaveBeenCalled();
+            expect(rows.has(TKEY)).toBe(true);
+            // Only the data waits were looked up.
+            expect(repo.find).toHaveBeenCalledTimes(1);
+            expect(repo.find.mock.calls[0][0].where.key.value).toBe(
+                `${SITE_IMAGE_WAIT_KEY_PREFIX}%`,
+            );
+        });
+
+        it('redeploys once the image of the synced website commit is built, after claiming the wait', async () => {
+            const {
+                addTemplate,
+                service,
+                github,
+                deployService,
+                deploymentVerifier,
+                work,
+                rows,
+                store,
+            } = setup();
+            await addTemplate();
+            github.getCommitStatus.mockResolvedValue(buildOf());
+            deployService.deploy.mockImplementation(async () => {
+                expect(rows.has(TKEY)).toBe(false); // claimed before the deploy
+                return { dispatched: true, deploymentId: 'deployment-9' };
+            });
+
+            await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS, ON);
+
+            expect(github.getCommitStatus).toHaveBeenCalledWith(
+                {
+                    owner: 'ever-works',
+                    repo: 'blog-website',
+                    ref: SITE,
+                    context: SITE_IMAGE_BUILD_CONTEXT,
+                },
+                'token',
+            );
+            expect(deployService.describeDeploy).toHaveBeenCalledWith(WORK_ID, 'owner-1');
+            expect(deployService.deploy).toHaveBeenCalledTimes(1);
+            expect(deployService.deploy).toHaveBeenCalledWith(WORK_ID, 'owner-1', {
+                triggerSource: 'template-update',
+            });
+            expect(deploymentVerifier.startVerification).toHaveBeenCalledWith(
+                work,
+                'owner-1',
+                undefined,
+                'deployment-9',
+            );
+            expect(store.get(TEMPLATE_REDEPLOY_LAST_AT_KEY)).toBe(
+                String(T0 + FIRST_CHECK_AFTER_MS),
+            );
+            // The data-commit entry is not touched.
+            expect(store.has(siteRebuildLastRequestedKey(WORK_ID))).toBe(false);
+
+            await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS + TEMPLATE_REDEPLOY_SPACING_MS, ON);
+            expect(deployService.deploy).toHaveBeenCalledTimes(1);
+        });
+
+        it('waits while the build is pending or not reported yet, and gives up after GIVE_UP_AFTER_MS', async () => {
+            const { addTemplate, service, github, deployService, twait, rows } = setup();
+            await addTemplate();
+            github.getCommitStatus
+                .mockResolvedValueOnce(null)
+                .mockResolvedValueOnce({
+                    state: 'pending',
+                    description: 'building as x',
+                    updatedAt: iso(T0),
+                })
+                .mockResolvedValue(null);
+
+            let at = T0 + FIRST_CHECK_AFTER_MS;
+            await service.sweepOnce(at, ON);
+            expect(twait().nextCheckAt).toBe(at + 2 * MIN);
+            at = twait().nextCheckAt;
+            await service.sweepOnce(at, ON);
+            expect(twait().nextCheckAt).toBe(at + 2 * MIN);
+
+            await service.sweepOnce(T0 + GIVE_UP_AFTER_MS + MIN, ON);
+            expect(rows.has(TKEY)).toBe(false);
+            expect(warn).toHaveBeenCalledWith(
+                expect.stringContaining('no image built from this website commit'),
+            );
+            expect(deployService.deploy).not.toHaveBeenCalled();
+        });
+
+        it('gives up when the image build of the synced commit failed', async () => {
+            const { addTemplate, service, github, deployService, rows } = setup();
+            await addTemplate();
+            github.getCommitStatus.mockResolvedValue({
+                state: 'failure',
+                description: 'Failed: kubectl -n ci-builds logs x -c main',
+                updatedAt: iso(T0 + 8 * MIN),
+            });
+
+            await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS, ON);
+
+            expect(rows.has(TKEY)).toBe(false);
+            expect(deployService.deploy).not.toHaveBeenCalled();
+            expect(warn).toHaveBeenCalledWith(
+                expect.stringContaining('the image build of this website commit failed'),
+            );
+        });
+
+        it('follows the branch head once the build of the synced commit was superseded', async () => {
+            const { addTemplate, service, github, deployService, twait } = setup();
+            await addTemplate();
+            github.getCommitStatus.mockResolvedValueOnce({
+                state: 'error',
+                description: 'superseded by a newer commit',
+                updatedAt: iso(T0 + 2 * MIN),
+            });
+
+            await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS, ON);
+            expect(twait()).toMatchObject({ websiteSha: SITE, followBranch: true });
+            expect(deployService.deploy).not.toHaveBeenCalled();
+
+            github.getCommitStatus.mockResolvedValueOnce(buildOf('success', T0 + 9 * MIN));
+            await service.sweepOnce(twait().nextCheckAt, ON);
+            expect(github.getCommitStatus).toHaveBeenLastCalledWith(
+                expect.objectContaining({ ref: 'main' }),
+                'token',
+            );
+            expect(deployService.deploy).toHaveBeenCalledTimes(1);
+        });
+
+        it('takes no status from an earlier build of the same commit', async () => {
+            const { addTemplate, service, github, deployService, rows } = setup();
+            await addTemplate();
+
+            github.getCommitStatus.mockResolvedValueOnce(buildOf('success', T0 - 60 * MIN));
+            await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS, ON);
+            github.getCommitStatus.mockResolvedValueOnce(buildOf('failure', T0 - 60 * MIN));
+            await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS + 2 * MIN, ON);
+
+            expect(deployService.deploy).not.toHaveBeenCalled();
+            expect(rows.has(TKEY)).toBe(true);
+        });
+
+        it.each([null, 'not a time'])(
+            'takes a status whose time is unreadable (%p) as current',
+            async (updatedAt) => {
+                const { addTemplate, service, github, deployService, rows } = setup();
+                await addTemplate();
+                github.getCommitStatus.mockResolvedValueOnce({ ...buildOf(), updatedAt });
+
+                await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS, ON);
+
+                expect(deployService.deploy).toHaveBeenCalledTimes(1);
+                expect(rows.has(TKEY)).toBe(false);
+            },
+        );
+
+        it('paces the redeploys: one per sweep, TEMPLATE_REDEPLOY_SPACING_MS apart, oldest sync first', async () => {
+            const { addTemplate, service, github, deployService, workRepository, work, rows } =
+                setup();
+            const other = { ...work, id: OTHER_WORK };
+            workRepository.findById.mockImplementation(async (id: string) =>
+                id === OTHER_WORK ? other : work,
+            );
+            await addTemplate(SITE2, T0 + MIN, OTHER_WORK); // stored first, synced later
+            await addTemplate(SITE, T0);
+            github.getCommitStatus.mockResolvedValue(buildOf());
+
+            const first = T0 + MIN + FIRST_CHECK_AFTER_MS;
+            await service.sweepOnce(first, ON);
+            expect(deployService.deploy).toHaveBeenCalledTimes(1);
+            expect(deployService.deploy).toHaveBeenLastCalledWith(WORK_ID, 'owner-1', {
+                triggerSource: 'template-update',
+            });
+            expect(github.getCommitStatus).toHaveBeenCalledTimes(1); // the other one is not read
+
+            github.getCommitStatus.mockClear();
+            await service.sweepOnce(first + TEMPLATE_REDEPLOY_SPACING_MS - 1, ON);
+            expect(github.getCommitStatus).not.toHaveBeenCalled();
+            expect(deployService.deploy).toHaveBeenCalledTimes(1);
+
+            await service.sweepOnce(first + TEMPLATE_REDEPLOY_SPACING_MS, ON);
+            expect(deployService.deploy).toHaveBeenCalledTimes(2);
+            expect(deployService.deploy).toHaveBeenLastCalledWith(OTHER_WORK, 'owner-1', {
+                triggerSource: 'template-update',
+            });
+            expect(rows.size).toBe(0);
+        });
+
+        it('does not redeploy a site that no longer deploys where it was waited for', async () => {
+            const { addTemplate, service, github, deployService, rows } = setup();
+            await addTemplate();
+            github.getCommitStatus.mockResolvedValue(buildOf());
+            deployService.describeDeploy.mockResolvedValue({
+                pluginId: 'vercel',
+                prebuiltImage: false,
+                target: 'vercel',
+            });
+
+            await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS, ON);
+
+            expect(deployService.deploy).not.toHaveBeenCalled();
+            expect(rows.has(TKEY)).toBe(false);
+        });
+
+        it('gives up when the token cannot read commit statuses', async () => {
+            const { addTemplate, service, github, rows } = setup();
+            await addTemplate();
+            github.getCommitStatus.mockRejectedValue(
+                Object.assign(new Error('Resource not accessible by integration'), { status: 403 }),
+            );
+
+            await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS, ON);
+
+            expect(rows.has(TKEY)).toBe(false);
+            expect(warn).toHaveBeenCalledWith(
+                expect.stringContaining(
+                    'the managed site is not redeployed after template updates',
+                ),
+            );
+        });
+
+        it('reads no template wait in a minute GitHub rate-limited a data wait read', async () => {
+            const { add, addTemplate, service, github, rows } = setup();
+            await add();
+            await addTemplate();
+            github.getCommitStatus.mockRejectedValueOnce(
+                Object.assign(new Error('API rate limit exceeded'), { status: 403 }),
+            );
+
+            await service.sweepOnce(T0 + FIRST_CHECK_AFTER_MS, ON);
+
+            expect(github.getCommitStatus).toHaveBeenCalledTimes(1);
+            expect(github.getCommitStatus.mock.calls[0][0].ref).toBe('main'); // the data wait's read
+            expect(rows.has(TKEY)).toBe(true);
+        });
+
+        it('sweeps the template waits alone when only SITE_REDEPLOY_AFTER_TEMPLATE_SYNC is on', async () => {
+            const { add, addTemplate, service, github, taskLockService, rows } = setup();
+            process.env.SITE_REBUILD_ON_DATA_CHANGE = 'false';
+            process.env.SITE_REDEPLOY_AFTER_TEMPLATE_SYNC = 'true';
+            await add();
+            await addTemplate();
+            github.getCommitStatus.mockResolvedValue(buildOf());
+            jest.spyOn(Date, 'now').mockReturnValue(T0 + FIRST_CHECK_AFTER_MS);
+
+            await service.sweep();
+
+            expect(taskLockService.runExclusive).toHaveBeenCalledTimes(1);
+            expect(github.getCommitStatus).toHaveBeenCalledTimes(1);
+            expect(github.getCommitStatus.mock.calls[0][0].ref).toBe(SITE);
+            expect(rows.has(KEY)).toBe(true); // the data wait is left alone
+            expect(rows.has(TKEY)).toBe(false);
+        });
     });
 });

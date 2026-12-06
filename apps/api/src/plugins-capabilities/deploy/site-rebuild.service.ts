@@ -17,6 +17,10 @@ import {
     resolveGenerationProfile,
 } from '@ever-works/agent/generators';
 import { DataRepositoryChangedEvent } from '../../data-sync/data-repository-changed.event';
+import {
+    WebsiteTemplateSyncedEvent,
+    isTemplateSyncRedeployEnabled,
+} from '../../works/tasks/website-template-synced.event';
 import { DeployService } from './deploy.service';
 import {
     CUSTOM_KUBECONFIG_TARGET,
@@ -27,8 +31,10 @@ import { SiteImageWaitService } from './site-image-wait.service';
 import {
     SITE_REBUILD_ENV,
     SITE_REBUILD_LAST_REQUESTED_TTL_MS,
+    isSiteRebuildOnDataChangeEnabled,
     legacySiteRebuildLastRequestedKey,
     siteRebuildLastRequestedKey,
+    siteRebuildLastWebsiteShaKey,
     siteRebuildTargetUnknownLoggedKey,
 } from './site-rebuild.keys';
 import { DeploymentVerifierService } from './tasks/deployment-verifier.service';
@@ -56,6 +62,25 @@ export type SiteRebuildOutcome =
     /** A managed site: redeployed by {@link SiteImageWaitService} once its image is rebuilt with this data. */
     | { status: 'awaiting-image'; dataSha: string }
     | { status: 'skipped'; reason: SiteRebuildSkipReason };
+
+/** Why a live site is not rebuilt or redeployed automatically (the checks both triggers share). */
+type LiveSiteSkipReason =
+    'never-deployed' | 'provider-changed' | 'target-unknown' | 'target-changed';
+
+export type TemplateSyncRedeploySkipReason =
+    | 'disabled'
+    | 'website-unchanged'
+    | 'work-not-found'
+    | 'not-production-branch'
+    | LiveSiteSkipReason
+    | 'not-managed'
+    | 'already-requested'
+    | 'failed';
+
+export type TemplateSyncRedeployOutcome =
+    /** Redeployed by {@link SiteImageWaitService} once the image of this website commit is built. */
+    | { status: 'awaiting-image'; websiteSha: string }
+    | { status: 'skipped'; reason: TemplateSyncRedeploySkipReason };
 
 /** Kill switch: `SITE_REBUILD_ON_DATA_CHANGE=false` turns automatic rebuilds off. */
 export { SITE_REBUILD_ENV };
@@ -116,6 +141,18 @@ const LOCK_TTL_MS = 5 * 60 * 1000;
  * Never throws: a failed request is logged, and that data commit counts as
  * handled (the next data commit tries again; a broken site is not redeployed
  * on every sync). `SITE_REBUILD_ON_DATA_CHANGE=false` turns it off.
+ *
+ * A managed site is also left behind by a website template release: the
+ * hourly template sync pushes the new template to its website repository,
+ * the in-cluster builder builds a new image from it, and the site keeps the
+ * digest of its last deploy. With `SITE_REDEPLOY_AFTER_TEMPLATE_SYNC=true`
+ * (off by default), a sync that moved the production branch
+ * ({@link WebsiteTemplateSyncedEvent}) of a live managed site, any template
+ * and kind, registers a template wait ({@link SiteImageWaitService}): the site
+ * is redeployed once the image of that website commit is built, paced so a
+ * template release does not redeploy every site at once. One request per
+ * website commit. Other sites need nothing: their provider builds on the
+ * push itself.
  */
 @Injectable()
 export class SiteRebuildService {
@@ -142,6 +179,41 @@ export class SiteRebuildService {
     @OnEvent(DataRepositoryChangedEvent.EVENT_NAME, { async: true })
     async onDataRepositoryChanged(event: DataRepositoryChangedEvent): Promise<void> {
         if (event?.workId) await this.requestRebuild(event.workId, 'data-change', event.headSha);
+    }
+
+    @OnEvent(WebsiteTemplateSyncedEvent.EVENT_NAME, { async: true })
+    async onWebsiteTemplateSynced(event: WebsiteTemplateSyncedEvent): Promise<void> {
+        if (event?.workId) await this.requestRedeployAfterTemplateSync(event);
+    }
+
+    /**
+     * Redeploy a live managed site once the image of the website commit a
+     * template sync left on its production branch is built. Never throws.
+     */
+    async requestRedeployAfterTemplateSync(
+        sync: Pick<WebsiteTemplateSyncedEvent, 'workId' | 'branch' | 'headBefore' | 'headAfter'>,
+    ): Promise<TemplateSyncRedeployOutcome> {
+        try {
+            const outcome = await this.decideTemplateRedeploy(sync);
+            if (outcome.status === 'awaiting-image') {
+                this.logger.log(
+                    `Site redeploy for work ${sync.workId} after a template update: managed site, redeployed ` +
+                        `once the image of website commit ${outcome.websiteSha.slice(0, 12)} is built`,
+                );
+            } else if (outcome.reason !== 'disabled' && outcome.reason !== 'not-managed') {
+                this.logger.debug(
+                    `Site redeploy for work ${sync.workId} after a template update skipped: ${outcome.reason}`,
+                );
+            }
+            return outcome;
+        } catch (error: unknown) {
+            this.logger.error(
+                `Site redeploy for work ${sync.workId} after a template update failed: ${
+                    error instanceof Error ? error.message : String(error)
+                }`,
+            );
+            return { status: 'skipped', reason: 'failed' };
+        }
     }
 
     /**
@@ -191,7 +263,7 @@ export class SiteRebuildService {
         reason: SiteRebuildReason,
         headSha?: string,
     ): Promise<SiteRebuildOutcome> {
-        if ((process.env[SITE_REBUILD_ENV] || '').trim().toLowerCase() === 'false') {
+        if (!isSiteRebuildOnDataChangeEnabled()) {
             return { status: 'skipped', reason: 'disabled' };
         }
         if (headSha && (await this.lastRequested(workId)) === headSha) {
@@ -216,6 +288,40 @@ export class SiteRebuildService {
         ) {
             return { status: 'skipped', reason: 'generation-not-finished' };
         }
+        const ownerId = work.user?.id ?? work.userId;
+        const live = await this.checkLiveSite(work, ownerId);
+        if ('skip' in live) {
+            return { status: 'skipped', reason: live.skip };
+        }
+        const next = live.next;
+
+        // A managed site's next deploy applies a prebuilt image: it waits for
+        // the in-cluster rebuild with this data, then redeploys.
+        const managed = next.prebuiltImage
+            ? { branch: template.branch, target: next.target }
+            : null;
+        const lock = await this.taskLockService.runExclusive(
+            `site-rebuild:${work.id}`,
+            () => this.rebuildIfDataMoved(work, ownerId, managed),
+            { ttlMs: LOCK_TTL_MS },
+        );
+        return lock.acquired
+            ? (lock.result as SiteRebuildOutcome)
+            : { status: 'skipped', reason: 'in-progress' };
+    }
+
+    /**
+     * The checks both triggers share: the Work's production site is live (a
+     * `READY` production deployment), made with the provider and to the
+     * target its next deploy would use. Answers why not, or that next deploy.
+     */
+    private async checkLiveSite(
+        work: Work,
+        ownerId: string,
+    ): Promise<
+        | { skip: LiveSiteSkipReason }
+        | { next: Awaited<ReturnType<DeployService['describeDeploy']>> }
+    > {
         const live = await this.deploymentRepository.findLatestReadyForWorks(
             [work.id],
             DeploymentEnvironment.PRODUCTION,
@@ -224,14 +330,13 @@ export class SiteRebuildService {
         if (!lastLive) {
             // Not recorded: a first deploy may be building right now from
             // older data, and this commit must still be built after it.
-            return { status: 'skipped', reason: 'never-deployed' };
+            return { skip: 'never-deployed' };
         }
-        const ownerId = work.user?.id ?? work.userId;
         const next = await this.deployService.describeDeploy(work.id, ownerId);
         if (lastLive.provider && lastLive.provider !== next.pluginId) {
             // Not recorded either: the first deploy on the new provider may be
             // building right now from older data.
-            return { status: 'skipped', reason: 'provider-changed' };
+            return { skip: 'provider-changed' };
         }
         // The provider alone (`k8s` for every cluster) does not say where the
         // site went: compare the target too. Neither skip is recorded, for the
@@ -245,7 +350,7 @@ export class SiteRebuildService {
             // provider whose target is its plugin id (Vercel), the provider
             // check above already said all a target would.
             await this.logTargetUnknownOnce(work.id, lastLive.id);
-            return { status: 'skipped', reason: 'target-unknown' };
+            return { skip: 'target-unknown' };
         }
         // A live row that matches the unkeyed fingerprint of the cluster the
         // next deploy uses names that cluster, even when the next target is
@@ -262,27 +367,61 @@ export class SiteRebuildService {
             // row from before fingerprints, or a kubeconfig that gives none):
             // which of their clusters it is cannot be compared.
             await this.logTargetUnknownOnce(work.id, lastLive.id, 'no-cluster-fingerprint');
-            return { status: 'skipped', reason: 'target-unknown' };
+            return { skip: 'target-unknown' };
         }
         // A row written before cluster fingerprints were keyed still matches
         // its cluster (`next.legacyTarget`).
         if (liveTarget && !isSameDeployTarget(liveTarget, next)) {
-            return { status: 'skipped', reason: 'target-changed' };
+            return { skip: 'target-changed' };
         }
+        return { next };
+    }
 
-        // A managed site's next deploy applies a prebuilt image: it waits for
-        // the in-cluster rebuild with this data, then redeploys.
-        const managed = next.prebuiltImage
-            ? { branch: template.branch, target: next.target }
-            : null;
-        const lock = await this.taskLockService.runExclusive(
-            `site-rebuild:${work.id}`,
-            () => this.rebuildIfDataMoved(work, ownerId, managed),
-            { ttlMs: LOCK_TTL_MS },
-        );
-        return lock.acquired
-            ? (lock.result as SiteRebuildOutcome)
-            : { status: 'skipped', reason: 'in-progress' };
+    private async decideTemplateRedeploy(
+        sync: Pick<WebsiteTemplateSyncedEvent, 'workId' | 'branch' | 'headBefore' | 'headAfter'>,
+    ): Promise<TemplateSyncRedeployOutcome> {
+        if (!isTemplateSyncRedeployEnabled()) {
+            return { status: 'skipped', reason: 'disabled' };
+        }
+        if (!sync.headAfter || sync.headAfter === sync.headBefore) {
+            return { status: 'skipped', reason: 'website-unchanged' };
+        }
+        const work = await this.workRepository.findById(sync.workId);
+        if (!work) {
+            return { status: 'skipped', reason: 'work-not-found' };
+        }
+        const template = await this.websiteTemplateResolver.resolveForWork(work);
+        if (sync.branch !== template.branch) {
+            // Not the branch the managed deploy runs (and builds `:prod` from).
+            return { status: 'skipped', reason: 'not-production-branch' };
+        }
+        const ownerId = work.user?.id ?? work.userId;
+        const live = await this.checkLiveSite(work, ownerId);
+        if ('skip' in live) {
+            return { status: 'skipped', reason: live.skip };
+        }
+        if (!live.next.prebuiltImage) {
+            // Its provider builds the site from the pushed website itself.
+            return { status: 'skipped', reason: 'not-managed' };
+        }
+        // No per-Work lock: this path writes only its own row and key, and
+        // the scheduler syncs one Work at a time (a lock held by a data
+        // rebuild would drop this one request for good).
+        const lastKey = siteRebuildLastWebsiteShaKey(work.id);
+        if ((await this.cache.get<string>(lastKey)) === sync.headAfter) {
+            return { status: 'skipped', reason: 'already-requested' };
+        }
+        // Stored first, then claimed: a wait that could not be stored leaves
+        // the commit unclaimed.
+        await this.imageWait.addTemplateWait({
+            workId: work.id,
+            ownerId,
+            websiteSha: sync.headAfter,
+            branch: template.branch,
+            target: live.next.target,
+        });
+        await this.cache.set(lastKey, sync.headAfter, LAST_REQUESTED_TTL_MS);
+        return { status: 'awaiting-image', websiteSha: sync.headAfter };
     }
 
     /**

@@ -1,11 +1,23 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { isAppWorkKind } from '@ever-works/contracts';
 import { DistributedTaskLockService } from '@ever-works/agent/cache';
 import { config } from '@ever-works/agent/config';
 import { WorkRepository } from '@ever-works/agent/database';
-import { Work } from '@ever-works/agent/entities';
-import { WebsiteUpdateService } from '@ever-works/agent/generators';
+import { User, Work } from '@ever-works/agent/entities';
+import { GitFacadeService } from '@ever-works/agent/facades';
+import { WebsiteTemplateResolverService, WebsiteUpdateService } from '@ever-works/agent/generators';
+import {
+    WebsiteTemplateSyncedEvent,
+    isTemplateSyncRedeployEnabled,
+} from './website-template-synced.event';
+
+/** The head of the website branch a production site is built from. */
+interface ProductionHead {
+    branch: string;
+    sha: string | null;
+}
 
 @Injectable()
 export class WebsiteTemplateSchedulerService {
@@ -15,6 +27,12 @@ export class WebsiteTemplateSchedulerService {
         private readonly workRepository: WorkRepository,
         private readonly websiteUpdateService: WebsiteUpdateService,
         private readonly taskLockService: DistributedTaskLockService,
+        // Only for `SITE_REDEPLOY_AFTER_TEMPLATE_SYNC`: read the production
+        // branch head around the sync and announce the change. Appended and
+        // optional, so existing positional constructions keep working.
+        @Optional() private readonly gitFacade?: GitFacadeService,
+        @Optional() private readonly websiteTemplateResolver?: WebsiteTemplateResolverService,
+        @Optional() private readonly eventEmitter?: EventEmitter2,
     ) {}
 
     /**
@@ -110,6 +128,10 @@ export class WebsiteTemplateSchedulerService {
                 return;
             }
 
+            // Read before the sync: a managed site is redeployed only when the
+            // sync moved the branch its production image is built from.
+            const before = await this.readProductionHead(work, workOwner);
+
             // Perform the update
             const result = await this.websiteUpdateService.updateRepository(work, workOwner, {
                 branch: updateCheck.branch,
@@ -123,6 +145,8 @@ export class WebsiteTemplateSchedulerService {
             });
 
             this.logger.log(`Successfully updated ${work.slug} using ${result.method} method`);
+
+            if (before) await this.announceSync(work, workOwner, before);
         } catch (error) {
             // Store error for UI display
             const errorMessage =
@@ -133,6 +157,92 @@ export class WebsiteTemplateSchedulerService {
             });
 
             this.logger.error(`Failed to update template for work ${work.slug}: ${errorMessage}`);
+        }
+    }
+
+    /**
+     * The head of the website branch the Work's production site is built
+     * from (`template.branch`), read before a sync. `null` (nothing read, and
+     * nothing announced after the sync) unless
+     * `SITE_REDEPLOY_AFTER_TEMPLATE_SYNC=true`. A failed read gives a head of
+     * `null`: the sync applies a newer template, so the site is taken as
+     * changed rather than left behind. Never throws.
+     */
+    private async readProductionHead(work: Work, owner: User): Promise<ProductionHead | null> {
+        if (!isTemplateSyncRedeployEnabled()) {
+            return null;
+        }
+        if (!this.gitFacade || !this.websiteTemplateResolver || !this.eventEmitter) {
+            this.logger.warn(
+                `SITE_REDEPLOY_AFTER_TEMPLATE_SYNC is on, but the git facade, template resolver or event emitter ` +
+                    `is not available here: ${work.slug}'s site is not redeployed after the sync`,
+            );
+            return null;
+        }
+        let branch: string;
+        try {
+            branch = (await this.websiteTemplateResolver.resolveForWork(work)).branch;
+        } catch (error) {
+            this.logger.warn(
+                `Cannot resolve the website template of ${work.slug}; its site is not redeployed after the sync: ${
+                    error instanceof Error ? error.message : String(error)
+                }`,
+            );
+            return null;
+        }
+        return { branch, sha: await this.readHead(work, owner, branch) };
+    }
+
+    /**
+     * After a successful sync: read the production branch head again and,
+     * when it moved, announce the sync ({@link WebsiteTemplateSyncedEvent});
+     * whether the site is redeployed is decided by the listener
+     * (`SiteRebuildService`: managed sites only). Never throws.
+     */
+    private async announceSync(work: Work, owner: User, before: ProductionHead): Promise<void> {
+        const after = await this.readHead(work, owner, before.branch);
+        if (!after) {
+            this.logger.warn(
+                `Cannot read ${work.slug}'s website branch ${before.branch} after the template sync; its site is not redeployed`,
+            );
+            return;
+        }
+        if (after === before.sha) {
+            this.logger.debug(
+                `The template sync left ${work.slug}'s website branch ${before.branch} unchanged; nothing to redeploy`,
+            );
+            return;
+        }
+        try {
+            this.eventEmitter?.emit(
+                WebsiteTemplateSyncedEvent.EVENT_NAME,
+                new WebsiteTemplateSyncedEvent(work.id, before.branch, before.sha, after),
+            );
+        } catch (error) {
+            this.logger.warn(
+                `Announcing ${work.slug}'s template sync failed: ${
+                    error instanceof Error ? error.message : String(error)
+                }`,
+            );
+        }
+    }
+
+    private async readHead(work: Work, owner: User, branch: string): Promise<string | null> {
+        try {
+            const commit = await this.gitFacade!.getLatestCommit(
+                work.getRepoOwner('website'),
+                work.getWebsiteRepo(),
+                branch,
+                { userId: owner.id, providerId: work.gitProvider, workId: work.id },
+            );
+            return commit?.sha ?? null;
+        } catch (error) {
+            this.logger.debug(
+                `Reading ${work.slug}'s website branch ${branch} failed: ${
+                    error instanceof Error ? error.message : String(error)
+                }`,
+            );
+            return null;
         }
     }
 }

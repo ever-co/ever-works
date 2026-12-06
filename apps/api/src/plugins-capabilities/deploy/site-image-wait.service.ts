@@ -7,10 +7,11 @@ import { WorkRepository } from '@ever-works/agent/database';
 import { CacheEntry, DeploymentTriggerSource, type Work } from '@ever-works/agent/entities';
 import { GitFacadeService } from '@ever-works/agent/facades';
 import { PluginRegistryService } from '@ever-works/agent/plugins';
+import { isTemplateSyncRedeployEnabled } from '../../works/tasks/website-template-synced.event';
 import { DeployService } from './deploy.service';
 import {
-    SITE_REBUILD_ENV,
     SITE_REBUILD_LAST_REQUESTED_TTL_MS,
+    isSiteRebuildOnDataChangeEnabled,
     siteRebuildLastRequestedKey,
     workCacheKeyPart,
 } from './site-rebuild.keys';
@@ -74,6 +75,59 @@ export interface SiteImageWait {
     headReadFor?: string;
 }
 
+/**
+ * A managed site waiting for the image of a website commit a template sync
+ * left on its production branch: its own rows, under another prefix, so a
+ * replica without template waits (during a rolling upgrade) neither reads
+ * nor drops them.
+ */
+export const SITE_TEMPLATE_WAIT_KEY_PREFIX = 'site-template-wait:';
+export const siteTemplateWaitKey = (workId: string): string =>
+    SITE_TEMPLATE_WAIT_KEY_PREFIX + workCacheKeyPart(workId);
+/**
+ * Redeploys after template syncs are paced: at most one per sweep, and this
+ * long apart (any replica may run the next sweep: the time of the last one is
+ * shared through the cache). A template release reaches every managed site
+ * within the hour's scheduler run; each redeploy writes the site's build
+ * secrets again (about a hundred GitHub REST calls on its owner's token), so
+ * at most 20 an hour.
+ */
+export const TEMPLATE_REDEPLOY_SPACING_MS = 3 * 60 * 1000;
+export const TEMPLATE_REDEPLOY_LAST_AT_KEY = 'site-rebuild:template-redeploy:last-at';
+/** A template wait whose image is built waits its turn (pacing) this long at most. */
+const TEMPLATE_ROW_TTL_MS = 24 * 60 * 60 * 1000;
+/**
+ * A status older than its wait by more than this is from an earlier build of
+ * the same commit (a branch that came back to a commit built before), not
+ * from the build the sync's push started.
+ */
+const STALE_STATUS_MARGIN_MS = 15 * 60 * 1000;
+
+/** One managed site waiting for the image of the website commit a template sync left on its production branch. */
+export interface SiteTemplateWait {
+    workId: string;
+    /** Deploys as the Work's owner, as the rebuild does. */
+    ownerId: string;
+    /** The production branch head after the sync. */
+    websiteSha: string;
+    /** The website branch the managed deploy runs (`template.branch`). */
+    branch: string;
+    /** Where the live site is (`deployTarget`); a site moved since is not redeployed. */
+    target: string;
+    since: number;
+    nextCheckAt: number;
+    /** The build of `websiteSha` was superseded by a newer commit: the branch head's build is waited for. */
+    followBranch?: boolean;
+}
+
+/** Which kinds of wait the sweep handles (each has its own switch). */
+export interface SiteImageWaitKinds {
+    /** `SITE_REBUILD_ON_DATA_CHANGE` (on unless `false`). */
+    data: boolean;
+    /** `SITE_REDEPLOY_AFTER_TEMPLATE_SYNC` (off unless `true`). */
+    template: boolean;
+}
+
 type CommitStatus = { state: string; description: string | null; updatedAt?: string | null } | null;
 
 /** What a check decided: look again later, forget the wait, or redeploy with this data commit. */
@@ -82,6 +136,19 @@ export type SiteImageWaitDecision =
     | { action: 'later'; next: SiteImageWait; stop?: boolean }
     | { action: 'drop' }
     | { action: 'redeploy'; dataSha: string; built: string };
+
+/** The same for a template wait: redeploy once the image of the website commit is built. */
+export type SiteTemplateWaitDecision =
+    | { action: 'later'; next: SiteTemplateWait; stop?: boolean }
+    | { action: 'drop' }
+    | { action: 'redeploy'; built: string };
+
+/** One read of the image build status: the status, or what to do with the wait instead. */
+type BuildStatusRead =
+    | { kind: 'status'; work: Work; status: CommitStatus }
+    /** `message` absent: dropped without a word (the Work is gone). */
+    | { kind: 'drop'; message?: string }
+    | { kind: 'later'; stop: boolean };
 
 /**
  * Redeploys a managed (server-side) site once its image has been rebuilt
@@ -124,7 +191,19 @@ export type SiteImageWaitDecision =
  * (a newer data commit replaces the row; a sweep writes back only the row
  * it read), so replicas and restarts carry the waits on and a database
  * error throws instead of losing them. `SITE_REBUILD_ON_DATA_CHANGE=false`
- * stops the sweep too.
+ * stops the sweep of these waits too.
+ *
+ * The same holds for a template sync that changed a managed site's website
+ * repository (`SITE_REDEPLOY_AFTER_TEMPLATE_SYNC=true`): the in-cluster
+ * builder builds the pushed commit like any push, and {@link SiteRebuildService}
+ * registers a template wait for it ({@link addTemplateWait}, one row per
+ * Work, `site-template-wait:`). The sweep reads that commit's build status:
+ * `success` redeploys (TEMPLATE_UPDATE), `failure` gives up, `error`
+ * (superseded by a newer commit) waits for the branch head's build instead,
+ * anything else is checked again on the same schedule and given up after
+ * 2 h without a build. These redeploys are paced
+ * ({@link TEMPLATE_REDEPLOY_SPACING_MS}), so a template release does not
+ * redeploy every managed site in the same minute.
  */
 @Injectable()
 export class SiteImageWaitService {
@@ -161,16 +240,49 @@ export class SiteImageWaitService {
         );
     }
 
+    /**
+     * Wait for the image of the website commit a template sync left on the
+     * production branch; replaces the Work's earlier template wait. Throws
+     * when it could not be stored.
+     */
+    async addTemplateWait(
+        wait: Pick<SiteTemplateWait, 'workId' | 'ownerId' | 'websiteSha' | 'branch' | 'target'>,
+        now = Date.now(),
+    ): Promise<void> {
+        const value: SiteTemplateWait = {
+            ...wait,
+            since: now,
+            nextCheckAt: now + FIRST_CHECK_AFTER_MS,
+        };
+        await this.rows.upsert(
+            {
+                key: siteTemplateWaitKey(wait.workId),
+                value: JSON.stringify(value),
+                expiresAt: now + TEMPLATE_ROW_TTL_MS,
+            },
+            ['key'],
+        );
+    }
+
+    /** The kinds of wait whose switch is on now. */
+    static enabledKinds(): SiteImageWaitKinds {
+        return {
+            data: isSiteRebuildOnDataChangeEnabled(),
+            template: isTemplateSyncRedeployEnabled(),
+        };
+    }
+
     @Cron(CronExpression.EVERY_MINUTE)
     async sweep(): Promise<void> {
-        if ((process.env[SITE_REBUILD_ENV] || '').trim().toLowerCase() === 'false') {
+        const kinds = SiteImageWaitService.enabledKinds();
+        if (!kinds.data && !kinds.template) {
             return;
         }
         await this.taskLockService.runExclusive(
             SWEEP_LOCK,
             async () => {
                 try {
-                    await this.sweepOnce();
+                    await this.sweepOnce(Date.now(), kinds);
                 } catch (error: unknown) {
                     this.logger.error(
                         `Managed site image wait sweep failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -190,28 +302,34 @@ export class SiteImageWaitService {
         );
     }
 
-    /** Check every due wait once and store what became of each. */
-    async sweepOnce(now = Date.now()): Promise<void> {
+    /**
+     * Check every due wait once and store what became of each: the data
+     * waits, then (unless GitHub rate-limited a data read) the template waits.
+     */
+    async sweepOnce(
+        now = Date.now(),
+        kinds: SiteImageWaitKinds = SiteImageWaitService.enabledKinds(),
+    ): Promise<void> {
+        const rateLimited = kinds.data ? await this.sweepDataWaits(now) : false;
+        if (kinds.template && !rateLimited) await this.sweepTemplateWaits(now);
+    }
+
+    /** The data waits; `true` when GitHub rate-limited a read (nothing else is read this minute). */
+    private async sweepDataWaits(now: number): Promise<boolean> {
         const stored = await this.rows.find({
             where: { key: Like(`${SITE_IMAGE_WAIT_KEY_PREFIX}%`) },
         });
         for (const row of stored) {
             const wait = SiteImageWaitService.parse(row);
-            if (!wait || (row.expiresAt !== null && Number(row.expiresAt) < now)) {
+            if (!wait || SiteImageWaitService.expired(row, now)) {
                 await this.deleteIfUnchanged(row);
                 continue;
             }
             if (wait.nextCheckAt > now) continue;
             const decision = await this.check(wait, now);
             if (decision.action === 'later') {
-                await this.rows
-                    .createQueryBuilder()
-                    .update(CacheEntry)
-                    .set({ value: JSON.stringify(decision.next) })
-                    .where('key = :key', { key: row.key })
-                    .andWhere('value = :value', { value: row.value })
-                    .execute();
-                if (decision.stop) break; // rate-limited: the other waits wait for the next minute
+                await this.updateIfUnchanged(row, decision.next);
+                if (decision.stop) return true; // rate-limited: the other waits wait for the next minute
             } else if (decision.action === 'drop') {
                 await this.deleteIfUnchanged(row);
             } else if (await this.deleteIfUnchanged(row)) {
@@ -219,6 +337,77 @@ export class SiteImageWaitService {
                 await this.redeploy(wait, decision.dataSha, decision.built);
             }
         }
+        return false;
+    }
+
+    /**
+     * The template waits, paced: nothing is read until
+     * {@link TEMPLATE_REDEPLOY_SPACING_MS} passed since the last redeploy
+     * after a template sync; then the due waits are checked oldest first, and
+     * the first whose image is built is redeployed (the waits after it are
+     * checked by a later sweep).
+     */
+    private async sweepTemplateWaits(now: number): Promise<void> {
+        const stored = await this.rows.find({
+            where: { key: Like(`${SITE_TEMPLATE_WAIT_KEY_PREFIX}%`) },
+        });
+        const due: Array<{ row: CacheEntry; wait: SiteTemplateWait }> = [];
+        for (const row of stored) {
+            const wait = SiteImageWaitService.parseTemplate(row);
+            if (!wait || SiteImageWaitService.expired(row, now)) {
+                await this.deleteIfUnchanged(row);
+                continue;
+            }
+            if (wait.nextCheckAt <= now) due.push({ row, wait });
+        }
+        if (due.length === 0) return;
+        const lastAt = Number(await this.cache.get<string>(TEMPLATE_REDEPLOY_LAST_AT_KEY));
+        if (Number.isFinite(lastAt) && lastAt > 0 && now - lastAt < TEMPLATE_REDEPLOY_SPACING_MS) {
+            return;
+        }
+        due.sort((a, b) => a.wait.since - b.wait.since);
+        for (const { row, wait } of due) {
+            const decision = await this.checkTemplate(wait, now);
+            if (decision.action === 'later') {
+                await this.updateIfUnchanged(row, decision.next);
+                if (decision.stop) return;
+            } else if (decision.action === 'drop') {
+                await this.deleteIfUnchanged(row);
+            } else if (await this.deleteIfUnchanged(row)) {
+                // Claimed, and the pace is taken before the deploy: a deploy
+                // that hangs or fails still counts.
+                await this.cache.set(
+                    TEMPLATE_REDEPLOY_LAST_AT_KEY,
+                    String(now),
+                    TEMPLATE_REDEPLOY_SPACING_MS,
+                );
+                await this.redeployManaged(
+                    `Work ${wait.workId} (website ${wait.websiteSha.slice(0, 12)})`,
+                    wait,
+                    DeploymentTriggerSource.TEMPLATE_UPDATE,
+                    decision.built,
+                );
+                return; // one per sweep
+            }
+        }
+    }
+
+    /** Write the wait back when the row still holds what was read (not replaced by a newer request). */
+    private async updateIfUnchanged(
+        row: CacheEntry,
+        next: SiteImageWait | SiteTemplateWait,
+    ): Promise<void> {
+        await this.rows
+            .createQueryBuilder()
+            .update(CacheEntry)
+            .set({ value: JSON.stringify(next) })
+            .where('key = :key', { key: row.key })
+            .andWhere('value = :value', { value: row.value })
+            .execute();
+    }
+
+    private static expired(row: CacheEntry, now: number): boolean {
+        return row.expiresAt !== null && Number(row.expiresAt) < now;
     }
 
     /** Delete the row when it still holds what was read (not replaced by a newer request); `true` when deleted. */
@@ -246,13 +435,7 @@ export class SiteImageWaitService {
             next: {
                 ...wait,
                 ...extra,
-                nextCheckAt:
-                    now +
-                    (age < FAST_PHASE_MS
-                        ? FAST_EVERY_MS
-                        : age < MIDDLE_PHASE_MS
-                          ? MIDDLE_EVERY_MS
-                          : SLOW_EVERY_MS),
+                nextCheckAt: now + SiteImageWaitService.checkEvery(age),
             },
         });
         const drop = (message: string, level: 'warn' | 'log' = 'warn'): SiteImageWaitDecision => {
@@ -265,62 +448,10 @@ export class SiteImageWaitService {
                     `was not redeployed (its next deploy or data commit tries again).`,
             );
         }
-        let work: Work | null;
-        let status: CommitStatus;
-        try {
-            work = await this.workRepository.findById(wait.workId);
-            if (!work) return { action: 'drop' };
-            if (work.gitProvider && work.gitProvider !== 'github') {
-                return drop(
-                    `its git provider is not GitHub; the image build status cannot be read.`,
-                );
-            }
-            const token = await this.gitFacade.getAccessToken({
-                userId: wait.ownerId,
-                providerId: work.gitProvider,
-                workId: work.id,
-            });
-            if (!token) return drop(`no git token to read the image build status; not redeployed.`);
-            const github = this.githubPlugin();
-            if (typeof github?.getCommitStatus !== 'function') {
-                return drop(
-                    `the loaded GitHub plugin cannot read commit statuses; not redeployed.`,
-                );
-            }
-            try {
-                status = await github.getCommitStatus(
-                    {
-                        owner: work.getRepoOwner('website'),
-                        repo: work.getWebsiteRepo(),
-                        ref: wait.branch,
-                        context: SITE_IMAGE_BUILD_CONTEXT,
-                    },
-                    token,
-                );
-            } catch (error: unknown) {
-                const code = (error as { status?: number })?.status;
-                if (SiteImageWaitService.isRateLimit(error)) {
-                    this.logger.warn(
-                        `${label}: GitHub rate limit on the image build status read; tried again later.`,
-                    );
-                    return later({}, true);
-                }
-                if (code === 401 || code === 403) {
-                    return drop(
-                        `the Work's git token cannot read the website repository's commit statuses (HTTP ${code}); ` +
-                            `the managed site is not redeployed after data changes.`,
-                    );
-                }
-                throw error;
-            }
-        } catch (error: unknown) {
-            this.logger.warn(
-                `${label}: reading the image build status failed (${
-                    error instanceof Error ? error.message : String(error)
-                }); tried again later.`,
-            );
-            return later();
-        }
+        const read = await this.readBuildStatus(wait, wait.branch, label, 'data changes');
+        if (read.kind === 'drop') return read.message ? drop(read.message) : { action: 'drop' };
+        if (read.kind === 'later') return later({}, read.stop);
+        const { work, status } = read;
 
         const built = status?.description?.match(DATA_NOTE)?.[1];
         if (!status || !built) return later();
@@ -350,8 +481,183 @@ export class SiteImageWaitService {
         return { action: 'redeploy', dataSha, built: status.description ?? '' };
     }
 
+    /**
+     * What one template wait comes to now: the build status of the website
+     * commit the sync left (or, once that build was superseded, of the
+     * branch head). Never throws.
+     */
+    async checkTemplate(
+        wait: SiteTemplateWait,
+        now = Date.now(),
+    ): Promise<SiteTemplateWaitDecision> {
+        const label = `Work ${wait.workId} (website ${wait.websiteSha.slice(0, 12)})`;
+        const age = now - wait.since;
+        const later = (
+            extra: Partial<SiteTemplateWait> = {},
+            stop = false,
+        ): SiteTemplateWaitDecision => ({
+            action: 'later',
+            stop,
+            next: { ...wait, ...extra, nextCheckAt: now + SiteImageWaitService.checkEvery(age) },
+        });
+        const drop = (message: string): SiteTemplateWaitDecision => {
+            this.logger.warn(`${label}: ${message}`);
+            return { action: 'drop' };
+        };
+        const ref = wait.followBranch ? wait.branch : wait.websiteSha;
+        const read = await this.readBuildStatus(wait, ref, label, 'template updates');
+        if (read.kind === 'drop') return read.message ? drop(read.message) : { action: 'drop' };
+        if (read.kind === 'later') return later({}, read.stop);
+        // A status from before this wait is from an earlier build of the same
+        // commit: not the image of this sync. GitHub always sends a status's
+        // `updated_at`; one without a readable time is taken as current, so a
+        // missing or malformed time never leaves the site waiting to the 2 h
+        // give-up.
+        const updatedMs = Date.parse(read.status?.updatedAt ?? '');
+        const stale = Number.isFinite(updatedMs) && updatedMs < wait.since - STALE_STATUS_MARGIN_MS;
+        const status = stale ? null : read.status;
+        if (status?.state === 'success') {
+            return { action: 'redeploy', built: status.description ?? '' };
+        }
+        if (status?.state === 'failure') {
+            return drop(
+                `the image build of this website commit failed (${status.description}); the managed site was ` +
+                    `not redeployed (its next deploy or template update tries again).`,
+            );
+        }
+        if (age > GIVE_UP_AFTER_MS) {
+            return drop(
+                `no image built from this website commit within ${GIVE_UP_AFTER_MS / 60000} minutes; the ` +
+                    `managed site was not redeployed (its next deploy or template update tries again).`,
+            );
+        }
+        // `error` = superseded by a newer commit of the branch: the site needs
+        // the image of the newest one, so its build is waited for instead.
+        if (status?.state === 'error' && !wait.followBranch) {
+            return later({ followBranch: true });
+        }
+        return later(); // pending, no status yet, or one from an earlier build
+    }
+
+    /**
+     * One read of the image build status on `ref` of the Work's website
+     * repository, with the Work's git token. Never throws: a failed read is
+     * "later" (a rate limit stops the sweep for this minute), a Work that is
+     * gone or whose token cannot read statuses is "drop".
+     */
+    private async readBuildStatus(
+        wait: { workId: string; ownerId: string },
+        ref: string,
+        label: string,
+        notRedeployedAfter: 'data changes' | 'template updates',
+    ): Promise<BuildStatusRead> {
+        try {
+            const work = await this.workRepository.findById(wait.workId);
+            if (!work) return { kind: 'drop' };
+            if (work.gitProvider && work.gitProvider !== 'github') {
+                return {
+                    kind: 'drop',
+                    message: `its git provider is not GitHub; the image build status cannot be read.`,
+                };
+            }
+            const token = await this.gitFacade.getAccessToken({
+                userId: wait.ownerId,
+                providerId: work.gitProvider,
+                workId: work.id,
+            });
+            if (!token) {
+                return {
+                    kind: 'drop',
+                    message: `no git token to read the image build status; not redeployed.`,
+                };
+            }
+            const github = this.githubPlugin();
+            if (typeof github?.getCommitStatus !== 'function') {
+                return {
+                    kind: 'drop',
+                    message: `the loaded GitHub plugin cannot read commit statuses; not redeployed.`,
+                };
+            }
+            try {
+                const status = await github.getCommitStatus(
+                    {
+                        owner: work.getRepoOwner('website'),
+                        repo: work.getWebsiteRepo(),
+                        ref,
+                        context: SITE_IMAGE_BUILD_CONTEXT,
+                    },
+                    token,
+                );
+                return { kind: 'status', work, status };
+            } catch (error: unknown) {
+                const code = (error as { status?: number })?.status;
+                if (SiteImageWaitService.isRateLimit(error)) {
+                    this.logger.warn(
+                        `${label}: GitHub rate limit on the image build status read; tried again later.`,
+                    );
+                    return { kind: 'later', stop: true };
+                }
+                if (code === 401 || code === 403) {
+                    return {
+                        kind: 'drop',
+                        message:
+                            `the Work's git token cannot read the website repository's commit statuses (HTTP ${code}); ` +
+                            `the managed site is not redeployed after ${notRedeployedAfter}.`,
+                    };
+                }
+                throw error;
+            }
+        } catch (error: unknown) {
+            this.logger.warn(
+                `${label}: reading the image build status failed (${
+                    error instanceof Error ? error.message : String(error)
+                }); tried again later.`,
+            );
+            return { kind: 'later', stop: false };
+        }
+    }
+
+    /** Every 2 min for 20 min, every 5 until 45, then every 10. */
+    private static checkEvery(age: number): number {
+        return age < FAST_PHASE_MS
+            ? FAST_EVERY_MS
+            : age < MIDDLE_PHASE_MS
+              ? MIDDLE_EVERY_MS
+              : SLOW_EVERY_MS;
+    }
+
     private async redeploy(wait: SiteImageWait, dataSha: string, built: string): Promise<void> {
-        const label = `Work ${wait.workId} (data ${dataSha.slice(0, 12)})`;
+        await this.redeployManaged(
+            `Work ${wait.workId} (data ${dataSha.slice(0, 12)})`,
+            wait,
+            DeploymentTriggerSource.DATA_CHANGE,
+            built,
+            async (work) => {
+                if (dataSha !== wait.dataSha) {
+                    // The data sync will announce this commit too: one rebuild per commit.
+                    await this.cache.set(
+                        siteRebuildLastRequestedKey(work.id),
+                        dataSha,
+                        SITE_REBUILD_LAST_REQUESTED_TTL_MS,
+                    );
+                }
+            },
+        );
+    }
+
+    /**
+     * Redeploy a claimed wait's managed site, unless it no longer deploys
+     * where it was waited for, and follow the deployment. Never throws, and
+     * never tried again: a deploy that failed half way is the member's to
+     * look at.
+     */
+    private async redeployManaged(
+        label: string,
+        wait: { workId: string; ownerId: string; target: string },
+        triggerSource: DeploymentTriggerSource,
+        built: string,
+        beforeDeploy?: (work: Work) => Promise<void>,
+    ): Promise<void> {
         try {
             const work = await this.workRepository.findById(wait.workId);
             if (!work) {
@@ -365,20 +671,11 @@ export class SiteImageWaitService {
                 );
                 return;
             }
-            if (dataSha !== wait.dataSha) {
-                // The data sync will announce this commit too: one rebuild per commit.
-                await this.cache.set(
-                    siteRebuildLastRequestedKey(work.id),
-                    dataSha,
-                    SITE_REBUILD_LAST_REQUESTED_TTL_MS,
-                );
-            }
+            await beforeDeploy?.(work);
             const { dispatched, deploymentId } = await this.deployService.deploy(
                 work.id,
                 wait.ownerId,
-                {
-                    triggerSource: DeploymentTriggerSource.DATA_CHANGE,
-                },
+                { triggerSource },
             );
             if (dispatched) {
                 await this.deploymentVerifier.startVerification(
@@ -393,7 +690,6 @@ export class SiteImageWaitService {
                     `${dispatched ? 'applied' : 'not applied'}).`,
             );
         } catch (error: unknown) {
-            // Not tried again: a deploy that failed half way is the member's to look at.
             this.logger.error(
                 `${label}: redeploy after the image build failed: ${error instanceof Error ? error.message : String(error)}`,
             );
@@ -457,6 +753,28 @@ export class SiteImageWaitService {
                 typeof w.nextCheckAt === 'number' &&
                 typeof w.workId === 'string' &&
                 row.key === siteImageWaitKey(w.workId)
+            ) {
+                return w;
+            }
+        } catch {
+            // not ours to read: dropped
+        }
+        return null;
+    }
+
+    private static parseTemplate(row: CacheEntry): SiteTemplateWait | null {
+        try {
+            const w = JSON.parse(row.value) as SiteTemplateWait;
+            if (
+                w &&
+                typeof w.websiteSha === 'string' &&
+                typeof w.ownerId === 'string' &&
+                typeof w.branch === 'string' &&
+                typeof w.target === 'string' &&
+                typeof w.since === 'number' &&
+                typeof w.nextCheckAt === 'number' &&
+                typeof w.workId === 'string' &&
+                row.key === siteTemplateWaitKey(w.workId)
             ) {
                 return w;
             }

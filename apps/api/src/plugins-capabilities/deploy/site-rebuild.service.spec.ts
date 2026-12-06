@@ -45,7 +45,8 @@ jest.mock('./site-image-wait.service', () => ({ SiteImageWaitService: class {} }
 
 import { Logger } from '@nestjs/common';
 import { SiteRebuildService, SITE_REBUILD_ENV } from './site-rebuild.service';
-import { siteRebuildLastRequestedKey } from './site-rebuild.keys';
+import { siteRebuildLastRequestedKey, siteRebuildLastWebsiteShaKey } from './site-rebuild.keys';
+import { TEMPLATE_SYNC_REDEPLOY_ENV } from '../../works/tasks/website-template-synced.event';
 
 const WEB = { id: 'web', owner: 'ever-works', repo: 'web-template', branch: 'main' };
 const DATA_SHA = 'a'.repeat(40);
@@ -118,7 +119,10 @@ describe('SiteRebuildService', () => {
             set: jest.fn(async (key: string, value: string) => void store.set(key, value)),
             del: jest.fn(async (key: string) => void store.delete(key)),
         };
-        const imageWait = { add: jest.fn().mockResolvedValue(undefined) };
+        const imageWait = {
+            add: jest.fn().mockResolvedValue(undefined),
+            addTemplateWait: jest.fn().mockResolvedValue(undefined),
+        };
         const service = new SiteRebuildService(
             workRepository as any,
             deploymentRepository as any,
@@ -864,6 +868,256 @@ describe('SiteRebuildService', () => {
         await expect(service.requestRebuild('work-1', 'data-change')).resolves.toEqual({
             status: 'skipped',
             reason: 'work-not-found',
+        });
+    });
+
+    describe('after a website template sync (SITE_REDEPLOY_AFTER_TEMPLATE_SYNC)', () => {
+        const BEFORE = 'b'.repeat(40);
+        const AFTER = 'c'.repeat(40);
+        const WEBSITE_KEY = siteRebuildLastWebsiteShaKey('work-1');
+        const sync = (
+            over: Partial<{
+                branch: string;
+                headBefore: string | null;
+                headAfter: string;
+            }> = {},
+        ) => ({ workId: 'work-1', branch: 'main', headBefore: BEFORE, headAfter: AFTER, ...over });
+        /** A live directory Work on the managed tier (classic template: not `web`). */
+        const managed = () => {
+            const built = build({ kind: 'directory' });
+            built.websiteTemplateResolver.resolveForWork.mockResolvedValue({
+                id: 'classic',
+                owner: 'ever-works',
+                repo: 'directory-web-template',
+                branch: 'main',
+            });
+            built.deployService.describeDeploy.mockResolvedValue({
+                pluginId: 'k8s',
+                prebuiltImage: true,
+                target: 'k8s:ever-works',
+            });
+            built.deploymentRepository.findLatestReadyForWorks.mockResolvedValue(
+                new Map([
+                    [
+                        'work-1',
+                        {
+                            id: 'ready-1',
+                            state: 'READY',
+                            provider: 'k8s',
+                            deployTarget: 'k8s:ever-works',
+                        },
+                    ],
+                ]),
+            );
+            return built;
+        };
+
+        beforeEach(() => {
+            process.env[TEMPLATE_SYNC_REDEPLOY_ENV] = 'true';
+        });
+
+        afterEach(() => {
+            delete process.env[TEMPLATE_SYNC_REDEPLOY_ENV];
+        });
+
+        it('asks once for a redeploy of a live managed site whose website the sync changed, any template or kind', async () => {
+            const { service, imageWait, deployService, store } = managed();
+
+            await expect(service.requestRedeployAfterTemplateSync(sync())).resolves.toEqual({
+                status: 'awaiting-image',
+                websiteSha: AFTER,
+            });
+            expect(imageWait.addTemplateWait).toHaveBeenCalledTimes(1);
+            expect(imageWait.addTemplateWait).toHaveBeenCalledWith({
+                workId: 'work-1',
+                ownerId: 'owner-1',
+                websiteSha: AFTER,
+                branch: 'main',
+                target: 'k8s:ever-works',
+            });
+            expect(store.get(WEBSITE_KEY)).toBe(AFTER);
+            // Never a deploy now: the image of that commit is not built yet.
+            expect(deployService.deploy).not.toHaveBeenCalled();
+
+            // The same sync announced again: still one request.
+            await expect(service.requestRedeployAfterTemplateSync(sync())).resolves.toEqual({
+                status: 'skipped',
+                reason: 'already-requested',
+            });
+            expect(imageWait.addTemplateWait).toHaveBeenCalledTimes(1);
+            // The data-commit entry is not touched.
+            expect(store.has(LAST_KEY)).toBe(false);
+        });
+
+        it('answers the scheduler event with the same request', async () => {
+            const { service, imageWait } = managed();
+
+            await service.onWebsiteTemplateSynced(sync() as any);
+
+            expect(imageWait.addTemplateWait).toHaveBeenCalledTimes(1);
+        });
+
+        it('does nothing when the sync left the production branch where it was', async () => {
+            const { service, imageWait, workRepository } = managed();
+
+            await expect(
+                service.requestRedeployAfterTemplateSync(sync({ headAfter: BEFORE })),
+            ).resolves.toEqual({ status: 'skipped', reason: 'website-unchanged' });
+            expect(workRepository.findById).not.toHaveBeenCalled();
+            expect(imageWait.addTemplateWait).not.toHaveBeenCalled();
+        });
+
+        it('takes an unread head before the sync as a change (the sync applied a newer template)', async () => {
+            const { service, imageWait } = managed();
+
+            await expect(
+                service.requestRedeployAfterTemplateSync(sync({ headBefore: null })),
+            ).resolves.toMatchObject({ status: 'awaiting-image', websiteSha: AFTER });
+            expect(imageWait.addTemplateWait).toHaveBeenCalledTimes(1);
+        });
+
+        it('is off unless SITE_REDEPLOY_AFTER_TEMPLATE_SYNC=true', async () => {
+            const { service, imageWait, workRepository } = managed();
+
+            for (const value of [undefined, '', 'false', '1', 'yes']) {
+                if (value === undefined) delete process.env[TEMPLATE_SYNC_REDEPLOY_ENV];
+                else process.env[TEMPLATE_SYNC_REDEPLOY_ENV] = value;
+                await expect(service.requestRedeployAfterTemplateSync(sync())).resolves.toEqual({
+                    status: 'skipped',
+                    reason: 'disabled',
+                });
+            }
+            expect(workRepository.findById).not.toHaveBeenCalled();
+            expect(imageWait.addTemplateWait).not.toHaveBeenCalled();
+
+            process.env[TEMPLATE_SYNC_REDEPLOY_ENV] = ' TRUE ';
+            await expect(service.requestRedeployAfterTemplateSync(sync())).resolves.toMatchObject({
+                status: 'awaiting-image',
+            });
+        });
+
+        it('does not depend on SITE_REBUILD_ON_DATA_CHANGE', async () => {
+            process.env[SITE_REBUILD_ENV] = 'false';
+            const { service, imageWait } = managed();
+
+            await expect(service.requestRedeployAfterTemplateSync(sync())).resolves.toMatchObject({
+                status: 'awaiting-image',
+            });
+            expect(imageWait.addTemplateWait).toHaveBeenCalledTimes(1);
+        });
+
+        it('leaves a site that is not managed alone: its provider builds the pushed website itself', async () => {
+            // `build()`'s default: a live Vercel site.
+            const { service, imageWait, deployService } = build();
+
+            await expect(service.requestRedeployAfterTemplateSync(sync())).resolves.toEqual({
+                status: 'skipped',
+                reason: 'not-managed',
+            });
+            expect(imageWait.addTemplateWait).not.toHaveBeenCalled();
+            expect(deployService.deploy).not.toHaveBeenCalled();
+        });
+
+        it("leaves a site on the member's own cluster alone (deployed through its workflow)", async () => {
+            const OWN_CLUSTER = 'k8s:custom-kubeconfig:0123456789abcdef';
+            const { service, imageWait, deployService, deploymentRepository } = managed();
+            deploymentRepository.findLatestReadyForWorks.mockResolvedValue(
+                new Map([
+                    [
+                        'work-1',
+                        {
+                            id: 'ready-1',
+                            state: 'READY',
+                            provider: 'k8s',
+                            deployTarget: OWN_CLUSTER,
+                        },
+                    ],
+                ]),
+            );
+            deployService.describeDeploy.mockResolvedValue({
+                pluginId: 'k8s',
+                prebuiltImage: false,
+                target: OWN_CLUSTER,
+            });
+
+            await expect(service.requestRedeployAfterTemplateSync(sync())).resolves.toEqual({
+                status: 'skipped',
+                reason: 'not-managed',
+            });
+            expect(imageWait.addTemplateWait).not.toHaveBeenCalled();
+        });
+
+        it('applies the live-site checks: never deployed, moved to another target', async () => {
+            const first = managed();
+            first.deploymentRepository.findLatestReadyForWorks.mockResolvedValue(new Map());
+            await expect(first.service.requestRedeployAfterTemplateSync(sync())).resolves.toEqual({
+                status: 'skipped',
+                reason: 'never-deployed',
+            });
+
+            const moved = managed();
+            moved.deployService.describeDeploy.mockResolvedValue({
+                pluginId: 'k8s',
+                prebuiltImage: true,
+                target: 'k8s:k8s-works-shared',
+            });
+            await expect(moved.service.requestRedeployAfterTemplateSync(sync())).resolves.toEqual({
+                status: 'skipped',
+                reason: 'target-changed',
+            });
+            expect(first.imageWait.addTemplateWait).not.toHaveBeenCalled();
+            expect(moved.imageWait.addTemplateWait).not.toHaveBeenCalled();
+        });
+
+        it('ignores a sync of a branch the managed deploy does not run', async () => {
+            const { service, imageWait } = managed();
+
+            await expect(
+                service.requestRedeployAfterTemplateSync(sync({ branch: 'develop' })),
+            ).resolves.toEqual({ status: 'skipped', reason: 'not-production-branch' });
+            expect(imageWait.addTemplateWait).not.toHaveBeenCalled();
+        });
+
+        it('skips a Work that no longer exists', async () => {
+            const { service, workRepository, imageWait } = managed();
+            workRepository.findById.mockResolvedValue(null);
+
+            await expect(service.requestRedeployAfterTemplateSync(sync())).resolves.toEqual({
+                status: 'skipped',
+                reason: 'work-not-found',
+            });
+            expect(imageWait.addTemplateWait).not.toHaveBeenCalled();
+        });
+
+        it('never throws, and a wait that could not be stored leaves the commit unclaimed', async () => {
+            const { service, imageWait, store } = managed();
+            jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+            imageWait.addTemplateWait.mockRejectedValueOnce(new Error('connection reset'));
+
+            await expect(service.requestRedeployAfterTemplateSync(sync())).resolves.toEqual({
+                status: 'skipped',
+                reason: 'failed',
+            });
+            expect(store.has(WEBSITE_KEY)).toBe(false);
+            await expect(service.requestRedeployAfterTemplateSync(sync())).resolves.toMatchObject({
+                status: 'awaiting-image',
+            });
+        });
+
+        it('a newer sync of the same Work asks again', async () => {
+            const { service, imageWait } = managed();
+            const NEWER = 'd'.repeat(40);
+
+            await service.requestRedeployAfterTemplateSync(sync());
+            await expect(
+                service.requestRedeployAfterTemplateSync(
+                    sync({ headBefore: AFTER, headAfter: NEWER }),
+                ),
+            ).resolves.toEqual({ status: 'awaiting-image', websiteSha: NEWER });
+            expect(imageWait.addTemplateWait).toHaveBeenCalledTimes(2);
+            expect(imageWait.addTemplateWait).toHaveBeenLastCalledWith(
+                expect.objectContaining({ websiteSha: NEWER }),
+            );
         });
     });
 });

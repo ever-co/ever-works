@@ -2,6 +2,7 @@ jest.mock('@ever-works/agent/cache', () => ({}));
 jest.mock('@ever-works/agent/database', () => ({}));
 jest.mock('@ever-works/agent/entities', () => ({}));
 jest.mock('@ever-works/agent/generators', () => ({}));
+jest.mock('@ever-works/agent/facades', () => ({}));
 jest.mock('@ever-works/agent/config', () => ({
     config: {
         websiteTemplate: {
@@ -12,6 +13,7 @@ jest.mock('@ever-works/agent/config', () => ({
 
 import { config } from '@ever-works/agent/config';
 import { WebsiteTemplateSchedulerService } from './website-template-scheduler.service';
+import { WebsiteTemplateSyncedEvent } from './website-template-synced.event';
 import type { WorkRepository } from '@ever-works/agent/database';
 import type { Work } from '@ever-works/agent/entities';
 import type { WebsiteUpdateService } from '@ever-works/agent/generators';
@@ -310,5 +312,186 @@ describe('WebsiteTemplateSchedulerService', () => {
             'Error during scheduled template update check',
             boom.stack,
         );
+    });
+
+    describe('announcing a sync that moved the production branch (SITE_REDEPLOY_AFTER_TEMPLATE_SYNC)', () => {
+        const BEFORE = 'b'.repeat(40);
+        const AFTER = 'c'.repeat(40);
+        const work = {
+            id: 'w1',
+            slug: 's1',
+            gitProvider: 'github',
+            user: { id: 'u1' },
+            getRepoOwner: () => 'ever-works',
+            getWebsiteRepo: () => 's1-website',
+        } as unknown as Work;
+        let gitFacade: { getLatestCommit: jest.Mock };
+        let resolver: { resolveForWork: jest.Mock };
+        let eventEmitter: { emit: jest.Mock };
+        let announcing: WebsiteTemplateSchedulerService;
+
+        beforeEach(() => {
+            process.env.SITE_REDEPLOY_AFTER_TEMPLATE_SYNC = 'true';
+            gitFacade = {
+                getLatestCommit: jest
+                    .fn()
+                    .mockResolvedValueOnce({ sha: BEFORE })
+                    .mockResolvedValueOnce({ sha: AFTER }),
+            };
+            resolver = { resolveForWork: jest.fn().mockResolvedValue({ branch: 'main' }) };
+            eventEmitter = { emit: jest.fn() };
+            announcing = new WebsiteTemplateSchedulerService(
+                workRepository as unknown as WorkRepository,
+                websiteUpdateService as unknown as WebsiteUpdateService,
+                taskLockService as unknown as DistributedTaskLockService,
+                gitFacade as any,
+                resolver as any,
+                eventEmitter as any,
+            );
+            jest.spyOn((announcing as any).logger, 'log').mockImplementation(() => undefined);
+            jest.spyOn((announcing as any).logger, 'debug').mockImplementation(() => undefined);
+            workRepository.findWithWebsiteAutoUpdateEnabled.mockResolvedValue([work]);
+            websiteUpdateService.checkForUpdate.mockResolvedValue({
+                updateAvailable: true,
+                // A beta template branch: the head read is the production one.
+                branch: 'develop',
+                currentCommit: 'a',
+                latestCommit: 'b',
+            });
+            websiteUpdateService.updateRepository.mockResolvedValue({
+                commitSha: 'b',
+                method: 'duplicate',
+            });
+        });
+
+        afterEach(() => {
+            delete process.env.SITE_REDEPLOY_AFTER_TEMPLATE_SYNC;
+        });
+
+        it('reads the production branch head around the sync and announces the change once', async () => {
+            const order: string[] = [];
+            gitFacade.getLatestCommit.mockReset();
+            gitFacade.getLatestCommit.mockImplementation(async () => {
+                order.push('read');
+                return { sha: order.length === 1 ? BEFORE : AFTER };
+            });
+            websiteUpdateService.updateRepository.mockImplementation(async () => {
+                order.push('sync');
+                return { commitSha: 'b', method: 'duplicate' };
+            });
+
+            await announcing.handleScheduledTemplateUpdates();
+
+            expect(order).toEqual(['read', 'sync', 'read']);
+            expect(gitFacade.getLatestCommit).toHaveBeenCalledWith(
+                'ever-works',
+                's1-website',
+                'main',
+                { userId: 'u1', providerId: 'github', workId: 'w1' },
+            );
+            expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
+            const [name, event] = eventEmitter.emit.mock.calls[0];
+            expect(name).toBe(WebsiteTemplateSyncedEvent.EVENT_NAME);
+            expect(event).toBeInstanceOf(WebsiteTemplateSyncedEvent);
+            expect(event).toMatchObject({
+                workId: 'w1',
+                branch: 'main',
+                headBefore: BEFORE,
+                headAfter: AFTER,
+            });
+        });
+
+        it('announces nothing when the sync left the production branch where it was', async () => {
+            gitFacade.getLatestCommit.mockReset();
+            gitFacade.getLatestCommit.mockResolvedValue({ sha: BEFORE });
+
+            await announcing.handleScheduledTemplateUpdates();
+
+            expect(gitFacade.getLatestCommit).toHaveBeenCalledTimes(2);
+            expect(eventEmitter.emit).not.toHaveBeenCalled();
+        });
+
+        it('reads and announces nothing with the switch off (the default)', async () => {
+            for (const value of [undefined, 'false', '1']) {
+                if (value === undefined) delete process.env.SITE_REDEPLOY_AFTER_TEMPLATE_SYNC;
+                else process.env.SITE_REDEPLOY_AFTER_TEMPLATE_SYNC = value;
+
+                await announcing.handleScheduledTemplateUpdates();
+            }
+
+            expect(websiteUpdateService.updateRepository).toHaveBeenCalledTimes(3);
+            expect(resolver.resolveForWork).not.toHaveBeenCalled();
+            expect(gitFacade.getLatestCommit).not.toHaveBeenCalled();
+            expect(eventEmitter.emit).not.toHaveBeenCalled();
+        });
+
+        it('announces a sync whose head before could not be read (taken as a change)', async () => {
+            gitFacade.getLatestCommit.mockReset();
+            gitFacade.getLatestCommit
+                .mockRejectedValueOnce(new Error('timeout'))
+                .mockResolvedValueOnce({ sha: AFTER });
+
+            await announcing.handleScheduledTemplateUpdates();
+
+            expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
+            expect(eventEmitter.emit.mock.calls[0][1]).toMatchObject({
+                headBefore: null,
+                headAfter: AFTER,
+            });
+        });
+
+        it('announces nothing when the sync failed, or the head after it cannot be read', async () => {
+            jest.spyOn((announcing as any).logger, 'error').mockImplementation(() => undefined);
+            const warn = jest
+                .spyOn((announcing as any).logger, 'warn')
+                .mockImplementation(() => undefined);
+            websiteUpdateService.updateRepository.mockRejectedValueOnce(
+                new Error('git push failed'),
+            );
+
+            await announcing.handleScheduledTemplateUpdates();
+            expect(gitFacade.getLatestCommit).toHaveBeenCalledTimes(1); // before only
+            expect(eventEmitter.emit).not.toHaveBeenCalled();
+
+            gitFacade.getLatestCommit.mockReset();
+            gitFacade.getLatestCommit
+                .mockResolvedValueOnce({ sha: BEFORE })
+                .mockResolvedValueOnce(null);
+            await announcing.handleScheduledTemplateUpdates();
+            expect(eventEmitter.emit).not.toHaveBeenCalled();
+            expect(warn).toHaveBeenCalledWith(
+                "Cannot read s1's website branch main after the template sync; its site is not redeployed",
+            );
+        });
+
+        it('says so, and still syncs, when the switch is on but its dependencies are missing', async () => {
+            // `service` is built with the three original arguments only.
+            await service.handleScheduledTemplateUpdates();
+
+            expect(websiteUpdateService.updateRepository).toHaveBeenCalledTimes(1);
+            expect(warnSpy).toHaveBeenCalledWith(
+                "SITE_REDEPLOY_AFTER_TEMPLATE_SYNC is on, but the git facade, template resolver or event emitter is not available here: s1's site is not redeployed after the sync",
+            );
+            expect(gitFacade.getLatestCommit).not.toHaveBeenCalled();
+            expect(eventEmitter.emit).not.toHaveBeenCalled();
+        });
+
+        it('still records the sync when announcing it throws', async () => {
+            eventEmitter.emit.mockImplementation(() => {
+                throw new Error('listener blew up');
+            });
+            jest.spyOn((announcing as any).logger, 'warn').mockImplementation(() => undefined);
+
+            await announcing.handleScheduledTemplateUpdates();
+
+            expect(workRepository.update).toHaveBeenCalledWith('w1', {
+                websiteTemplateLastCommit: 'b',
+                websiteTemplateLastUpdatedAt: expect.any(Date),
+                websiteTemplateLastError: null,
+            });
+            expect(workRepository.update).not.toHaveBeenCalledWith('w1', {
+                websiteTemplateLastError: expect.any(String),
+            });
+        });
     });
 });

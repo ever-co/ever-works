@@ -39,3 +39,15 @@ export const SITE_REBUILD_LAST_REQUESTED_TTL_MS = 365 * 24 * 60 * 60 * 1000;
 
 /** Kill switch: `SITE_REBUILD_ON_DATA_CHANGE=false` turns automatic rebuilds (and the managed sites' image waits) off. */
 export const SITE_REBUILD_ENV = 'SITE_REBUILD_ON_DATA_CHANGE';
+
+/** `SITE_REBUILD_ON_DATA_CHANGE` is on unless it is `false` (the default is on). */
+export const isSiteRebuildOnDataChangeEnabled = (): boolean =>
+    (process.env[SITE_REBUILD_ENV] || '').trim().toLowerCase() !== 'false';
+
+/**
+ * One redeploy request per website commit: the last website commit (left on
+ * the production branch by a template sync) a managed site's redeploy was
+ * asked for.
+ */
+export const siteRebuildLastWebsiteShaKey = (workId: string): string =>
+    `site-rebuild:website-sha:${workCacheKeyPart(workId)}`;
