@@ -180,6 +180,16 @@ describe('DemoEverIdSignInService', () => {
             expect(oidc.redeem).not.toHaveBeenCalled();
         });
 
+        it('takes a callback without iss, as the regular Ever ID sign-in does: the token is still bound to the issuer', async () => {
+            // One provider only (no mix-up to defend), the code is redeemed at the configured
+            // issuer's token endpoint, and the ID token's own `iss` is verified there.
+            const { transaction, state } = started();
+            await expect(
+                service.complete({ code: 'c', state, transaction }, META),
+            ).resolves.toEqual(RESULT);
+            expect(oidc.redeem).toHaveBeenCalledTimes(1);
+        });
+
         it('refuses a transaction used before', async () => {
             replay.consumeOnce.mockResolvedValue(false);
             const { transaction, state } = started();
