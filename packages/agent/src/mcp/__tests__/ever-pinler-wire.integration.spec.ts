@@ -80,11 +80,18 @@ describeWire('Ever Works research provider with the Ever Pinler MCP and API', ()
             PINLER_MCP_HOST: '127.0.0.1',
             PINLER_MCP_PORT: String(mcpPort),
         };
-        await startService('apps/api/dist/main.js', api + '/health', {
-            ...env,
-            SEARCHAPI_API_KEY: 'offline-fixture',
-            NODE_OPTIONS: '--import=' + pathToFileURL(require.resolve('./fixtures/pinler-autocomplete.cjs')).href,
-        }, children);
+        await startService(
+            'apps/api/dist/main.js',
+            api + '/health',
+            {
+                ...env,
+                SEARCHAPI_API_KEY: 'offline-fixture',
+                NODE_OPTIONS:
+                    '--import=' +
+                    pathToFileURL(require.resolve('./fixtures/pinler-autocomplete.cjs')).href,
+            },
+            children,
+        );
         await startService('apps/mcp/dist/main.js', mcp + '/health', env, children);
         const response = await fetch(api + '/v1/projects', {
             method: 'POST',
@@ -193,19 +200,26 @@ describeWire('Ever Works research provider with the Ever Pinler MCP and API', ()
         const brief = await call<{ id: string; runId: string }>('create_brief', selector);
         expect(brief.runId).toBe(runId);
         const discovery = await call<{ id: string }>('run_research', {
-            projectId, providerId: 'searchapi', capability: 'keywords',
-            input: { keyword: 'search measurement' }, requestKey: 'watch-discovery',
+            projectId,
+            providerId: 'searchapi',
+            capability: 'keywords',
+            input: { keyword: 'search measurement' },
+            requestKey: 'watch-discovery',
         });
         await completedRun(discovery.id);
         const observed = { projectId, runId: discovery.id, observationIndex: 1 };
         expect(await call('prepare_keyword_rank_watch', observed)).toMatchObject({
-            keyword: 'search measurement guide', market: 'US', language: 'en',
+            keyword: 'search measurement guide',
+            market: 'US',
+            language: 'en',
         });
         const watch = { ...observed, providerId: 'searchapi', device: 'mobile' };
         const usageBeforeWatch = await call('get_usage');
         const savedWatch = await call<{ id: string }>('save_keyword_rank_watch', watch);
         expect(await call('save_keyword_rank_watch', watch)).toMatchObject({
-            id: savedWatch.id, sourceRunId: discovery.id, sourceObservation: 1,
+            id: savedWatch.id,
+            sourceRunId: discovery.id,
+            sourceObservation: 1,
         });
         expect(await call('get_usage')).toEqual(usageBeforeWatch);
         const history = await call<{ items: Array<{ id: string }> }>('list_audit_history', {
@@ -214,7 +228,8 @@ describeWire('Ever Works research provider with the Ever Pinler MCP and API', ()
         expect(history.items).toContainEqual(expect.objectContaining({ id: runId }));
         const usageBeforeCampaign = await call('get_usage');
         const campaign = await call<{ items: { runId: string; comparison: unknown }[] }>(
-            'get_audit_campaign', { projectId, anchorRunId: runId },
+            'get_audit_campaign',
+            { projectId, anchorRunId: runId },
         );
         expect(campaign.items).toEqual([expect.objectContaining({ runId, comparison: null })]);
         expect(await call('get_usage')).toEqual(usageBeforeCampaign);
