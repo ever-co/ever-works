@@ -896,8 +896,18 @@ Ever pays for with the installation's plan can answer its AI requests:
   output tokens, one choice, at most four stop sequences; `seed`, penalties,
   `logprobs`, `reasoning_effort`, `parallel_tool_calls: false`, a `top_p` other
   than 1 and image or audio parts are left out (a non-text part becomes a short
-  note). A temperature is sent only when the caller sets one. A stream asks for
-  its usage (`stream_options.include_usage`). A request Ever Platform would
+  note). A temperature is sent only when the caller sets one.
+- **Always a stream.** Every request asks Ever Platform for a stream with its
+  usage (`stream_options.include_usage`): a whole answer has a shorter budget
+  there (`EVER_AI_NONSTREAM_TIMEOUT_S`, 85 s) and sends nothing until it is
+  done, where a stream is kept open by keep-alives for the call's whole budget.
+  For a caller that wants a whole answer (chat, JSON answers), Ever Works reads
+  the stream to its end, within 180 s, and hands back the whole answer: the
+  text, the tool calls, the model's refusal, the finish reason and the usage.
+  An error in the stream reads as the answer Ever Platform gives without one
+  (`504 model_timeout`, ...); a stream that ends before its finish reason is
+  not an answer.
+- **Too large to serve.** A request Ever Platform would
   refuse as asked and that cannot be trimmed without changing the answer (a
   tool's parameters, or an answer schema, over 64 KiB as JSON or nested deeper
   than 32) is not sent: your own keys answer it.
@@ -922,13 +932,13 @@ Ever pays for with the installation's plan can answer its AI requests:
 
     | Ever Platform answered                                                                                                                                                   | For how long Ever AI is not used                                                                                                                                                                 |
     | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-    | `403 integration_disabled` (hosted chat completions not enabled on its link: only a race with a revoke, since the state is read first)                                  | 1 minute                                                                                                                                                                                         |
+    | `403 integration_disabled` (hosted chat completions not enabled on its link: only a race with a revoke, since the state is read first)                                   | 1 minute                                                                                                                                                                                         |
     | `402` / `credits_exhausted`                                                                                                                                              | 15 minutes                                                                                                                                                                                       |
     | `402 free_credits_daily_limit` (a daily allowance of free credits used up: the organization's, its creator's organizations' together, or Ever Platform's; `error.scope`) | until the allowances start again: `error.resets_at`, else midnight UTC; without `resets_at` free credits do not pay there at all (15 minutes). Buying credits on Ever Platform removes the limit |
     | `404` (not offered), `403 integration_not_available` (hosted chat completions not offered on Ever Platform yet)                                                          | 15 minutes                                                                                                                                                                                       |
     | `403 installation_not_connected`, any other `403`                                                                                                                        | 10 minutes                                                                                                                                                                                       |
     | a server error, or no answer                                                                                                                                             | 1 minute                                                                                                                                                                                         |
-    | `400` (`unsupported_by_model` among them), `401`, `429`, `504 model_timeout`, ... (this request only)                                                                    | not at all: only that request uses your own keys                                                                                                                                                 |
+    | `400` (`unsupported_by_model` among them), `401`, `429`, `504 model_timeout`, a stream that ended early, ... (this request only)                                         | not at all: only that request uses your own keys                                                                                                                                                 |
 
     A connection change forgets all of it at once. With no other AI provider
     enabled, the request fails with a message that says why. Ever Works does

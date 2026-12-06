@@ -24,7 +24,7 @@ export interface FakeService extends EverAiServiceRef {
 }
 
 export function fakeService(
-	answer: (request: SentRequest) => Response | Promise<Response> = () => completion('Hello')
+	answer: (request: SentRequest) => Response | Promise<Response> = () => streamed(['Hel', 'lo'])
 ): FakeService {
 	const requests: SentRequest[] = [];
 	const refusals: EverAiUnavailableReason[] = [];
@@ -65,7 +65,7 @@ export interface UsageFixture {
 
 export const USAGE: UsageFixture = { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15, credits: 2 };
 
-/** A whole chat completion answer. */
+/** A whole chat completion answer (a server that answers without a stream). */
 export function completion(content: string, usage: UsageFixture | null = USAGE): Response {
 	return new Response(
 		JSON.stringify({
@@ -80,29 +80,35 @@ export function completion(content: string, usage: UsageFixture | null = USAGE):
 	);
 }
 
+const CHUNK = {
+	id: 'chatcmpl-1',
+	object: 'chat.completion.chunk',
+	created: 1_765_000_000,
+	model: 'openai/gpt-6-luna'
+};
+
+/** A chunk of a stream with one choice. */
+export function chunk(delta: Record<string, unknown>, finishReason: string | null = null): Record<string, unknown> {
+	return { ...CHUNK, choices: [{ index: 0, delta, finish_reason: finishReason }] };
+}
+
+/** A server-sent event stream of these events (objects as JSON, strings as they are), after a keep-alive. */
+export function eventStream(events: ReadonlyArray<Record<string, unknown> | string>): Response {
+	const text = [
+		': keep-alive\n\n',
+		...events.map((event) => `data: ${typeof event === 'string' ? event : JSON.stringify(event)}\n\n`)
+	].join('');
+	return new Response(text, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+}
+
 /** A streamed chat completion: one chunk per piece of text, then the usage chunk, then `[DONE]`. */
 export function streamed(pieces: readonly string[], usage: UsageFixture | null = USAGE): Response {
-	const base = {
-		id: 'chatcmpl-1',
-		object: 'chat.completion.chunk',
-		created: 1_765_000_000,
-		model: 'openai/gpt-6-luna'
-	};
-	const events: string[] = pieces.map((content, index) =>
-		JSON.stringify({
-			...base,
-			choices: [
-				{
-					index: 0,
-					delta: index === 0 ? { role: 'assistant', content } : { content },
-					finish_reason: index === pieces.length - 1 ? 'stop' : null
-				}
-			]
-		})
+	const events: Array<Record<string, unknown> | string> = pieces.map((content, index) =>
+		chunk(index === 0 ? { role: 'assistant', content } : { content }, index === pieces.length - 1 ? 'stop' : null)
 	);
-	if (usage) events.push(JSON.stringify({ ...base, choices: [], usage }));
-	const text = [...events.map((event) => `data: ${event}\n\n`), 'data: [DONE]\n\n'].join('');
-	return new Response(text, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+	if (usage) events.push({ ...CHUNK, choices: [], usage });
+	events.push('[DONE]');
+	return eventStream(events);
 }
 
 /** A refusal as Ever Platform answers it. */

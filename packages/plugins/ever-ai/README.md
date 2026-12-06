@@ -32,8 +32,13 @@ AI facade ──LangChain──▶ Ever AI transport ──▶ EverAiService (ap
   `max_tokens` at most 4096; image and audio parts become a short note; a temperature only when the caller set one.
 - A tool's parameters or an answer schema over 64 KiB or 32 levels deep is not sent: that request goes to the own
   keys.
-- A stream asks for its usage chunk (`stream_options.include_usage`); the credits Ever Platform debited
-  (`usage.credits`) are recorded as paid by Ever Platform, with no debit of the local credit ledger.
+- Every request asks Ever Platform for a stream with its usage chunk (`stream_options.include_usage`): a whole
+  answer has a shorter time there (85 s) and sends nothing until it is done, where a stream is kept open by
+  keep-alives for the call's whole budget. For a caller that wants a whole answer (chat, `askJson`), the transport
+  reads the stream to its end (within 180 s) and hands back the whole answer: text, tool calls, the model's refusal,
+  finish reason and usage (`src/answer.ts`).
+- The credits Ever Platform debited (`usage.credits`) are recorded as paid by Ever Platform, with no debit of the
+  local credit ledger.
 
 ## When Ever AI does not answer
 
@@ -71,7 +76,7 @@ Settings → Ever Platform shows why Ever AI is not in use.
 - Only the API process has the `everAi` service; the Trigger.dev worker does not, so jobs there use the own keys.
 - The pipeline falls back only when Ever AI is unavailable before a run starts, not in the middle of one.
 - No credit balance is shown: Ever Platform has no balance read for installations yet.
-- A whole (not streamed) answer has its own time on Ever Platform (85 s by default); past it the call is answered
-  `504 model_timeout` and debited nothing, and that request goes to the own keys. Long generations should stream.
+- A call that runs out of Ever Platform's time is answered `504 model_timeout` (in the stream); when nothing was
+  debited, that request goes to the own keys.
 - Credits bought while a daily free-credit allowance is used up are not noticed here: Ever AI is used again at the reset,
   at a connection change, or when the API restarts.

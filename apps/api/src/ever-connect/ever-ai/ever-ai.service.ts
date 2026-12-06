@@ -80,10 +80,14 @@ const PAYER_LINKS_TTL_MS = 5 * 60_000;
 /**
  * How long Ever Platform may take to start answering: the headers of a stream
  * (its first byte), the whole of an answer that is not one. These are this
- * installation's limits, not settings. Ever Platform gives one call a budget of
- * its own (its `EVER_AI_TIMEOUT_S`, 120 s by default); the 180 s here is longer
- * on purpose, so Ever Platform's own answer (and what it debited) arrives
- * before this side gives up.
+ * installation's limits, not settings. The Ever AI plugin always asks for a
+ * stream: Ever Platform starts it at once and keeps it open with keep-alives
+ * for the call's whole budget (its `EVER_AI_TIMEOUT_S`, 120 s by default),
+ * where a whole answer gets a shorter one (`EVER_AI_NONSTREAM_TIMEOUT_S`,
+ * 85 s) and sends nothing until it is done. The plugin rebuilds a whole answer
+ * from the stream for a caller that wants one, within 180 s. The limit for a
+ * whole answer here stays longer than Ever Platform's own, so its answer (and
+ * what it debited) arrives before this side gives up.
  */
 const STREAM_HEADERS_TIMEOUT_MS = 60_000;
 const ANSWER_TIMEOUT_MS = 180_000;
@@ -165,9 +169,7 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
      */
     async offered(): Promise<boolean> {
         return (
-            isEverAiEnabled() &&
-            (await this.isConnected()) &&
-            (await this.consentReason()) === null
+            isEverAiEnabled() && (await this.isConnected()) && (await this.consentReason()) === null
         );
     }
 

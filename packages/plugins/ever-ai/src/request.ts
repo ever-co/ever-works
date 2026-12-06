@@ -51,7 +51,11 @@ export const EVER_AI_OMITTED_PART_TEXT = '[An attachment was left out: Ever AI a
 export interface PreparedRequest {
 	/** The request as Ever Platform accepts it. */
 	readonly body: Record<string, unknown>;
-	/** Whether it asks for a stream. */
+	/**
+	 * Whether the caller asked for a stream. The body always asks Ever Platform
+	 * for one (with its usage chunk); for a caller that did not, the transport
+	 * rebuilds the whole answer from it (`answer.ts`).
+	 */
 	readonly stream: boolean;
 	/** The fields that were dropped or changed (names only, for a log line). */
 	readonly adjusted: readonly string[];
@@ -213,14 +217,13 @@ export function prepareChatRequest(input: Record<string, unknown>, model?: strin
 
 	if (model && typeof body.model !== 'string') body.model = model;
 
+	// Always a stream: a whole answer has a shorter budget on Ever Platform and sends nothing until
+	// it is done, where a stream is kept open by keep-alives for the full budget. The usage chunk
+	// carries the credits Ever Platform debited.
 	const stream = body.stream === true;
-	if (stream) {
-		// The usage chunk carries the credits Ever Platform debited.
-		const options = isRecord(body.stream_options) ? body.stream_options : {};
-		body.stream_options = { ...options, include_usage: true };
-	} else if ('stream_options' in body) {
-		delete body.stream_options;
-	}
+	const options = isRecord(body.stream_options) ? body.stream_options : {};
+	body.stream = true;
+	body.stream_options = { ...options, include_usage: true };
 
 	return { body, stream, adjusted, unservable: unservableOf(body) };
 }

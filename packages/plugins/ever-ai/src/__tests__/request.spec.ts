@@ -197,10 +197,15 @@ describe('prepareChatRequest — streams', () => {
 		).toEqual({ include_usage: true });
 	});
 
-	it('an answer that is not a stream carries no stream options', () => {
-		const { body, stream } = prepareChatRequest({ messages: MESSAGES, stream_options: { include_usage: true } });
+	it('a caller that wants a whole answer is still sent as a stream (Ever Platform gives it the full budget)', () => {
+		const { body, stream } = prepareChatRequest({ messages: MESSAGES, stream: false });
 		expect(stream).toBe(false);
-		expect(body).not.toHaveProperty('stream_options');
+		expect(body.stream).toBe(true);
+		expect(body.stream_options).toEqual({ include_usage: true });
+		expect(prepareChatRequest({ messages: MESSAGES }).body).toMatchObject({
+			stream: true,
+			stream_options: { include_usage: true }
+		});
 	});
 });
 

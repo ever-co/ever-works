@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEverAiFetch, EVER_AI_BASE_URL, EverAiCall } from '../ever-ai-transport';
-import { completion, fakeService, refusal, streamed, USAGE } from './fake-service';
+import { chunk, completion, eventStream, fakeService, refusal, streamed, USAGE } from './fake-service';
 
 /**
  * The transport an OpenAI-compatible client is given: it carries chat
@@ -219,5 +219,139 @@ describe('createEverAiFetch', () => {
 		});
 		expect(response.status).toBe(400);
 		expect(service.requests).toEqual([]);
+	});
+});
+
+describe('createEverAiFetch: a whole answer is asked as a stream and rebuilt', () => {
+	interface Whole {
+		readonly object: string;
+		readonly choices: Array<{
+			readonly message: {
+				readonly content: string | null;
+				readonly refusal: string | null;
+				readonly tool_calls?: Array<{
+					id?: string;
+					type: string;
+					function: { name: string; arguments: string };
+				}>;
+			};
+			readonly finish_reason: string;
+		}>;
+		readonly usage?: Record<string, unknown>;
+	}
+
+	it('the text, the finish reason and the usage, from a stream with keep-alives', async () => {
+		const service = fakeService(() => streamed(['Direc', 'tories']));
+		const call = new EverAiCall();
+		const response = await createEverAiFetch({ service, call })(...post(REQUEST));
+
+		expect(service.requests[0]).toMatchObject({
+			stream: true,
+			body: { stream: true, stream_options: { include_usage: true } }
+		});
+		expect(response.status).toBe(200);
+		expect(response.headers.get('content-type')).toBe('application/json');
+		const whole = (await response.json()) as Whole;
+		expect(whole.object).toBe('chat.completion');
+		expect(whole.choices).toHaveLength(1);
+		expect(whole.choices[0]).toMatchObject({
+			message: { content: 'Directories', refusal: null },
+			finish_reason: 'stop'
+		});
+		expect(whole.usage).toEqual(USAGE);
+		expect(call.usage).toEqual({ promptTokens: 12, completionTokens: 3, totalTokens: 15, credits: USAGE.credits });
+		expect(call.refusal).toBeNull();
+	});
+
+	it('tool calls come whole, their arguments joined; the text is null', async () => {
+		const service = fakeService(() =>
+			eventStream([
+				chunk({ role: 'assistant', content: '' }),
+				chunk({
+					tool_calls: [
+						{ index: 0, id: 'call_1', type: 'function', function: { name: 'save_item', arguments: '{"na' } }
+					]
+				}),
+				chunk({ tool_calls: [{ index: 0, function: { arguments: 'me":"A"}' } }] }),
+				chunk({}, 'tool_calls'),
+				'[DONE]'
+			])
+		);
+		const response = await createEverAiFetch({ service, call: new EverAiCall() })(...post(REQUEST));
+		const whole = (await response.json()) as Whole;
+		expect(whole.choices[0]?.finish_reason).toBe('tool_calls');
+		expect(whole.choices[0]?.message.content).toBeNull();
+		expect(whole.choices[0]?.message.tool_calls).toEqual([
+			{ id: 'call_1', type: 'function', function: { name: 'save_item', arguments: '{"name":"A"}' } }
+		]);
+	});
+
+	it("the model's refusal is kept as its refusal", async () => {
+		const service = fakeService(() =>
+			eventStream([chunk({ refusal: 'I cannot ' }), chunk({ refusal: 'help with that.' }, 'stop'), '[DONE]'])
+		);
+		const response = await createEverAiFetch({ service, call: new EverAiCall() })(...post(REQUEST));
+		const whole = (await response.json()) as Whole;
+		expect(whole.choices[0]?.message).toMatchObject({ content: '', refusal: 'I cannot help with that.' });
+	});
+
+	it('an error in the stream reads as the answer Ever Platform gives without one (504 model_timeout)', async () => {
+		const service = fakeService(() =>
+			eventStream([
+				chunk({ role: 'assistant', content: '' }),
+				{
+					error: {
+						message: 'the model did not answer in time; nothing was debited',
+						type: 'api_error',
+						code: 'model_timeout'
+					}
+				}
+			])
+		);
+		const call = new EverAiCall();
+		const response = await createEverAiFetch({ service, call })(...post(REQUEST));
+		expect(response.status).toBe(404);
+		expect(call.refusal).toEqual({ reason: 'refused', remember: false, status: 504, code: 'model_timeout' });
+		expect(service.requests).toHaveLength(1);
+	});
+
+	it('a stream that ends before its finish reason is not an answer', async () => {
+		const service = fakeService(() => eventStream([chunk({ role: 'assistant', content: 'Direc' })]));
+		const call = new EverAiCall();
+		const response = await createEverAiFetch({ service, call })(...post(REQUEST));
+		expect(response.status).toBe(404);
+		expect(call.refusal).toMatchObject({ reason: 'refused', remember: false, code: 'answer_incomplete' });
+	});
+
+	it('a server that answers whole anyway is answered as it came', async () => {
+		const service = fakeService(() => completion('Hello'));
+		const call = new EverAiCall();
+		const response = await createEverAiFetch({ service, call })(...post(REQUEST));
+		const whole = (await response.json()) as Whole;
+		expect(whole.choices[0]?.message.content).toBe('Hello');
+		expect(call.usage).toMatchObject({ credits: USAGE.credits });
+	});
+
+	it('the caller aborting while the answer is read is an abort, not a refusal', async () => {
+		const controller = new AbortController();
+		const service = fakeService(
+			() =>
+				new Response(
+					new ReadableStream<Uint8Array>({
+						start(stream) {
+							stream.enqueue(
+								new TextEncoder().encode(`data: ${JSON.stringify(chunk({ content: 'Hel' }))}\n\n`)
+							);
+							setTimeout(() => controller.abort(), 5);
+						}
+					}),
+					{ status: 200, headers: { 'content-type': 'text/event-stream' } }
+				)
+		);
+		const call = new EverAiCall();
+		await expect(
+			createEverAiFetch({ service, call })(...post(REQUEST, { signal: controller.signal }))
+		).rejects.toMatchObject({ name: 'AbortError' });
+		expect(call.refusal).toBeNull();
 	});
 });

@@ -1,4 +1,5 @@
 import type { AiProviderFetch, EverAiServiceRef } from '@ever-works/plugin';
+import { rebuildAnswer } from './answer';
 import { prepareChatRequest } from './request';
 import { classifyRefusal, unreachable, type Refusal } from './refusal';
 import { tapStreamUsage, usageOfAnswer, type EverAiUsage } from './usage';
@@ -14,8 +15,12 @@ import { tapStreamUsage, usageOfAnswer, type EverAiUsage } from './usage';
  * secret: the host adds the installation's credential itself). The transport:
  *
  *   - brings the request within what Ever Platform accepts (`request.ts`),
- *     and asks a stream for its usage chunk;
- *   - answers a success as it came, and notes its usage (the credits debited);
+ *     and always asks Ever Platform for a stream with its usage chunk: a
+ *     whole answer has a shorter budget there and sends nothing until it is
+ *     done, so a long one would time out where a stream is kept open;
+ *   - answers a stream as it came to a caller that asked for one, and
+ *     rebuilds the whole answer for one that did not (`answer.ts`); either
+ *     way it notes the usage (the credits debited);
  *   - turns every refusal into ONE answer no client retries (`404`,
  *     `ever_ai_unavailable`) and notes why on the call ({@link EverAiCall}),
  *     telling the host when Ever AI is not available for now: the plugin
@@ -28,6 +33,14 @@ export const EVER_AI_ORIGIN = 'https://ever-ai.invalid';
 export const EVER_AI_BASE_URL = `${EVER_AI_ORIGIN}/v1`;
 /** The key clients are configured with. Not a secret: the transport never sends it anywhere. */
 export const EVER_AI_API_KEY = 'ever-ai';
+
+/**
+ * How long a whole answer rebuilt from a stream may take: past Ever
+ * Platform's own budget for one call (`EVER_AI_TIMEOUT_S`, 120 s by default,
+ * the endpoint giving up 5 s after it), so its answer, or its error and what
+ * it debited, arrives first.
+ */
+export const EVER_AI_ANSWER_DEADLINE_MS = 180_000;
 
 /** What one call learned: the refusal that ended it, or the usage of its answer. */
 export class EverAiCall {
@@ -133,7 +146,7 @@ export function createEverAiFetch(options: EverAiFetchOptions): AiProviderFetch 
 		try {
 			response = await service.send({
 				body: JSON.stringify(prepared.body),
-				stream: prepared.stream,
+				stream: true,
 				...(signal ? { signal } : {})
 			});
 		} catch (error) {
@@ -147,15 +160,33 @@ export function createEverAiFetch(options: EverAiFetchOptions): AiProviderFetch 
 		}
 
 		const contentType = response.headers.get('content-type') ?? '';
-		if (prepared.stream && contentType.includes('text/event-stream') && response.body) {
-			const body = tapStreamUsage(response.body, (usage) => {
-				call.usage = usage;
+		if (contentType.includes('text/event-stream') && response.body) {
+			if (prepared.stream) {
+				const body = tapStreamUsage(response.body, (usage) => {
+					call.usage = usage;
+				});
+				return new Response(body, {
+					status: response.status,
+					headers: { 'content-type': contentType, 'cache-control': 'no-cache' }
+				});
+			}
+			// The caller wants a whole answer: rebuilt from the stream.
+			const rebuilt = await rebuildAnswer(response.body, {
+				deadlineMs: EVER_AI_ANSWER_DEADLINE_MS,
+				...(signal ? { signal } : {})
 			});
-			return new Response(body, {
-				status: response.status,
-				headers: { 'content-type': contentType, 'cache-control': 'no-cache' }
-			});
+			if (rebuilt.kind === 'answer') {
+				call.usage = rebuilt.usage ?? call.usage;
+				return new Response(rebuilt.body, { status: 200, headers: { 'content-type': 'application/json' } });
+			}
+			if (rebuilt.kind === 'failed') {
+				// What Ever Platform would have answered without a stream (`504 model_timeout`, ...).
+				return refuse(classifyRefusal(rebuilt.status, rebuilt.body));
+			}
+			call.usage = rebuilt.usage ?? call.usage;
+			return refuse({ reason: 'refused', remember: false, code: 'answer_incomplete' });
 		}
+		// A whole answer (a server that answered without a stream): as it came.
 		const bodyText = await response.text();
 		call.usage = usageOfAnswer(bodyText) ?? call.usage;
 		// Headers of its own: the body was decoded already, so the original encoding and length no longer hold.

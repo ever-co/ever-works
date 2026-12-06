@@ -85,6 +85,32 @@ describe('EverAiPlugin', () => {
 			expect(service.requests[0]?.body.model).toBe(EVER_AI_DEFAULT_MODEL);
 		});
 
+		it('createChatCompletion is sent as a stream and answered whole, with its cost', async () => {
+			const service = fakeService(() => streamed(['Directories: ', 'A, B, C']));
+			const plugin = await loaded(service);
+
+			const response = await plugin.createChatCompletion({ messages: MESSAGES, scope: SCOPE });
+
+			expect(service.requests[0]).toMatchObject({ stream: true, body: { stream: true } });
+			expect(response.choices[0]?.message.content).toBe('Directories: A, B, C');
+			expect(response.usage).toMatchObject({ costCents: USAGE.credits });
+		});
+
+		it('askJson is sent as a stream and its JSON read from the whole answer', async () => {
+			const { z } = await import('zod');
+			const service = fakeService(() => streamed(['{"title":', '"Directories"}']));
+			const plugin = await loaded(service);
+
+			const response = await plugin.askJson('Name the site', {
+				schema: z.object({ title: z.string() }),
+				scope: SCOPE
+			});
+
+			expect(service.requests[0]).toMatchObject({ stream: true, body: { stream: true } });
+			expect(response.result).toEqual({ title: 'Directories' });
+			expect(response.usage).toMatchObject({ costCents: USAGE.credits });
+		});
+
 		it('createStreamingChatCompletion: the text, then one last chunk with the usage and its cost', async () => {
 			const service = fakeService(() => streamed(['Hel', 'lo']));
 			const plugin = await loaded(service);
