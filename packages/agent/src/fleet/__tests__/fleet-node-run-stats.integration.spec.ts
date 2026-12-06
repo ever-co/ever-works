@@ -835,6 +835,7 @@ describePostgres('fleet node run stats — the read on a real Postgres (opt-in)'
         async (kind) => {
             /** The fastest of three reads of 2001 rows holding `kilobytes` of instructions each. */
             const fastestRead = async (kilobytes: number): Promise<number> => {
+                // beforeEach empties the table once per test, and this test seeds it twice.
                 await dataSource.query('TRUNCATE fleet_jobs');
                 // The order production writes: ids first, the instructions after.
                 const payload = stored({
@@ -880,9 +881,10 @@ describePostgres('fleet node run stats — the read on a real Postgres (opt-in)'
             // reads share the machine, the Postgres and the load of the moment, so
             // what is left is the one thing N2 is about, whether the read's cost
             // grows with the size of the payloads. Wall clock still, not this
-            // thread's CPU time: the cost is Postgres' (reading, decompressing,
-            // casting the stored payloads, in the server process) and the
-            // transfer, which the test thread spends waiting.
+            // thread's CPU time: a regression costs Postgres' work in the server
+            // process (fetching and decompressing whole payloads where this read
+            // takes only a SUBSTR head; the first version also cast them to
+            // JSON) and the transfer, which the test thread spends waiting.
             //
             // The numbers behind the bound (PR #3131, postgres:17-alpine, fastest
             // of three): the healthy read took 52 / 46 ms (in the row) and
