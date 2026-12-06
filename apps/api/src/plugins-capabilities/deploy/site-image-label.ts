@@ -34,7 +34,9 @@ export function siteImageRef(owner: string, repo: string, branch: string): strin
 
 /**
  * The labels of a tagged image (`config.Labels` of its image config), `{}` when it has none, `null` when
- * it could not be read (network, auth, a multi-platform index, an unexpected or oversized answer).
+ * it could not be read (network, auth, a multi-platform index, an unexpected or oversized answer). The
+ * reference is lower case (`host/name:tag`), as GHCR requires and {@link siteImageRef} writes it; any
+ * other answers `null`.
  */
 export type ImageLabelReader = (
     image: string,

@@ -34,6 +34,8 @@ import { SITE_IMAGE_DATA_LABEL, createImageLabelReader } from './site-image-labe
 import { siteRebuildLastRequestedKey } from './site-rebuild.keys';
 
 const DATA = 'a'.repeat(40);
+/** A made-up GHCR pull token, never a real credential. */
+const PULL_TOKEN = ['fake', 'pull', 'token'].join('-');
 const NEWER = 'b'.repeat(40);
 const OLDER = 'c'.repeat(40);
 const T0 = Date.UTC(2026, 11, 1, 4, 0, 0);
@@ -140,7 +142,7 @@ describe('SiteImageWaitService', () => {
                 target: 'k8s:ever-works',
             }),
             deploy: jest.fn().mockResolvedValue({ dispatched: true, deploymentId: 'deployment-9' }),
-            resolveGhcrReadToken: jest.fn().mockResolvedValue('ghcr-token'),
+            resolveGhcrReadToken: jest.fn().mockResolvedValue(PULL_TOKEN),
         };
         const deploymentVerifier = { startVerification: jest.fn().mockResolvedValue(undefined) };
         const taskLockService = {
@@ -412,7 +414,7 @@ describe('SiteImageWaitService', () => {
         expect(deployService.resolveGhcrReadToken).toHaveBeenCalledWith(work, 'owner-1', 'token');
         expect(readImageLabels).toHaveBeenCalledWith('ghcr.io/ever-works/blog-website:prod', {
             username: 'ever-works',
-            password: 'ghcr-token',
+            password: PULL_TOKEN,
         });
         expect(github.getCommitStatus).not.toHaveBeenCalled();
         expect(deployService.deploy).toHaveBeenCalledWith(WORK_ID, 'owner-1', {

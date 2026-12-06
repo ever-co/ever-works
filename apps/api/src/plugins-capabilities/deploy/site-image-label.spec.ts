@@ -8,6 +8,8 @@ import {
 } from './site-image-label';
 
 const DATA = 'a'.repeat(40);
+/** A made-up pull token, never a real credential. */
+const PULL_TOKEN = ['fake', 'pull', 'token'].join('-');
 const IMAGE = 'ghcr.io/ever-works/blog-website:prod';
 const sha256 = (body: string) => `sha256:${createHash('sha256').update(body).digest('hex')}`;
 const CONFIG = JSON.stringify({
@@ -62,7 +64,7 @@ const registry = (
                 })
             );
         }
-        if (url.startsWith('https://pkg-containers.githubusercontent.com/')) {
+        if (/^https?:\/\/pkg-containers\.githubusercontent\.com\//.test(url)) {
             return over.storage?.() ?? new Response(config, { status: 200 });
         }
         return new Response('not found', { status: 404 });
@@ -87,7 +89,7 @@ describe('site image labels', () => {
 
         const labels = await createImageLabelReader(fetchImpl)(IMAGE, {
             username: 'ever-works',
-            password: 'read-packages',
+            password: PULL_TOKEN,
         });
 
         expect(labels).toEqual({
@@ -105,7 +107,7 @@ describe('site image labels', () => {
             'https://ghcr.io/token?scope=repository%3Aever-works%2Fblog-website%3Apull&service=ghcr.io',
         );
         expect(header(calls[0], 'Authorization')).toBe(
-            `Basic ${Buffer.from('ever-works:read-packages').toString('base64')}`,
+            `Basic ${Buffer.from(`ever-works:${PULL_TOKEN}`).toString('base64')}`,
         );
         expect(header(calls[1], 'Authorization')).toBe('Bearer registry-token');
         expect(header(calls[1], 'Accept')).not.toContain('index');
@@ -154,7 +156,9 @@ describe('site image labels', () => {
                 blob: () =>
                     new Response(null, {
                         status: 307,
-                        headers: { location: 'http://x.example/b' },
+                        headers: {
+                            location: 'http://pkg-containers.githubusercontent.com/ghcr1/blobs/x',
+                        },
                     }),
             },
         ];
@@ -170,23 +174,40 @@ describe('site image labels', () => {
     });
 
     it('refuses an answer larger than its bound, declared or streamed', async () => {
-        const big = 'x'.repeat(2048);
-        const declared = registry({
-            storage: () => new Response(CONFIG, { headers: { 'content-length': '999999999' } }),
+        // the same answers are read under a larger bound: only the size refuses them
+        const declared = () =>
+            registry({
+                storage: () => new Response(CONFIG, { headers: { 'content-length': '2048' } }),
+            });
+        expect(await createImageLabelReader(declared().fetchImpl, 10_000, 1024)(IMAGE)).toBeNull();
+        expect(
+            await createImageLabelReader(declared().fetchImpl, 10_000, 4096)(IMAGE),
+        ).not.toBeNull();
+
+        const padded = JSON.stringify({
+            ...JSON.parse(manifest(CONFIG)),
+            annotations: { pad: 'x'.repeat(2048) },
         });
-        expect(await createImageLabelReader(declared.fetchImpl, 10_000, 1024)(IMAGE)).toBeNull();
-        const streamed = registry({
-            manifest: () =>
-                new Response(
-                    new ReadableStream({
-                        start(controller) {
-                            controller.enqueue(new TextEncoder().encode(big));
-                            controller.close();
-                        },
-                    }),
-                ),
-        });
-        expect(await createImageLabelReader(streamed.fetchImpl, 10_000, 1024)(IMAGE)).toBeNull();
+        const streamed = () =>
+            registry({
+                manifest: () =>
+                    new Response(
+                        new ReadableStream({
+                            start(controller) {
+                                const bytes = new TextEncoder().encode(padded);
+                                controller.enqueue(bytes.slice(0, 1000)); // no length declared
+                                controller.enqueue(bytes.slice(1000));
+                                controller.close();
+                            },
+                        }),
+                    ),
+            });
+        expect(await createImageLabelReader(streamed().fetchImpl, 10_000, 1024)(IMAGE)).toBeNull();
+        expect(
+            imageDataCommit(
+                await createImageLabelReader(streamed().fetchImpl, 10_000, 4096)(IMAGE),
+            ),
+        ).toBe(DATA);
     });
 
     it('gives each request its own timeout', async () => {
