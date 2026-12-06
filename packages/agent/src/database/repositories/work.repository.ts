@@ -742,9 +742,11 @@ export class WorkRepository {
      *
      * The expired-anonymous-account cleanup asks it before it deletes a repository the
      * platform made in its own org, and keeps the repository when the answer is not empty.
-     * Like {@link findRepositoryWorksWrapping}, the indexed `owner` column narrows the
-     * candidates in SQL (a Work that keeps a repository of that org has it as its owner)
-     * and the `simple-json` coordinates decide in memory. `[]` for a blank `owner`/`repo`.
+     * Like {@link findRepositoryWorksWrapping}, the `owner` column narrows the candidates
+     * in SQL (a Work that keeps a repository of that org has it as its owner) and the
+     * `simple-json` coordinates decide in memory. `owner` has no index, so this is a scan
+     * of `works` per call; the cleanup makes at most one call per eligible Work, once a
+     * night, and only with its switch on. `[]` for a blank `owner`/`repo`.
      */
     async findOtherWorksNamingRepository(
         owner: string,

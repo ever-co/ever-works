@@ -154,6 +154,8 @@ describe('AnonymousUserWorkCleanupService (handover C4b)', () => {
     beforeEach(() => {
         process.env.STORAGE_EVER_WORKS_GIT_ENABLED = 'true';
         process.env.EVER_WORKS_CUSTOMERS_GITHUB_ORG = ORG;
+        // A synthetic value: only its presence matters here.
+        process.env.EVER_WORKS_CUSTOMERS_GITHUB_PAT = 'github_pat_test_platform_value';
         jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
         jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
     });
@@ -283,6 +285,23 @@ describe('AnonymousUserWorkCleanupService (handover C4b)', () => {
             );
             expect(gitFacade.getRepositoryIdentity).not.toHaveBeenCalled();
             expect(outcome.reposDeleted).toBe(0);
+        });
+
+        it('deletes no repository while the platform token is not set (the lookup and the delete would fall back to the anonymous account, which has no GitHub connection)', async () => {
+            delete process.env.EVER_WORKS_CUSTOMERS_GITHUB_PAT;
+            const work = managedWork('no-platform-token');
+            const { service, lifecycle, gitFacade } = build([work]);
+
+            const outcome = await service.cleanUpWorks(anonymousUser(), 'on', NOW);
+
+            // The Work still goes (its site and DNS record with it); its repository stays.
+            expect(lifecycle.deleteWork).toHaveBeenCalledWith(
+                work.id,
+                deleteRequest(false),
+                expect.anything(),
+            );
+            expect(gitFacade.getRepositoryIdentity).not.toHaveBeenCalled();
+            expect(outcome).toEqual({ worksDeleted: 1, reposDeleted: 0, worksKept: 0, failed: 0 });
         });
 
         it('never touches a Work that another account shares, accepted, was handed or was offered', async () => {

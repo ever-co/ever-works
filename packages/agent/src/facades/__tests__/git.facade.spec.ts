@@ -986,6 +986,68 @@ describe('GitFacadeService', () => {
             expect(authAccountRepository.findConnectedProviderAccount).not.toHaveBeenCalled();
         });
 
+        // Handover C4b — the expired-anonymous-account cleanup reads a managed repository's
+        // identity and then deletes it with `{ userId: <anonymous account>, providerId, workId }`.
+        // The anonymous account has no GitHub connection; the platform PAT must be what both
+        // calls use, and `workId` is what selects it.
+        it('reads and deletes a managed repository with the platform PAT for an account with no GitHub connection', async () => {
+            process.env.STORAGE_EVER_WORKS_GIT_ENABLED = 'true';
+            process.env.EVER_WORKS_CUSTOMERS_GITHUB_PAT = PLATFORM_PAT;
+
+            const gitPlugin = setupGithubPlugin() as IGitProviderPlugin & {
+                getRepositoryIdentity: jest.Mock;
+            };
+            gitPlugin.getRepositoryIdentity = jest.fn().mockResolvedValue({
+                id: '123456789',
+                fullName: 'ever-works-cloud/anon-1d565e12-my-list',
+            });
+            workRepository.findById.mockResolvedValue({
+                id: 'work-1',
+                storageProvider: 'ever-works-git',
+            } as never);
+            authAccountRepository.findConnectedProviderAccount.mockResolvedValue(null);
+            const options = { providerId: 'github', userId: 'anonymous-user', workId: 'work-1' };
+
+            await expect(
+                service.getRepositoryIdentity('ever-works-cloud', 'anon-1d565e12-my-list', options),
+            ).resolves.toEqual({
+                id: '123456789',
+                fullName: 'ever-works-cloud/anon-1d565e12-my-list',
+            });
+            await service.deleteRepository('ever-works-cloud', 'anon-1d565e12-my-list', options);
+
+            expect(gitPlugin.getRepositoryIdentity).toHaveBeenCalledWith(
+                'ever-works-cloud',
+                'anon-1d565e12-my-list',
+                PLATFORM_PAT,
+            );
+            expect(gitPlugin.deleteRepository).toHaveBeenCalledWith(
+                'ever-works-cloud',
+                'anon-1d565e12-my-list',
+                PLATFORM_PAT,
+            );
+            expect(authAccountRepository.findConnectedProviderAccount).not.toHaveBeenCalled();
+        });
+
+        it('has no credential for that account without the workId (why the cleanup passes it)', async () => {
+            process.env.STORAGE_EVER_WORKS_GIT_ENABLED = 'true';
+            process.env.EVER_WORKS_CUSTOMERS_GITHUB_PAT = PLATFORM_PAT;
+
+            const gitPlugin = setupGithubPlugin() as IGitProviderPlugin & {
+                getRepositoryIdentity: jest.Mock;
+            };
+            gitPlugin.getRepositoryIdentity = jest.fn();
+            authAccountRepository.findConnectedProviderAccount.mockResolvedValue(null);
+
+            await expect(
+                service.getRepositoryIdentity('ever-works-cloud', 'anon-1d565e12-my-list', {
+                    providerId: 'github',
+                    userId: 'anonymous-user',
+                }),
+            ).rejects.toThrow(NoGitCredentialsError);
+            expect(gitPlugin.getRepositoryIdentity).not.toHaveBeenCalled();
+        });
+
         it('falls through to user OAuth/PAT when the flag is OFF (even with matching storageProvider)', async () => {
             delete process.env.STORAGE_EVER_WORKS_GIT_ENABLED;
             process.env.EVER_WORKS_CUSTOMERS_GITHUB_PAT = PLATFORM_PAT;

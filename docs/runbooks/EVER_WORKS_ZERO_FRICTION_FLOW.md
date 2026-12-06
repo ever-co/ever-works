@@ -121,9 +121,11 @@ user.isAnonymous: true }`.
   Work, and only when all of these hold:
     - it was created for the Work in the managed "Ever Works Git" org
       (`storageProvider: ever-works-git`, owner =
-      `EVER_WORKS_CUSTOMERS_GITHUB_ORG`, `STORAGE_EVER_WORKS_GIT_ENABLED=true`),
-      is the Work's data repository, and its GitHub id was recorded at
-      creation (Works created before 2026-12-02 have none, so theirs stay);
+      `EVER_WORKS_CUSTOMERS_GITHUB_ORG`, `STORAGE_EVER_WORKS_GIT_ENABLED=true`,
+      `EVER_WORKS_CUSTOMERS_GITHUB_PAT` set), is the Work's data repository,
+      and its GitHub id was recorded at creation (recorded since commit
+      `44dda34`, on develop 2026-12-02; Works an environment created before
+      it ran that code have none, so theirs stay);
     - GitHub still answers that same id under that same name, and no other
       Work, of any account, names it;
     - the Work was never shared, claimed or handed over (no other member, no

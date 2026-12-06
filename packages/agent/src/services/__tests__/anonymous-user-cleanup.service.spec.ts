@@ -345,15 +345,16 @@ describe('AnonymousUserCleanupService (EW-617 G2)', () => {
                     failed: 0,
                 })),
             } as any;
+            const storage = { deleteAllByOwner: jest.fn(async () => ({ deleted: 1 })) };
             const service = new AnonymousUserCleanupService(
                 userRepository,
-                undefined,
+                storage,
                 undefined,
                 undefined,
                 undefined,
                 wired ? workCleanup : undefined,
             );
-            return { service, userRepository, workCleanup };
+            return { service, userRepository, workCleanup, storage };
         };
 
         it.each([undefined, '', 'false', '1', 'yes', 'on', 'TRUE-ish'])(
@@ -374,16 +375,21 @@ describe('AnonymousUserCleanupService (EW-617 G2)', () => {
 
         it('cleans up the Works of each account before the account goes when the switch is true', async () => {
             process.env[SWITCH] = ' True ';
-            const { service, userRepository, workCleanup } = buildWithWorks();
+            const { service, userRepository, workCleanup, storage } = buildWithWorks();
 
             const summary = await service.purgeExpired(NOW);
 
             expect(workCleanup.cleanUpWorks).toHaveBeenNthCalledWith(1, { id: 'u-1' }, 'on', NOW);
             expect(workCleanup.cleanUpWorks).toHaveBeenNthCalledWith(2, { id: 'u-2' }, 'on', NOW);
+            // Per account: its Works, then its uploaded files, then its row.
             const cleanUps = workCleanup.cleanUpWorks.mock.invocationCallOrder;
+            const fileGc = storage.deleteAllByOwner.mock.invocationCallOrder;
             const deletes = userRepository.deleteAnonymous.mock.invocationCallOrder;
-            expect(cleanUps[0]).toBeLessThan(deletes[0]);
-            expect(cleanUps[1]).toBeLessThan(deletes[1]);
+            for (const i of [0, 1]) {
+                expect(cleanUps[i]).toBeLessThan(fileGc[i]);
+                expect(fileGc[i]).toBeLessThan(deletes[i]);
+            }
+            expect(cleanUps[1]).toBeGreaterThan(deletes[0]);
             expect(summary.workCleanup).toEqual({
                 mode: 'on',
                 worksDeleted: 2,

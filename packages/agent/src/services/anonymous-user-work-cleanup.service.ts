@@ -300,6 +300,14 @@ export class AnonymousUserWorkCleanupService {
         if (!config.everWorks.git.isEnabled()) {
             return keep('Ever Works Git storage is switched off (STORAGE_EVER_WORKS_GIT_ENABLED)');
         }
+        // The lookup below and the delete it allows both resolve their credential in
+        // `GitFacadeService.resolvePluginAndToken`, which answers the platform token for an
+        // `ever-works-git` Work (given its `workId`) BEFORE any lookup of the user's own
+        // credential. Without that token they would fall through to the anonymous account,
+        // which has no GitHub connection: say so here instead of failing on every Work.
+        if (!config.everWorks.git.getPat()) {
+            return keep('the platform token EVER_WORKS_CUSTOMERS_GITHUB_PAT is not set');
+        }
 
         const org = config.everWorks.git.getOrg();
         const source = work.sourceRepository;
@@ -331,7 +339,9 @@ export class AnonymousUserWorkCleanupService {
             return keep(`${others.length} other Work(s) name ${fullName}`);
         }
 
-        // A read, with the credential the delete would use (the platform's, for this storage).
+        // A read, with the credential the delete would use: `workId` is what routes both to
+        // the platform token for this storage (`GitFacadeService.resolvePluginAndToken`);
+        // `userId` is only the scope the git plugin is checked as enabled for.
         const identity = await this.gitFacade.getRepositoryIdentity(data.owner, data.repo, {
             userId: user.id,
             providerId: work.gitProvider || 'github',
