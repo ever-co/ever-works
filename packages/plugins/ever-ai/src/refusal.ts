@@ -98,13 +98,15 @@ function bodyFields(
 	return { error, body };
 }
 
-/** The codes of a refusal by the consent gate (problem+json, `403`). */
-const CONSENT_CODES: ReadonlySet<string> = new Set([
-	'integration_disabled',
-	'integration_revoked',
-	'denied_by_policy',
-	'integration_not_available'
-]);
+/**
+ * The codes of a refusal by the consent gate (problem+json, `403`) that ask an
+ * owner or admin of the paying organization: not enabled, revoked, or denied by
+ * the installation's own policy.
+ */
+const CONSENT_CODES: ReadonlySet<string> = new Set(['integration_disabled', 'integration_revoked', 'denied_by_policy']);
+
+/** The consent gate's code for an integration Ever Platform does not offer yet (its live switch is off). */
+const NOT_OFFERED_YET = 'integration_not_available';
 
 /**
  * The refusal's code: `error.code` of an OpenAI-shaped body, or `code` of a
@@ -157,6 +159,10 @@ export function classifyRefusal(status: number, bodyText: string, now: number = 
 	if (status === 403) {
 		if (code === 'installation_not_connected' || code === 'instance_pending_approval') {
 			return withCode({ reason: 'not_connected' as const, remember: true, status });
+		}
+		if (code === NOT_OFFERED_YET) {
+			// No one can enable it there yet: not the organization's doing.
+			return withCode({ reason: 'not_offered' as const, remember: true, status });
 		}
 		if (code !== undefined && CONSENT_CODES.has(code)) {
 			return withCode({ reason: 'not_consented' as const, remember: true, status });

@@ -17,6 +17,8 @@ describe('classifyRefusal', () => {
 		[403, problem('integration_disabled'), 'not_consented', true],
 		[403, problem('integration_revoked'), 'not_consented', true],
 		[403, problem('denied_by_policy'), 'not_consented', true],
+		// Not offered there yet (the live switch is off): no one can enable it, not the organization's doing.
+		[403, problem('integration_not_available'), 'not_offered', true],
 		[403, openAi('installation_not_connected'), 'not_connected', true],
 		[403, problem('instance_pending_approval'), 'not_connected', true],
 		[403, openAi('something_else'), 'refused', true],
