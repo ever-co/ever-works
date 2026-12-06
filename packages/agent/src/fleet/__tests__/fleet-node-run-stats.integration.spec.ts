@@ -577,8 +577,13 @@ describe('fleet node run stats — repository integration (better-sqlite3)', () 
  * each payload was cast to JSON four times).
  */
 const POSTGRES_URL = process.env.EVER_WORKS_FLEET_RUN_STATS_POSTGRES_URL;
-/** The slowest a busy node's read may be, wall clock: see the N2 case below. */
-const FLEET_RUN_STATS_READ_CEILING_MS = 2_000;
+/**
+ * How much longer a busy node's read may take when every payload is 32 times
+ * larger (128 KB against 4 KB), in the same run: see the N2 case below.
+ */
+const FLEET_RUN_STATS_PAYLOAD_GROWTH_MAX_RATIO = 4;
+/** The 4 KB read counts as at least this long, so scheduler noise on a fast machine is not "growth". */
+const FLEET_RUN_STATS_READ_FLOOR_MS = 50;
 const describePostgres = POSTGRES_URL ? describe : describe.skip;
 
 describePostgres('fleet node run stats — the read on a real Postgres (opt-in)', () => {
@@ -825,60 +830,76 @@ describePostgres('fleet node run stats — the read on a real Postgres (opt-in)'
         },
     };
 
-    it.each([
-        [4, 'compressible'],
-        [32, 'compressible'],
-        [128, 'compressible'],
-        [4, 'incompressible'],
-        [32, 'incompressible'],
-        [128, 'incompressible'],
-    ] as const)(
-        'a busy node: 2001 finished jobs of %i KB (%s) each are read in under 2 s (N2)',
-        async (kilobytes, kind) => {
-            const filler = fillers[kind](kilobytes * 1024);
-            // The order production writes: ids first, the instructions after.
-            const payload = stored({
-                taskId: TASK,
-                agentId: TASK,
-                userId: OWNER,
-                runId: run(7),
-                workspace: { repoUrl: 'https://example.invalid/r.git' },
-                execution: { provider: 'claude-code', instructions: filler },
-            });
-            await dataSource.query(
-                `INSERT INTO fleet_jobs ("userId","nodeId","kind","status","payload","costCents","completedAt")
-                 SELECT $1::uuid, $2::uuid, 'agent-task', 'done', $3, 5, now() - (g || ' minutes')::interval
-                 FROM generate_series(1, 2100) g`,
-                [OWNER, NODE, payload],
-            );
-            await dataSource.query('ANALYZE fleet_jobs');
+    it.each(['compressible', 'incompressible'] as const)(
+        'a busy node: reading 2001 finished jobs of 128 KB (%s) costs at most 4x the same read at 4 KB (N2)',
+        async (kind) => {
+            /** The fastest of three reads of 2001 rows holding `kilobytes` of instructions each. */
+            const fastestRead = async (kilobytes: number): Promise<number> => {
+                // beforeEach empties the table once per test, and this test seeds it twice.
+                await dataSource.query('TRUNCATE fleet_jobs');
+                // The order production writes: ids first, the instructions after.
+                const payload = stored({
+                    taskId: TASK,
+                    agentId: TASK,
+                    userId: OWNER,
+                    runId: run(7),
+                    workspace: { repoUrl: 'https://example.invalid/r.git' },
+                    execution: {
+                        provider: 'claude-code',
+                        instructions: fillers[kind](kilobytes * 1024),
+                    },
+                });
+                await dataSource.query(
+                    `INSERT INTO fleet_jobs ("userId","nodeId","kind","status","payload","costCents","completedAt")
+                     SELECT $1::uuid, $2::uuid, 'agent-task', 'done', $3, 5, now() - (g || ' minutes')::interval
+                     FROM generate_series(1, 2100) g`,
+                    [OWNER, NODE, payload],
+                );
+                await dataSource.query('ANALYZE fleet_jobs');
 
-            const times: number[] = [];
-            for (let attempt = 0; attempt < 3; attempt += 1) {
-                const started = Date.now();
-                const rows = await read();
-                times.push(Date.now() - started);
-                expect(rows).toHaveLength(2001);
-                expect(rows.every((row) => row.runId === run(7) && row.taskId === TASK)).toBe(true);
-            }
-            // eslint-disable-next-line no-console
-            console.log(
-                `fleet run stats on Postgres: 2001 rows × ${kilobytes} KB ${kind} (${payload.length} chars): ${JSON.stringify(times)} ms`,
+                const times: number[] = [];
+                for (let attempt = 0; attempt < 3; attempt += 1) {
+                    const started = Date.now();
+                    const rows = await read();
+                    times.push(Date.now() - started);
+                    expect(rows).toHaveLength(2001);
+                    expect(rows.every((row) => row.runId === run(7) && row.taskId === TASK)).toBe(
+                        true,
+                    );
+                }
+                // eslint-disable-next-line no-console
+                console.log(
+                    `fleet run stats on Postgres: 2001 rows × ${kilobytes} KB ${kind} (${payload.length} chars): ${JSON.stringify(times)} ms`,
+                );
+                return Math.min(...times);
+            };
+
+            const small = await fastestRead(4);
+            const large = await fastestRead(128);
+
+            // A ratio of two reads in the SAME run, not a wall-clock ceiling: both
+            // reads share the machine, the Postgres and the load of the moment, so
+            // what is left is the one thing N2 is about, whether the read's cost
+            // grows with the size of the payloads. Wall clock still, not this
+            // thread's CPU time: a regression costs Postgres' work in the server
+            // process (fetching and decompressing whole payloads where this read
+            // takes only a SUBSTR head; the first version also cast them to
+            // JSON) and the transfer, which the test thread spends waiting.
+            //
+            // The numbers behind the bound (PR #3131, postgres:17-alpine, fastest
+            // of three): the healthy read took 52 / 46 ms (in the row) and
+            // 255 / 122 ms (out of line) at 4 / 128 KB, a ratio of 0.9 and 0.5.
+            // The first version's statement took 0.57 / 10.9 s and 0.73 / 9.7 s,
+            // 19x and 13x. A bound of 4x leaves the healthy read over four times
+            // its worst ratio and fails each regressed one by over three times.
+            // The 4 KB read counts as at least FLOOR_MS, so a machine fast enough
+            // to read it in a few milliseconds does not turn scheduler noise into
+            // "growth".
+            expect(large).toBeLessThan(
+                FLEET_RUN_STATS_PAYLOAD_GROWTH_MAX_RATIO *
+                    Math.max(small, FLEET_RUN_STATS_READ_FLOOR_MS),
             );
-            // Wall clock on purpose, not this thread's CPU time: what this bounds is
-            // Postgres' work (reading, decompressing and casting the stored payloads,
-            // in the server process) and the transfer, which the test thread spends
-            // waiting. The regression it names was all server side: the first
-            // version's statement took 0.57 / 7.0 / 10.9 s (in the row) and
-            // 0.73 / 3.5 / 9.7 s (out of line) at 4 / 32 / 128 KB, against
-            // 46-255 ms for this read (PR #3131, postgres:17-alpine, fastest of
-            // three). 2 s leaves a busy machine nearly eight times the slowest
-            // healthy read and stays under every regressed reading from 32 KB up by
-            // at least 1.75x (the 4 KB one was under the old 1 s too). Both margins
-            // are that machine's: a ratio of the 128 KB read to the 4 KB read in the
-            // same run would pin "does not grow with the payloads" on any machine.
-            expect(Math.min(...times)).toBeLessThan(FLEET_RUN_STATS_READ_CEILING_MS);
         },
-        120_000,
+        300_000,
     );
 });
