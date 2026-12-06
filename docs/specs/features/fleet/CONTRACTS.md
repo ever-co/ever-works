@@ -688,8 +688,14 @@ The `health` snapshot (heartbeat field and `FleetNode.health`) is one sample plu
 { id, nodeId, severity: 'info'|'warn'|'critical', kind, title, detail, action?: { label, route|command }, since }
 kinds: disk-low · node-throttled · node-quarantined · node-upgrade-required · runner-stopped ·
        job-unassignable · session-needs-you · session-unconfirmed · service-failed · schedule-failed · cloud-idle ·
-       helper-untrusted · consent-missing
+       helper-untrusted · consent-missing · agent-not-ready · run-failed
 ```
+
+`run-failed` (`warn`): the newest finished Agent runs of the viewer's on a computer failed, meaning the node could not
+carry them out (the fetch or workspace failed, the run crashed, its lease ran out). Red checks are not failures: the node
+reports such a run done. Computed from the newest ten finished runs, raised only while the latest failure is under
+24 hours old, and cleared by the next run that finishes. The detail names the node's classified provision cause when the
+run message carries one (` (cause: <value>)`), in fixed words, never the message itself.
 
 ### 4.7 Git line (jsonb snapshot, used by sessions and checkouts)
 

@@ -125,6 +125,7 @@ import { NEEDS_A_LOOK_PRODUCERS } from '../needs-a-look/needs-a-look.producer';
 import {
     FL02_NEEDS_A_LOOK_PRODUCERS,
     FL03_NEEDS_A_LOOK_PRODUCERS,
+    FLEET_JOB_NEEDS_A_LOOK_PRODUCERS,
 } from '../needs-a-look/producers';
 import { ApiKeyRepository } from '../../database/repositories/api-key.repository';
 import { FleetOrganizationDirectory } from '../fleet-organization-directory';
@@ -169,9 +170,15 @@ describe('FleetModule', () => {
             ...FL03_NEEDS_A_LOOK_PRODUCERS,
             // FL-02's producer (the version floor).
             ...FL02_NEEDS_A_LOOK_PRODUCERS,
+            // The job history's producer (`run-failed`).
+            ...FLEET_JOB_NEEDS_A_LOOK_PRODUCERS,
             expect.objectContaining({
                 provide: NEEDS_A_LOOK_PRODUCERS,
-                inject: [...FL03_NEEDS_A_LOOK_PRODUCERS, ...FL02_NEEDS_A_LOOK_PRODUCERS],
+                inject: [
+                    ...FL03_NEEDS_A_LOOK_PRODUCERS,
+                    ...FL02_NEEDS_A_LOOK_PRODUCERS,
+                    ...FLEET_JOB_NEEDS_A_LOOK_PRODUCERS,
+                ],
             }),
             // Fleet hub (FL-01).
             FleetOrganizationDirectory,

@@ -38,6 +38,7 @@ import { recordProvisionedRepositories, type ProvisionedRepositories } from './p
 import {
 	classifyProvisionFailure,
 	describeDiskFull,
+	isSystemCallError,
 	describeProvisionFailureCause,
 	type ProvisionFailureCause
 } from './provision-failure-cause';
@@ -794,12 +795,47 @@ export class FleetTaskWorkspaceProvisioner {
 				// whatever leases it took on the way, or the reaper would see a
 				// "running" job in a checkout nothing is using.
 				await this.dropLeases(leased);
-				throw error;
+				throw await this.classifyOwnFilesystemFailure(error, spec, options.jobId, signal);
 			}
 		} finally {
 			// Leased by now (or failed): the lease takes over from here.
 			this.releaseReservedBindings(reserved);
 		}
+	}
+
+	/**
+	 * A raw operating-system error from the provision's OWN file work (the
+	 * repository cache folders, the lease and usage files, the mount links,
+	 * the exclude rules, the run-env sweep) leaves as the same
+	 * `provision-failed` the provider's failures give, with a classified cause
+	 * and one warn line. The provider's own failure is classified where it is
+	 * caught (`provisionOne`); every other error is returned unchanged.
+	 *
+	 * Before this, such an error left raw: Node's message ("ENOSPC: no space
+	 * left on device, open '<path>'") became the run's message, with a local
+	 * path in it and no cause, and nothing was logged. The message now keeps
+	 * only the error code, from the operating system's fixed vocabulary.
+	 */
+	private async classifyOwnFilesystemFailure(
+		error: unknown,
+		spec: FleetTaskWorkspaceSpec,
+		jobId: string | undefined,
+		signal?: AbortSignal
+	): Promise<unknown> {
+		if (!isSystemCallError(error)) return error;
+		if (signal?.aborted) return cancelledError();
+		const cause = classifyProvisionFailure(error, {
+			knownValues: [spec.repositoryId, spec.repoUrl, spec.baseRef, spec.branch]
+		});
+		this.logProvisionFailure(cause, spec, jobId);
+		const full =
+			cause === 'disk-full'
+				? `: ${describeDiskFull(await classifyDiskFull(this.diskProbe, this.rootPath).catch(() => 'bytes' as const))}`
+				: '';
+		return new FleetTaskWorkspaceError(
+			'provision-failed',
+			`Workspace provisioning failed for repository '${spec.repositoryId}' at '${spec.baseRef}': file system error ${error.code}${full}${describeProvisionFailureCause(cause)}`
+		);
 	}
 
 	/** Reserve the primary and every mount binding of one provision (counted: a retry may overlap). */
@@ -2023,12 +2059,23 @@ async function prepareRepositoryRoot(rootPath: string, repositoryRoot: string): 
 		}
 	} catch (error) {
 		if (error instanceof FleetTaskWorkspaceError) throw error;
+		// A full volume or a folder the service account may not write is not an
+		// unsafe path: reporting it as one sent operators hunting for a
+		// tampered cache. It leaves raw, and `provision` classifies it.
+		if (isSystemCallError(error) && NOT_A_PATH_PROBLEM_CODES.has(error.code)) throw error;
 		throw new FleetTaskWorkspaceError(
 			'path-collision',
 			'Fleet repository cache contains an unsafe path and was preserved'
 		);
 	}
 }
+
+/**
+ * Errors creating the repository cache folders that say nothing about the
+ * path's safety. EPERM is not one of them: on Windows it is also what a
+ * write through a junction into a protected location answers.
+ */
+const NOT_A_PATH_PROBLEM_CODES: ReadonlySet<string> = new Set(['ENOSPC', 'EDQUOT', 'EACCES', 'EROFS']);
 
 /**
  * Validate the nearest existing ancestor without following links, then create

@@ -29,7 +29,11 @@ import { FleetNodeHealthSample } from '../entities/fleet-node-health-sample.enti
 import { FleetNodeHealthSampleRepository } from './fleet-node-health-sample.repository';
 import { FleetNodeHealthService } from './fleet-node-health.service';
 import { NEEDS_A_LOOK_PRODUCERS } from './needs-a-look/needs-a-look.producer';
-import { FL02_NEEDS_A_LOOK_PRODUCERS, FL03_NEEDS_A_LOOK_PRODUCERS } from './needs-a-look/producers';
+import {
+    FL02_NEEDS_A_LOOK_PRODUCERS,
+    FL03_NEEDS_A_LOOK_PRODUCERS,
+    FLEET_JOB_NEEDS_A_LOOK_PRODUCERS,
+} from './needs-a-look/producers';
 import { FleetAccessService } from './fleet-access.service';
 import { FleetOrganizationDirectory } from './fleet-organization-directory';
 import { NeedsALookService } from './needs-a-look/needs-a-look.service';
@@ -142,10 +146,16 @@ import { FleetLocalAiPluginServices } from './ai-completion/fleet-local-ai-plugi
         ...FL03_NEEDS_A_LOOK_PRODUCERS,
         // FL-02's producer (the version floor, `node-upgrade-required`).
         ...FL02_NEEDS_A_LOOK_PRODUCERS,
+        // The job history's producer (`run-failed`: the newest Agent runs failed).
+        ...FLEET_JOB_NEEDS_A_LOOK_PRODUCERS,
         {
             provide: NEEDS_A_LOOK_PRODUCERS,
             useFactory: (...producers: unknown[]) => producers,
-            inject: [...FL03_NEEDS_A_LOOK_PRODUCERS, ...FL02_NEEDS_A_LOOK_PRODUCERS],
+            inject: [
+                ...FL03_NEEDS_A_LOOK_PRODUCERS,
+                ...FL02_NEEDS_A_LOOK_PRODUCERS,
+                ...FLEET_JOB_NEEDS_A_LOOK_PRODUCERS,
+            ],
         },
         // Fleet hub (FL-01).
         FleetOrganizationDirectory,

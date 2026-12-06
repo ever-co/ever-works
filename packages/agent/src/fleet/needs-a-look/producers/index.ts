@@ -8,6 +8,7 @@ export * from './helper-untrusted.producer';
 export * from './node-quarantined.producer';
 export * from './node-throttled.producer';
 export * from './node-upgrade-required.producer';
+export * from './run-failed.producer';
 
 import { AgentNotReadyProducer } from './agent-not-ready.producer';
 import { ConsentMissingProducer } from './consent-missing.producer';
@@ -16,6 +17,7 @@ import { HelperUntrustedProducer } from './helper-untrusted.producer';
 import { NodeQuarantinedProducer } from './node-quarantined.producer';
 import { NodeThrottledProducer } from './node-throttled.producer';
 import { NodeUpgradeRequiredProducer } from './node-upgrade-required.producer';
+import { RunFailedProducer } from './run-failed.producer';
 
 /** FL-03's producers, in the order the module registers them. */
 export const FL03_NEEDS_A_LOOK_PRODUCERS = [
@@ -29,3 +31,10 @@ export const FL03_NEEDS_A_LOOK_PRODUCERS = [
 
 /** FL-02's producer (node link & runtime foundations): the version floor. */
 export const FL02_NEEDS_A_LOOK_PRODUCERS = [NodeUpgradeRequiredProducer] as const;
+
+/**
+ * Producers that read the job history rather than the computer's own report:
+ * `run-failed`. They inject `FleetJobRepository`, so unlike FL-03's they are
+ * not constructed without arguments.
+ */
+export const FLEET_JOB_NEEDS_A_LOOK_PRODUCERS = [RunFailedProducer] as const;

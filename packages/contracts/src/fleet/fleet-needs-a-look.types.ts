@@ -28,7 +28,9 @@ export const NEEDS_A_LOOK_KINDS = [
 	'cloud-idle',
 	'helper-untrusted',
 	'consent-missing',
-	'agent-not-ready'
+	'agent-not-ready',
+	// The newest Agent runs on a computer failed: the node could not carry them out.
+	'run-failed'
 ] as const;
 
 export type NeedsALookKind = (typeof NEEDS_A_LOOK_KINDS)[number];
