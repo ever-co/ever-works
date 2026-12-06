@@ -7,9 +7,9 @@
 
 ![visitors](https://visitor-badge.laobi.icu/badge?page_id=ever-co.ever-works-platform)
 [![License: AGPL v3][uri_license_image]][uri_license]
-[![Status](https://img.shields.io/badge/Status-Pre--release-yellow.svg)](https://github.com/ever-co/ever-works/releases)
+[![Status](https://img.shields.io/badge/Status-Pre--release-yellow.svg)](https://github.com/ever-co/works/releases)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/ever-co/ever-works)
-[![Gitpod Ready-to-Code](https://img.shields.io/badge/Gitpod-Ready--to--Code-blue?logo=gitpod)](https://gitpod.io/#https://github.com/ever-co/ever-works)
+[![Gitpod Ready-to-Code](https://img.shields.io/badge/Gitpod-Ready--to--Code-blue?logo=gitpod)](https://gitpod.io/#https://github.com/ever-co/works)
 
 ## 🌟 What is it
 
@@ -277,7 +277,7 @@ All other brand and product names are trademarks, registered trademarks, or serv
 ## 🍺 Contribute
 
 - Please give us a :star: on Github, it **helps**!
-- You are more than welcome to submit feature requests in the [separate repo](https://github.com/ever-co/ever-works/issues).
+- You are more than welcome to submit feature requests in the [separate repo](https://github.com/ever-co/works/issues).
 - Pull requests are always welcome! Please base pull requests against the _develop_ branch and follow the [contributing guide](.github/CONTRIBUTING.md).
 
 ### Automated contributions
@@ -292,10 +292,10 @@ See the [Fleet documentation](https://docs.ever.works/docs/features/fleet) for m
 This project was initially developed in a private repository before its public release.
 We are grateful to the current and former team members who contributed to the project during that phase.
 
-See [CONTRIBUTORS.md](https://github.com/ever-co/ever-works/blob/develop/.github/CONTRIBUTORS.md).
-You can also view a full list of our [contributors tracked by GitHub](https://github.com/ever-co/ever-works/graphs/contributors).
+See [CONTRIBUTORS.md](https://github.com/ever-co/works/blob/develop/.github/CONTRIBUTORS.md).
+You can also view a full list of our [contributors tracked by GitHub](https://github.com/ever-co/works/graphs/contributors).
 
-<img src="https://contributors-img.web.app/image?repo=ever-co/ever-works" />
+<img src="https://contributors-img.web.app/image?repo=ever-co/works" />
 
 ## ⭐ Star History
 

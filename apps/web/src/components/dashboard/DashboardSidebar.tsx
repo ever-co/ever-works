@@ -724,7 +724,7 @@ export function DashboardSidebar({
                                         onClick={() => {
                                             onInteraction?.();
                                             window.open(
-                                                'https://github.com/ever-co/ever-works/issues',
+                                                'https://github.com/ever-co/works/issues',
                                                 '_blank',
                                             );
                                         }}

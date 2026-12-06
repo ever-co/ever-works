@@ -57,7 +57,7 @@ Model list as of 2026-11-05 — source: [Gemini API models](https://aistudio.goo
 
 **Default shift (2026-11-05):** configs that never saved a model use the new defaults; saved selections are kept. The default moved from `gemini-2.5-flash` to `gemini-3.8-flash`.
 
-These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/ever-works/pull/3087).
+These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/works/pull/3087).
 
 ## Related
 

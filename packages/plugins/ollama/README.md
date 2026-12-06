@@ -80,7 +80,7 @@ pnpm --filter @ever-works/ollama-plugin test
 ## Documentation
 
 - [Ever Works documentation](https://docs.ever.works)
-- [Ever Works repository](https://github.com/ever-co/ever-works)
+- [Ever Works repository](https://github.com/ever-co/works)
 - [Plugin system](../../plugin/README.md)
 - [Ollama homepage](https://ollama.com)
 

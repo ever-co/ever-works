@@ -54,7 +54,7 @@ Model list as of 2026-11-05 — source: [Codex models](https://learn.chatgpt.com
 
 **Default shift (2026-11-05):** configs that never saved a model use the new defaults; saved selections are kept. The default moved from `gpt-5.4` to `gpt-6.1-sol`.
 
-These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/ever-works/pull/3087).
+These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/works/pull/3087).
 
 ## Related
 

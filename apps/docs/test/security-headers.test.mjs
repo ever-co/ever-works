@@ -137,7 +137,7 @@ describe('docs.ever.works serves /.well-known/security.txt', () => {
 		assert.ok(location.lines.includes('charset utf-8;'), 'security.txt must be text/plain; charset=utf-8');
 	});
 
-	// No Policy field is required (optional in RFC 9116): ever-co/ever-works has no SECURITY.md yet.
+	// No Policy field is required (optional in RFC 9116); see the note in nginx.conf.
 	it('lists Contact, Preferred-Languages and Canonical', () => {
 		const body = fields();
 		assert.ok(body.includes('Contact: mailto:security@ever.co'));

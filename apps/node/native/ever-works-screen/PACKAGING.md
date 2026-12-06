@@ -134,7 +134,7 @@ review gate needs `enforce_admins` on `develop` and `main` plus a tag ruleset fo
    (`apps/node/build.js`, `SCREEN_HELPER_RELEASE_DIR=native/ever-works-screen/dist`,
    `SCREEN_HELPER_REQUIRED_TARGETS=linux-x64,win32-x64`). `apps/node/screen-helper-release.js` checks each binary
    against its metadata and bakes its SHA-256 and URL,
-   `https://github.com/ever-co/ever-works/releases/download/node-v<version>/ever-works-screen-<helper version>-linux-x64`
+   `https://github.com/ever-co/works/releases/download/node-v<version>/ever-works-screen-<helper version>-linux-x64`
    and `…-win32-x64.exe`, into `cli.js`, which also ships the manifest as `helper-manifest.json`. A required target
    that was not built fails the release;
 2. `release-screen-helper` checks the assets against the bundle npm will publish (the same `helper-manifest.json`,

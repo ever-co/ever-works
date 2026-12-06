@@ -86,9 +86,7 @@ describe('HealthController', () => {
             expect(info.shortSha).toBe('abcdef1');
             expect(info.gitRef).toBe('develop');
             expect(info.buildRun).toBe('142');
-            expect(info.commitUrl).toBe(
-                'https://github.com/ever-co/ever-works/commit/abcdef1234567890',
-            );
+            expect(info.commitUrl).toBe('https://github.com/ever-co/works/commit/abcdef1234567890');
         });
 
         it('never leaks env secrets in the payload', () => {
