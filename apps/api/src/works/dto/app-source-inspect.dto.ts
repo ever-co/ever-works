@@ -121,7 +121,7 @@ export class AppSourceRepositoryDto implements AppSourceRepositoryShape {
     @ApiProperty({ example: 'ever-co' })
     owner!: string;
 
-    @ApiProperty({ example: 'ever-works' })
+    @ApiProperty({ example: 'works' })
     repo!: string;
 
     @ApiProperty({ example: 'ever-co/works' })
