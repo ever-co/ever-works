@@ -29,6 +29,9 @@ AI facade ──LangChain──▶ Ever AI transport ──▶ EverAiService (ap
   `everAi` service (`PluginContext.services.everAi`, given to this plugin only): four bound functions in a frozen
   object (`status`, `send`, `refused`, `notAnswered`). The instance token and the connect key's signer stay in the
   API service and are not reachable from plugin code.
+- The body is built from an allow-list (`EVER_AI_REQUEST_FIELDS` in `src/request.ts`: `model`, `messages`,
+  `temperature`, `max_tokens`, `response_format`, `tool_choice`, `tools`, `stop`, `stream`, plus
+  `stream_options.include_usage`): nothing else a client sets (`user`, `metadata`, `store`, ...) is sent.
 - The body is brought within what Ever Platform accepts before it is sent (`src/request.ts`): no `seed`,
   penalties, `logprobs`, `reasoning_effort`, `parallel_tool_calls: false` or `top_p` other than 1; `n` is 1;
   `max_tokens` at most 4096; image and audio parts become a short note; a temperature only when the caller set one.

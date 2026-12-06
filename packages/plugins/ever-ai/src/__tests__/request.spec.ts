@@ -6,6 +6,7 @@ import {
 	EVER_AI_MAX_STOP_BYTES,
 	EVER_AI_MAX_STOP_SEQUENCES,
 	EVER_AI_OMITTED_PART_TEXT,
+	EVER_AI_REQUEST_FIELDS,
 	prepareChatRequest
 } from '../request';
 
@@ -37,29 +38,33 @@ describe('prepareChatRequest — refused fields are never sent', () => {
 		expect(adjusted).toContain(field);
 	});
 
-	it('top_p: only 1 is sent', () => {
-		expect(prepareChatRequest({ messages: MESSAGES, top_p: 0.9 }).body).not.toHaveProperty('top_p');
-		expect(prepareChatRequest({ messages: MESSAGES, top_p: 1 }).body.top_p).toBe(1);
+	it('top_p is never sent: 1 asks nothing, another value is named as changed', () => {
+		const changed = prepareChatRequest({ messages: MESSAGES, top_p: 0.9 });
+		expect(changed.body).not.toHaveProperty('top_p');
+		expect(changed.adjusted).toEqual(['top_p']);
+		const neutral = prepareChatRequest({ messages: MESSAGES, top_p: 1 });
+		expect(neutral.body).not.toHaveProperty('top_p');
+		expect(neutral.adjusted).toEqual([]);
 	});
 
-	it('parallel_tool_calls: false is dropped, true is kept', () => {
-		expect(prepareChatRequest({ messages: MESSAGES, parallel_tool_calls: false }).body).not.toHaveProperty(
+	it('parallel_tool_calls is never sent: false is named as changed, true asks nothing', () => {
+		expect(prepareChatRequest({ messages: MESSAGES, parallel_tool_calls: false }).adjusted).toEqual([
 			'parallel_tool_calls'
-		);
-		expect(prepareChatRequest({ messages: MESSAGES, parallel_tool_calls: true }).body.parallel_tool_calls).toBe(
-			true
-		);
+		]);
+		const neutral = prepareChatRequest({ messages: MESSAGES, parallel_tool_calls: true });
+		expect(neutral.body).not.toHaveProperty('parallel_tool_calls');
+		expect(neutral.adjusted).toEqual([]);
 	});
 
-	it('n: always one answer', () => {
+	it('n is never sent: one answer per request', () => {
 		const { body, adjusted } = prepareChatRequest({ messages: MESSAGES, n: 3 });
-		expect(body.n).toBe(1);
+		expect(body).not.toHaveProperty('n');
 		expect(adjusted).toContain('n');
 		expect(prepareChatRequest({ messages: MESSAGES, n: 1 }).adjusted).toEqual([]);
 	});
 
-	it('modalities other than text, a verbosity other than medium, a service tier: dropped', () => {
-		const { body } = prepareChatRequest({
+	it('modalities, verbosity and a service tier are never sent; only values that ask something are named', () => {
+		const { body, adjusted } = prepareChatRequest({
 			messages: MESSAGES,
 			modalities: ['text', 'audio'],
 			verbosity: 'high',
@@ -68,14 +73,74 @@ describe('prepareChatRequest — refused fields are never sent', () => {
 		expect(body).not.toHaveProperty('modalities');
 		expect(body).not.toHaveProperty('verbosity');
 		expect(body).not.toHaveProperty('service_tier');
-		const kept = prepareChatRequest({
+		expect(adjusted).toEqual(['modalities', 'verbosity', 'service_tier']);
+		const neutral = prepareChatRequest({
 			messages: MESSAGES,
 			modalities: ['text'],
 			verbosity: 'medium',
 			service_tier: 'auto'
 		});
-		expect(kept.body).toMatchObject({ modalities: ['text'], verbosity: 'medium', service_tier: 'auto' });
-		expect(kept.adjusted).toEqual([]);
+		expect(neutral.body).not.toHaveProperty('modalities');
+		expect(neutral.adjusted).toEqual([]);
+	});
+});
+
+describe('prepareChatRequest — the body is an allow-list', () => {
+	it('only the fields the consent covers leave the installation', () => {
+		const { body, adjusted } = prepareChatRequest({
+			model: 'openai/gpt-6-luna',
+			messages: MESSAGES,
+			temperature: 0.2,
+			max_tokens: 100,
+			response_format: { type: 'json_object' },
+			tool_choice: 'auto',
+			tools: [{ type: 'function', function: { name: 'f', parameters: { type: 'object' } } }],
+			stop: ['END'],
+			stream: false,
+			user: 'person@example.com',
+			metadata: { tenant: 't-1' },
+			store: true,
+			prompt_cache_key: 'k',
+			safety_identifier: 'person-1',
+			a_field_not_known_yet: 'x'
+		});
+		expect(Object.keys(body).sort()).toEqual([...EVER_AI_REQUEST_FIELDS, 'stream_options'].sort());
+		expect(body).toMatchObject({
+			temperature: 0.2,
+			max_tokens: 100,
+			response_format: { type: 'json_object' },
+			tool_choice: 'auto',
+			stop: ['END']
+		});
+		expect(adjusted).toEqual([
+			'user',
+			'metadata',
+			'store',
+			'prompt_cache_key',
+			'safety_identifier',
+			'a_field_not_known_yet'
+		]);
+	});
+
+	it("a client's stream options are not passed on: only the usage is asked for", () => {
+		const { body } = prepareChatRequest({
+			messages: MESSAGES,
+			stream: true,
+			stream_options: { include_usage: false, include_obfuscation: true }
+		});
+		expect(body.stream_options).toEqual({ include_usage: true });
+	});
+
+	it('a field sent as null is not sent, and is not named', () => {
+		const { body, adjusted } = prepareChatRequest({
+			messages: MESSAGES,
+			temperature: null,
+			max_tokens: null,
+			user: null
+		});
+		expect(body).not.toHaveProperty('temperature');
+		expect(body).not.toHaveProperty('max_tokens');
+		expect(adjusted).toEqual([]);
 	});
 });
 

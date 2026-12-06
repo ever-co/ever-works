@@ -895,6 +895,12 @@ Ever pays for with the installation's plan can answer its AI requests:
   request it did not answer), never the service that holds the token and the
   key's signer. No redirect is followed, and neither the request nor the
   answer is logged.
+- **Only what the consent covers is sent**: the body is built from an
+  allow-list (`model`, `messages`, `temperature`, `max_tokens`,
+  `response_format`, `tool_choice`, `tools`, `stop`, `stream`, and
+  `stream_options.include_usage`). Anything else a client sets (`user`,
+  `metadata`, `store`, `prompt_cache_key`, `safety_identifier`, a field not
+  known yet) never leaves the installation.
 - **What is sent** is brought within what Ever Platform accepts: at most 4,096
   output tokens, one choice, at most four stop sequences; `seed`, penalties,
   `logprobs`, `reasoning_effort`, `parallel_tool_calls: false`, a `top_p` other

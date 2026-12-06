@@ -2,12 +2,19 @@
  * What Ever Platform's hosted chat completions accept, and how a request an
  * OpenAI-compatible client built is brought within it BEFORE it is sent.
  *
+ * The body is built from an allow-list ({@link EVER_AI_REQUEST_FIELDS}): the
+ * model, the messages, the tools and the tool choice, the answer's format, its
+ * limits (temperature, `max_tokens`, `stop`) and `stream`. That is what the
+ * consent on Ever Platform covers; nothing else a client set (`user`,
+ * `metadata`, `store`, `prompt_cache_key`, `safety_identifier`, a field not
+ * known yet, ...) leaves the installation.
+ *
  * Ever Platform refuses (`400 unsupported_parameter` / `unsupported_value`) a
  * field that would change the answer and that it cannot honour, and refuses a
  * request over a bound. Ever AI must never be the reason a request fails, so
- * nothing it would refuse is sent: such a field is dropped, a bound is clamped,
- * an image part is replaced by a short text note. The caller learns what was
- * changed (`adjusted`), never the content.
+ * nothing it would refuse is sent: such a field is left out, a bound is
+ * clamped, an image part is replaced by a short text note. The caller learns
+ * what was changed (`adjusted`), never the content.
  *
  * What cannot be brought within bounds without changing the answer (a tool's
  * parameters or an answer schema over Ever Platform's size or depth) is not
@@ -28,22 +35,52 @@ export const EVER_AI_MAX_STOP_BYTES = 128;
 export const EVER_AI_MAX_SCHEMA_BYTES = 65_536;
 export const EVER_AI_MAX_SCHEMA_DEPTH = 32;
 
-/** Fields Ever Platform refuses whatever their value: dropped. */
-const ALWAYS_DROPPED = [
-	'seed',
-	'frequency_penalty',
-	'presence_penalty',
-	'logit_bias',
-	'logprobs',
-	'top_logprobs',
-	'functions',
-	'function_call',
-	'reasoning_effort',
-	'reasoning',
-	'prediction',
-	'audio',
-	'web_search_options'
+/**
+ * The only fields sent to Ever Platform (with `stream_options.include_usage`,
+ * always set): what the consent covers. Every other field is left out.
+ */
+export const EVER_AI_REQUEST_FIELDS = [
+	'model',
+	'messages',
+	'temperature',
+	'max_tokens',
+	'response_format',
+	'tool_choice',
+	'tools',
+	'stop',
+	'stream'
 ] as const;
+
+const SENT: ReadonlySet<string> = new Set(EVER_AI_REQUEST_FIELDS);
+
+/**
+ * Whether a field left out asks nothing at this value, so leaving it out
+ * changes nothing (one answer, no nucleus sampling, parallel tool calls
+ * allowed, text only, the default verbosity or tier, an absent value). Any
+ * other field left out is named in `adjusted`.
+ */
+function asksNothing(field: string, value: unknown): boolean {
+	if (value === null || value === undefined) return true;
+	switch (field) {
+		case 'n':
+		case 'top_p':
+			return value === 1;
+		case 'parallel_tool_calls':
+			return value === true;
+		case 'modalities':
+			return Array.isArray(value) && value.length === 1 && value[0] === 'text';
+		case 'verbosity':
+			return value === 'medium';
+		case 'service_tier':
+			return value === 'auto' || value === 'default';
+		case 'stream_options':
+		case 'max_completion_tokens':
+			// Read below: the usage is always asked for, and the bound becomes `max_tokens`.
+			return true;
+		default:
+			return false;
+	}
+}
 
 /** What the text of a message part that is not text (an image, audio, a file) becomes. */
 export const EVER_AI_OMITTED_PART_TEXT = '[An attachment was left out: Ever AI accepts text only.]';
@@ -157,47 +194,31 @@ function stopWithinBounds(stop: unknown): string | string[] | undefined {
  * Never throws; the input is not changed.
  */
 export function prepareChatRequest(input: Record<string, unknown>, model?: string): PreparedRequest {
-	const body: Record<string, unknown> = { ...input };
+	const body: Record<string, unknown> = {};
 	const adjusted: string[] = [];
-	const drop = (field: string) => {
-		if (field in body) {
-			delete body[field];
+	for (const [field, value] of Object.entries(input)) {
+		if (SENT.has(field)) {
+			// A field sent as `null` is an absent field (as Ever Platform reads it).
+			if (value !== null && value !== undefined) body[field] = value;
+		} else if (!asksNothing(field, value)) {
 			adjusted.push(field);
 		}
-	};
-
-	for (const field of ALWAYS_DROPPED) drop(field);
-
-	if ('top_p' in body && body.top_p !== 1) drop('top_p');
-	if (body.parallel_tool_calls === false) drop('parallel_tool_calls');
-	if ('verbosity' in body && body.verbosity !== 'medium') drop('verbosity');
-	if ('modalities' in body) {
-		const modalities = body.modalities;
-		const textOnly = Array.isArray(modalities) && modalities.length === 1 && modalities[0] === 'text';
-		if (!textOnly) drop('modalities');
-	}
-	if ('service_tier' in body && body.service_tier !== 'auto' && body.service_tier !== 'default') {
-		drop('service_tier');
-	}
-	if ('n' in body && body.n !== 1) {
-		body.n = 1;
-		adjusted.push('n');
 	}
 
 	// One bound for the answer's length: `max_tokens`, at most the cap.
-	const hadCompletionTokens = 'max_completion_tokens' in body;
-	const hadMaxTokens = 'max_tokens' in body;
-	const before = body.max_tokens;
-	const asked = clampTokens(body.max_completion_tokens) ?? clampTokens(body.max_tokens);
-	delete body.max_completion_tokens;
+	const completionTokens = input.max_completion_tokens ?? undefined;
+	const maxTokens = input.max_tokens ?? undefined;
+	const asked = clampTokens(completionTokens) ?? clampTokens(maxTokens);
 	delete body.max_tokens;
 	if (asked !== undefined) body.max_tokens = asked;
-	if (hadCompletionTokens || (hadMaxTokens && before !== asked)) adjusted.push('max_tokens');
+	if (completionTokens !== undefined || (maxTokens !== undefined && maxTokens !== asked)) adjusted.push('max_tokens');
 
 	if ('stop' in body) {
 		const stop = stopWithinBounds(body.stop);
-		if (stop === undefined) drop('stop');
-		else if (JSON.stringify(stop) !== JSON.stringify(body.stop)) {
+		if (stop === undefined) {
+			delete body.stop;
+			adjusted.push('stop');
+		} else if (JSON.stringify(stop) !== JSON.stringify(body.stop)) {
 			body.stop = stop;
 			adjusted.push('stop');
 		}
@@ -221,9 +242,8 @@ export function prepareChatRequest(input: Record<string, unknown>, model?: strin
 	// it is done, where a stream is kept open by keep-alives for the full budget. The usage chunk
 	// carries the credits Ever Platform debited.
 	const stream = body.stream === true;
-	const options = isRecord(body.stream_options) ? body.stream_options : {};
 	body.stream = true;
-	body.stream_options = { ...options, include_usage: true };
+	body.stream_options = { include_usage: true };
 
 	return { body, stream, adjusted, unservable: unservableOf(body) };
 }
