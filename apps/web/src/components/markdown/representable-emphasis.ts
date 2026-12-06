@@ -48,13 +48,30 @@ export function renderedWords(markdown: string): string {
     return walk(canonicalMarkdown(markdown)).replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * The name of the rich field's soft-break node (`SoftBreak` in `soft-break.ts`,
+ * which takes its name from here, so this module loads without it).
+ */
+export const SOFT_BREAK_NODE = 'softBreak';
+
+/**
+ * The nodes a delimiter run is made of: text, and a soft break inside the
+ * run (`SoftBreak`, the rich field's `\n`), which carries the run's mark too.
+ * Without the break, `*one\ntwo*` read as two runs; the "no emphasis" copy
+ * kept the mark on the break, so it wrote a stray `*`, and every edit in that
+ * paragraph broke the emphasis (`one\n*two`).
+ */
+function inRun(child: ProseMirrorNode): boolean {
+    return child.isText || child.type.name === SOFT_BREAK_NODE;
+}
+
 function runsIn(block: ProseMirrorNode, start: number, schema: Schema): EmphasisRun[] {
     const runs: EmphasisRun[] = [];
     for (const name of DELIMITER_MARKS) {
         const type = schema.marks[name];
         if (!type) continue;
         block.forEach((child, offset) => {
-            if (!child.isText || !type.isInSet(child.marks)) return;
+            if (!inRun(child) || !type.isInSet(child.marks)) return;
             const from = start + offset;
             const last = runs[runs.length - 1];
             if (last && last.type === type && last.to === from) last.to = from + child.nodeSize;
