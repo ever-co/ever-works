@@ -13,7 +13,7 @@ export type DeploymentEnvironment = 'local' | 'dev' | 'stage' | 'prod';
 const KNOWN_ENVIRONMENTS: readonly DeploymentEnvironment[] = ['local', 'dev', 'stage', 'prod'];
 
 /** Canonical repository; `NEXT_PUBLIC_GITHUB_REPO_URL` overrides it for forks. */
-export const DEFAULT_REPO_URL = 'https://github.com/ever-co/ever-works';
+export const DEFAULT_REPO_URL = 'https://github.com/ever-co/works';
 
 /** Map a free-form environment label (`production`, `staging`, `development`, …) to a known name. */
 export function normalizeEnvironmentName(

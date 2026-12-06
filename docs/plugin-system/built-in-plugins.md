@@ -1172,7 +1172,7 @@ Generation pipeline that uses the Claude Code CLI to autonomously research and g
 
 Model defaults as of 2026-11-05 — source: [Claude Code model configuration](https://code.claude.com/docs/en/model-config). Availability depends on your account/plan/region; the picker accepts a custom model id and keeps existing saved selections. With CLI `2.1.311` the `sonnet` alias resolves to Sonnet 5.5 on the Anthropic API.
 
-**Default shift (2026-11-05):** configs that never saved a model use the new defaults; saved selections are kept. The default stays `sonnet`; the CLI pin moved from `2.1.76` to `2.1.311`, so `sonnet` now means Sonnet 5.5. These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/ever-works/pull/3087).
+**Default shift (2026-11-05):** configs that never saved a model use the new defaults; saved selections are kept. The default stays `sonnet`; the CLI pin moved from `2.1.76` to `2.1.311`, so `sonnet` now means Sonnet 5.5. These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/works/pull/3087).
 
 **Environment Variables:**
 
@@ -1193,7 +1193,7 @@ Hosted Claude Managed Agent pipeline. Delegates the full work generation to Anth
 
 See [Claude Managed Agent Plugin](./claude-managed-agent-plugin.md) for setup, settings, and the full list of environment variables. Refer to `packages/plugins/claude-managed-agent/src/` for the latest schema.
 
-Default model: `claude-sonnet-5-5`. Model defaults as of 2026-11-05 — source: [Managed Agents agent setup](https://platform.claude.com/docs/en/managed-agents/agent-setup). Availability depends on your account/plan/region; the picker accepts a custom model id and keeps existing saved selections. **Default shift (2026-11-05):** configs that never saved a model use the new defaults; saved selections are kept. The default moved from `claude-sonnet-4-6`. These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/ever-works/pull/3087).
+Default model: `claude-sonnet-5-5`. Model defaults as of 2026-11-05 — source: [Managed Agents agent setup](https://platform.claude.com/docs/en/managed-agents/agent-setup). Availability depends on your account/plan/region; the picker accepts a custom model id and keeps existing saved selections. **Default shift (2026-11-05):** configs that never saved a model use the new defaults; saved selections are kept. The default moved from `claude-sonnet-4-6`. These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/works/pull/3087).
 
 ### Codex Generator
 
@@ -1208,7 +1208,7 @@ Pipeline plugin that delegates the full generation to OpenAI Codex. Useful when 
 
 See [Codex Plugin](./codex-plugin.md) for setup. Refer to `packages/plugins/codex/src/` for the current settings schema.
 
-Default model: `gpt-6.1-sol`; Codex CLI pinned to `0.166.0` (musl build on Linux). Model defaults as of 2026-11-05 — source: [Codex models](https://learn.chatgpt.com/docs/models). Availability depends on your account/plan/region; the picker accepts a custom model id and keeps existing saved selections. **Default shift (2026-11-05):** configs that never saved a model use the new defaults; saved selections are kept. The default moved from `gpt-5.4` and the CLI pin from `0.120.0`. These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/ever-works/pull/3087).
+Default model: `gpt-6.1-sol`; Codex CLI pinned to `0.166.0` (musl build on Linux). Model defaults as of 2026-11-05 — source: [Codex models](https://learn.chatgpt.com/docs/models). Availability depends on your account/plan/region; the picker accepts a custom model id and keeps existing saved selections. **Default shift (2026-11-05):** configs that never saved a model use the new defaults; saved selections are kept. The default moved from `gpt-5.4` and the CLI pin from `0.120.0`. These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/works/pull/3087).
 
 ### Gemini Generator
 
@@ -1223,7 +1223,7 @@ Pipeline plugin that delegates the full generation to the Gemini CLI agent. Dist
 
 See [Gemini Plugin](./gemini-plugin.md) for setup. Refer to `packages/plugins/gemini/src/` for the current settings schema.
 
-Default model: `gemini-3.8-flash`; Gemini CLI pinned to `0.67.0`. Model defaults as of 2026-11-05 — source: [Gemini API models](https://aistudio.google.com/docs/models). Availability depends on your account/plan/region; the picker accepts a custom model id and keeps existing saved selections. **Default shift (2026-11-05):** configs that never saved a model use the new defaults; saved selections are kept. The default moved from `gemini-2.5-flash`, and the CLI pin from `0.45.2`. These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/ever-works/pull/3087).
+Default model: `gemini-3.8-flash`; Gemini CLI pinned to `0.67.0`. Model defaults as of 2026-11-05 — source: [Gemini API models](https://aistudio.google.com/docs/models). Availability depends on your account/plan/region; the picker accepts a custom model id and keeps existing saved selections. **Default shift (2026-11-05):** configs that never saved a model use the new defaults; saved selections are kept. The default moved from `gemini-2.5-flash`, and the CLI pin from `0.45.2`. These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/works/pull/3087).
 
 ### OpenCode Generator
 
@@ -1238,7 +1238,7 @@ Pipeline plugin that delegates the full generation to OpenCode, an open-source c
 
 See [OpenCode Plugin](./opencode-plugin.md) for setup. Refer to `packages/plugins/opencode/src/` for the current settings schema.
 
-OpenCode runs the work's active AI provider model (no model list of its own) and is pinned to CLI `v1.19.5` from [`anomalyco/opencode`](https://github.com/anomalyco/opencode) (was `v1.0.223` from `sst/opencode`), as of 2026-11-05. These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/ever-works/pull/3087).
+OpenCode runs the work's active AI provider model (no model list of its own) and is pinned to CLI `v1.19.5` from [`anomalyco/opencode`](https://github.com/anomalyco/opencode) (was `v1.0.223` from `sst/opencode`), as of 2026-11-05. These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/works/pull/3087).
 
 ### Make.com Workflows
 

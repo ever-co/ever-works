@@ -147,7 +147,7 @@ pnpm test:coverage
 ## Documentation
 
 - [Ever Works documentation](https://docs.ever.works)
-- [Ever Works repository](https://github.com/ever-co/ever-works)
+- [Ever Works repository](https://github.com/ever-co/works)
 - [Plugin system](../../plugin/README.md)
 - [OpenCode CLI homepage](https://github.com/anomalyco/opencode)
 

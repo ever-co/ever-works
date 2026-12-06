@@ -57,7 +57,7 @@ For architecture, testing patterns, deployment, and detailed conventions, **do n
 For human-facing documentation and deeper architecture notes, see:
 
 - **Project docs**: https://docs.ever.works (source: `apps/docs/` + `docs/`)
-- **Repository**: https://github.com/ever-co/ever-works
+- **Repository**: https://github.com/ever-co/works
 - **Website**: https://ever.works
 
 ## When Extending Rules

@@ -20,7 +20,7 @@ VM, and then enrolls the node with the one-time token you paste. Agents run in t
 :::info Status
 
 Linux hosts with KVM and Windows Pro with Hyper-V: available. macOS (QEMU with Apple's hypervisor): built, not yet tested on a Mac. Spec:
-[FL-21](https://github.com/ever-co/ever-works/tree/develop/docs/specs/features/fleet/FL-21-fenced-vm).
+[FL-21](https://github.com/ever-co/works/tree/develop/docs/specs/features/fleet/FL-21-fenced-vm).
 
 :::
 

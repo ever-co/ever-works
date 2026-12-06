@@ -706,7 +706,7 @@ Routing preferences (**Settings → Fleet → Execution routing**) decide what h
 
 ### Local AI on a node
 
-A node can run its agent CLI on a **local model server** — llama-swap, Ollama, LM Studio, vLLM or any OpenAI-compatible server on the machine or its LAN — instead of the CLI's cloud seat. The machine's operator configures it on the node (a `localAi` section in `node-config.json`, or `EVER_WORKS_NODE_LOCAL_AI_*` in the node's environment); the platform never chooses it. The full reference is in [`apps/node/README.md`](https://github.com/ever-co/ever-works/blob/develop/apps/node/README.md#local-ai-providers).
+A node can run its agent CLI on a **local model server** — llama-swap, Ollama, LM Studio, vLLM or any OpenAI-compatible server on the machine or its LAN — instead of the CLI's cloud seat. The machine's operator configures it on the node (a `localAi` section in `node-config.json`, or `EVER_WORKS_NODE_LOCAL_AI_*` in the node's environment); the platform never chooses it. The full reference is in [`apps/node/README.md`](https://github.com/ever-co/works/blob/develop/apps/node/README.md#local-ai-providers).
 
 - The node probes each provider (health and models only — a probe never generates) and advertises **`local-ai`**, **`local-ai-completions`** (when it serves the platform's model requests), **`local-ai:<kind>`**, **`local-model:<model>`** and, for a CLI bound to a provider that can serve it, **`local-agent:<cli>`** (`local-agent:claude-code`). Every one is withdrawn on the next heartbeat after the provider stops answering.
 - With `agentRuntime` set (`{ "cli": "claude-code", "provider": "gpu", "model": "flashnext" }`), every Task of that CLI the node takes runs on the local provider: Claude Code against a server that speaks the Anthropic Messages API, Codex against one that speaks the OpenAI Responses API. The run reports **`costUsd: 0` with `costBasis: 'local'`**, so it is recorded at 0 cents and counts nothing against a daily cost ceiling; no per-run dollar cap is passed to the CLI (it would price the unknown local model at cloud list rates).
@@ -731,7 +731,7 @@ A local answer is free: the job is stamped 0 cents, every model of the plugin is
 
 **Turn it on end to end** — a llama-swap GPU node and a Work:
 
-1. On the GPU machine: configure the provider (`localAi.providers` in `node-config.json`, or the `EVER_WORKS_NODE_LOCAL_AI_*` env shorthand — see the [node README](https://github.com/ever-co/ever-works/blob/develop/apps/node/README.md#local-ai-providers)), then `ever-works-node local-ai probe` (it must list the model) and `ever-works-node local-ai test`.
+1. On the GPU machine: configure the provider (`localAi.providers` in `node-config.json`, or the `EVER_WORKS_NODE_LOCAL_AI_*` env shorthand — see the [node README](https://github.com/ever-co/works/blob/develop/apps/node/README.md#local-ai-providers)), then `ever-works-node local-ai probe` (it must list the model) and `ever-works-node local-ai test`.
 2. Restart the node with `--work`. Its log says `serving the platform's model requests (ai-completion)`; its tags gain `local-ai-completions` and `local-model:<model>`.
 3. In Ever Works: **Plugins → Local AI on your computers → Enable**, pick the model, **Test connection** (it says how many of your computers serve it).
 4. Generate: select **Local AI on your computers** as the Work's AI provider (or per generation), with the agent pipeline or the standard pipeline.

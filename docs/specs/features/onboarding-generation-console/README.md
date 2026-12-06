@@ -37,5 +37,5 @@ and kind kept. Visitors without a prompt see the wizard exactly as before.
 ## Screenshots
 
 Screenshots of each state and a short recording are attached to
-[ever-co/ever-works#3274](https://github.com/ever-co/ever-works/pull/3274) rather
+[ever-co/works#3274](https://github.com/ever-co/works/pull/3274) rather
 than committed, to keep binary media out of the repository's history.

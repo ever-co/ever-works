@@ -56,7 +56,7 @@ Limited-availability `claude-mythos-*` models are not listed.
 
 **Default shift (2026-11-05):** configs that never saved a model use the new defaults; saved selections are kept. The default moved from `claude-sonnet-4-6` to `claude-sonnet-5-5`. The model is sent per session, so the switch does not recreate the persistent agent.
 
-These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/ever-works/pull/3087).
+These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/works/pull/3087).
 
 ## Related
 

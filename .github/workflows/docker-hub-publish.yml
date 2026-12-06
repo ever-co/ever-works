@@ -29,7 +29,7 @@ name: Publish Images to Docker Hub
 # a failed copy, a digest mismatch and a repository that is not publicly
 # pullable are all hard errors here.
 #
-# Credentials — repository secrets on ever-co/ever-works. Keep them
+# Credentials — repository secrets on ever-co/works. Keep them
 # REPO-scoped, not org-scoped: Work repos generated from
 # directory-web-template carry Docker Hub steps that switch on as soon as these
 # secrets are visible to them, and those sites are private.

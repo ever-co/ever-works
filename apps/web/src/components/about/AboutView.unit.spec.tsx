@@ -15,8 +15,7 @@ const WEB = {
     shortSha: '7e26619',
     gitRef: 'develop',
     buildTime: '2026-11-07T10:00:00Z',
-    commitUrl:
-        'https://github.com/ever-co/ever-works/commit/7e26619aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    commitUrl: 'https://github.com/ever-co/works/commit/7e26619aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
 };
 
 function props(overrides: Partial<AboutViewProps> = {}): AboutViewProps {
@@ -59,7 +58,7 @@ describe('AboutView', () => {
         expect(license).toHaveTextContent('AGPL-3.0');
         expect(license).toHaveAttribute(
             'href',
-            'https://github.com/ever-co/ever-works/blob/develop/LICENSE',
+            'https://github.com/ever-co/works/blob/develop/LICENSE',
         );
         expect(license).toHaveAttribute('target', '_blank');
         expect(license).toHaveAttribute('rel', 'noopener noreferrer');
@@ -175,17 +174,14 @@ describe('AboutView', () => {
             ['about-link-website', 'https://ever.works'],
             ['about-link-docs', 'https://docs.ever.works'],
             ['about-link-company', 'https://ever.co'],
-            ['about-link-repository', 'https://github.com/ever-co/ever-works'],
-            ['about-link-releases', 'https://github.com/ever-co/ever-works/releases'],
-            ['about-link-issues', 'https://github.com/ever-co/ever-works/issues'],
-            ['about-link-pull-requests', 'https://github.com/ever-co/ever-works/pulls'],
-            [
-                'about-link-contributors',
-                'https://github.com/ever-co/ever-works/graphs/contributors',
-            ],
+            ['about-link-repository', 'https://github.com/ever-co/works'],
+            ['about-link-releases', 'https://github.com/ever-co/works/releases'],
+            ['about-link-issues', 'https://github.com/ever-co/works/issues'],
+            ['about-link-pull-requests', 'https://github.com/ever-co/works/pulls'],
+            ['about-link-contributors', 'https://github.com/ever-co/works/graphs/contributors'],
             [
                 'about-link-contributing',
-                'https://github.com/ever-co/ever-works/blob/develop/.github/CONTRIBUTING.MD',
+                'https://github.com/ever-co/works/blob/develop/.github/CONTRIBUTING.MD',
             ],
         ];
         for (const [testId, href] of expected) {

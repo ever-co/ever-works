@@ -89,7 +89,7 @@ pnpm --filter @ever-works/openai-plugin test
 ## Documentation
 
 - [Ever Works documentation](https://docs.ever.works)
-- [Ever Works repository](https://github.com/ever-co/ever-works)
+- [Ever Works repository](https://github.com/ever-co/works)
 - [Plugin system](../../plugin/README.md)
 - [OpenAI homepage](https://platform.openai.com)
 

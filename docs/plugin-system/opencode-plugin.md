@@ -36,7 +36,7 @@ OpenCode has no model list of its own: it runs the work's active AI provider mod
 
 - **CLI version:** the plugin pins OpenCode `v1.19.5` ([release](https://github.com/anomalyco/opencode/releases/tag/v1.19.5), GitHub "Latest" v1 release on 2026-10-28; was `v1.0.223`). Releases come from `anomalyco/opencode`, where the project moved from `sst/opencode`. The SHA-256 checksum check fails closed when a release publishes no checksum.
 
-These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/ever-works/pull/3087).
+These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/works/pull/3087).
 
 ## Related
 

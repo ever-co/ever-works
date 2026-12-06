@@ -80,7 +80,7 @@ Model defaults as of 2026-11-05 — source: [Claude Code model configuration](ht
 
 **Default shift (2026-11-05):** configs that never saved a model use the new defaults; saved selections are kept. The default stays the `sonnet` alias, but with the CLI pin moved from `2.1.76` to `2.1.311` it now resolves to Sonnet 5.5.
 
-These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/ever-works/pull/3087).
+These values ship with the CLI-agents models refresh, [PR #3087](https://github.com/ever-co/works/pull/3087).
 
 ### Constants
 
