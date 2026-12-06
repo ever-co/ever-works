@@ -55,6 +55,7 @@ vi.mock('@tiptap/react', () => ({
         <div data-testid="kb-tiptap-editor-body" contentEditable />
     ),
     Extension: { create: () => ({ configure: () => ({}) }) },
+    Node: { create: () => ({}) },
     ReactRenderer: class {
         element = null;
         ref = null;
