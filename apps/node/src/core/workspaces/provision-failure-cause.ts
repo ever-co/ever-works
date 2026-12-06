@@ -18,6 +18,7 @@ export const PROVISION_FAILURE_CAUSES = [
 	'ref-not-found',
 	'timeout',
 	'repository-cache-corrupt',
+	'permission-denied',
 	'cancelled',
 	'unknown'
 ] as const;
@@ -45,6 +46,12 @@ const NETWORK_CODES = new Set([
 	'DEPTH_ZERO_SELF_SIGNED_CERT'
 ]);
 const TIMEOUT_CODES = new Set(['ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ABORT_ERR_TIMEOUT']);
+/**
+ * The operating system refused a file operation. Matched on the CODE only,
+ * never on text: Git's own "Permission denied (publickey)" is a refused
+ * credential, not a folder the service account cannot write.
+ */
+const PERMISSION_CODES = new Set(['EACCES', 'EPERM', 'EROFS']);
 
 const DISK_FULL_TEXT = /no space left on device|disk quota exceeded|\bENOSPC\b|\bEDQUOT\b/i;
 const CORRUPT_TEXT =
@@ -125,8 +132,9 @@ function chain(error: unknown): unknown[] {
  * error`) that would otherwise read as network or corruption. A locked or
  * corrupt cache comes before the transport causes for the same reason, and
  * a ref that does not exist before auth, because a missing branch on a
- * private repository is not a credential problem. Timeout precedes network:
- * "connection timed out" is a timeout.
+ * private repository is not a credential problem. A refused file operation
+ * (EACCES, EPERM, EROFS) is read from its code alone, right after the cache.
+ * Timeout precedes network: "connection timed out" is a timeout.
  *
  * `fetchWithheld` is the existing "scoped credential was withheld" signal:
  * when a failure is otherwise unclassifiable and the credential was
@@ -151,6 +159,9 @@ export function classifyProvisionFailure(
 	}
 	if (names.includes('AbortError') && !names.includes('TimeoutError')) return 'cancelled';
 	if (CORRUPT_TEXT.test(text)) return 'repository-cache-corrupt';
+	// After the cache check: on Windows a rename over a held `index.lock` fails
+	// with EPERM, and that is the lock, not the folder's permissions.
+	if (codes.some((code) => code !== null && PERMISSION_CODES.has(code))) return 'permission-denied';
 	if (REF_NOT_FOUND_TEXT.test(text)) return 'ref-not-found';
 	if (AUTH_TEXT.test(text)) return 'auth-refused';
 	if (
@@ -164,6 +175,17 @@ export function classifyProvisionFailure(
 		return 'network';
 	}
 	return options.fetchWithheld ? 'auth-refused' : 'unknown';
+}
+
+/**
+ * A raw operating-system error from a file or process call (Node's
+ * `ErrnoException`: an `E…` code and the failing `syscall`), as opposed to
+ * an error this module or the provider authored.
+ */
+export function isSystemCallError(error: unknown): error is Error & { code: string; syscall: string } {
+	if (!(error instanceof Error)) return false;
+	const { code, syscall } = error as { code?: unknown; syscall?: unknown };
+	return typeof code === 'string' && /^E[A-Z0-9_]{1,31}$/.test(code) && typeof syscall === 'string';
 }
 
 /** The run-message suffix for a cause: a literal from the fixed vocabulary. */

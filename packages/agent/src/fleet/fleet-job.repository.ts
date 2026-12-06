@@ -29,6 +29,12 @@ export interface CreateFleetJobData {
     queuedReason?: string | null;
 }
 
+/** How a finished job ended: the columns {@link FleetJobRepository.findLatestAgentTaskOutcomesForNode} reads. */
+export type FleetJobOutcome = Pick<
+    FleetJob,
+    'id' | 'status' | 'error' | 'completedAt' | 'cancelRequestedAt'
+>;
+
 /** Columns the lease CAS is allowed to stamp alongside the claim flip. */
 export interface ClaimJobPatch {
     nodeId: string;
@@ -554,6 +560,32 @@ export class FleetJobRepository {
         limit: number,
     ): Promise<FleetJob[]> {
         return this.repository.find({
+            where: { userId, nodeId, kind: 'agent-task', completedAt: Not(IsNull()) },
+            order: { completedAt: 'DESC' },
+            take: limit,
+        });
+    }
+
+    /**
+     * How one node's newest finished `agent-task` jobs ENDED, newest first: the
+     * same rows as {@link findLatestCompletedAgentTasksForNode} (same index,
+     * same owner scoping), but only the outcome columns. The "needs a look"
+     * feed reads this for every computer on every load, and a run's payload
+     * and result can each be hundreds of kilobytes that it never looks at.
+     */
+    async findLatestAgentTaskOutcomesForNode(
+        userId: string,
+        nodeId: string,
+        limit: number,
+    ): Promise<FleetJobOutcome[]> {
+        return this.repository.find({
+            select: {
+                id: true,
+                status: true,
+                error: true,
+                completedAt: true,
+                cancelRequestedAt: true,
+            },
             where: { userId, nodeId, kind: 'agent-task', completedAt: Not(IsNull()) },
             order: { completedAt: 'DESC' },
             take: limit,

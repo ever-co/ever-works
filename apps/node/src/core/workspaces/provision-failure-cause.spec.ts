@@ -71,7 +71,29 @@ describe('classifyProvisionFailure', () => {
 		],
 		['shallow.lock', new Error("Unable to create '/pool/x/shallow.lock': File exists"), 'repository-cache-corrupt'],
 		['bad object', new Error('fatal: bad object 1234abcd'), 'repository-cache-corrupt'],
-		['packfile corrupt', new Error('error: packfile /pool/x.pack is corrupt'), 'repository-cache-corrupt']
+		['packfile corrupt', new Error('error: packfile /pool/x.pack is corrupt'), 'repository-cache-corrupt'],
+		[
+			'EACCES code',
+			withCode("EACCES: permission denied, mkdir '/pool/repositories'", 'EACCES'),
+			'permission-denied'
+		],
+		['EPERM code', withCode("EPERM: operation not permitted, open '/pool/x'", 'EPERM'), 'permission-denied'],
+		['EROFS code', withCode("EROFS: read-only file system, open '/pool/x'", 'EROFS'), 'permission-denied'],
+		[
+			'EPERM on a held index.lock',
+			withCode("EPERM: operation not permitted, rename '/pool/x/index.lock'", 'EPERM'),
+			'repository-cache-corrupt'
+		],
+		[
+			'EACCES in a cause chain',
+			new Error('provision failed', { cause: withCode('mkdir', 'EACCES') }),
+			'permission-denied'
+		],
+		[
+			"Git's own permission text (no code) is a credential",
+			new Error('git@github.com: Permission denied (publickey).'),
+			'auth-refused'
+		]
 	])('%s -> %s', (_label, error, expected) => {
 		expect(classifyProvisionFailure(error)).toBe(expected);
 	});
@@ -101,6 +123,12 @@ describe('classifyProvisionFailure', () => {
 		['filesystem permission', new Error("unable to access '/pool/.git/config': Permission denied")]
 	])('unknown: %s', (_label, error) => {
 		expect(classifyProvisionFailure(error)).toBe('unknown');
+	});
+
+	it('reports a full disk before a refused write', () => {
+		const error = new Error('write failed', { cause: withCode('mkdir', 'EACCES') });
+		(error as { code?: string }).code = 'ENOSPC';
+		expect(classifyProvisionFailure(error)).toBe('disk-full');
 	});
 
 	it('treats an otherwise unclassifiable failure with a withheld credential as auth-refused, and nothing else', () => {
