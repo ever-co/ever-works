@@ -8,6 +8,23 @@ import type { SiteContentProfile } from './generation-profile';
  */
 export const MAX_ENTRIES_PER_RUN = 12;
 
+/** The fewest entries a run that writes any can be asked for. */
+export const MIN_ENTRIES_PER_RUN = 1;
+
+/**
+ * The `works.yml` setting (`spec.generation.<key>`) that sets how many
+ * entries every run of a content kind writes. Its spec's `kind` is the
+ * profile's name. A landing page writes no entries, so it has none.
+ */
+export const ENTRIES_PER_RUN_SETTING = {
+    blog: 'posts_per_run',
+    website: 'pages_per_run',
+    'knowledge-base': 'articles_per_run',
+} as const satisfies Partial<Record<SiteContentProfile, string>>;
+
+/** The content profiles a `works.yml` per-run count applies to. */
+export type EntriesPerRunProfile = keyof typeof ENTRIES_PER_RUN_SETTING;
+
 /** The parts of a `works.yml` this reads: the raw file, or the parsed import summary. */
 export interface EntriesPerRunSource {
     kind?: unknown;
@@ -15,34 +32,42 @@ export interface EntriesPerRunSource {
 }
 
 /**
- * How many posts every run of a blog writes, when its `.works/works.yml`
- * says so (`spec.generation.posts_per_run`), else `undefined` (the built-in
- * counts apply: 5 on the first run, 3 on each later one).
+ * How many entries every run of a content kind writes, when its
+ * `.works/works.yml` says so, else `undefined` (the built-in counts apply,
+ * which differ between the first run and later ones):
+ *
+ * | kind             | setting                            | built-in (first / later run) |
+ * | ---------------- | ---------------------------------- | ---------------------------- |
+ * | `blog`           | `spec.generation.posts_per_run`    | 5 / 3 posts                  |
+ * | `website`        | `spec.generation.pages_per_run`    | 4 / 2 pages                  |
+ * | `knowledge-base` | `spec.generation.articles_per_run` | 6 / 3 articles               |
  *
  * Read like the rest of `works.yml`, which belongs to the member: a value
- * that is not a whole number of at least 1 is ignored (the schema reports it
- * as an error to `works validate`, it never fails a run), and a larger one is
- * capped at {@link MAX_ENTRIES_PER_RUN}.
+ * that is not a whole number of at least {@link MIN_ENTRIES_PER_RUN} is
+ * ignored (the schema reports it as an error to `works validate`, it never
+ * fails a run), and a larger one than {@link MAX_ENTRIES_PER_RUN} is capped
+ * (the schema reports that too).
  *
- * Only a blog has the setting (`blogSpec` in `works-config.schema.ts`). A
- * `spec` written for another kind (its `kind`, or the file's when `spec`
- * omits it) is not read.
+ * A kind reads only its own setting (`ENTRIES_PER_RUN_SETTING`), and a `spec`
+ * written for another kind (its `kind`, or the file's when `spec` omits it)
+ * is not read.
  */
 export function readEntriesPerRun(
     profile: SiteContentProfile,
     source: EntriesPerRunSource | null | undefined,
 ): number | undefined {
-    if (profile !== 'blog' || !isRecord(source) || !isRecord(source.spec)) {
+    if (!isEntriesPerRunProfile(profile) || !isRecord(source) || !isRecord(source.spec)) {
         return undefined;
     }
     const spec = source.spec;
     // An empty `kind:` (YAML null) declares nothing; any other value that is
-    // not a blog's kind, a non-string included, means the spec is not a blog's.
+    // not this profile's kind, a non-string included, means the spec is
+    // another kind's.
     const declaredKind = spec.kind ?? source.kind;
     if (
         declaredKind !== undefined &&
         declaredKind !== null &&
-        (typeof declaredKind !== 'string' || normalizeWorkKind(declaredKind) !== 'blog')
+        (typeof declaredKind !== 'string' || normalizeWorkKind(declaredKind) !== profile)
     ) {
         return undefined;
     }
@@ -50,11 +75,15 @@ export function readEntriesPerRun(
     if (!isRecord(generation)) {
         return undefined;
     }
-    const value = generation.posts_per_run;
-    if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    const value = generation[ENTRIES_PER_RUN_SETTING[profile]];
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < MIN_ENTRIES_PER_RUN) {
         return undefined;
     }
     return Math.min(value, MAX_ENTRIES_PER_RUN);
+}
+
+function isEntriesPerRunProfile(profile: SiteContentProfile): profile is EntriesPerRunProfile {
+    return Object.hasOwn(ENTRIES_PER_RUN_SETTING, profile);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

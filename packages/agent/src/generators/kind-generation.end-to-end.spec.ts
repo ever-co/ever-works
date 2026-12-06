@@ -729,6 +729,36 @@ describe('Generation per kind, end to end (chip kind -> template -> generation -
         });
     });
 
+    it.each([
+        ['website', 'pages_per_run', 'pages', WEBSITE_FIRST_RUN_PAGES],
+        ['knowledge-base', 'articles_per_run', 'articles', KNOWLEDGE_BASE_FIRST_RUN_ARTICLES],
+    ] as const)(
+        '%s: works.yml %s sets how many %s a later run writes',
+        async (kind, key, noun, firstRunEntries) => {
+            const work = workOf(kind);
+            await generator.initialize(work, user, firstRun);
+
+            const worksYmlPath = path.join(dataDir, '.works', 'works.yml');
+            const worksYml = yaml.parse(await readFile(worksYmlPath, 'utf-8'));
+            await writeFile(
+                worksYmlPath,
+                yaml.stringify({ ...worksYml, spec: { kind, generation: { [key]: 1 } } }),
+            );
+            model.askJson.mockClear();
+
+            const result = (await generator.initialize(work, user, updateRun)) as {
+                stats?: { newItemsCount: number };
+            };
+
+            expect(result.stats?.newItemsCount).toBe(1);
+            expect(await writtenItems()).toHaveLength(firstRunEntries + 1);
+            expect(String(model.askJson.mock.calls[0][0])).toContain(`Plan 1 new ${noun}`);
+            expect(yaml.parse(await readFile(worksYmlPath, 'utf-8')).spec).toMatchObject({
+                generation: { [key]: 1 },
+            });
+        },
+    );
+
     it('blog: a re-sync whose source asks for another posts_per_run writes the stored count, as later runs do', async () => {
         const work = workOf('blog');
         const worksYmlPath = path.join(dataDir, '.works', 'works.yml');

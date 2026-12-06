@@ -1,5 +1,9 @@
 import type { AppSpecIssue } from '@ever-works/contracts';
 import { z } from 'zod/v4';
+import {
+    MAX_ENTRIES_PER_RUN,
+    MIN_ENTRIES_PER_RUN,
+} from '../../generators/site-content/entries-per-run';
 import { appSpecSchema } from './app-spec.schema';
 import { validateAppSpecObject } from './app-spec.validate';
 
@@ -82,6 +86,16 @@ const branding = z.looseObject({
     locale: z.string().optional(),
 });
 
+/**
+ * How many posts, pages or articles every generation run of a content kind
+ * writes (`spec.generation.posts_per_run` / `pages_per_run` /
+ * `articles_per_run`). Absent, the built-in counts apply (`readEntriesPerRun`
+ * in `generators/site-content/entries-per-run.ts`). A run ignores a value that
+ * is not a whole number of at least 1 and caps a larger one at 12, so both are
+ * reported here rather than refused at run time.
+ */
+const entriesPerRun = z.number().int().min(MIN_ENTRIES_PER_RUN).max(MAX_ENTRIES_PER_RUN);
+
 // ── Per-kind `spec` shapes ────────────────────────────────────────────────
 //
 // Each captures what that kind's generator actually consumes. Every field is
@@ -104,6 +118,12 @@ const websiteSpec = z.looseObject({
         .looseObject({
             header: z.array(z.looseObject({ label: z.string(), href: z.string() })).optional(),
             footer: z.array(z.looseObject({ label: z.string(), href: z.string() })).optional(),
+        })
+        .optional(),
+    generation: z
+        .looseObject({
+            /** Pages every run writes; absent: 4 on the first run, 2 on each later one. */
+            pages_per_run: entriesPerRun.optional(),
         })
         .optional(),
     branding: branding.optional(),
@@ -154,7 +174,25 @@ const blogSpec = z.looseObject({
         .looseObject({
             cadence: scheduleCadence.optional(),
             topics_prompt: z.string().max(MAX_INITIAL_PROMPT_LENGTH).optional(),
-            posts_per_run: z.number().int().positive().optional(),
+            /** Posts every run writes; absent: 5 on the first run, 3 on each later one. */
+            posts_per_run: entriesPerRun.optional(),
+        })
+        .optional(),
+    branding: branding.optional(),
+    seo: seo.optional(),
+});
+
+/**
+ * A knowledge base: a help centre of how-to and reference articles, each in
+ * one section, published as pages of the `web` template.
+ */
+const knowledgeBaseSpec = z.looseObject({
+    kind: z.literal('knowledge-base'),
+    template: nonEmptyString.optional(),
+    generation: z
+        .looseObject({
+            /** Articles every run writes; absent: 6 on the first run, 3 on each later one. */
+            articles_per_run: entriesPerRun.optional(),
         })
         .optional(),
     branding: branding.optional(),
@@ -360,6 +398,7 @@ export const KIND_SPEC_SCHEMAS = {
     website: websiteSpec,
     'landing-page': landingPageSpec,
     blog: blogSpec,
+    'knowledge-base': knowledgeBaseSpec,
     directory: directorySpec,
     'awesome-repo': awesomeRepoSpec,
     repo: repoSpec,

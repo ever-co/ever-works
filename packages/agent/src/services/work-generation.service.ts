@@ -88,6 +88,7 @@ import { ProvidersDto } from '@src/items-generator/dto/create-items-generator.dt
 import { WorkHistoryActivityType, type WorkHistoryChangeEntry } from '@ever-works/contracts/api';
 import { buildWorkChangelog } from '../utils/work-changelog.utils';
 import { GenerationLogCollector } from '@src/generators/data-generator/generation-log-collector';
+import { shouldRunWebsiteStep } from '@src/generators/data-generator/generation-steps';
 import { GENERATION_CANCELLED } from '@src/constants/messages';
 import {
     createGenerationCancelledError,
@@ -1695,7 +1696,7 @@ Only include image URLs that are absolute URLs (starting with http).`;
 
         // A landing page writes site copy and no items, so its website is
         // generated on `siteContentWritten` rather than on an item count.
-        if (generated.hasExistingItems || newItemsCount > 0 || generated.siteContentWritten) {
+        if (shouldRunWebsiteStep(generated)) {
             try {
                 await this.websiteGenerator.initialize(
                     work,

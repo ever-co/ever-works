@@ -1,6 +1,10 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { GENERATION_CANCELLED } from '@ever-works/agent/constants';
-import { DataGeneratorService, GenerationStats } from '@ever-works/agent/generators';
+import {
+    DataGeneratorService,
+    GenerationStats,
+    shouldRunWebsiteStep,
+} from '@ever-works/agent/generators';
 import { MarkdownGeneratorService } from '@ever-works/agent/generators';
 import { WebsiteGeneratorService } from '@ever-works/agent/generators';
 import { Work, User, GenerateStatusType } from '@ever-works/agent/entities';
@@ -147,7 +151,7 @@ export class TriggerGenerationOrchestrator extends BaseOrchestrator {
 
             // A landing page writes site copy and no items, so its website is
             // generated on `siteContentWritten` rather than on an item count.
-            if (newItemsCount > 0 || generated.hasExistingItems || generated.siteContentWritten) {
+            if (shouldRunWebsiteStep(generated)) {
                 logCollector.message('Website generation started', 'info', 'orchestrator');
                 await this.websiteGenerator.initialize(
                     work,

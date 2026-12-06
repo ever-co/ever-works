@@ -620,6 +620,37 @@ describe('DataGeneratorService kind switch', () => {
             expect(entriesPerRunOfRun()).toBeUndefined();
         });
 
+        it.each([
+            ['website', 'pages_per_run'],
+            ['knowledge-base', 'articles_per_run'],
+        ])('a %s run writes the entries its works.yml %s asks for', async (kind, key) => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue({
+                kind,
+                spec: { kind, generation: { [key]: 3 } },
+            });
+
+            await service.initialize(workOf(kind), user, {
+                ...recreate,
+                generation_method: GenerationMethod.CREATE_UPDATE,
+            });
+
+            expect(entriesPerRunOfRun()).toBe(3);
+        });
+
+        it('a website run does not read a blog’s posts_per_run from its own spec', async () => {
+            (dataRepo.getConfig as jest.Mock).mockResolvedValue({
+                kind: 'website',
+                spec: { kind: 'website', generation: { posts_per_run: 3 } },
+            });
+
+            await service.initialize(workOf('website'), user, {
+                ...recreate,
+                generation_method: GenerationMethod.CREATE_UPDATE,
+            });
+
+            expect(entriesPerRunOfRun()).toBeUndefined();
+        });
+
         it('never changes a directory run', async () => {
             (dataRepo.getConfig as jest.Mock).mockResolvedValue({
                 kind: 'directory',
