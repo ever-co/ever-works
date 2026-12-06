@@ -27,10 +27,13 @@ export function isEverAiPluginId(pluginId: unknown): boolean {
  * - `not_consented`: the organization that connected the installation has not
  *   enabled "Hosted chat completions" for its link on Ever Platform (`403`);
  * - `credits_exhausted`: the organization's credits on Ever Platform are spent (`402`);
- * - `free_daily_limit`: the organization spent today's free community credits on
- *   Ever AI (`402 free_credits_daily_limit`): Ever AI is tried again when they
- *   come back (the reset Ever Platform names, else the next midnight UTC), and
- *   buying credits on Ever Platform removes the daily limit;
+ * - `free_daily_limit`: a daily allowance of free community credits on Ever AI
+ *   is used up (`402 free_credits_daily_limit`; the organization's, the one
+ *   its creator's organizations share, or Ever Platform's): Ever AI is tried
+ *   again when the allowances start again (the reset Ever Platform names, else
+ *   the next midnight UTC), and buying credits on Ever Platform removes the
+ *   daily limit. Without a reset, free credits do not pay for Ever AI there at
+ *   all: tried again after a while, like `credits_exhausted`;
  * - `refused`: Ever Platform refused the installation otherwise (another `403`);
  * - `unreachable`: Ever Platform did not answer, or answered with a server error.
  */
@@ -55,17 +58,38 @@ export const EVER_AI_UNAVAILABLE_MESSAGES: Readonly<Record<EverAiUnavailableReas
 		'The organization that connected this installation has not enabled hosted chat completions for it on Ever Platform.',
 	credits_exhausted: "The organization's Ever Platform credits are used up for now.",
 	free_daily_limit:
-		"Today's free Ever AI credits of the organization are used up; they come back at midnight UTC. Buying credits on Ever Platform removes this daily limit.",
+		'A daily allowance of free Ever AI credits is used up; it starts again at midnight UTC. Buying credits on Ever Platform removes this daily limit.',
 	refused: 'Ever Platform refused the request.',
 	unreachable: 'Ever Platform could not be reached.'
 });
 
 /**
- * The code of Ever Platform's `402` when an organization spent the free
- * community credits it may spend on Ever AI in one UTC day. The body has the
- * shape of `credits_exhausted` plus when the allowance comes back.
+ * The code of Ever Platform's `402` when free community credits may not pay
+ * for this request: a daily allowance is used up. The body has the shape of
+ * `credits_exhausted` plus `error.scope` (whose allowance), `error.resets_at`
+ * (the next 00:00 UTC; absent when free credits do not pay there at all) and
+ * `error.billing_url`.
  */
 export const EVER_AI_FREE_DAILY_LIMIT_CODE = 'free_credits_daily_limit';
+
+/**
+ * Whose daily allowance of free credits a `402 free_credits_daily_limit`
+ * names (`error.scope`): the organization's, the one shared by every
+ * organization of the person who created it, or Ever Platform's own.
+ */
+export const EVER_AI_FREE_LIMIT_SCOPES = ['organization', 'person', 'platform'] as const;
+export type EverAiFreeLimitScope = (typeof EVER_AI_FREE_LIMIT_SCOPES)[number];
+
+/** What a `402 free_credits_daily_limit` said, as Settings shows it. */
+export interface EverAiFreeLimitView {
+	/** Whose daily allowance is used up; `null` when the answer did not say. */
+	readonly scope: EverAiFreeLimitScope | null;
+	/**
+	 * When the allowances start again (ISO 8601, UTC); `null` when Ever
+	 * Platform named none: free credits do not pay for Ever AI there at all.
+	 */
+	readonly resetsAt: string | null;
+}
 
 /**
  * The monthly credits a self-hosted Ever Works plan on Ever Platform includes
@@ -99,8 +123,8 @@ export interface EverAiSummaryView {
 	/** Why Ever AI is not used right now; `null` while it is. */
 	readonly unavailableReason: EverAiUnavailableReason | null;
 	/**
-	 * When Ever AI is tried again (ISO 8601, UTC), when that is known: the
-	 * reset of today's free credits (`free_daily_limit`). Absent otherwise.
+	 * With `free_daily_limit`: whose allowance is used up and when it starts
+	 * again. `null` (or absent) otherwise.
 	 */
-	readonly availableAgainAt?: string | null;
+	readonly freeLimit?: EverAiFreeLimitView | null;
 }

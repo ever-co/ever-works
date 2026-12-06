@@ -40,16 +40,16 @@ AI facade ──LangChain──▶ Ever AI transport ──▶ EverAiService (ap
 Every answer other than a success becomes one refusal no client retries, and the AI facade falls back to the
 installation's own providers (`src/refusal.ts`):
 
-| Ever Platform answers                                                 | Reason              | For how long                                                 |
-| --------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------ |
-| `402 free_credits_daily_limit` (today's free credits spent)           | `free_daily_limit`  | until they come back (the reset it names, else midnight UTC) |
-| `402`, or the code `credits_exhausted`                                | `credits_exhausted` | for a while                                                  |
-| `403 integration_disabled`, `integration_revoked`, `denied_by_policy` | `not_consented`     | for a while                                                  |
-| `403 installation_not_connected`, `instance_pending_approval`         | `not_connected`     | for a while                                                  |
-| any other `403`                                                       | `refused`           | for a while                                                  |
-| `404` (`module_disabled`)                                             | `not_offered`       | for a while                                                  |
-| `5xx`, or no answer                                                   | `unreachable`       | for a while                                                  |
-| `400 unsupported_by_model`, and any other `4xx`                       | `refused`           | this request only                                            |
+| Ever Platform answers                                                  | Reason              | For how long                                                                                                                  |
+| ---------------------------------------------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `402 free_credits_daily_limit` (a daily free-credit allowance used up) | `free_daily_limit`  | until it starts again (`error.resets_at`, else midnight UTC); without `resets_at` (free credits do not pay there) for a while |
+| `402`, or the code `credits_exhausted`                                 | `credits_exhausted` | for a while                                                                                                                   |
+| `403 integration_disabled`, `integration_revoked`, `denied_by_policy`  | `not_consented`     | for a while                                                                                                                   |
+| `403 installation_not_connected`, `instance_pending_approval`          | `not_connected`     | for a while                                                                                                                   |
+| any other `403`                                                        | `refused`           | for a while                                                                                                                   |
+| `404` (`module_disabled`)                                              | `not_offered`       | for a while                                                                                                                   |
+| `5xx`, or no answer                                                    | `unreachable`       | for a while                                                                                                                   |
+| `400 unsupported_by_model`, `504 model_timeout`, and any other `4xx`   | `refused`           | this request only                                                                                                             |
 
 "For a while" is set by the API (`EVER_AI_REMEMBER_MS` in `apps/api/src/ever-connect/ever-ai/ever-ai.service.ts`):
 the next requests go straight to the own keys until it ends or the connection changes.
@@ -71,5 +71,7 @@ Settings → Ever Platform shows why Ever AI is not in use.
 - Only the API process has the `everAi` service; the Trigger.dev worker does not, so jobs there use the own keys.
 - The pipeline falls back only when Ever AI is unavailable before a run starts, not in the middle of one.
 - No credit balance is shown: Ever Platform has no balance read for installations yet.
-- Credits bought while today's free credits are spent are not noticed here: Ever AI is used again at the reset,
+- A whole (not streamed) answer has its own time on Ever Platform (85 s by default); past it the call is answered
+  `504 model_timeout` and debited nothing, and that request goes to the own keys. Long generations should stream.
+- Credits bought while a daily free-credit allowance is used up are not noticed here: Ever AI is used again at the reset,
   at a connection change, or when the API restarts.

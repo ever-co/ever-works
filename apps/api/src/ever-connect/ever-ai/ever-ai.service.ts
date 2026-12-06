@@ -12,10 +12,16 @@ import {
     EVER_AI_FREE_DAILY_LIMIT_CODE,
     EVER_AI_PLUGIN_ID,
     everAiMonthlyCreditsOf,
+    type EverAiFreeLimitView,
     type EverAiSummaryView,
     type EverAiUnavailableReason,
 } from '@ever-works/contracts';
-import type { EverAiSendRequest, EverAiServiceRef, EverAiStatus } from '@ever-works/plugin';
+import type {
+    EverAiRefusalDetail,
+    EverAiSendRequest,
+    EverAiServiceRef,
+    EverAiStatus,
+} from '@ever-works/plugin';
 import { PluginContextFactoryService, setPluginListingGate } from '@ever-works/agent/plugins';
 import { getBuildInfo } from '../../health/build-info';
 import { versionAndChannel } from '../../instance-stats/instance-stats.mapping';
@@ -32,9 +38,11 @@ export const EVER_AI_COMPLETIONS_PATH = '/v1/ai/chat/completions';
 /**
  * How long a refusal keeps Ever AI unavailable: the next requests go to the
  * installation's own keys without a round trip, and the settings say why.
- * Ever Platform not answering is retried soonest. Today's free credits spent
- * (`free_daily_limit`) holds until they come back: the time Ever Platform
- * named, else the next midnight UTC; the value here is only its upper bound.
+ * Ever Platform not answering is retried soonest. A daily allowance of free
+ * credits used up (`free_daily_limit`) holds until the allowances start again:
+ * the time Ever Platform named, else the next midnight UTC; the value here is
+ * only its upper bound. Without any reset (free credits do not pay there) it
+ * holds as long as `credits_exhausted`.
  */
 export const EVER_AI_REMEMBER_MS: Readonly<Record<EverAiUnavailableReason, number>> = Object.freeze(
     {
@@ -92,7 +100,11 @@ interface HeldToken {
 @Injectable()
 export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDestroy {
     private readonly logger = new Logger(EverAiService.name);
-    private remembered: { reason: EverAiUnavailableReason; until: number } | null = null;
+    private remembered: {
+        reason: EverAiUnavailableReason;
+        until: number;
+        detail?: EverAiRefusalDetail;
+    } | null = null;
     private connected: { value: boolean; until: number } | null = null;
     private token: HeldToken | null = null;
     private acquiring: Promise<string | null> | null = null;
@@ -126,16 +138,16 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
         return { available: true };
     }
 
-    refused(reason: EverAiUnavailableReason, until?: number): void {
+    refused(reason: EverAiUnavailableReason, until?: number, detail?: EverAiRefusalDetail): void {
         const now = Date.now();
-        const end = rememberedUntil(reason, until, now);
+        const end = rememberedUntil(reason, until, now, detail);
         if (end <= now) return;
         if (this.remembered?.reason !== reason || this.remembered.until <= now) {
             this.logger.warn(
                 `Ever AI is not used for now (${reason}): the installation's own AI keys answer instead`,
             );
         }
-        this.remembered = { reason, until: end };
+        this.remembered = { reason, until: end, detail };
         if (reason === 'not_connected') this.connected = null;
     }
 
@@ -153,12 +165,18 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
             // Ever Platform has no balance read for an installation yet.
             balance: null,
             unavailableReason: status.available ? null : (status.reason ?? 'refused'),
-            availableAgainAt:
-                !status.available &&
-                status.reason === 'free_daily_limit' &&
-                this.remembered?.reason === 'free_daily_limit'
-                    ? new Date(this.remembered.until).toISOString()
-                    : null,
+            freeLimit:
+                !status.available && status.reason === 'free_daily_limit' ? this.freeLimit() : null,
+        };
+    }
+
+    /** What the remembered `free_daily_limit` refusal said: whose allowance, and when it starts again. */
+    private freeLimit(): EverAiFreeLimitView | null {
+        const remembered = this.remembered;
+        if (remembered?.reason !== 'free_daily_limit') return null;
+        return {
+            scope: remembered.detail?.freeLimitScope ?? null,
+            resetsAt: remembered.detail?.noReset ? null : new Date(remembered.until).toISOString(),
         };
     }
 
@@ -372,16 +390,21 @@ const UNAVAILABLE_ANSWERS: Readonly<
 /**
  * Until when a refusal keeps Ever AI unavailable (epoch ms; `now` or earlier:
  * not remembered). `until` is the time the refusal named, kept when it is
- * ahead and within the reason's bound; today's free credits spent without one
- * holds until the next midnight UTC.
+ * ahead and within the reason's bound; a daily allowance of free credits used
+ * up without one holds until the next midnight UTC. With no reset at all (free
+ * credits do not pay there), it holds as long as credits spent.
  */
 export function rememberedUntil(
     reason: EverAiUnavailableReason,
     until: number | undefined,
     now: number,
+    detail?: EverAiRefusalDetail,
 ): number {
     const bound = EVER_AI_REMEMBER_MS[reason] ?? 0;
     if (bound <= 0) return now;
+    if (reason === 'free_daily_limit' && detail?.noReset) {
+        return now + EVER_AI_REMEMBER_MS.credits_exhausted;
+    }
     if (
         typeof until === 'number' &&
         Number.isFinite(until) &&

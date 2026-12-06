@@ -1,4 +1,4 @@
-import type { EverAiUnavailableReason } from '@ever-works/contracts';
+import type { EverAiFreeLimitScope, EverAiUnavailableReason } from '@ever-works/contracts';
 
 /**
  * EVER AI — the host service the Ever AI provider plugin reaches Ever
@@ -31,9 +31,21 @@ export interface EverAiServiceRef {
 	 * for a while, so the next calls go to the installation's own keys without
 	 * a round trip, and the settings say why. `until` (epoch ms) is when Ever
 	 * Platform said it may answer again (the reset of today's free credits);
-	 * without it the host picks how long.
+	 * without it the host picks how long. `detail` is what the refusal said
+	 * beyond its reason.
 	 */
-	refused(reason: EverAiUnavailableReason, until?: number): void;
+	refused(reason: EverAiUnavailableReason, until?: number, detail?: EverAiRefusalDetail): void;
+}
+
+/** What a refusal said beyond its reason. */
+export interface EverAiRefusalDetail {
+	/** With `free_daily_limit`: whose daily allowance of free credits is used up, when it said. */
+	readonly freeLimitScope?: EverAiFreeLimitScope;
+	/**
+	 * With `free_daily_limit`: Ever Platform named no reset, so free credits do
+	 * not pay for Ever AI there at all (only bought credits would).
+	 */
+	readonly noReset?: boolean;
 }
 
 export interface EverAiSendRequest {

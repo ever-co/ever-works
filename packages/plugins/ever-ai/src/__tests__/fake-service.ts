@@ -1,5 +1,5 @@
 import type { EverAiUnavailableReason } from '@ever-works/contracts';
-import type { EverAiSendRequest, EverAiServiceRef, EverAiStatus } from '@ever-works/plugin';
+import type { EverAiRefusalDetail, EverAiSendRequest, EverAiServiceRef, EverAiStatus } from '@ever-works/plugin';
 
 /** One request the fake host received: the parsed body, as Ever Platform would read it. */
 export interface SentRequest {
@@ -17,6 +17,8 @@ export interface FakeService extends EverAiServiceRef {
 	readonly refusals: EverAiUnavailableReason[];
 	/** The `until` each refusal came with (`undefined` when none), in order. */
 	readonly untils: Array<number | undefined>;
+	/** The `detail` each refusal came with (`undefined` when none), in order. */
+	readonly details: Array<EverAiRefusalDetail | undefined>;
 	status(): Promise<EverAiStatus>;
 	setStatus(status: EverAiStatus): void;
 }
@@ -27,11 +29,13 @@ export function fakeService(
 	const requests: SentRequest[] = [];
 	const refusals: EverAiUnavailableReason[] = [];
 	const untils: Array<number | undefined> = [];
+	const details: Array<EverAiRefusalDetail | undefined> = [];
 	let current: EverAiStatus = { available: true };
 	return {
 		requests,
 		refusals,
 		untils,
+		details,
 		status: async () => current,
 		setStatus: (status) => {
 			current = status;
@@ -44,9 +48,10 @@ export function fakeService(
 			requests.push(sent);
 			return answer(sent);
 		},
-		refused: (reason, until) => {
+		refused: (reason, until, detail) => {
 			refusals.push(reason);
 			untils.push(until);
+			details.push(detail);
 		}
 	};
 }

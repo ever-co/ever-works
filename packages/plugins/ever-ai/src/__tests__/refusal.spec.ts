@@ -45,30 +45,59 @@ describe('classifyRefusal', () => {
 		expect(classifyRefusal(status, body)).toMatchObject({ reason: 'refused', remember: false, status });
 	});
 
-	describe("today's free credits spent (402 free_credits_daily_limit)", () => {
+	describe('a daily allowance of free credits used up (402 free_credits_daily_limit)', () => {
 		const NOW = Date.UTC(2026, 11, 6, 13, 30);
 		const daily = (extra: Record<string, unknown> = {}) =>
 			JSON.stringify({
 				error: { message: 'x', type: 'insufficient_quota', code: 'free_credits_daily_limit', ...extra }
 			});
 
-		it('remembered until the reset Ever Platform names', () => {
+		it('remembered until the reset Ever Platform names, with whose allowance it was', () => {
 			const resetsAt = '2026-12-07T00:00:00Z';
-			expect(classifyRefusal(402, daily({ resets_at: resetsAt }), NOW)).toEqual({
+			expect(
+				classifyRefusal(
+					402,
+					daily({ resets_at: resetsAt, scope: 'person', billing_url: 'https://app.ever.co/o/billing' }),
+					NOW
+				)
+			).toEqual({
 				reason: 'free_daily_limit',
 				remember: true,
 				status: 402,
 				code: 'free_credits_daily_limit',
-				until: Date.parse(resetsAt)
+				until: Date.parse(resetsAt),
+				detail: { freeLimitScope: 'person' }
 			});
+			for (const scope of ['organization', 'person', 'platform'] as const) {
+				expect(classifyRefusal(402, daily({ resets_at: resetsAt, scope }), NOW).detail).toEqual({
+					freeLimitScope: scope
+				});
+			}
+			// A scope Ever AI does not know is not passed on.
+			expect(classifyRefusal(402, daily({ resets_at: resetsAt, scope: 'galaxy' }), NOW).detail).toEqual({});
 		});
 
-		it('without a reset (or one in the past, or more than a day ahead): the next midnight UTC', () => {
+		it('a reset it cannot use (past, more than a day ahead, unreadable): the next midnight UTC', () => {
 			const midnight = Date.UTC(2026, 11, 7);
 			expect(nextUtcMidnight(NOW)).toBe(midnight);
-			expect(classifyRefusal(402, daily(), NOW).until).toBe(midnight);
-			expect(classifyRefusal(402, daily({ resets_at: '2026-12-06T00:00:00Z' }), NOW).until).toBe(midnight);
-			expect(classifyRefusal(402, daily({ resets_at: '2026-12-09T00:00:00Z' }), NOW).until).toBe(midnight);
+			for (const resets_at of ['2026-12-06T00:00:00Z', '2026-12-09T00:00:00Z', 'soon']) {
+				const refusal = classifyRefusal(402, daily({ resets_at }), NOW);
+				expect(refusal.until).toBe(midnight);
+				expect(refusal.detail?.noReset).toBeUndefined();
+			}
+		});
+
+		it('no reset at all: free credits do not pay there, so it is held like credits spent (the host decides how long)', () => {
+			const refusal = classifyRefusal(402, daily({ scope: 'platform' }), NOW);
+			expect(refusal).toEqual({
+				reason: 'free_daily_limit',
+				remember: true,
+				status: 402,
+				code: 'free_credits_daily_limit',
+				detail: { freeLimitScope: 'platform', noReset: true }
+			});
+			expect(refusal.until).toBeUndefined();
+			expect(classifyRefusal(402, daily({ resets_at: null }), NOW).detail).toEqual({ noReset: true });
 		});
 
 		it('the reset may be epoch seconds, on the error or the body', () => {
@@ -80,11 +109,24 @@ describe('classifyRefusal', () => {
 			expect(refusalResetAt('not json', NOW)).toBeUndefined();
 		});
 
-		it('a 402 whose code speaks of a daily bound reads the same; any other 402 is credits used up', () => {
-			expect(classifyRefusal(402, openAi('free_credits_daily_limit_reached'), NOW).reason).toBe(
-				'free_daily_limit'
-			);
+		it('a 402 whose code speaks of a daily bound reads the same (the next midnight UTC without a reset); any other 402 is credits used up', () => {
+			const refusal = classifyRefusal(402, openAi('free_credits_daily_limit_reached'), NOW);
+			expect(refusal.reason).toBe('free_daily_limit');
+			expect(refusal.until).toBe(Date.UTC(2026, 11, 7));
 			expect(classifyRefusal(402, openAi('something_new'), NOW).reason).toBe('credits_exhausted');
+		});
+	});
+
+	it('504 model_timeout (a whole answer out of its time, nothing debited): this request only; a bare 504 is not answering', () => {
+		expect(classifyRefusal(504, openAi('model_timeout'))).toMatchObject({
+			reason: 'refused',
+			remember: false,
+			status: 504,
+			code: 'model_timeout'
+		});
+		expect(classifyRefusal(504, '<html>Gateway Timeout</html>')).toMatchObject({
+			reason: 'unreachable',
+			remember: true
 		});
 	});
 

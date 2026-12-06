@@ -327,17 +327,17 @@ describe('EverAiService — Ever AI on the installation', () => {
             );
         });
 
-        it("today's free credits spent: held until the reset Ever Platform named, which Settings shows", async () => {
+        it('a daily allowance of free credits used up: held until the reset Ever Platform named, which Settings shows with whose allowance', async () => {
             const { service } = build();
             const reset = now + 2 * 60 * 60_000;
-            service.refused('free_daily_limit', reset);
+            service.refused('free_daily_limit', reset, { freeLimitScope: 'person' });
             expect(await service.status()).toEqual({
                 available: false,
                 reason: 'free_daily_limit',
             });
             expect(await service.view(null)).toMatchObject({
                 unavailableReason: 'free_daily_limit',
-                availableAgainAt: new Date(reset).toISOString(),
+                freeLimit: { scope: 'person', resetsAt: new Date(reset).toISOString() },
             });
             const response = await service.send({ body: BODY, stream: false });
             expect(response.status).toBe(402);
@@ -349,6 +349,26 @@ describe('EverAiService — Ever AI on the installation', () => {
                 reason: 'free_daily_limit',
             });
             now = reset;
+            expect(await service.status()).toEqual({ available: true });
+            expect(await service.view(null)).toMatchObject({
+                unavailableReason: null,
+                freeLimit: null,
+            });
+        });
+
+        it('free credits that do not pay at all (no reset named): held like credits spent, and Settings says so', async () => {
+            const { service } = build();
+            service.refused('free_daily_limit', undefined, {
+                freeLimitScope: 'platform',
+                noReset: true,
+            });
+            expect(await service.view(null)).toMatchObject({
+                unavailableReason: 'free_daily_limit',
+                freeLimit: { scope: 'platform', resetsAt: null },
+            });
+            now += EVER_AI_REMEMBER_MS.credits_exhausted - 1;
+            expect((await service.status()).available).toBe(false);
+            now += 1;
             expect(await service.status()).toEqual({ available: true });
         });
 
@@ -363,6 +383,9 @@ describe('EverAiService — Ever AI on the installation', () => {
                 at + EVER_AI_REMEMBER_MS.credits_exhausted,
             );
             expect(rememberedUntil('switched_off', at + 60_000, at)).toBe(at);
+            expect(rememberedUntil('free_daily_limit', undefined, at, { noReset: true })).toBe(
+                at + EVER_AI_REMEMBER_MS.credits_exhausted,
+            );
         });
 
         it('a connection change forgets the refusal and the token', async () => {
@@ -384,7 +407,7 @@ describe('EverAiService — Ever AI on the installation', () => {
                 monthlyCredits: 3000,
                 balance: null,
                 unavailableReason: null,
-                availableAgainAt: null,
+                freeLimit: null,
             });
             expect(await service.view('selfhosted:works:enterprise')).toMatchObject({
                 monthlyCredits: 25000,
@@ -405,7 +428,7 @@ describe('EverAiService — Ever AI on the installation', () => {
                 monthlyCredits: null,
                 balance: null,
                 unavailableReason: 'not_connected',
-                availableAgainAt: null,
+                freeLimit: null,
             });
         });
     });

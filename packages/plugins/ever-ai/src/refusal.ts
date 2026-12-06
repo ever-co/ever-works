@@ -1,15 +1,22 @@
-import { EVER_AI_FREE_DAILY_LIMIT_CODE, type EverAiUnavailableReason } from '@ever-works/contracts';
+import {
+	EVER_AI_FREE_DAILY_LIMIT_CODE,
+	EVER_AI_FREE_LIMIT_SCOPES,
+	type EverAiFreeLimitScope,
+	type EverAiUnavailableReason
+} from '@ever-works/contracts';
+import type { EverAiRefusalDetail } from '@ever-works/plugin';
 
 /**
  * What an answer of Ever Platform that is not a success means for Ever AI.
  *
  * - `remember: true`: Ever AI is not available for now (`402`, `403`, `404`,
  *   `credits_exhausted`, a server error, no answer): the host stops offering
- *   it for a while and the settings say why. Today's free credits spent
- *   (`402 free_credits_daily_limit`) holds until they come back (`until`), so
- *   nothing retries before then.
+ *   it for a while and the settings say why. A daily allowance of free
+ *   credits used up (`402 free_credits_daily_limit`) holds until the
+ *   allowances start again (`until`), so nothing retries before then.
  * - `remember: false`: only this request could not be served there (`400`,
- *   among them `unsupported_by_model`, `401`, `413`, `429`, ...): it goes to
+ *   among them `unsupported_by_model`, `401`, `413`, `429`, `504
+ *   model_timeout`, ...): it goes to
  *   the installation's own keys, and the next one tries Ever AI again.
  *
  * Either way the request is answered by the installation's own keys: Ever AI
@@ -24,6 +31,8 @@ export interface Refusal {
 	readonly code?: string;
 	/** When Ever Platform may answer again (epoch ms), when the refusal says so. */
 	readonly until?: number;
+	/** What the refusal said beyond its reason (whose free allowance, no reset). */
+	readonly detail?: EverAiRefusalDetail;
 }
 
 /** The longest a refusal may say Ever AI is unavailable for: a day and a bit. */
@@ -41,18 +50,10 @@ export function nextUtcMidnight(now: number): number {
  * epoch seconds, kept only when it is ahead of `now` and within a day.
  */
 export function refusalResetAt(bodyText: string, now: number): number | undefined {
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(bodyText);
-	} catch {
-		return undefined;
-	}
-	if (typeof parsed !== 'object' || parsed === null) return undefined;
-	const record = parsed as Record<string, unknown>;
-	const nested =
-		typeof record.error === 'object' && record.error !== null ? (record.error as Record<string, unknown>) : {};
-	for (const key of ['resets_at', 'reset_at', 'resetsAt']) {
-		const value = nested[key] ?? record[key];
+	const fields = bodyFields(bodyText);
+	if (!fields) return undefined;
+	for (const key of RESET_KEYS) {
+		const value = fields.error[key] ?? fields.body[key];
 		const at =
 			typeof value === 'string' && value.length <= 40
 				? Date.parse(value)
@@ -62,6 +63,39 @@ export function refusalResetAt(bodyText: string, now: number): number | undefine
 		if (Number.isFinite(at) && at > now && at <= now + MAX_UNTIL_MS) return at;
 	}
 	return undefined;
+}
+
+const RESET_KEYS = ['resets_at', 'reset_at', 'resetsAt'] as const;
+
+/** Whether the refusal names a reset at all, readable or not. */
+function namesReset(bodyText: string): boolean {
+	const fields = bodyFields(bodyText);
+	return fields !== undefined && RESET_KEYS.some((key) => (fields.error[key] ?? fields.body[key]) != null);
+}
+
+/** Whose daily allowance of free credits the refusal names (`error.scope`), when it is one Ever AI knows. */
+export function refusalScope(bodyText: string): EverAiFreeLimitScope | undefined {
+	const fields = bodyFields(bodyText);
+	const scope = fields?.error.scope ?? fields?.body.scope;
+	return (EVER_AI_FREE_LIMIT_SCOPES as readonly unknown[]).includes(scope)
+		? (scope as EverAiFreeLimitScope)
+		: undefined;
+}
+
+/** The error object of an OpenAI-shaped body (empty when there is none) and the body itself. */
+function bodyFields(
+	bodyText: string
+): { readonly error: Record<string, unknown>; readonly body: Record<string, unknown> } | undefined {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(bodyText);
+	} catch {
+		return undefined;
+	}
+	if (typeof parsed !== 'object' || parsed === null) return undefined;
+	const body = parsed as Record<string, unknown>;
+	const error = typeof body.error === 'object' && body.error !== null ? (body.error as Record<string, unknown>) : {};
+	return { error, body };
 }
 
 /** The codes of a refusal by the consent gate (problem+json, `403`). */
@@ -103,9 +137,19 @@ export function classifyRefusal(status: number, bodyText: string, now: number = 
 	}
 	// The code is the one Ever Platform names; a `402` whose code speaks of a daily bound reads the same.
 	if (code === EVER_AI_FREE_DAILY_LIMIT_CODE || (status === 402 && code !== undefined && /daily/i.test(code))) {
-		// Today's free credits are spent: nothing is tried again before they come back.
-		const until = refusalResetAt(bodyText, now) ?? nextUtcMidnight(now);
-		return withCode({ reason: 'free_daily_limit' as const, remember: true, status, until });
+		// Free credits may not pay for it: a daily allowance is used up. Nothing is tried again before
+		// the allowances start again. Without a reset (Ever Platform's own code and no reset field),
+		// free credits do not pay there at all: the host keeps that for a while, as for credits spent.
+		const scope = refusalScope(bodyText);
+		const named = refusalResetAt(bodyText, now);
+		const noReset = named === undefined && code === EVER_AI_FREE_DAILY_LIMIT_CODE && !namesReset(bodyText);
+		const detail: EverAiRefusalDetail = {
+			...(scope === undefined ? {} : { freeLimitScope: scope }),
+			...(noReset ? { noReset: true } : {})
+		};
+		if (noReset) return withCode({ reason: 'free_daily_limit' as const, remember: true, status, detail });
+		const until = named ?? nextUtcMidnight(now);
+		return withCode({ reason: 'free_daily_limit' as const, remember: true, status, until, detail });
 	}
 	if (status === 402 || code === 'credits_exhausted') {
 		return withCode({ reason: 'credits_exhausted' as const, remember: true, status });
@@ -126,6 +170,11 @@ export function classifyRefusal(status: number, bodyText: string, now: number = 
 		// The model refused what this call asked of the answer's shape (a JSON format, a forced
 		// tool call, stop sequences, a strict tool) before answering. Nothing was debited and no
 		// cool-down started: this request goes to the own keys, the next one tries Ever AI again.
+		return withCode({ reason: 'refused' as const, remember: false, status });
+	}
+	if (code === 'model_timeout') {
+		// A whole answer ran out of the time Ever Platform gives one (debited nothing); Ever Platform
+		// itself answers. This request goes to the own keys, the next one tries Ever AI again.
 		return withCode({ reason: 'refused' as const, remember: false, status });
 	}
 	if (status >= 500) {

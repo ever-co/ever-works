@@ -250,7 +250,7 @@ function EverAiRow({ everAi }: { everAi: EverAiSummaryView }) {
                     data-reason={reason ?? undefined}
                 >
                     {reason !== null
-                        ? `${unavailableText(t, reason, everAi.availableAgainAt)} ${t('everAiOwnKeys')}`
+                        ? `${unavailableText(t, reason, everAi.freeLimit)} ${t('everAiOwnKeys')}`
                         : t('everAiAvailable')}
                 </span>
             </dd>
@@ -259,19 +259,23 @@ function EverAiRow({ everAi }: { everAi: EverAiSummaryView }) {
 }
 
 /**
- * Why Ever AI is not used. Today's free credits spent says when they come back
- * (`HH:MM` UTC) when Ever Platform named it, and that buying credits removes
- * the daily limit; nothing retries before then.
+ * Why Ever AI is not used. A daily allowance of free credits used up says
+ * whose (the organization's, its creator's organizations' together, or Ever
+ * Platform's), when the allowances start again (`HH:MM` UTC) and that buying
+ * credits removes the limit; with no reset, that free credits do not pay for
+ * Ever AI there at all. Nothing retries before then.
  */
 function unavailableText(
     t: ReturnType<typeof useTranslations>,
     reason: NonNullable<EverAiSummaryView['unavailableReason']>,
-    availableAgainAt: string | null | undefined,
+    freeLimit: EverAiSummaryView['freeLimit'],
 ): string {
-    if (reason === 'free_daily_limit' && availableAgainAt) {
-        const at = new Date(availableAgainAt);
+    if (reason === 'free_daily_limit' && freeLimit) {
+        const scope = freeLimit.scope ?? 'organization';
+        if (freeLimit.resetsAt === null) return t('everAiFreeCreditsOff', { scope });
+        const at = new Date(freeLimit.resetsAt);
         if (!Number.isNaN(at.getTime())) {
-            return t('everAiFreeDailyLimitAt', { time: at.toISOString().slice(11, 16) });
+            return t('everAiFreeDailyLimitAt', { scope, time: at.toISOString().slice(11, 16) });
         }
     }
     return t(`everAiUnavailable.${reason}`);
