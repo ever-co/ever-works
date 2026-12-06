@@ -46,6 +46,7 @@ OpenRouter is the default AI provider. During work generation, it handles conten
 - **Base URL** (`baseUrl`, hidden) — custom API endpoint for proxies or compatible services. Defaults to `https://openrouter.ai/api/v1`.
 - **Temperature** (`temperature`, hidden) — sampling temperature, 0–2. Defaults to 0.7.
 - **Max Tokens** (`maxTokens`, hidden) — limits the length of each AI-generated response. Defaults to 4096.
+- **Retired Model Fallback** (`retiredModelFallback`, hidden, admin only) — see [Retired-model safety net](#retired-model-safety-net). Defaults to on; also readable from `PLUGIN_OPENROUTER_RETIRED_MODEL_FALLBACK`.
 
 ## Model defaults
 
@@ -62,6 +63,15 @@ Model defaults as of 2026-11-05. Source: https://openrouter.ai/api/v1/models (ea
 - **Availability:** depends on your OpenRouter account and region.
 - **Default shift:** these defaults replaced `openai/gpt-5-mini` (default, simple, medium) and `openai/gpt-5` (complex) on 2026-11-05. OpenAI shuts those ids down on 2026-12-11. A configuration that never saved a model now uses the new defaults. One that saved a model keeps it.
 - **Deployment overrides:** each tier can be overridden per deployment with the env vars above, for example to trade quality for cost.
+
+## Retired-model safety net
+
+A deployment can pin a model id (in a tier env var or in saved plugin settings) that the vendor later shuts down. When OpenRouter answers that the model does not exist or is no longer served, the plugin retries that call **once** on this plugin's built-in default for the tier that configured it (for example `openai/gpt-5-nano` saved as the Default Model is retried on `openai/gpt-6.1-sol`), and logs a warning that names both models and the setting to update.
+
+- **What counts as a retired model:** `400 <id> is not a valid model ID` and `404 No endpoints found for <id>.` (and a 400/404/410 whose message says the model does not exist, was deprecated or retired).
+- **Never a fallback:** auth (401), credits (402), moderation (403), rate limits (429), upstream failures (5xx), `No endpoints found matching your data policy`, `No endpoints found that support tool use`, a model the caller named itself (no tier setting holds it), a `:free` model (the fallback would start charging), and a configured model that already is the built-in default (so there is no loop). A stream that has already sent text is not replayed.
+- **Scope:** chat completions, streamed completions and `askJson`. Connection validation still reports the configured model as failing, so the setting gets fixed.
+- **Turn it off:** set `PLUGIN_OPENROUTER_RETIRED_MODEL_FALLBACK=false`, or save `retiredModelFallback: false` in the plugin's global settings.
 
 ## Troubleshooting
 
