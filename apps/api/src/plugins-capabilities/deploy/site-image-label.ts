@@ -62,12 +62,13 @@ const MANIFEST_TYPES = [
  * `image-digest.ts` resolves a digest): a pull-scoped bearer token from `/token` (anonymous, or Basic
  * with a read:packages token), `GET /v2/<name>/manifests/<tag>`, then `GET /v2/<name>/blobs/<config
  * digest>`, checked against that digest. Exactly one token, one manifest and one blob request, each
- * bounded by `timeoutMs` and `maxBytes`. A blob redirect (GHCR sends it to its storage host) is followed
- * once, without the bearer token. Never throws.
+ * answer at most `maxBytes`, and the whole read (bodies included) stops at one `timeoutMs` deadline, so a
+ * hung registry costs a caller `timeoutMs` once, not per request. A blob redirect (GHCR sends it to its
+ * storage host) is followed once, without the bearer token. Never throws.
  */
 export function createImageLabelReader(
     fetchImpl?: typeof fetch,
-    timeoutMs = 10_000,
+    timeoutMs = 15_000,
     maxBytes = 4 * 1024 * 1024,
 ): ImageLabelReader {
     return async (image, credentials) => {
@@ -75,7 +76,7 @@ export function createImageLabelReader(
         if (!match) return null;
         const [, host, name, tag] = match;
         const get = fetchImpl ?? globalThis.fetch;
-        const signal = () => AbortSignal.timeout(timeoutMs);
+        const signal = AbortSignal.timeout(timeoutMs);
         try {
             const tokenHeaders: Record<string, string> = {};
             if (credentials?.password) {
@@ -87,7 +88,7 @@ export function createImageLabelReader(
             const scope = encodeURIComponent(`repository:${name}:pull`);
             const tokenResponse = await get(
                 `https://${host}/token?scope=${scope}&service=${encodeURIComponent(host)}`,
-                { headers: tokenHeaders, signal: signal() },
+                { headers: tokenHeaders, signal },
             );
             const tokenBody = await readJson(tokenResponse, maxBytes);
             const token = tokenBody?.token;
@@ -96,7 +97,7 @@ export function createImageLabelReader(
 
             const manifestResponse = await get(`https://${host}/v2/${name}/manifests/${tag}`, {
                 headers: { ...auth, Accept: MANIFEST_TYPES },
-                signal: signal(),
+                signal,
             });
             const manifest = await readJson(manifestResponse, maxBytes);
             const config = manifest?.config as { digest?: unknown } | undefined;
@@ -106,7 +107,7 @@ export function createImageLabelReader(
             let blobResponse = await get(`https://${host}/v2/${name}/blobs/${digest}`, {
                 headers: auth,
                 redirect: 'manual',
-                signal: signal(),
+                signal,
             });
             const location = blobResponse.headers.get('location');
             if (blobResponse.status >= 300 && blobResponse.status < 400 && location) {
@@ -114,7 +115,7 @@ export function createImageLabelReader(
                 const next = new URL(location, `https://${host}/`);
                 if (next.protocol !== 'https:') return null;
                 // A signed storage URL: the registry's bearer token stays with the registry.
-                blobResponse = await get(next.toString(), { redirect: 'error', signal: signal() });
+                blobResponse = await get(next.toString(), { redirect: 'error', signal });
             }
             const blob = await readBody(blobResponse, maxBytes);
             if (!blob) return null;
@@ -140,7 +141,7 @@ export function imageDataCommit(labels: Record<string, string> | null): string |
     return value && DATA_COMMIT.test(value) ? value : null;
 }
 
-/** The reader the image wait uses: the runtime's `fetch`, 10 s per request, 4 MiB per answer. */
+/** The reader the image wait uses: the runtime's `fetch`, 15 s per read, 4 MiB per answer. */
 export const readSiteImageLabels: ImageLabelReader = createImageLabelReader();
 
 /** An OK response's body, at most `maxBytes` (else `null`, the rest left unread). */

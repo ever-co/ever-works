@@ -115,6 +115,7 @@ describe('site image labels', () => {
         expect(calls[2].init.redirect).toBe('manual');
         expect(calls[3].init.headers).toBeUndefined();
         expect(calls.every((c) => c.init.signal instanceof AbortSignal)).toBe(true);
+        expect(new Set(calls.map((c) => c.init.signal)).size).toBe(1); // one deadline for the read
     });
 
     it('asks for an anonymous token without credentials (a public package)', async () => {
@@ -243,15 +244,26 @@ describe('site image labels', () => {
         ).toBe(DATA);
     });
 
-    it('gives each request its own timeout', async () => {
+    it('stops the whole read at one deadline, not one per request', async () => {
         const hanging = jest.fn(
             (_input: string | URL | Request, init?: RequestInit) =>
                 new Promise<Response>((_resolve, reject) => {
                     init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
                 }),
         ) as unknown as typeof fetch;
-
         expect(await createImageLabelReader(hanging, 20)(IMAGE)).toBeNull();
+
+        // four answers of 40 ms each: every one is inside 100 ms, the read is not
+        const slow = () => {
+            const { fetchImpl } = registry();
+            return (async (input: string | URL | Request, init?: RequestInit) => {
+                await new Promise((resolve) => setTimeout(resolve, 40));
+                if (init?.signal?.aborted) throw new Error('aborted');
+                return fetchImpl(input, init);
+            }) as typeof fetch;
+        };
+        expect(await createImageLabelReader(slow(), 100)(IMAGE)).toBeNull();
+        expect(imageDataCommit(await createImageLabelReader(slow(), 10_000)(IMAGE))).toBe(DATA);
     });
 
     it('takes only a full commit sha as the data commit', () => {
