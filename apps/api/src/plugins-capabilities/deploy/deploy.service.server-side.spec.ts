@@ -38,6 +38,24 @@ import { createHash } from 'crypto';
 import { DeployService } from './deploy.service';
 import { customClusterFingerprint } from './deploy-target';
 
+/** The platform pull-token variables these specs set; restored one by one, never by replacing `process.env`. */
+const PULL_TOKEN_ENV = [
+    'EVER_WORKS_CUSTOMERS_GHCR_PULL_TOKEN',
+    'EVER_WORKS_CUSTOMERS_GITHUB_PAT',
+    'EVER_WORKS_CUSTOMERS_GITHUB_PAT_CLASSIC',
+] as const;
+
+/** Records these variables now; the returned function puts each back (or removes it again). */
+function snapshotEnv(keys: readonly string[]): () => void {
+    const saved = keys.map((key) => [key, process.env[key]] as const);
+    return () => {
+        for (const [key, value] of saved) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+    };
+}
+
 /**
  * Tests focused on the capability-driven contract changes:
  *
@@ -351,7 +369,7 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
         });
 
         it("takes the platform's classic pull token in its place for a platform-org site, never a broader one", async () => {
-            const saved = { ...process.env };
+            const restoreEnv = snapshotEnv(PULL_TOKEN_ENV);
             process.env.EVER_WORKS_CUSTOMERS_GHCR_PULL_TOKEN = 'ghp-platform-read-packages-only';
             process.env.EVER_WORKS_CUSTOMERS_GITHUB_PAT = 'github_pat_platform_broad';
             try {
@@ -361,19 +379,19 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
                     'ghp-platform-read-packages-only',
                 );
             } finally {
-                process.env = saved;
+                restoreEnv();
             }
         });
 
         it('never stands in the platform fine-grained PAT for it', async () => {
-            const saved = { ...process.env };
+            const restoreEnv = snapshotEnv(PULL_TOKEN_ENV);
             process.env.EVER_WORKS_CUSTOMERS_GITHUB_PAT = 'github_pat_platform_broad';
             try {
                 const { config } = await deployWith('broader', 'ever-works-cloud');
 
                 expect(config.options.githubReadPackagesToken).toBe('');
             } finally {
-                process.env = saved;
+                restoreEnv();
             }
         });
 
@@ -436,7 +454,7 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
         });
 
         it("takes the platform's classic token for a platform-org site, never its fine-grained PAT", async () => {
-            const saved = { ...process.env };
+            const restoreEnv = snapshotEnv(PULL_TOKEN_ENV);
             delete process.env.EVER_WORKS_CUSTOMERS_GHCR_PULL_TOKEN;
             delete process.env.EVER_WORKS_CUSTOMERS_GITHUB_PAT_CLASSIC;
             process.env.EVER_WORKS_CUSTOMERS_GITHUB_PAT = 'github_pat_platform_broad';
@@ -471,7 +489,7 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
                     'ghp-platform-read-packages-only',
                 );
             } finally {
-                process.env = saved;
+                restoreEnv();
             }
         });
 

@@ -247,7 +247,13 @@ export class SiteRebuildService {
             await this.logTargetUnknownOnce(work.id, lastLive.id);
             return { status: 'skipped', reason: 'target-unknown' };
         }
+        // A live row that matches the unkeyed fingerprint of the cluster the
+        // next deploy uses names that cluster, even when the next target is
+        // bare (no key to fingerprint with): `isSameDeployTarget` below
+        // rebuilds it.
+        const matchesLegacy = !!next.legacyTarget && liveTarget === next.legacyTarget;
         if (
+            !matchesLegacy &&
             isCustomClusterTarget(liveTarget) &&
             isCustomClusterTarget(next.target) &&
             (liveTarget === CUSTOM_KUBECONFIG_TARGET || next.target === CUSTOM_KUBECONFIG_TARGET)

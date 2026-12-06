@@ -622,6 +622,22 @@ describe('SiteRebuildService', () => {
             },
         );
 
+        it('rebuilds a site live on an unkeyed fingerprint that the next deploy matches, even with no key for a keyed one', async () => {
+            const { service, deployService, deploymentRepository } = build();
+            deploymentRepository.findLatestReadyForWorks.mockResolvedValue(liveOn('k8s', LEGACY_A));
+            deployService.describeDeploy.mockResolvedValue({
+                pluginId: 'k8s',
+                prebuiltImage: false,
+                target: 'k8s:custom-kubeconfig',
+                legacyTarget: LEGACY_A,
+            });
+
+            await expect(service.requestRebuild('work-1', 'data-change')).resolves.toMatchObject({
+                status: 'requested',
+            });
+            expect(deployService.deploy).toHaveBeenCalledTimes(1);
+        });
+
         it("rebuilds a site whose next deploy goes where it is live (the member's own cluster)", async () => {
             const { service, deployService, deploymentRepository } = build();
             deploymentRepository.findLatestReadyForWorks.mockResolvedValue(

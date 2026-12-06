@@ -303,15 +303,25 @@ export class OAuthService {
         );
 
         if (replaced && this.readPackagesTokenRevocation) {
-            // Never throws: a failed revoke does not fail the Connect.
-            await this.readPackagesTokenRevocation.revokeReplaced({
-                userId,
-                providerId,
-                oldToken: replaced,
-                newToken: token.accessToken,
-                clientId: config.clientId,
-                clientSecret: config.clientSecret,
-            });
+            // A failed revoke never fails the Connect: the new token is stored
+            // already. `revokeReplaced` answers `failed` rather than throwing;
+            // the catch holds that even if it ever does.
+            try {
+                await this.readPackagesTokenRevocation.revokeReplaced({
+                    userId,
+                    providerId,
+                    oldToken: replaced,
+                    newToken: token.accessToken,
+                    clientId: config.clientId,
+                    clientSecret: config.clientSecret,
+                });
+            } catch (error: unknown) {
+                this.logger.warn(
+                    `Could not revoke the replaced read-packages token of user ${userId}: ${
+                        error instanceof Error ? error.name : 'unknown error'
+                    }`,
+                );
+            }
         }
 
         return { providerId, connected: true };
