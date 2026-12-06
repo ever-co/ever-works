@@ -3,6 +3,8 @@ import { AiOperations } from '@ever-works/plugin/ai';
 import type {
 	AiModel,
 	AiModelCapabilities,
+	AskJsonCompletionOptions,
+	AskJsonCompletionResponse,
 	ChatCompletionOptions,
 	ChatCompletionResponse,
 	ChatCompletionChunk,
@@ -20,6 +22,15 @@ import type { AiOperationsConfig } from '@ever-works/plugin/ai';
 // hosts and non-HTTP(S) schemes. Direct import — ssrf-guard pulls in node:net/dns and
 // is intentionally excluded from the helpers barrel.
 import { isSafeWebhookUrl } from '@ever-works/plugin/helpers/ssrf-guard';
+import {
+	RETIRED_MODEL_FALLBACK_SETTING,
+	TIER_SETTING_FIELDS,
+	configuredTierOf,
+	isFreeModelId,
+	isRetiredModelError,
+	isRetiredModelFallbackEnabled,
+	type ModelTier
+} from './retired-model';
 
 /**
  * Tier defaults as of 2026-11-05 (models refresh). Each id was on
@@ -40,6 +51,14 @@ const MEDIUM_MODEL = 'openai/gpt-6.1-sol';
 const COMPLEX_MODEL = 'openai/gpt-6-astra';
 const DEFAULT_MODEL = MEDIUM_MODEL;
 const BOOTSTRAP_MODEL = SIMPLE_MODEL;
+
+/** The code default of each settings tier: where the retired-model safety net retries. */
+const TIER_CODE_DEFAULTS: Readonly<Record<ModelTier, string>> = {
+	default: DEFAULT_MODEL,
+	simple: SIMPLE_MODEL,
+	medium: MEDIUM_MODEL,
+	complex: COMPLEX_MODEL
+};
 
 /**
  * OpenRouter AI provider plugin
@@ -138,6 +157,18 @@ export class OpenRouterPlugin extends BaseAiProvider {
 				description: 'Limits the length of each AI-generated response',
 				default: 4096,
 				'x-hidden': true
+			},
+			[RETIRED_MODEL_FALLBACK_SETTING]: {
+				type: 'boolean',
+				title: 'Retired Model Fallback',
+				description:
+					'When OpenRouter answers that a configured model no longer exists, retry the call once on the built-in default model for that tier',
+				default: true,
+				'x-envVar': 'PLUGIN_OPENROUTER_RETIRED_MODEL_FALLBACK',
+				// An operator switch (like baseUrl): global scope, never a tenant's.
+				'x-scope': 'global',
+				'x-adminOnly': true,
+				'x-hidden': true
 			}
 		},
 		required: ['apiKey', 'defaultModel']
@@ -177,7 +208,18 @@ export class OpenRouterPlugin extends BaseAiProvider {
 		}
 
 		const config = this.resolveConfig(options.settings);
-		return this.aiOps.createChatCompletion(options, config);
+		try {
+			return await this.aiOps.createChatCompletion(options, config);
+		} catch (error) {
+			const fallback = this.retiredModelFallback(
+				error,
+				options.model ?? config.model,
+				options.settings,
+				complexityOf(options)
+			);
+			if (!fallback) throw error;
+			return this.aiOps.createChatCompletion({ ...options, model: fallback }, config);
+		}
 	}
 
 	async *createStreamingChatCompletion(options: ChatCompletionOptions): AsyncIterable<ChatCompletionChunk> {
@@ -186,7 +228,41 @@ export class OpenRouterPlugin extends BaseAiProvider {
 		}
 
 		const config = this.resolveConfig(options.settings);
-		yield* this.aiOps.createStreamingChatCompletion(options, config);
+		// Only a stream that failed before its first chunk is retried: once text
+		// has reached the caller, a second answer cannot be spliced onto it.
+		let started = false;
+		try {
+			for await (const chunk of this.aiOps.createStreamingChatCompletion(options, config)) {
+				started = true;
+				yield chunk;
+			}
+		} catch (error) {
+			const fallback = started
+				? undefined
+				: this.retiredModelFallback(
+						error,
+						options.model ?? config.model,
+						options.settings,
+						complexityOf(options)
+					);
+			if (!fallback) throw error;
+			yield* this.aiOps.createStreamingChatCompletion({ ...options, model: fallback }, config);
+		}
+	}
+
+	override async askJson(prompt: string, options?: AskJsonCompletionOptions): Promise<AskJsonCompletionResponse> {
+		try {
+			return await super.askJson(prompt, options);
+		} catch (error) {
+			if (!this.aiOps) throw error;
+			const fallback = this.retiredModelFallback(
+				error,
+				options?.model ?? this.resolveConfig(options?.settings).model,
+				options?.settings
+			);
+			if (!fallback) throw error;
+			return super.askJson(prompt, { ...options, model: fallback });
+		}
 	}
 
 	async createEmbedding(options: EmbeddingOptions): Promise<EmbeddingResponse> {
@@ -300,6 +376,49 @@ export class OpenRouterPlugin extends BaseAiProvider {
 	// Protected helpers
 
 	/**
+	 * Retired-model safety net: the model to retry a failed call on once, or
+	 * `undefined` to let the error stand.
+	 *
+	 * It answers a model only when all of these hold:
+	 * - the safety net is on (the `retiredModelFallback` setting /
+	 *   `PLUGIN_OPENROUTER_RETIRED_MODEL_FALLBACK`, default on);
+	 * - OpenRouter said the model does not exist or is no longer served
+	 *   ({@link isRetiredModelError}): auth, credits, rate limits, moderation and
+	 *   upstream failures never switch models;
+	 * - a tier setting configured the failed model ({@link configuredTierOf}):
+	 *   a model the caller named itself is not swapped for another one;
+	 * - the model is not a `:free` variant, so a free call never starts costing;
+	 * - the tier's code default is a different model, so there is no loop.
+	 *
+	 * Each call site retries at most once, on the returned model, and a failure
+	 * of that retry is thrown as it is.
+	 */
+	private retiredModelFallback(
+		error: unknown,
+		attemptedModel: string | undefined,
+		settings: PluginSettings | undefined,
+		complexity?: unknown
+	): string | undefined {
+		if (!attemptedModel || !isRetiredModelFallbackEnabled(settings) || !isRetiredModelError(error)) {
+			return undefined;
+		}
+		const tier = configuredTierOf(attemptedModel, settings, complexity);
+		if (!tier || isFreeModelId(attemptedModel)) return undefined;
+		const fallback = TIER_CODE_DEFAULTS[tier];
+		if (fallback === attemptedModel) return undefined;
+
+		const field = TIER_SETTING_FIELDS[tier];
+		const envVar = `PLUGIN_OPENROUTER_${tier.toUpperCase()}_MODEL`;
+		const message =
+			`OpenRouter model "${attemptedModel}" (configured as ${field}) does not exist or is no longer available; ` +
+			`retrying once with the built-in ${tier} model "${fallback}". ` +
+			`Update ${field} in the OpenRouter plugin settings or ${envVar}.`;
+		if (this.logger) this.logger.warn(message);
+		else console.warn(`[OpenRouter] ${message}`);
+		return fallback;
+	}
+
+	/**
 	 * Resolve configuration from plugin settings (user > admin > plugin defaults).
 	 * OpenRouter overrides the base implementation to use stricter type checks.
 	 */
@@ -341,6 +460,15 @@ export class OpenRouterPlugin extends BaseAiProvider {
 
 		return config;
 	}
+}
+
+/**
+ * The complexity tier a chat call asked for, when the caller passed one: the
+ * AI facade spreads its routing hints (`complexity`) into the options it hands
+ * the plugin, though the options type does not declare them.
+ */
+function complexityOf(options: ChatCompletionOptions): unknown {
+	return (options as ChatCompletionOptions & { complexity?: unknown }).complexity;
 }
 
 export default OpenRouterPlugin;

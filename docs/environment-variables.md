@@ -382,13 +382,14 @@ Callback URL: `{WEB_URL}/api/oauth/github/callback/plugins`
 
 ### OpenRouter Plugin (AI Provider)
 
-| Variable                          | Description                        | Type     | Default              | Required |
-| --------------------------------- | ---------------------------------- | -------- | -------------------- | -------- |
-| `PLUGIN_OPENROUTER_API_KEY`       | OpenRouter API key                 | `string` | --                   | No       |
-| `PLUGIN_OPENROUTER_DEFAULT_MODEL` | Default model for general use      | `string` | `openai/gpt-6.1-sol` | No       |
-| `PLUGIN_OPENROUTER_SIMPLE_MODEL`  | Model for simple/fast tasks        | `string` | `openai/gpt-6-luna`  | No       |
-| `PLUGIN_OPENROUTER_MEDIUM_MODEL`  | Model for medium complexity tasks  | `string` | `openai/gpt-6.1-sol` | No       |
-| `PLUGIN_OPENROUTER_COMPLEX_MODEL` | Model for complex generation tasks | `string` | `openai/gpt-6-astra` | No       |
+| Variable                                   | Description                                                                                                                                              | Type      | Default              | Required |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | -------------------- | -------- |
+| `PLUGIN_OPENROUTER_API_KEY`                | OpenRouter API key                                                                                                                                       | `string`  | --                   | No       |
+| `PLUGIN_OPENROUTER_DEFAULT_MODEL`          | Default model for general use                                                                                                                            | `string`  | `openai/gpt-6.1-sol` | No       |
+| `PLUGIN_OPENROUTER_SIMPLE_MODEL`           | Model for simple/fast tasks                                                                                                                              | `string`  | `openai/gpt-6-luna`  | No       |
+| `PLUGIN_OPENROUTER_MEDIUM_MODEL`           | Model for medium complexity tasks                                                                                                                        | `string`  | `openai/gpt-6.1-sol` | No       |
+| `PLUGIN_OPENROUTER_COMPLEX_MODEL`          | Model for complex generation tasks                                                                                                                       | `string`  | `openai/gpt-6-astra` | No       |
+| `PLUGIN_OPENROUTER_RETIRED_MODEL_FALLBACK` | When OpenRouter answers that a configured model no longer exists, retry the call once on the built-in default model for that tier (`false` turns it off) | `boolean` | `true`               | No       |
 
 ---
 
