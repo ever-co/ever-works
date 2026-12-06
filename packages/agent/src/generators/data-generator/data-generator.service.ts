@@ -2477,8 +2477,12 @@ export class DataGeneratorService {
 
             if (changes.length === 0) {
                 this.logger.log('No repository changes found during source sync.');
-                const totalItemsCount =
-                    (await this.countDataRepositoryItems(data, work)) ?? existingItems.length;
+                // Nothing to commit, but the stored count may still be stale
+                // (written by an older run): store the checkout's.
+                const itemsCount = await this.countDataRepositoryItems(data, work);
+                if (itemsCount !== null && itemsCount !== work.itemsCount) {
+                    await this.workOperations.updateWork(work.id, { itemsCount });
+                }
                 return {
                     success: true,
                     prUpdate: null,
@@ -2486,7 +2490,7 @@ export class DataGeneratorService {
                     stats: {
                         newItemsCount: 0,
                         updatedItemsCount: 0,
-                        totalItemsCount,
+                        totalItemsCount: itemsCount ?? existingItems.length,
                     },
                 };
             }

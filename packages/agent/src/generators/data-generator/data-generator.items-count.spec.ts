@@ -98,6 +98,7 @@ describe('DataGeneratorService stored item count', () => {
                 name: 'kiln-data',
                 fullName: 'ever-works/kiln-data',
             }),
+            getStatus: jest.fn().mockResolvedValue([]),
             getMainBranch: jest.fn().mockResolvedValue('main'),
             switchBranch: jest.fn().mockResolvedValue('main'),
             addAll: jest.fn(),
@@ -161,6 +162,34 @@ describe('DataGeneratorService stored item count', () => {
                 itemsCount: null,
             });
             expect(warn).toHaveBeenCalledWith(expect.stringContaining('EACCES'));
+        });
+    });
+
+    describe('an imported-data sync with nothing to commit', () => {
+        const syncWithoutChanges = (storedCount: number) =>
+            service.updateWithImportedData(
+                { ...work, itemsCount: storedCount } as Work,
+                user,
+                { items: [], categories: [], tags: [] },
+                { updateWithPullRequest: false },
+            );
+
+        beforeEach(async () => {
+            // An item the item reader refuses: the sync reads "no existing items".
+            await writeItem('Kiln.Jug', 'name: Kiln jug\n');
+        });
+
+        it('replaces a stale stored count with the checkout’s', async () => {
+            const result = await syncWithoutChanges(6);
+
+            expect(result).toMatchObject({ success: true, stats: { totalItemsCount: 3 } });
+            expect(workOperations.updateWork).toHaveBeenCalledWith('work-1', { itemsCount: 3 });
+        });
+
+        it('writes nothing when the stored count is right', async () => {
+            await syncWithoutChanges(3);
+
+            expect(workOperations.updateWork).not.toHaveBeenCalled();
         });
     });
 
