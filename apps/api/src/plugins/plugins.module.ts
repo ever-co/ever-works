@@ -5,6 +5,7 @@ import { WorkModule } from '@ever-works/agent/services';
 import { AuthModule } from '../auth';
 import { ActivityLogModule } from '@ever-works/agent/activity-log';
 import { DatabaseModule } from '@ever-works/agent/database';
+import { ReadPackagesTokenScopeModule } from '../plugins-capabilities/oauth/read-packages-token-scope.module';
 
 import { PluginsController } from './plugins.controller';
 import { PluginValidationService } from './plugin-validation.service';
@@ -24,7 +25,16 @@ import { PluginCatalogService } from './plugin-catalog.service';
  * controllers in this module just inject them via DI.
  */
 @Module({
-    imports: [DatabaseModule, FacadesModule, WorkModule, AuthModule, ActivityLogModule],
+    imports: [
+        DatabaseModule,
+        FacadesModule,
+        WorkModule,
+        AuthModule,
+        ActivityLogModule,
+        // The GitHub plugin's classic pull PAT is scope-checked on save; the
+        // one shared service, so the deploys reuse its answers.
+        ReadPackagesTokenScopeModule,
+    ],
     controllers: [PluginsController, PluginAllowlistController],
     providers: [
         PluginOperationsService,

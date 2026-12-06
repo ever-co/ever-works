@@ -1,4 +1,4 @@
-import { Injectable, Logger, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, Optional } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { OAuthFacadeService } from '@ever-works/agent/facades';
 import {
@@ -15,6 +15,7 @@ import {
     scopesBeyondReadPackages,
     type ReadPackagesTokenScopeStatus,
 } from './read-packages-token-scope.service';
+import { ReadPackagesTokenRevocationService } from './read-packages-token-revocation.service';
 
 export { READ_PACKAGES_OAUTH_SCOPES, scopesBeyondReadPackages };
 
@@ -36,7 +37,10 @@ export class OAuthService {
         private readonly pluginSettingsService: PluginSettingsService,
         // Optional so fixtures that build this service directly keep working;
         // absent means the stored token's scope is `unknown`.
-        private readonly readPackagesTokenScope?: ReadPackagesTokenScopeService,
+        @Optional() private readonly readPackagesTokenScope?: ReadPackagesTokenScopeService,
+        // Optional likewise; absent means a replaced Connect token is not revoked.
+        @Optional()
+        private readonly readPackagesTokenRevocation?: ReadPackagesTokenRevocationService,
     ) {}
 
     isConfigured(): boolean {
@@ -245,6 +249,12 @@ export class OAuthService {
      * {@link READ_PACKAGES_OAUTH_SCOPES} is refused and not stored: it would
      * end up in a site's image-pull Secret. One reported without scopes is
      * stored as before.
+     *
+     * With `GITHUB_REVOKE_REPLACED_READ_PACKAGES_TOKEN=true` (off by
+     * default), a Connect that replaces the member's stored token revokes the
+     * old one on GitHub once the new one is stored, unless another stored
+     * record still holds it ({@link ReadPackagesTokenRevocationService}).
+     * Best effort: a failed revoke is logged and the Connect stands.
      */
     async handleReadPackagesOAuthCallback(
         userId: string,
@@ -276,6 +286,11 @@ export class OAuthService {
             );
         }
 
+        // The member's own token this Connect replaces (read before the write).
+        const replaced = this.readPackagesTokenRevocation
+            ? await this.readPackagesTokenRevocation.storedToken(userId, providerId)
+            : '';
+
         await this.pluginSettingsService.updateUserSettings(
             providerId,
             userId,
@@ -286,6 +301,28 @@ export class OAuthService {
         this.logger.log(
             `Stored read-packages OAuth token for user ${userId} on plugin ${providerId}`,
         );
+
+        if (replaced && this.readPackagesTokenRevocation) {
+            // A failed revoke never fails the Connect: the new token is stored
+            // already. `revokeReplaced` answers `failed` rather than throwing;
+            // the catch holds that even if it ever does.
+            try {
+                await this.readPackagesTokenRevocation.revokeReplaced({
+                    userId,
+                    providerId,
+                    oldToken: replaced,
+                    newToken: token.accessToken,
+                    clientId: config.clientId,
+                    clientSecret: config.clientSecret,
+                });
+            } catch (error: unknown) {
+                this.logger.warn(
+                    `Could not revoke the replaced read-packages token of user ${userId}: ${
+                        error instanceof Error ? error.name : 'unknown error'
+                    }`,
+                );
+            }
+        }
 
         return { providerId, connected: true };
     }

@@ -15,7 +15,9 @@ export interface GitHubSettings {
 	/** Classic GitHub PAT (`ghp_…`) with the `read:packages` scope only.
 	 * Used as the GHCR image-pull credential when deploying private images
 	 * to Kubernetes (it lands in the site's image-pull Secret, so it must
-	 * not be able to write).
+	 * not be able to write). The API refuses to save one GitHub reports
+	 * with more than `read:packages`, and a deploy skips such a token saved
+	 * before (as if none were saved).
 	 * Classic PATs honor org membership directly and avoid the repo-package
 	 * link requirement that breaks fine-grained PATs for org-level packages.
 	 * The platform provides classic PATs for Works that publish to

@@ -1756,8 +1756,14 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
                 },
             );
 
-            it('is not even checked next to a classic PAT (it would not be pushed anyway)', async () => {
-                const readPackagesTokenScope = scopeCheck('broader', ['write:packages']);
+            it('is not even checked next to a usable classic PAT (it would not be pushed anyway)', async () => {
+                const readPackagesTokenScope = {
+                    check: jest.fn(async (token: string) =>
+                        token === 'ghp_classic_user_pat'
+                            ? { status: 'within', extraScopes: [] }
+                            : { status: 'broader', extraScopes: ['write:packages'] },
+                    ),
+                };
                 const { service, githubPlugin } = buildService({
                     plugin: k8sWithRegistry({ K8S_REGISTRY_KIND: 'github' }),
                     settings: { kubeconfig: 'apiVersion: v1' },
@@ -1770,11 +1776,94 @@ describe('DeployService — plugin-driven dispatch + secrets', () => {
 
                 await service.deploy('work-1', 'user-1', {});
 
-                expect(readPackagesTokenScope.check).not.toHaveBeenCalled();
+                expect(readPackagesTokenScope.check).toHaveBeenCalledTimes(1);
+                expect(readPackagesTokenScope.check).toHaveBeenCalledWith('ghp_classic_user_pat');
                 expect(pushedValues(githubPlugin, 'REGISTRY_PASSWORD')).toEqual([
                     'ghp_classic_user_pat',
                 ]);
             });
+        });
+
+        describe('a classic PAT GitHub reports broader than read:packages (older guidance)', () => {
+            /** The classic PAT is broad; any other token is read-only. */
+            const broadClassic = () => ({
+                check: jest.fn(async (token: string) =>
+                    token === 'ghp_fake_broad_classic'
+                        ? { status: 'broader', extraScopes: ['repo', 'write:packages'] }
+                        : { status: 'within', extraScopes: [] },
+                ),
+            });
+
+            it('is not pushed: the deploy goes on as if none were saved, and says so', async () => {
+                const warn = jest.spyOn(Logger.prototype, 'warn');
+                const readPackagesTokenScope = broadClassic();
+                const { service, githubPlugin } = buildService({
+                    plugin: k8sWithRegistry({ K8S_REGISTRY_KIND: 'github' }),
+                    settings: { kubeconfig: 'apiVersion: v1' },
+                    githubPluginSettings: {
+                        readPackagesPatClassic: 'ghp_fake_broad_classic',
+                        readPackagesPatOwner: 'octocat',
+                    },
+                    readPackagesTokenScope,
+                });
+
+                await service.deploy('work-1', 'user-1', {});
+
+                expect(readPackagesTokenScope.check).toHaveBeenCalledWith('ghp_fake_broad_classic');
+                const pushed = githubPlugin.setActionSecret.mock.calls.map(
+                    (c: any[]) => c[0].value,
+                );
+                expect(pushed).not.toContain('ghp_fake_broad_classic');
+                expect(deletedKeys(githubPlugin)).toEqual([
+                    'REGISTRY_GHCR_READ_TOKEN',
+                    'REGISTRY_PASSWORD',
+                    'REGISTRY_SERVER',
+                    'REGISTRY_USERNAME',
+                ]);
+                const logged = JSON.stringify(warn.mock.calls);
+                expect(logged).toContain('classic read-packages PAT');
+                expect(logged).toContain('repo, write:packages');
+                expect(logged).not.toContain('ghp_fake_broad_classic');
+            });
+
+            it("lets the member's read-only Connect token stand in, as without a classic PAT", async () => {
+                const { service, githubPlugin } = buildService({
+                    plugin: k8sWithRegistry({ K8S_REGISTRY_KIND: 'github' }),
+                    settings: { kubeconfig: 'apiVersion: v1' },
+                    githubPluginSettings: {
+                        readPackagesPatClassic: 'ghp_fake_broad_classic',
+                        readPackagesPat: 'gho_fake_read_only_connect',
+                    },
+                    readPackagesTokenScope: broadClassic(),
+                });
+
+                await service.deploy('work-1', 'user-1', {});
+
+                expect(pushedValues(githubPlugin, 'REGISTRY_GHCR_READ_TOKEN')).toEqual([
+                    'gho_fake_read_only_connect',
+                ]);
+                expect(pushedValues(githubPlugin, 'REGISTRY_PASSWORD')).toEqual([]);
+            });
+
+            it.each(['within', 'not-reported', 'unknown'])(
+                'is pushed as before when the check answers %s',
+                async (status) => {
+                    const { service, githubPlugin } = buildService({
+                        plugin: k8sWithRegistry({ K8S_REGISTRY_KIND: 'github' }),
+                        settings: { kubeconfig: 'apiVersion: v1' },
+                        githubPluginSettings: { readPackagesPatClassic: 'ghp_classic_user_pat' },
+                        readPackagesTokenScope: {
+                            check: jest.fn().mockResolvedValue({ status, extraScopes: [] }),
+                        },
+                    });
+
+                    await service.deploy('work-1', 'user-1', {});
+
+                    expect(pushedValues(githubPlugin, 'REGISTRY_PASSWORD')).toEqual([
+                        'ghp_classic_user_pat',
+                    ]);
+                },
+            );
         });
 
         it("does not push the member's read-packages token next to a classic PAT (the workflow would never read it)", async () => {

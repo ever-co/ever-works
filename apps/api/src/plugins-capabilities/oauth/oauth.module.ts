@@ -5,6 +5,7 @@ import { AuthModule } from '../../auth/auth.module';
 import { OAuthController } from './oauth.controller';
 import { OAuthService } from './oauth.service';
 import { ReadPackagesTokenScopeModule } from './read-packages-token-scope.module';
+import { ReadPackagesTokenRevocationService } from './read-packages-token-revocation.service';
 
 /**
  * OAuth module for plugin OAuth flow handling.
@@ -15,7 +16,7 @@ import { ReadPackagesTokenScopeModule } from './read-packages-token-scope.module
 @Module({
     imports: [FacadesModule, DatabaseModule, AuthModule, ReadPackagesTokenScopeModule],
     controllers: [OAuthController],
-    providers: [OAuthService],
+    providers: [OAuthService, ReadPackagesTokenRevocationService],
     exports: [OAuthService],
 })
 export class OAuthModule {}

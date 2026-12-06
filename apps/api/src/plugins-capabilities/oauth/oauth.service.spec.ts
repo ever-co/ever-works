@@ -18,6 +18,11 @@ import {
     READ_PACKAGES_OAUTH_SCOPES,
     scopesBeyondReadPackages,
 } from './oauth.service';
+import {
+    REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV,
+    ReadPackagesTokenRevocationService,
+    type TokenRevokeFetch,
+} from './read-packages-token-revocation.service';
 import type { OAuthFacadeService } from '@ever-works/agent/facades';
 import type { AuthAccountRepository } from '@ever-works/agent/database';
 import type { PluginSettingsService } from '@ever-works/agent/plugins';
@@ -689,6 +694,198 @@ describe('OAuthService', () => {
                 );
             },
         );
+
+        describe('the token a Connect replaces', () => {
+            const withRevocation = (revocation: {
+                storedToken: jest.Mock;
+                revokeReplaced: jest.Mock;
+            }) =>
+                new OAuthService(
+                    oauthFacade as unknown as OAuthFacadeService,
+                    authAccountRepository as unknown as AuthAccountRepository,
+                    pluginSettingsService as unknown as PluginSettingsService,
+                    undefined,
+                    revocation as any,
+                );
+
+            it('reads the old token before storing the new one, then asks for it to be revoked', async () => {
+                const order: string[] = [];
+                const revocation = {
+                    storedToken: jest.fn(async () => {
+                        order.push('read-old');
+                        return 'gho_fake_old_connect_token';
+                    }),
+                    revokeReplaced: jest.fn(async () => {
+                        order.push('revoke');
+                        return 'revoked';
+                    }),
+                };
+                pluginSettingsService.updateUserSettings.mockImplementation(async () => {
+                    order.push('store-new');
+                });
+
+                await withRevocation(revocation).handleReadPackagesOAuthCallback(
+                    'user-1',
+                    'github',
+                    'code-abc',
+                );
+
+                expect(order).toEqual(['read-old', 'store-new', 'revoke']);
+                expect(revocation.storedToken).toHaveBeenCalledWith('user-1', 'github');
+                expect(revocation.revokeReplaced).toHaveBeenCalledWith({
+                    userId: 'user-1',
+                    providerId: 'github',
+                    oldToken: 'gho_fake_old_connect_token',
+                    newToken: 'packages-token',
+                    clientId: 'cid',
+                    clientSecret: 'csecret',
+                });
+            });
+
+            it('asks for nothing when the member had no token stored', async () => {
+                const revocation = {
+                    storedToken: jest.fn().mockResolvedValue(''),
+                    revokeReplaced: jest.fn(),
+                };
+
+                await withRevocation(revocation).handleReadPackagesOAuthCallback(
+                    'user-1',
+                    'github',
+                    'code-abc',
+                );
+
+                expect(revocation.revokeReplaced).not.toHaveBeenCalled();
+                expect(pluginSettingsService.updateUserSettings).toHaveBeenCalledTimes(1);
+            });
+
+            it('still connects when the revoke fails', async () => {
+                const revocation = {
+                    storedToken: jest.fn().mockResolvedValue('gho_fake_old_connect_token'),
+                    revokeReplaced: jest.fn().mockResolvedValue('failed'),
+                };
+
+                await expect(
+                    withRevocation(revocation).handleReadPackagesOAuthCallback(
+                        'user-1',
+                        'github',
+                        'code-abc',
+                    ),
+                ).resolves.toEqual({ providerId: 'github', connected: true });
+            });
+
+            it('revokes nothing when the new token is refused (nothing replaced)', async () => {
+                oauthFacade.exchangeCodeForToken.mockResolvedValueOnce({
+                    accessToken: 'broad-token',
+                    tokenType: 'Bearer',
+                    scope: 'read:packages,write:packages',
+                });
+                const revocation = {
+                    storedToken: jest.fn().mockResolvedValue('gho_fake_old_connect_token'),
+                    revokeReplaced: jest.fn(),
+                };
+
+                await expect(
+                    withRevocation(revocation).handleReadPackagesOAuthCallback(
+                        'user-1',
+                        'github',
+                        'code-abc',
+                    ),
+                ).rejects.toBeInstanceOf(BadRequestException);
+                expect(revocation.revokeReplaced).not.toHaveBeenCalled();
+            });
+
+            it('revokes nothing when storing the new token fails', async () => {
+                pluginSettingsService.updateUserSettings.mockRejectedValueOnce(
+                    new Error('db down'),
+                );
+                const revocation = {
+                    storedToken: jest.fn().mockResolvedValue('gho_fake_old_connect_token'),
+                    revokeReplaced: jest.fn(),
+                };
+
+                await expect(
+                    withRevocation(revocation).handleReadPackagesOAuthCallback(
+                        'user-1',
+                        'github',
+                        'code-abc',
+                    ),
+                ).rejects.toThrow('db down');
+                expect(revocation.revokeReplaced).not.toHaveBeenCalled();
+            });
+
+            describe(`with the real revocation service (${REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV})`, () => {
+                class FetchSeamRevocation extends ReadPackagesTokenRevocationService {
+                    setFetch(fetchImpl: TokenRevokeFetch): void {
+                        this.fetchImpl = fetchImpl;
+                    }
+                }
+                let savedSwitch: string | undefined;
+                let fetchImpl: jest.Mock;
+                let connect: () => Promise<unknown>;
+
+                beforeEach(() => {
+                    savedSwitch = process.env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV];
+                    fetchImpl = jest.fn().mockResolvedValue({ status: 204 });
+                    const revocation = new FetchSeamRevocation(
+                        { findProviderAccountsByUserId: jest.fn().mockResolvedValue([]) } as any,
+                        { findByPluginId: jest.fn().mockResolvedValue(null) } as any,
+                        {
+                            findByUserAndPlugin: jest.fn().mockResolvedValue({
+                                secretSettings: { readPackagesPat: 'gho_fake_old_connect_token' },
+                            }),
+                            findByPlugin: jest.fn().mockResolvedValue([]),
+                        } as any,
+                        { findByPlugin: jest.fn().mockResolvedValue([]) } as any,
+                    );
+                    revocation.setFetch(fetchImpl);
+                    connect = () =>
+                        new OAuthService(
+                            oauthFacade as unknown as OAuthFacadeService,
+                            authAccountRepository as unknown as AuthAccountRepository,
+                            pluginSettingsService as unknown as PluginSettingsService,
+                            undefined,
+                            revocation,
+                        ).handleReadPackagesOAuthCallback('user-1', 'github', 'code-abc');
+                });
+
+                afterEach(() => {
+                    if (savedSwitch === undefined) {
+                        delete process.env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV];
+                    } else {
+                        process.env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV] = savedSwitch;
+                    }
+                });
+
+                it('off (the default): connects and leaves the replaced token valid on GitHub', async () => {
+                    delete process.env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV];
+
+                    await expect(connect()).resolves.toEqual({
+                        providerId: 'github',
+                        connected: true,
+                    });
+
+                    expect(pluginSettingsService.updateUserSettings).toHaveBeenCalledTimes(1);
+                    expect(fetchImpl).not.toHaveBeenCalled();
+                });
+
+                it('on: connects, then revokes the replaced token on GitHub', async () => {
+                    process.env[REVOKE_REPLACED_READ_PACKAGES_TOKEN_ENV] = 'true';
+
+                    await expect(connect()).resolves.toEqual({
+                        providerId: 'github',
+                        connected: true,
+                    });
+
+                    expect(fetchImpl).toHaveBeenCalledTimes(1);
+                    const [url, init] = fetchImpl.mock.calls[0];
+                    expect(url).toBe('https://api.github.com/applications/cid/token');
+                    expect(init.method).toBe('DELETE');
+                    expect(JSON.parse(init.body)).toEqual({
+                        access_token: 'gho_fake_old_connect_token',
+                    });
+                });
+            });
+        });
     });
 
     describe('getReadPackagesTokenScope', () => {

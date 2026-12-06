@@ -34,7 +34,27 @@ jest.mock('@ever-works/agent/events', () => ({
     },
 }));
 
+import { createHash } from 'crypto';
 import { DeployService } from './deploy.service';
+import { customClusterFingerprint } from './deploy-target';
+
+/** The platform pull-token variables these specs set; restored one by one, never by replacing `process.env`. */
+const PULL_TOKEN_ENV = [
+    'EVER_WORKS_CUSTOMERS_GHCR_PULL_TOKEN',
+    'EVER_WORKS_CUSTOMERS_GITHUB_PAT',
+    'EVER_WORKS_CUSTOMERS_GITHUB_PAT_CLASSIC',
+] as const;
+
+/** Records these variables now; the returned function puts each back (or removes it again). */
+function snapshotEnv(keys: readonly string[]): () => void {
+    const saved = keys.map((key) => [key, process.env[key]] as const);
+    return () => {
+        for (const [key, value] of saved) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+    };
+}
 
 /**
  * Tests focused on the capability-driven contract changes:
@@ -349,7 +369,7 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
         });
 
         it("takes the platform's classic pull token in its place for a platform-org site, never a broader one", async () => {
-            const saved = { ...process.env };
+            const restoreEnv = snapshotEnv(PULL_TOKEN_ENV);
             process.env.EVER_WORKS_CUSTOMERS_GHCR_PULL_TOKEN = 'ghp-platform-read-packages-only';
             process.env.EVER_WORKS_CUSTOMERS_GITHUB_PAT = 'github_pat_platform_broad';
             try {
@@ -359,19 +379,19 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
                     'ghp-platform-read-packages-only',
                 );
             } finally {
-                process.env = saved;
+                restoreEnv();
             }
         });
 
         it('never stands in the platform fine-grained PAT for it', async () => {
-            const saved = { ...process.env };
+            const restoreEnv = snapshotEnv(PULL_TOKEN_ENV);
             process.env.EVER_WORKS_CUSTOMERS_GITHUB_PAT = 'github_pat_platform_broad';
             try {
                 const { config } = await deployWith('broader', 'ever-works-cloud');
 
                 expect(config.options.githubReadPackagesToken).toBe('');
             } finally {
-                process.env = saved;
+                restoreEnv();
             }
         });
 
@@ -381,6 +401,107 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
                 const { config } = await deployWith(status);
 
                 expect(config.options.githubReadPackagesToken).toBe('gho_member_connect_token');
+            },
+        );
+    });
+
+    describe("the member's classic PAT in the pull Secret", () => {
+        /** The classic PAT answers `classicStatus`; any other token is read-only. */
+        const deployWith = async (
+            classicStatus: string,
+            githubPluginSettings: Record<string, unknown>,
+            websiteOwner = 'acme',
+        ) => {
+            const plugin = managedPlugin();
+            const readPackagesTokenScope = {
+                check: jest.fn(async (token: string) =>
+                    token === 'ghp_fake_member_classic'
+                        ? {
+                              status: classicStatus,
+                              extraScopes: classicStatus === 'broader' ? ['repo'] : [],
+                          }
+                        : { status: 'within', extraScopes: [] },
+                ),
+            };
+            const { service } = buildService({
+                plugin,
+                websiteOwner,
+                settings: { clusterSource: 'k8s-works-shared' },
+                githubPluginSettings,
+                readPackagesTokenScope,
+            });
+            await service.deploy('work-1', 'user-1');
+            return { config: plugin.deploy.mock.calls[0][0], readPackagesTokenScope };
+        };
+
+        it('is skipped when broader than read:packages, and never makes way for the git token', async () => {
+            const { config, readPackagesTokenScope } = await deployWith('broader', {
+                readPackagesPatClassic: 'ghp_fake_member_classic',
+            });
+
+            expect(readPackagesTokenScope.check).toHaveBeenCalledWith('ghp_fake_member_classic');
+            // Not the member's git token ('gh-token', broader still): no token.
+            expect(config.options.githubReadPackagesToken).toBe('');
+        });
+
+        it("lets the member's read-only Connect token stand in for it", async () => {
+            const { config } = await deployWith('broader', {
+                readPackagesPatClassic: 'ghp_fake_member_classic',
+                readPackagesPat: 'gho_member_connect_token',
+            });
+
+            expect(config.options.githubReadPackagesToken).toBe('gho_member_connect_token');
+        });
+
+        it("takes the platform's classic token for a platform-org site, never its fine-grained PAT", async () => {
+            const restoreEnv = snapshotEnv(PULL_TOKEN_ENV);
+            delete process.env.EVER_WORKS_CUSTOMERS_GHCR_PULL_TOKEN;
+            delete process.env.EVER_WORKS_CUSTOMERS_GITHUB_PAT_CLASSIC;
+            process.env.EVER_WORKS_CUSTOMERS_GITHUB_PAT = 'github_pat_platform_broad';
+            try {
+                const without = await deployWith(
+                    'broader',
+                    { readPackagesPatClassic: 'ghp_fake_member_classic' },
+                    'ever-works-cloud',
+                );
+                expect(without.config.options.githubReadPackagesToken).toBe('');
+
+                // The classic token a deploy with no member token would use.
+                process.env.EVER_WORKS_CUSTOMERS_GITHUB_PAT_CLASSIC = 'ghp-platform-classic-fake';
+                const withClassic = await deployWith(
+                    'broader',
+                    { readPackagesPatClassic: 'ghp_fake_member_classic' },
+                    'ever-works-cloud',
+                );
+                expect(withClassic.config.options.githubReadPackagesToken).toBe(
+                    'ghp-platform-classic-fake',
+                );
+
+                // The dedicated read:packages-only pull token wins over it.
+                process.env.EVER_WORKS_CUSTOMERS_GHCR_PULL_TOKEN =
+                    'ghp-platform-read-packages-only';
+                const withPullToken = await deployWith(
+                    'broader',
+                    { readPackagesPatClassic: 'ghp_fake_member_classic' },
+                    'ever-works-cloud',
+                );
+                expect(withPullToken.config.options.githubReadPackagesToken).toBe(
+                    'ghp-platform-read-packages-only',
+                );
+            } finally {
+                restoreEnv();
+            }
+        });
+
+        it.each(['within', 'not-reported', 'unknown'])(
+            'is used first, as before, when the check answers %s',
+            async (status) => {
+                const { config } = await deployWith(status, {
+                    readPackagesPatClassic: 'ghp_fake_member_classic',
+                    readPackagesPat: 'gho_member_connect_token',
+                });
+
+                expect(config.options.githubReadPackagesToken).toBe('ghp_fake_member_classic');
             },
         );
     });
@@ -986,6 +1107,61 @@ describe('DeployService — server-side deploy for managed cluster tiers', () =>
             expect(deploymentRepository.create).toHaveBeenCalledWith(
                 expect.objectContaining({ provider: 'vercel', deployTarget: 'vercel' }),
             );
+        });
+
+        describe("the member's own cluster, from a readable kubeconfig", () => {
+            // Fake cluster: no credential is read, and none is real.
+            const KUBECONFIG = [
+                'apiVersion: v1',
+                'current-context: kind-kind',
+                'contexts:',
+                '  - name: kind-kind',
+                '    context: { cluster: kind-kind, user: kind-kind }',
+                'clusters:',
+                '  - name: kind-kind',
+                '    cluster: { server: "https://127.0.0.1:6443" }',
+                'users:',
+                '  - name: kind-kind',
+                '    user: { token: fake-kube-token }',
+            ].join('\n');
+            let savedAuthSecret: string | undefined;
+
+            beforeEach(() => {
+                savedAuthSecret = process.env.AUTH_SECRET;
+                process.env.AUTH_SECRET = 'fake-auth-secret-for-deploy-service-spec-0123456789';
+            });
+
+            afterEach(() => {
+                if (savedAuthSecret === undefined) delete process.env.AUTH_SECRET;
+                else process.env.AUTH_SECRET = savedAuthSecret;
+            });
+
+            it('records the keyed fingerprint, and describes the target the row had before (legacy)', async () => {
+                const { service, deploymentRepository } = buildService({
+                    plugin: managedPlugin(),
+                    deployProvider: 'k8s',
+                    token: KUBECONFIG,
+                    settings: { clusterSource: 'custom-kubeconfig' },
+                });
+                const keyed = `k8s:custom-kubeconfig:${customClusterFingerprint(KUBECONFIG)}`;
+                const legacy = `k8s:custom-kubeconfig:${createHash('sha256')
+                    .update('https://127.0.0.1:6443\nkind-kind')
+                    .digest('hex')
+                    .slice(0, 12)}`;
+                expect(keyed).toMatch(/^k8s:custom-kubeconfig:[0-9a-f]{16}$/);
+
+                await service.deploy('work-1', 'user-1');
+
+                expect(deploymentRepository.create).toHaveBeenCalledWith(
+                    expect.objectContaining({ provider: 'k8s', deployTarget: keyed }),
+                );
+                await expect(service.describeDeploy('work-1', 'user-1')).resolves.toEqual({
+                    pluginId: 'k8s',
+                    prebuiltImage: false,
+                    target: keyed,
+                    legacyTarget: legacy,
+                });
+            });
         });
     });
 });

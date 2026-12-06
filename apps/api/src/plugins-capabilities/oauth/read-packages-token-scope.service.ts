@@ -37,13 +37,14 @@ export function scopesBeyondReadPackages(granted: string | undefined): string[] 
 }
 
 /**
- * What GitHub says about a stored read-packages token (the GitHub plugin's
- * `readPackagesPat`):
+ * What GitHub says about a stored GHCR pull token (the GitHub plugin's
+ * `readPackagesPat`, or its classic PAT `readPackagesPatClassic`):
  *
  * - `within`: GitHub reports its scopes and none goes beyond `read:packages`.
  * - `broader`: GitHub reports more than `read:packages` (`extraScopes`): a
  *   token from the Connect flow before it asked for `read:packages` only
- *   (2026-11-30) also carries `write:packages`.
+ *   (2026-11-30) also carries `write:packages`; a classic PAT made with the
+ *   older guidance carries `repo`, `write:packages`, `delete:packages`.
  * - `not-reported`: GitHub reports no scopes for it (a fine-grained PAT).
  * - `unknown`: the check itself failed (network, rate limit, a token GitHub
  *   no longer accepts, ...).
@@ -88,7 +89,8 @@ const REQUEST_TIMEOUT_MS = 5000;
  * the same time share one request. Never throws.
  *
  * One instance for the API (`ReadPackagesTokenScopeModule`), so the plugin
- * settings and the deploys share the cache.
+ * settings, the save of a classic PAT (`assertClassicReadPackagesPatScope`)
+ * and the deploys share the cache.
  */
 @Injectable()
 export class ReadPackagesTokenScopeService {

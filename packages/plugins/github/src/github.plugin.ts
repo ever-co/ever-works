@@ -138,7 +138,7 @@ export class GitHubPlugin implements IPlugin, IGitProviderPlugin, IOAuthPlugin, 
 				type: 'string',
 				title: 'Read packages PAT (classic)',
 				description:
-					'Classic GitHub PAT (`ghp_…`) used as the GHCR image-pull credential when deploying private container images to Kubernetes. Required when your generated website repo + GHCR image is private. Classic PATs honor org membership directly and avoid the repo-package link requirement that breaks fine-grained PATs for org-level packages. Scope: `read:packages` only. The token only pulls, and it ends up in the image-pull Secret of each site, so do not give it `repo`, `write:packages` or `delete:packages`. Leave blank if your image is public or if you publish to one of the Ever Works-shared GitHub orgs (`ever-works`, `ever-works-cloud`) — the platform provides classic PATs for those.',
+					'Classic GitHub PAT (`ghp_…`) used as the GHCR image-pull credential when deploying private container images to Kubernetes. Required when your generated website repo + GHCR image is private. Classic PATs honor org membership directly and avoid the repo-package link requirement that breaks fine-grained PATs for org-level packages. Scope: `read:packages` only. The token only pulls, and it ends up in the image-pull Secret of each site, so a PAT with any other scope (`repo`, `write:packages`, `delete:packages`, ...) is refused when saved, and deploys skip one saved before. Leave blank if your image is public or if you publish to one of the Ever Works-shared GitHub orgs (`ever-works`, `ever-works-cloud`) — the platform provides classic PATs for those.',
 				'x-secret': true,
 				'x-scope': 'user',
 				'x-widget': 'password'
