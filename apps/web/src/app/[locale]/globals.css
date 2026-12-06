@@ -915,3 +915,13 @@ select:-webkit-autofill:focus {
     pointer-events: none;
     color: var(--color-text-muted);
 }
+
+/* Its tables (`markdown-table.ts`): a wide one scrolls inside the field, and a
+   selection of cells shows. */
+.ew-markdown-field-rich .tiptap .tableWrapper {
+    overflow-x: auto;
+}
+
+.ew-markdown-field-rich .tiptap .selectedCell {
+    background-color: color-mix(in srgb, var(--color-primary) 15%, transparent);
+}

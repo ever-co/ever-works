@@ -11332,7 +11332,7 @@
             "loading": "Memuat editor…",
             "hintRich": "Disimpan sebagai Markdown. Gunakan bilah alat atau ketik Markdown: ## judul, - daftar, **tebal**.",
             "hintInline": "Disimpan sebagai Markdown dalam satu baris: **tebal**, *miring*, `kode`, dan tautan.",
-            "richUnavailable": "Ditampilkan sebagai Markdown: teks ini memiliki format yang tidak dapat dipertahankan editor teks kaya (tabel, gambar, catatan kaki, daftar tugas, atau HTML).",
+            "richUnavailable": "Ditampilkan sebagai Markdown: teks ini memiliki format yang tidak dapat dipertahankan editor teks kaya (gambar, catatan kaki, daftar tugas, atau HTML).",
             "richUnavailableComplex": "Ditampilkan sebagai Markdown: teks ini terlalu panjang atau terlalu dalam bersarang untuk editor teks kaya.",
             "resizeLabel": "Ubah ukuran {field}",
             "resizeHint": "Seret atau gunakan tombol panah untuk mengubah ukuran; klik dua kali untuk menyesuaikannya lagi dengan teks.",

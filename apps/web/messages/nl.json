@@ -11332,7 +11332,7 @@
             "loading": "Editor wordt geladen…",
             "hintRich": "Opgeslagen als Markdown. Gebruik de werkbalk of typ Markdown: ## kop, - lijst, **vet**.",
             "hintInline": "Opgeslagen als Markdown, op één regel: **vet**, *cursief*, `code` en links.",
-            "richUnavailable": "Weergegeven als Markdown: deze tekst heeft opmaak die de opmaakeditor niet kan behouden (een tabel, afbeelding, voetnoot, takenlijst of HTML).",
+            "richUnavailable": "Weergegeven als Markdown: deze tekst heeft opmaak die de opmaakeditor niet kan behouden (een afbeelding, voetnoot, takenlijst of HTML).",
             "richUnavailableComplex": "Weergegeven als Markdown: deze tekst is te lang of te diep genest voor de opmaakeditor.",
             "resizeLabel": "Formaat van {field} wijzigen",
             "resizeHint": "Sleep of gebruik de pijltjestoetsen om het formaat te wijzigen; dubbelklik om het weer aan de tekst aan te passen.",

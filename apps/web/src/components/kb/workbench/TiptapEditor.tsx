@@ -8,6 +8,7 @@ import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
 import Typography from '@tiptap/extension-typography';
 import { Markdown } from 'tiptap-markdown';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { RepresentableEmphasis } from '@/components/markdown/representable-emphasis';
 import { cn } from '@/lib/utils/cn';
 import { updateKbDocumentAction } from '@/app/actions/works/kb-document';
@@ -152,13 +153,17 @@ export function TiptapEditor({
             // Link is configured on its own below (a second `link` would be a duplicate), and the
             // other three stay off to keep the v2 behaviour: TrailingNode would add an empty
             // paragraph after a closing heading or list that the v2 editor never added (a document
-            // change, so an autosave), and markdown has no underline.
+            // change, so an autosave), and markdown has no underline. Its text node is replaced by
+            // the rich fields' `MarkdownText`, which writes `<`, `>` and `&` as typed (escaped only
+            // where Markdown would read them otherwise) instead of every `<` and `>` as an entity.
             StarterKit.configure({
                 link: false,
                 underline: false,
                 trailingNode: false,
                 listKeymap: false,
+                text: false,
             }),
+            MarkdownText,
             Link.configure({
                 openOnClick: false,
                 HTMLAttributes: { rel: 'noopener noreferrer' },

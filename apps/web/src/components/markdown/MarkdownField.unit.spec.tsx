@@ -35,7 +35,8 @@ function Harness({ initial = '', onValue, ...props }: HarnessProps) {
 
 /** The Tiptap editor behind the rich editor's editable element. */
 async function richEditor(): Promise<{ element: HTMLElement; editor: Editor }> {
-    const element = await screen.findByTestId('field-editor');
+    // The rich editor loads on demand: the first test of a run pays for the chunk.
+    const element = await screen.findByTestId('field-editor', {}, { timeout: 5000 });
     return { element, editor: (element as HTMLElement & { editor: Editor }).editor };
 }
 
@@ -145,14 +146,31 @@ describe('MarkdownField — rich text (the default)', () => {
         );
     });
 
-    it('opens text the rich editor cannot keep as Markdown, with a note', async () => {
-        const table = '| a | b |\n|---|---|\n| 1 | 2 |';
+    it('opens a GFM table in the rich editor, without writing anything back', async () => {
+        const table = '| a | b |\n|---|:-:|\n| 1 | 2 |';
         const onValue = vi.fn();
         render(<Harness initial={table} onValue={onValue} />);
+        const { element } = await richEditor();
+        expect([...element.querySelectorAll('th')].map((cell) => cell.textContent)).toEqual([
+            'a',
+            'b',
+        ]);
+        expect([...element.querySelectorAll('td')].map((cell) => cell.textContent)).toEqual([
+            '1',
+            '2',
+        ]);
+        expect(screen.queryByTestId('field-rich-unavailable')).toBeNull();
+        expect(onValue).not.toHaveBeenCalled();
+    });
+
+    it('opens text the rich editor cannot keep as Markdown, with a note', async () => {
+        const image = 'Look: ![diagram](https://x.com/d.png)';
+        const onValue = vi.fn();
+        render(<Harness initial={image} onValue={onValue} />);
         const note = await screen.findByTestId('field-rich-unavailable');
         expect(note.textContent).toBe('richUnavailable');
         const textarea = screen.getByTestId('field-textarea') as HTMLTextAreaElement;
-        expect(textarea.value).toBe(table);
+        expect(textarea.value).toBe(image);
         expect(textarea.getAttribute('aria-describedby')).toContain(note.id);
         expect(
             screen.getByRole('radio', { name: 'modeMarkdown' }).getAttribute('aria-checked'),

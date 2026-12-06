@@ -161,7 +161,7 @@ function run(editor: Editor, action: ToolbarAction, promptForLink: () => string 
  * The value is Markdown in and Markdown out. Loading a value is not an edit:
  * nothing is written back until the user changes something, so a field
  * opened and left alone keeps its exact text. A value whose Markdown this
- * editor cannot keep (a table, an image, raw HTML…) is never loaded here: it
+ * editor cannot keep (an image, raw HTML…) is never loaded here: it
  * reports `onUnavailable` and the field shows the Markdown source instead.
  */
 export function RichMarkdownEditor({

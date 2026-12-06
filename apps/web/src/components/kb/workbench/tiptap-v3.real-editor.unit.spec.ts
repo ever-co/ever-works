@@ -11,6 +11,7 @@ import Typography from '@tiptap/extension-typography';
 import { Markdown } from 'tiptap-markdown';
 import { WorkbenchWikilinkExtension } from './extensions/wikilink-suggestion';
 import { createWorkbenchMentionExtension } from './extensions/mention-suggestion';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { RepresentableEmphasis, renderedWords } from '@/components/markdown/representable-emphasis';
 
 const noopRenderer = () => ({
@@ -37,7 +38,9 @@ function makeEditor(content: string, onUpdate?: () => void): Editor {
                 underline: false,
                 trailingNode: false,
                 listKeymap: false,
+                text: false,
             }),
+            MarkdownText,
             Link.configure({ openOnClick: false, HTMLAttributes: { rel: 'noopener noreferrer' } }),
             Placeholder.configure({ placeholder: 'Write…' }),
             Typography,
@@ -190,5 +193,33 @@ describe('Tiptap 3 workbench editor (real, unmocked)', () => {
         const onUpdate = vi.fn();
         makeEditor('**Bold** start, _it_ and ~~gone~~.', onUpdate);
         expect(onUpdate).not.toHaveBeenCalled();
+    });
+
+    // The rich fields' text writer (`markdown-text.ts`): tiptap-markdown wrote
+    // every `<` and `>` as an entity and every `&` as it is.
+    it('saves a typed <, > and & as typed, escaped only where Markdown would read them otherwise', () => {
+        const typed = 'Latency < 200 ms, A -> B, AT&T, keep <b> and &lt; as text';
+        const editor = makeEditor('');
+        editor.view.dispatch(editor.state.tr.insertText(typed, 1));
+        const out = markdownOf(editor);
+        expect(out).toBe('Latency < 200 ms, A -> B, AT&T, keep &lt;b> and &amp;lt; as text');
+        expect(makeEditor(out).state.doc.textContent).toBe(typed);
+    });
+
+    it("leaves another paragraph's < and > as written when one is edited", () => {
+        const editor = makeEditor('p95 < 200 ms\n\nx > y');
+        editor.view.dispatch(editor.state.tr.insertText('!', editor.state.doc.content.size - 1));
+        expect(markdownOf(editor)).toBe('p95 < 200 ms\n\nx > y!');
+    });
+
+    it('escapes a > that starts a line, after a line break too', () => {
+        const editor = makeEditor('one');
+        editor
+            .chain()
+            .setTextSelection(editor.state.doc.content.size - 1)
+            .setHardBreak()
+            .run();
+        editor.view.dispatch(editor.state.tr.insertText('> two'));
+        expect(markdownOf(editor)).toBe('one\\\n&gt; two');
     });
 });

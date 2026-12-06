@@ -12,6 +12,8 @@ import { escapeMarkdownText, textPosition } from './markdown-text';
  */
 interface MarkdownSerializerState {
     out: string;
+    /** Set while a table's cells are written (`markdown-table.ts`). */
+    inTable?: boolean;
     write(content?: string): void;
     text(text: string, escape?: boolean): void;
     esc(text: string, startOfLine?: boolean): string;
@@ -97,7 +99,8 @@ export const SoftBreakText = Node.create({
                     parent: ProseMirrorNode,
                     index: number,
                 ) {
-                    const text = escapeMarkdownText(node.text ?? '', textPosition(parent, index));
+                    const position = textPosition(parent, index, state.inTable === true);
+                    const text = escapeMarkdownText(node.text ?? '', position);
                     const startsLine =
                         index > 0 &&
                         parent.child(index - 1).type.name === SOFT_BREAK_NODE &&
