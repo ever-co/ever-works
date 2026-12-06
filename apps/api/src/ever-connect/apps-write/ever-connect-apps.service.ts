@@ -42,6 +42,7 @@ import { ScopeContextService } from '../../scope/scope-context.service';
 import { APP_OWNER_REQUIRED_CODE, appTargetChangeRequiresOwner } from '../../works/app-owner-gate';
 import { AppsCatalogManifestService } from '../../works/apps-catalog-manifest.service';
 import { EverConnectService } from '../ever-connect.service';
+import { isAppsRepositoryEnabled } from '../ever-connect.switches';
 
 /** The path of the create route: part of what makes two requests "the same request". */
 export const EVER_CONNECT_APPS_PATH = '/api/ever-connect/apps';
@@ -55,6 +56,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NAME_MAX = 100;
 /** The longest description a Work takes (`CreateWorkDto.description`). */
 const DESCRIPTION_MAX = 500;
+/** The longest repository address the create path parses (`parseRepositoryWorkSource`). */
+const REPOSITORY_URL_MAX = 400;
 
 /**
  * Every refusal these two routes give on their own, by code. A refusal of the
@@ -106,7 +109,18 @@ export interface EverConnectAppCreated {
  * nothing of the repository's or the platform's own.
  */
 export interface EverConnectAppPreview {
-    blueprint_id: string;
+    /**
+     * The Blueprint the App starts from: the one asked for, or, for a repository,
+     * the Blueprint of the Apps catalog the repository matched (left out when none).
+     */
+    blueprint_id?: string;
+    /**
+     * For a repository the person named (`repository_url`): which one it is, and
+     * how it becomes the App's own, as the create will do it (`link`: the App uses
+     * it as it is; `fork` or `private-copy`: a repository is made in `owner`, the
+     * first GitHub account of the person's that can take one).
+     */
+    repository?: { full_name: string; mode: AppRepositoryMode; owner?: string };
     /** The Blueprint's display name and version, when the catalog has them. */
     name?: string;
     version?: string;
@@ -116,6 +130,18 @@ export interface EverConnectAppPreview {
     targets: Record<AppDeployTargetChoice, { available: boolean; reason?: string }>;
     /** The person's own App from the same repository, when they already have one. */
     existing_app_id?: string;
+}
+
+/** Where an App may start from: a Blueprint of the Apps catalog, or a repository the person names. */
+export type EverConnectAppSource = 'blueprint' | 'repository';
+
+/**
+ * `POST /api/ever-connect/apps/sources`: what a create here may start an App
+ * from, so the calling app offers only that (`repository` only with
+ * `EVER_CONNECT_APPS_REPOSITORY_ENABLED`).
+ */
+export interface EverConnectAppSources {
+    sources: EverConnectAppSource[];
 }
 
 /** `POST /api/ever-connect/apps/:workId/deploy`: the deployment that was asked for. */
@@ -223,13 +249,15 @@ export class EverConnectAppsService {
                 `The Idempotency-Key header is required (1 to ${IDEMPOTENCY_KEY_MAX_LENGTH} characters).`,
             );
         }
-        const request = readCreate(body);
-        const blueprintId = request.blueprintId;
-        if (!blueprintId) {
+        const repositories = isAppsRepositoryEnabled();
+        const request = readCreate(body, repositories);
+        if (!request.blueprintId && !request.repositoryUrl) {
             throw problem(
                 HttpStatus.UNPROCESSABLE_ENTITY,
                 EVER_CONNECT_APPS_CODES.blueprintRequired,
-                'An App is started from a Blueprint of the Apps catalog: name one in blueprint_id.',
+                repositories
+                    ? 'An App is started from a Blueprint of the Apps catalog (blueprint_id) or from a repository (repository_url): name one.'
+                    : 'An App is started from a Blueprint of the Apps catalog: name one in blueprint_id.',
             );
         }
         // Before anything is looked up: the answer of an installation that does not make Apps.
@@ -253,9 +281,11 @@ export class EverConnectAppsService {
                         // The names answered, never the values: the key store keeps no
                         // trace of a secret (a hash of a short password can be guessed).
                         ...(request.appEnv ? { app_env: Object.keys(request.appEnv).sort() } : {}),
+                        // Only when given, so a create from a Blueprint hashes as it did before.
+                        ...(request.repositoryUrl ? { repository_url: request.repositoryUrl } : {}),
                     }),
                 },
-                () => this.createOnce(caller, { ...request, blueprintId }, link, organization),
+                () => this.createOnce(caller, request, link, organization),
             );
             return {
                 status: result.status,
@@ -280,24 +310,45 @@ export class EverConnectAppsService {
         }
     }
 
-    /** The create itself: what runs once per `Idempotency-Key`. */
+    /**
+     * The create itself: what runs once per `Idempotency-Key`. From a Blueprint,
+     * the repository is the one the catalog names for it; from a repository the
+     * person named, that repository, read fresh (never a preview of a minute ago),
+     * and the Blueprint is the one of the Apps catalog it matched, if any: what the
+     * create form sends for the same repository.
+     */
     private async createOnce(
         caller: DelegatedCaller,
-        request: CreateRequest & { blueprintId: string },
+        request: CreateRequest,
         link: EverConnectLink,
         organization: Organization,
     ): Promise<{ status: number; body: EverConnectAppCreated }> {
-        const upstreamUrl = await this.blueprintUpstream(request.blueprintId);
+        const upstreamUrl = request.blueprintId
+            ? await this.blueprintUpstream(request.blueprintId)
+            : (request.repositoryUrl as string);
         const user = await this.personOf(caller);
+        // The Blueprint the App is created with, and the repository it was named by (set
+        // inside the scope below: a holder, so neither is read as its first value after it).
+        const settled: { blueprintId: string | null; repository: string | null } = {
+            blueprintId: request.blueprintId,
+            repository: null,
+        };
 
         // The Organization's scope, as `/org/<slug>/…` gives a signed-in person's request:
         // the Work is created in the Organization the link names, nowhere else.
         const scope = { tenantId: link.tenantId, organizationId: link.organizationId };
         const created = await this.scope
             .runWith(scope, async () => {
-                const preview = await this.inspector.inspect(upstreamUrl, user, {
-                    blueprintId: request.blueprintId,
-                });
+                const preview = await this.inspector.inspect(
+                    upstreamUrl,
+                    user,
+                    request.blueprintId ? { blueprintId: request.blueprintId } : { fresh: true },
+                );
+                if (!request.blueprintId) {
+                    settled.blueprintId = matchedBlueprintOf(preview);
+                    settled.repository = preview.repository.fullName;
+                }
+                const blueprintId = settled.blueprintId;
                 const { mode, targetOwner } = chooseRelation(preview);
                 const deployProvider = deployProviderOf(preview, request.target);
                 assertPromptsAsked(preview, request.appEnv);
@@ -320,7 +371,9 @@ export class EverConnectAppsService {
                     repositoryUrl: preview.repository.url,
                     repositoryMode: mode,
                     ...(targetOwner ? { targetOwner } : {}),
-                    blueprintId: request.blueprintId,
+                    // From a repository that matches no Blueprint: none, as the create form
+                    // sends it, and the App is worked out from the repository itself.
+                    ...(blueprintId ? { blueprintId } : {}),
                     // The plugin the inspection offers for the target, as the create form
                     // sends it; none for `none`, which the create path records as None.
                     ...(deployProvider ? { deployProvider } : {}),
@@ -364,7 +417,9 @@ export class EverConnectAppsService {
                 action: 'app.created.delegated',
                 summary: `App created by ${clientOf(caller)}, acting for you`,
                 metadata: {
-                    blueprintId: request.blueprintId,
+                    // From a repository the person named: which one, and the Blueprint it
+                    // matched (none when it matched none).
+                    ...repositoryMetadata(settled),
                     autoProvision: request.autoProvision,
                     target,
                     // Which prompts were answered: names only, never a value.
@@ -396,28 +451,57 @@ export class EverConnectAppsService {
      * same refusals: the link, the membership, App Works on, the Blueprint in the
      * catalog, and a way for the repository to become the person's App. Nothing
      * is kept, and no `Idempotency-Key` is asked for.
+     *
+     * With `EVER_CONNECT_APPS_REPOSITORY_ENABLED`, the request may name a
+     * repository instead (`repository_url`): the same read for that repository,
+     * as the create form's preview reads it, with the Blueprint it matched (if
+     * any) and how it becomes the App's own (`repository`).
      */
     async preview(caller: DelegatedCaller, body: unknown): Promise<EverConnectAppPreview> {
-        const request = readPreview(body);
+        const request = readPreview(body, isAppsRepositoryEnabled());
         this.assertAppWorksEnabled();
         const { link } = await this.resolveLink(caller, request.linkId);
-        const upstreamUrl = await this.blueprintUpstream(request.blueprintId);
+        const upstreamUrl = request.blueprintId
+            ? await this.blueprintUpstream(request.blueprintId)
+            : (request.repositoryUrl as string);
         const user = await this.personOf(caller);
         const scope = { tenantId: link.tenantId, organizationId: link.organizationId };
-        const preview = await this.scope
+        const { inspected, relation } = await this.scope
             .runWith(scope, async () => {
-                const inspected = await this.inspector.inspect(upstreamUrl, user, {
-                    blueprintId: request.blueprintId,
-                });
+                const answer = await this.inspector.inspect(
+                    upstreamUrl,
+                    user,
+                    request.blueprintId ? { blueprintId: request.blueprintId } : {},
+                );
                 // A repository that cannot become the person's App is refused as the
                 // create would refuse it, so the form is never shown for nothing.
-                chooseRelation(inspected);
-                return inspected;
+                return { inspected: answer, relation: chooseRelation(answer) };
             })
             .catch((error: unknown) => {
                 throw coded(error, EVER_CONNECT_APPS_CODES.previewRefused);
             });
-        return previewOf(request.blueprintId, preview);
+        if (request.blueprintId) return previewOf(request.blueprintId, inspected);
+        return {
+            ...previewOf(matchedBlueprintOf(inspected), inspected),
+            repository: {
+                full_name: inspected.repository.fullName,
+                mode: relation.mode,
+                ...(relation.targetOwner ? { owner: relation.targetOwner } : {}),
+            },
+        };
+    }
+
+    /**
+     * What a create here may start an App from (`blueprint`, and `repository`
+     * with `EVER_CONNECT_APPS_REPOSITORY_ENABLED`), so the calling app offers only
+     * that. The checks every route runs come first (App Works on, the link and
+     * the membership); nothing about the person or their repositories is read.
+     */
+    async sources(caller: DelegatedCaller, body: unknown): Promise<EverConnectAppSources> {
+        const linkId = linkIdOf(objectOf(body, SOURCES_FIELDS));
+        this.assertAppWorksEnabled();
+        await this.resolveLink(caller, linkId);
+        return { sources: isAppsRepositoryEnabled() ? ['blueprint', 'repository'] : ['blueprint'] };
     }
 
     /** The repository a Blueprint of the Apps catalog is for, or the refusal that says why not. */
@@ -688,6 +772,11 @@ interface CreateRequest {
     linkId: string;
     name: string;
     blueprintId: string | null;
+    /**
+     * The repository the App starts from, as the person named it (trimmed), when
+     * it is not a Blueprint (`EVER_CONNECT_APPS_REPOSITORY_ENABLED`); `null` otherwise.
+     */
+    repositoryUrl: string | null;
     installId: string | null;
     /** Start working out how to run the repository at once. Off unless asked for. */
     autoProvision: boolean;
@@ -709,8 +798,12 @@ const CREATE_FIELDS = new Set([
     'target',
     'app_env',
 ]);
+/** With `EVER_CONNECT_APPS_REPOSITORY_ENABLED`: the same, and the repository. */
+const CREATE_FIELDS_WITH_REPOSITORY = new Set([...CREATE_FIELDS, 'repository_url']);
 const DEPLOY_FIELDS = new Set(['link_id', 'environment']);
 const PREVIEW_FIELDS = new Set(['link_id', 'blueprint_id']);
+const PREVIEW_FIELDS_WITH_REPOSITORY = new Set([...PREVIEW_FIELDS, 'repository_url']);
+const SOURCES_FIELDS = new Set(['link_id']);
 
 function objectOf(body: unknown, allowed: ReadonlySet<string>): Record<string, unknown> {
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -748,9 +841,48 @@ function optionalText(
     return value;
 }
 
-function readCreate(body: unknown): CreateRequest {
-    const fields = objectOf(body, CREATE_FIELDS);
+/**
+ * `repository_url`, when the request may name one: the address of a repository
+ * as a person writes it (the inspection parses it, and refuses one it cannot
+ * read with `invalid_url`), one line of at most {@link REPOSITORY_URL_MAX}
+ * characters, trimmed; `null` when it is left out.
+ */
+function repositoryUrlOf(fields: Record<string, unknown>): string | null {
+    const value = optional(fields.repository_url);
+    if (value === null) return null;
+    const url = typeof value === 'string' ? value.trim() : '';
+    // eslint-disable-next-line no-control-regex
+    if (!url || url.length > REPOSITORY_URL_MAX || /[\s\u0000-\u001f\u007f]/.test(url)) {
+        throw invalid(
+            'repository_url',
+            `repository_url, when given, is the address of a repository (at most ${REPOSITORY_URL_MAX} characters, no spaces).`,
+        );
+    }
+    return url;
+}
+
+/** A Blueprint or a repository, never both: what the App starts from. */
+function oneSource(fields: Record<string, unknown>, repositoryUrl: string | null): void {
+    if (repositoryUrl && optional(fields.blueprint_id) !== null) {
+        throw invalid(
+            'repository_url',
+            'Name a Blueprint (blueprint_id) or a repository (repository_url), not both.',
+        );
+    }
+}
+
+function readCreate(body: unknown, repositories: boolean): CreateRequest {
+    const fields = objectOf(body, repositories ? CREATE_FIELDS_WITH_REPOSITORY : CREATE_FIELDS);
     const linkId = linkIdOf(fields);
+    const repositoryUrl = repositories ? repositoryUrlOf(fields) : null;
+    oneSource(fields, repositoryUrl);
+    // An install of the marketplace is settled by the Blueprint it is for; a repository has none.
+    if (repositoryUrl && optional(fields.install_id) !== null) {
+        throw invalid(
+            'install_id',
+            'install_id goes with a Blueprint (blueprint_id), not with a repository.',
+        );
+    }
     // Plain text: no control character, trimmed.
     const name =
         typeof fields.name === 'string'
@@ -785,6 +917,7 @@ function readCreate(body: unknown): CreateRequest {
             BLUEPRINT_ID,
             'blueprint_id is the id of a Blueprint of the Apps catalog.',
         ),
+        repositoryUrl,
         installId: optionalText(
             fields,
             'install_id',
@@ -805,21 +938,64 @@ function readDeploy(body: unknown): { linkId: string } {
     return { linkId };
 }
 
-function readPreview(body: unknown): { linkId: string; blueprintId: string } {
-    const fields = objectOf(body, PREVIEW_FIELDS);
+type PreviewRequest =
+    | { linkId: string; blueprintId: string; repositoryUrl: null }
+    | { linkId: string; blueprintId: null; repositoryUrl: string };
+
+function readPreview(body: unknown, repositories: boolean): PreviewRequest {
+    const fields = objectOf(body, repositories ? PREVIEW_FIELDS_WITH_REPOSITORY : PREVIEW_FIELDS);
     const linkId = linkIdOf(fields);
+    const repositoryUrl = repositories ? repositoryUrlOf(fields) : null;
+    oneSource(fields, repositoryUrl);
+    if (repositoryUrl) return { linkId, blueprintId: null, repositoryUrl };
     const blueprintId = fields.blueprint_id;
     if (typeof blueprintId !== 'string' || !BLUEPRINT_ID.test(blueprintId)) {
-        throw invalid('blueprint_id', 'blueprint_id is the id of a Blueprint of the Apps catalog.');
+        throw invalid(
+            'blueprint_id',
+            repositories
+                ? 'blueprint_id is the id of a Blueprint of the Apps catalog (or name a repository in repository_url).'
+                : 'blueprint_id is the id of a Blueprint of the Apps catalog.',
+        );
     }
-    return { linkId, blueprintId };
+    return { linkId, blueprintId, repositoryUrl: null };
+}
+
+/**
+ * The Blueprint of the Apps catalog an inspected repository matched, as the
+ * create form takes it (`blueprint.status: matched` with an id); `null` for none.
+ */
+function matchedBlueprintOf(preview: AppSourceInspectResponse): string | null {
+    const blueprint = preview.blueprint;
+    return blueprint?.status === 'matched' && typeof blueprint.id === 'string' && blueprint.id
+        ? blueprint.id
+        : null;
+}
+
+/**
+ * The Activity row's words for where an App came from: the Blueprint, or the
+ * repository the person named and the Blueprint it matched (none when none).
+ */
+function repositoryMetadata(settled: {
+    blueprintId: string | null;
+    repository: string | null;
+}): Record<string, string | null> {
+    if (!settled.repository) return { blueprintId: settled.blueprintId };
+    return {
+        source: 'repository',
+        repository: settled.repository,
+        ...(settled.blueprintId ? { blueprintId: settled.blueprintId } : {}),
+    };
 }
 
 /**
  * The preview's answer: the Blueprint's prompts and the targets, in this
  * route's words. A deploy plugin's id is the installation's own and stays here.
+ * `blueprintId` is `null` for a repository that matched no Blueprint.
  */
-function previewOf(blueprintId: string, preview: AppSourceInspectResponse): EverConnectAppPreview {
+function previewOf(
+    blueprintId: string | null,
+    preview: AppSourceInspectResponse,
+): EverConnectAppPreview {
     const blueprint: Partial<AppBlueprintPreview> = preview.blueprint ?? {};
     const prompts = (blueprint.prompts ?? [])
         .filter((prompt) => typeof prompt?.name === 'string' && prompt.name)
@@ -847,7 +1023,7 @@ function previewOf(blueprintId: string, preview: AppSourceInspectResponse): Ever
         'ever-works-apps': offerOf('ever-works-apps'),
     };
     return {
-        blueprint_id: blueprintId,
+        ...(blueprintId ? { blueprint_id: blueprintId } : {}),
         ...(typeof blueprint.name === 'string' && blueprint.name ? { name: blueprint.name } : {}),
         ...(typeof blueprint.version === 'string' && blueprint.version
             ? { version: blueprint.version }

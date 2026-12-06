@@ -236,6 +236,7 @@ describe('Ever Connect — route manifest', () => {
             { method: 'POST', path: '/api/ever-connect/apps', auth: 'delegated' },
             { method: 'POST', path: '/api/ever-connect/apps/:workId/deploy', auth: 'delegated' },
             { method: 'POST', path: '/api/ever-connect/apps/preview', auth: 'delegated' },
+            { method: 'POST', path: '/api/ever-connect/apps/sources', auth: 'delegated' },
             {
                 method: 'GET',
                 path: '/api/ever-connect/person-exports/:jobId',
@@ -255,7 +256,7 @@ describe('Ever Connect — route manifest', () => {
         expect(Reflect.getMetadata(GUARDS_METADATA, EverConnectAppsController)).toEqual([
             DelegatedPrincipalGuard,
         ]);
-        for (const name of ['create', 'deploy', 'preview']) {
+        for (const name of ['create', 'deploy', 'preview', 'sources']) {
             const handler = proto[name] as object;
             // The write scope: a token that may only read is refused by the session guard.
             expect(Reflect.getMetadata(DELEGATED_READ_SCOPE, handler)).toBe('apps:write');
