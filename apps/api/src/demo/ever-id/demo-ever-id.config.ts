@@ -114,7 +114,8 @@ export function readDemoEverIdSettings(env: Env, webAppUrl: string): DemoEverIdS
             "to be Ever ID's https issuer, exactly as `iss` (no query, no trailing slash)",
         );
     }
-    if (new URL(issuer).host === PRODUCTION_EVER_ID_HOST) {
+    // The host name, port aside (and a trailing root dot): no port of production Ever ID will do.
+    if (new URL(issuer).hostname.replace(/\.$/, '') === PRODUCTION_EVER_ID_HOST) {
         throw new DemoEverIdConfigError(
             DEMO_EVER_ID_ENV.issuer,
             `to be the demo's Ever ID, never the production one (${PRODUCTION_EVER_ID_HOST})`,

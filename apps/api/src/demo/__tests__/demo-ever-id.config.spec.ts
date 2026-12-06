@@ -78,6 +78,8 @@ describe('demo Ever ID settings', () => {
             ['DEMO_EVER_ID_ISSUER', { DEMO_EVER_ID_ISSUER: 'https://auth.ever.co' }],
             ['DEMO_EVER_ID_ISSUER', { DEMO_EVER_ID_ISSUER: 'https://AUTH.ever.co' }],
             ['DEMO_EVER_ID_ISSUER', { DEMO_EVER_ID_ISSUER: 'https://auth.ever.co:443' }],
+            ['DEMO_EVER_ID_ISSUER', { DEMO_EVER_ID_ISSUER: 'https://auth.ever.co:8443' }],
+            ['DEMO_EVER_ID_ISSUER', { DEMO_EVER_ID_ISSUER: 'https://auth.ever.co.' }],
             ['DEMO_EVER_ID_CLIENT_ID', { DEMO_EVER_ID_CLIENT_ID: '' }],
             ['DEMO_EVER_ID_CLIENT_ID', { DEMO_EVER_ID_CLIENT_ID: 'has space' }],
             ['DEMO_EVER_ID_CLIENT_SECRET', { DEMO_EVER_ID_CLIENT_SECRET: '   ' }],
