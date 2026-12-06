@@ -66,6 +66,8 @@ export const EVER_AI_REMEMBER_MS: Readonly<Record<EverAiUnavailableReason, numbe
         // A 429 or 503 holds until its Retry-After, at most this long (1 minute without one).
         cooling_down: 5 * 60_000,
         busy: 5 * 60_000,
+        // A credential refused again after one new token: not tried on every call.
+        credential_refused: 10 * 60_000,
         refused: 10 * 60_000,
         unreachable: 60_000,
     },
@@ -304,6 +306,14 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
             token = await this.bearer();
             if (!token) return unavailable('not_connected');
             response = await this.post(url, token, request);
+            if (response.status === 401) {
+                // Refused again with a new token (the instance revoked or its key rotated): held for
+                // a while, so each prompt is not sent twice, plus a token request, on every call.
+                await response.body?.cancel().catch(() => undefined);
+                this.token = null;
+                this.refused('credential_refused');
+                return unavailable('credential_refused', this.remembered?.until);
+            }
         }
         return response;
     }
@@ -580,6 +590,7 @@ const UNAVAILABLE_ANSWERS: Readonly<
     free_daily_limit: { status: 402, code: EVER_AI_FREE_DAILY_LIMIT_CODE },
     cooling_down: { status: 429, code: 'ever_ai_cooling_down' },
     busy: { status: 503, code: 'ever_ai_busy' },
+    credential_refused: { status: 401, code: 'ever_ai_credential_refused' },
     refused: { status: 403, code: 'ever_ai_refused' },
     unreachable: { status: 503, code: 'ever_ai_unreachable' },
 });

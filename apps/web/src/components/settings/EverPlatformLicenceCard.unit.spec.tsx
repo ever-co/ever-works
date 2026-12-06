@@ -473,6 +473,7 @@ describe('EverPlatformLicenceCard', () => {
             ['not_offered', 'does not offer Ever AI'],
             ['cooling_down', 'asked this installation to wait'],
             ['busy', 'is busy and cannot answer'],
+            ['credential_refused', "did not accept this installation's credential"],
             ['refused', 'refused the request'],
             ['unreachable', 'could not be reached'],
             ['switched_off', 'switched off'],

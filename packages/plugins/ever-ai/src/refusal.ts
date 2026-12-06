@@ -149,6 +149,8 @@ export function refusalCode(bodyText: string): string | undefined {
 
 /** The host's own answer while it holds `unreachable` (a `503` that is not Ever Platform's). */
 const HOST_UNREACHABLE = 'ever_ai_unreachable';
+/** The host's own answer once Ever Platform refused the credential twice: the host holds it already. */
+const HOST_CREDENTIAL_REFUSED = 'ever_ai_credential_refused';
 
 /**
  * Classifies an answer whose status is not 2xx. `retryAfter` is its
@@ -202,6 +204,10 @@ export function classifyRefusal(
 	}
 	if (status === 404) {
 		return withCode({ reason: 'not_offered' as const, remember: true, status });
+	}
+	if (code === HOST_CREDENTIAL_REFUSED) {
+		// The host refused the credential twice already and holds it: nothing to remember again.
+		return withCode({ reason: 'credential_refused' as const, remember: false, status });
 	}
 	if (status === 400 && code === 'unsupported_by_model') {
 		// The model refused what this call asked of the answer's shape (a JSON format, a forced

@@ -59,6 +59,14 @@ describe('classifyRefusal', () => {
 		expect(classifyRefusal(status, body)).toMatchObject({ reason: 'refused', remember: false, status });
 	});
 
+	it("the host's own 401 once the credential was refused twice: why, and nothing to remember again (the host holds it)", () => {
+		expect(classifyRefusal(401, openAi('ever_ai_credential_refused'))).toMatchObject({
+			reason: 'credential_refused',
+			remember: false,
+			status: 401
+		});
+	});
+
 	describe('429 and 503 hold until their Retry-After', () => {
 		const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
 

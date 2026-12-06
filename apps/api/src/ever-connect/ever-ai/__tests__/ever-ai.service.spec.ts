@@ -255,13 +255,40 @@ describe('EverAiService — Ever AI on the installation', () => {
             expect(client.call).toHaveBeenCalledTimes(2);
         });
 
-        it('a 401 gets one new token and one retry, never more', async () => {
+        it('a 401 gets one new token and one retry, never more; refused again, it is held for a while', async () => {
             const { service, client } = build();
             fetchSpy.mockImplementation(async () => answer(401, { code: 'token_invalid' }));
             const response = await service.send({ body: BODY, stream: false });
             expect(response.status).toBe(401);
+            expect(await response.json()).toMatchObject({
+                error: { code: 'ever_ai_credential_refused' },
+            });
             expect(fetchSpy).toHaveBeenCalledTimes(2);
             expect(client.call).toHaveBeenCalledTimes(2);
+
+            // Held: the next requests send nothing (no prompt, no token request), and Settings says why.
+            expect(await service.status()).toEqual({
+                available: false,
+                reason: 'credential_refused',
+            });
+            expect(await service.view(null)).toMatchObject({
+                unavailableReason: 'credential_refused',
+            });
+            await service.send({ body: BODY, stream: false });
+            expect(fetchSpy).toHaveBeenCalledTimes(2);
+            expect(client.call).toHaveBeenCalledTimes(2);
+
+            now += EVER_AI_REMEMBER_MS.credential_refused;
+            expect(await service.status()).toEqual({ available: true });
+        });
+
+        it('a 401 the new token clears is not held', async () => {
+            const { service } = build();
+            fetchSpy
+                .mockImplementationOnce(async () => answer(401, { code: 'token_invalid' }))
+                .mockImplementationOnce(async () => answer(200));
+            expect((await service.send({ body: BODY, stream: false })).status).toBe(200);
+            expect(await service.status()).toEqual({ available: true });
         });
 
         it('every other answer is handed back as it came (the plugin reads it)', async () => {
@@ -459,6 +486,7 @@ describe('EverAiService — Ever AI on the installation', () => {
             'not_offered',
             'cooling_down',
             'busy',
+            'credential_refused',
             'refused',
             'unreachable',
         ] as const)('%s: not used until it ends, then tried again', async (reason) => {

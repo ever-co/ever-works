@@ -49,6 +49,9 @@ export function isEverAiPluginId(pluginId: unknown): boolean {
  * - `busy`: Ever Platform answered that it cannot serve now (`503`: overloaded,
  *   the model not available, credits that cannot be debited): nothing is sent
  *   until its `Retry-After` (at most 5 minutes, 1 minute without one);
+ * - `credential_refused`: Ever Platform refused the installation's credential
+ *   (`401`) again after one new token: held for 10 minutes, so prompts are not
+ *   sent twice (plus a token request) on every call;
  * - `refused`: Ever Platform refused the installation otherwise (another `403`);
  * - `unreachable`: Ever Platform did not answer, or answered with a server error.
  */
@@ -61,6 +64,7 @@ export const EVER_AI_UNAVAILABLE_REASONS = [
 	'free_daily_limit',
 	'cooling_down',
 	'busy',
+	'credential_refused',
 	'refused',
 	'unreachable'
 ] as const;
@@ -79,6 +83,8 @@ export const EVER_AI_UNAVAILABLE_MESSAGES: Readonly<Record<EverAiUnavailableReas
 	cooling_down:
 		'Ever Platform asked this installation to wait before it sends more AI requests (too many requests, or the last ones failed). Ever AI is tried again in a few minutes.',
 	busy: 'Ever Platform is busy and cannot answer AI requests right now. Ever AI is tried again in a few minutes.',
+	credential_refused:
+		"Ever Platform did not accept this installation's credential, even with a new token. Ever AI is tried again in 10 minutes; if this lasts, reconnect the installation in Settings → Ever Platform.",
 	refused: 'Ever Platform refused the request.',
 	unreachable: 'Ever Platform could not be reached.'
 });
