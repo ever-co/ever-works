@@ -10,6 +10,7 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { CONSTANTS, isLocalHost, SDK_VERSION, signClientAssertion } from '@ever-co/connect-sdk';
 import {
     EVER_AI_FREE_DAILY_LIMIT_CODE,
+    EVER_AI_INTEGRATION_KEY,
     EVER_AI_PLUGIN_ID,
     everAiMonthlyCreditsOf,
     type EverAiFreeLimitView,
@@ -26,11 +27,17 @@ import { PluginContextFactoryService, setPluginListingGate } from '@ever-works/a
 import { getBuildInfo } from '../../health/build-info';
 import { versionAndChannel } from '../../instance-stats/instance-stats.mapping';
 import { EVER_CONNECT_CONFIG, type EverConnectConfig } from '../ever-connect.config';
-import { EverConnectConnectionChangedEvent } from '../ever-connect.events';
+import {
+    EverConnectConnectionChangedEvent,
+    EverConnectIntegrationChangedEvent,
+    EverConnectLinkChangedEvent,
+} from '../ever-connect.events';
+import { EverConnectIntegrationService } from '../ever-connect-integration.service';
 import { EverConnectKeyService } from '../ever-connect-key.service';
 import { EverConnectService } from '../ever-connect.service';
 import { isEverAiEnabled } from '../ever-connect.switches';
 import { platformFailure } from '../identity/platform-answer';
+import { IntegrationHandlerRegistry } from '../integrations/integration-handler.registry';
 
 /** The path of Ever Platform's hosted chat completions. */
 export const EVER_AI_COMPLETIONS_PATH = '/v1/ai/chat/completions';
@@ -49,7 +56,9 @@ export const EVER_AI_REMEMBER_MS: Readonly<Record<EverAiUnavailableReason, numbe
         switched_off: 0,
         not_connected: 10 * 60_000,
         not_offered: 15 * 60_000,
-        not_consented: 10 * 60_000,
+        // The consent is read from the state Ever Platform reports; a refusal for it is only
+        // a race with a revoke, held briefly.
+        not_consented: 60_000,
         credits_exhausted: 15 * 60_000,
         free_daily_limit: 26 * 60 * 60_000,
         refused: 10 * 60_000,
@@ -59,6 +68,14 @@ export const EVER_AI_REMEMBER_MS: Readonly<Record<EverAiUnavailableReason, numbe
 
 /** How long the connection row read is trusted (a connection change clears it at once). */
 const CONNECTION_TTL_MS = 30_000;
+
+/**
+ * How long the paying organization's tenant links, read from Ever Platform
+ * (`GET /v1/instances/me`), are trusted: a link or connection change clears
+ * them at once on this replica. A link that ends is off in the consent states
+ * at the next state read anyway.
+ */
+const PAYER_LINKS_TTL_MS = 5 * 60_000;
 
 /**
  * How long Ever Platform may take to start answering: the headers of a stream
@@ -88,14 +105,23 @@ interface HeldToken {
  *   kept in memory only) and sends it to `<Ever Platform API>/v1/ai/chat/completions`.
  *   Nothing else is sent anywhere, no redirect is followed, and neither the
  *   request nor the answer is logged.
+ * - **No prompt before the consent.** Prompts leave the installation, so
+ *   Ever AI is used only while Ever Platform reports `hosted_models` enabled
+ *   on a tenant link of the organization that pays (the one that connected
+ *   the installation): the states it reports (`GET /v1/instances/me/integrations`,
+ *   kept by {@link EverConnectIntegrationService} once this service registers
+ *   the key's handler, and read again on every consent event). Nothing is
+ *   learned by sending a prompt: no consent, no request; a revoke stops it at
+ *   the next state read.
  * - **It never blocks the software.** Off (`EVER_CONNECT_EVER_AI_ENABLED`),
- *   not connected, or after Ever Platform refused (no consent, credits used
+ *   not connected, not consented, or after Ever Platform refused (credits used
  *   up, not offered, unreachable) it says so ({@link status}); the AI facade
  *   then answers with the installation's own keys. A refusal is remembered for
  *   a while ({@link EVER_AI_REMEMBER_MS}), per replica, in memory.
- * - **Listed only while offered**: the switch is on and the installation is
- *   connected (`setPluginListingGate`). Without this service (Ever Connect off,
- *   the Trigger.dev worker) Ever AI is never listed.
+ * - **Listed only while offered**: the switch is on, the installation is
+ *   connected and the paying organization's link has the consent
+ *   (`setPluginListingGate`). Without this service (Ever Connect off, the
+ *   Trigger.dev worker) Ever AI is never listed.
  */
 @Injectable()
 export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDestroy {
@@ -106,6 +132,7 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
         detail?: EverAiRefusalDetail;
     } | null = null;
     private connected: { value: boolean; until: number } | null = null;
+    private payer: { links: ReadonlySet<string>; until: number } | null = null;
     private token: HeldToken | null = null;
     private acquiring: Promise<string | null> | null = null;
 
@@ -114,20 +141,34 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
         private readonly keys: EverConnectKeyService,
         @Inject(EVER_CONNECT_CONFIG) private readonly config: EverConnectConfig,
         @Optional() private readonly contexts?: PluginContextFactoryService,
+        @Optional() private readonly integrations?: EverConnectIntegrationService,
+        @Optional() private readonly handlers?: IntegrationHandlerRegistry,
     ) {}
 
     onModuleInit(): void {
         this.contexts?.injectServices({ everAi: this });
         setPluginListingGate(EVER_AI_PLUGIN_ID, () => this.offered());
+        // The handler makes `hosted_models` offerable here: its per-link states are kept from then on.
+        this.handlers?.register({
+            key: EVER_AI_INTEGRATION_KEY,
+            onDisabled: async () => this.forget(),
+        });
     }
 
     onModuleDestroy(): void {
         setPluginListingGate(EVER_AI_PLUGIN_ID, null);
     }
 
-    /** The switch is on and the installation is connected: Ever AI is listed among the AI providers. */
+    /**
+     * The switch is on, the installation is connected and the paying
+     * organization's link has the consent: Ever AI is listed among the AI providers.
+     */
     async offered(): Promise<boolean> {
-        return isEverAiEnabled() && (await this.isConnected());
+        return (
+            isEverAiEnabled() &&
+            (await this.isConnected()) &&
+            (await this.consentReason()) === null
+        );
     }
 
     async status(): Promise<EverAiStatus> {
@@ -135,6 +176,8 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
         if (!(await this.isConnected())) return { available: false, reason: 'not_connected' };
         const remembered = this.rememberedReason();
         if (remembered) return { available: false, reason: remembered };
+        const unconsented = await this.consentReason();
+        if (unconsented) return { available: false, reason: unconsented };
         return { available: true };
     }
 
@@ -205,7 +248,94 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
     onConnectionChanged(): void {
         this.token = null;
         this.connected = null;
+        this.payer = null;
         this.remembered = null;
+    }
+
+    /**
+     * `hosted_models` changed on a tenant link (enabled, revoked, denied, the
+     * link ended): what was remembered was learned under the other state, and
+     * an integration that went off takes the token with it.
+     */
+    @OnEvent(EverConnectIntegrationChangedEvent.EVENT_NAME)
+    onIntegrationChanged(event: EverConnectIntegrationChangedEvent): void {
+        if (event.integrationKey !== EVER_AI_INTEGRATION_KEY) return;
+        if (event.enabled) {
+            this.remembered = null;
+            this.payer = null;
+        } else {
+            this.forget();
+        }
+    }
+
+    /** A tenant link was made or ended here: the paying organization's links are read again. */
+    @OnEvent(EverConnectLinkChangedEvent.EVENT_NAME)
+    onLinkChanged(): void {
+        this.payer = null;
+    }
+
+    /** The consent went off: forget the token, the refusal and the paying organization's links. */
+    private forget(): void {
+        this.token = null;
+        this.payer = null;
+        this.remembered = null;
+    }
+
+    /**
+     * Why prompts may not leave for want of the consent, read from the states
+     * Ever Platform reported (never by sending a prompt); `null` when
+     * `hosted_models` is enabled on a tenant link of the organization that pays.
+     * With no link enabled at all nothing is asked of Ever Platform; otherwise
+     * its own view of the installation names the paying organization's links.
+     */
+    private async consentReason(): Promise<EverAiUnavailableReason | null> {
+        const integrations = this.integrations;
+        if (!integrations) return 'not_consented';
+        let states: Awaited<ReturnType<EverConnectIntegrationService['linkStates']>>;
+        try {
+            states = await integrations.linkStates(EVER_AI_INTEGRATION_KEY);
+        } catch {
+            return 'not_consented';
+        }
+        const enabled = states.filter((link) => link.enabled);
+        if (enabled.length === 0) {
+            return states.some((link) => link.state === 'coming_soon')
+                ? 'not_offered'
+                : 'not_consented';
+        }
+        const payer = await this.payerLinks();
+        if (payer === null) return 'unreachable';
+        return enabled.some((link) => payer.has(link.linkId)) ? null : 'not_consented';
+    }
+
+    /**
+     * The tenant links of the organization that connected the installation (it
+     * pays), from Ever Platform's view of the installation; `null` when it
+     * could not be read (then remembered as `unreachable`, so it is not asked
+     * again at once).
+     */
+    private async payerLinks(): Promise<ReadonlySet<string> | null> {
+        if (this.payer && this.payer.until > Date.now()) return this.payer.links;
+        try {
+            const client = await this.connection.client();
+            if (!client) return null;
+            const self = (await client.instances.self()) as unknown as {
+                instance?: { owner_org_id?: unknown };
+                tenant_links?: ReadonlyArray<{ id?: unknown; org_id?: unknown }>;
+            };
+            const owner = self?.instance?.owner_org_id;
+            const links = new Set<string>();
+            if (typeof owner === 'string' && owner !== '') {
+                for (const link of self.tenant_links ?? []) {
+                    if (link?.org_id === owner && typeof link.id === 'string') links.add(link.id);
+                }
+            }
+            this.payer = { links, until: Date.now() + PAYER_LINKS_TTL_MS };
+            return links;
+        } catch {
+            this.refused('unreachable');
+            return null;
+        }
     }
 
     private rememberedReason(): EverAiUnavailableReason | null {

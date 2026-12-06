@@ -870,9 +870,21 @@ Platform. Off, these changes are read past and nothing changes.
 With `EVER_CONNECT_EVER_AI_ENABLED=true` on a connected installation, the AI
 Ever pays for with the installation's plan can answer its AI requests:
 
+- **No prompt before the consent.** Prompts leave the installation, so Ever AI
+  is used only while Ever Platform reports **Hosted chat completions**
+  (`hosted_models`) enabled on a tenant link of the organization that pays for
+  it (the one that connected the installation). Ever Works reads that from the
+  integration states Ever Platform reports (`GET /v1/instances/me/integrations`,
+  read at start and again on every consent event of the feed) and, once some
+  link has it enabled, which links are the paying organization's
+  (`GET /v1/instances/me`, trusted for 5 minutes). It never learns the consent
+  by sending a prompt: with no consent no request goes to Ever Platform's AI,
+  and a revoke stops it at the next state read. Another organization's consent
+  on its own link does not count: Ever Platform debits the paying organization.
 - **The provider.** "Ever AI" is listed among the AI providers only while the
-  switch is on and the installation is connected (never on the Trigger.dev
-  worker, which has no connection). It has no key field: an operator enables it
+  switch is on, the installation is connected and the paying organization's
+  link has the consent (never on the Trigger.dev worker, which has no
+  connection). It has no key field: an operator enables it
   like any other provider. Its default model is `openai/gpt-6-luna`; the models
   it offers are the ones Ever Platform serves (`EVER_AI_MODELS` there).
 - **The credential stays in the API.** Each chat completion is sent to
@@ -910,7 +922,7 @@ Ever pays for with the installation's plan can answer its AI requests:
 
     | Ever Platform answered                                                                                                                                                   | For how long Ever AI is not used                                                                                                                                                                 |
     | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-    | `403 integration_disabled` (hosted chat completions not enabled on its link)                                                                                             | 10 minutes                                                                                                                                                                                       |
+    | `403 integration_disabled` (hosted chat completions not enabled on its link: only a race with a revoke, since the state is read first)                                  | 1 minute                                                                                                                                                                                         |
     | `402` / `credits_exhausted`                                                                                                                                              | 15 minutes                                                                                                                                                                                       |
     | `402 free_credits_daily_limit` (a daily allowance of free credits used up: the organization's, its creator's organizations' together, or Ever Platform's; `error.scope`) | until the allowances start again: `error.resets_at`, else midnight UTC; without `resets_at` free credits do not pay there at all (15 minutes). Buying credits on Ever Platform removes the limit |
     | `404` (not offered)                                                                                                                                                      | 15 minutes                                                                                                                                                                                       |
@@ -931,8 +943,10 @@ used right now. The balance is not shown: Ever Platform has no balance read
 for an installation yet.
 
 The organization that connected the installation enables **Hosted chat
-completions** (`hosted_models`) for its link on app.ever.co; until then every
-request is answered with the installation's own keys.
+completions** (`hosted_models`) for its link on app.ever.co; until Ever Platform
+reports it enabled there, Ever AI is not listed, nothing is sent, every request
+is answered with the installation's own keys, and Settings → Ever Platform says
+why.
 
 ## `/.well-known/ever-connect`
 

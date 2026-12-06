@@ -10,6 +10,9 @@ jest.mock('../../ever-connect.service', () => ({
 jest.mock('../../ever-connect-key.service', () => ({
     EverConnectKeyService: class EverConnectKeyService {},
 }));
+jest.mock('../../ever-connect-integration.service', () => ({
+    EverConnectIntegrationService: class EverConnectIntegrationService {},
+}));
 jest.mock('@ever-co/connect-sdk', () => ({
     CONSTANTS: {
         assertion_audience_path: '/v1/instances/token',
@@ -26,10 +29,21 @@ jest.mock('@ever-co/connect-sdk', () => ({
 import { signClientAssertion } from '@ever-co/connect-sdk';
 import { setPluginListingGate } from '@ever-works/agent/plugins';
 import type { EverConnectConfig } from '../../ever-connect.config';
+import { EverConnectIntegrationChangedEvent } from '../../ever-connect.events';
 import { EVER_AI_REMEMBER_MS, EverAiService, rememberedUntil } from '../ever-ai.service';
 
 const ON = { EVER_CONNECT_ENABLED: 'true', EVER_CONNECT_EVER_AI_ENABLED: 'true' };
 const TOKEN = 'evit_token-1';
+/** The paying organization (it connected the installation) and its tenant link; another organization's link. */
+const PAYER = 'org-payer';
+const PAYER_LINK = '01JPAYERLINK00000000000000';
+const OTHER_LINK = '01JOTHERLINK00000000000000';
+
+interface LinkState {
+    linkId: string;
+    state: string;
+    enabled: boolean;
+}
 const BODY = JSON.stringify({ model: 'openai/gpt-6-luna', messages: [] });
 
 function config(overrides: Partial<EverConnectConfig> = {}): EverConnectConfig {
@@ -49,6 +63,10 @@ function build(
         status?: 'active' | 'pending_approval' | 'disconnected' | 'revoked';
         config?: Partial<EverConnectConfig>;
         tokenFails?: Error;
+        /** The `hosted_models` states Ever Platform reported per tenant link (default: the payer's link enabled). */
+        states?: LinkState[];
+        /** Ever Platform's view of the installation fails. */
+        selfFails?: boolean;
     } = {},
 ) {
     const row = {
@@ -60,7 +78,24 @@ function build(
             if (options.tokenFails) throw options.tokenFails;
             return { access_token: TOKEN, expires_in: 3600 };
         }),
+        instances: {
+            self: jest.fn(async () => {
+                if (options.selfFails) throw new TypeError('fetch failed');
+                return {
+                    instance: { id: 'ins-1', owner_org_id: PAYER },
+                    tenant_links: [
+                        { id: PAYER_LINK, org_id: PAYER },
+                        { id: OTHER_LINK, org_id: 'org-other' },
+                    ],
+                };
+            }),
+        },
     };
+    const consent = {
+        states: options.states ?? [{ linkId: PAYER_LINK, state: 'enabled', enabled: true }],
+    };
+    const integrations = { linkStates: jest.fn(async () => consent.states) };
+    const handlers = { register: jest.fn() };
     const connection = {
         connection: jest.fn(async () => row),
         client: jest.fn(async () => client),
@@ -72,9 +107,11 @@ function build(
         keys as never,
         config(options.config),
         contexts as never,
+        integrations as never,
+        handlers as never,
     );
     setEnv(options.env ?? ON);
-    return { service, row, client, connection, keys, contexts };
+    return { service, row, client, connection, keys, contexts, consent, integrations, handlers };
 }
 
 const SWITCHES = ['EVER_CONNECT_ENABLED', 'EVER_CONNECT_EVER_AI_ENABLED'] as const;
@@ -267,6 +304,122 @@ describe('EverAiService — Ever AI on the installation', () => {
             await expect(
                 service.send({ body: BODY, stream: false, signal: abort.signal }),
             ).rejects.toBe(aborted);
+        });
+    });
+
+    describe('the consent (hosted_models), read from the states Ever Platform reports', () => {
+        it.each([
+            ['no link has it', [] as LinkState[], 'not_consented'],
+            [
+                'the paying organization has not enabled it',
+                [{ linkId: PAYER_LINK, state: 'available', enabled: false }],
+                'not_consented',
+            ],
+            [
+                'revoked',
+                [{ linkId: PAYER_LINK, state: 'revoked', enabled: false }],
+                'not_consented',
+            ],
+            [
+                'not offered on Ever Platform yet',
+                [{ linkId: PAYER_LINK, state: 'coming_soon', enabled: false }],
+                'not_offered',
+            ],
+        ] as const)(
+            '%s: not offered, and no prompt, token or other request leaves',
+            async (_name, states, reason) => {
+                const { service, client } = build({ states: [...states] });
+                expect(await service.offered()).toBe(false);
+                expect(await service.status()).toEqual({ available: false, reason });
+                expect(await service.view(null)).toMatchObject({
+                    offered: false,
+                    unavailableReason: reason,
+                });
+                const response = await service.send({ body: BODY, stream: false });
+                expect(response.ok).toBe(false);
+                expect(fetchSpy).not.toHaveBeenCalled();
+                expect(client.call).not.toHaveBeenCalled();
+                // Nothing enabled anywhere: Ever Platform is not even asked whose links they are.
+                expect(client.instances.self).not.toHaveBeenCalled();
+            },
+        );
+
+        it("another organization's link consented does not let the paying organization's prompts out", async () => {
+            const { service, client } = build({
+                states: [
+                    { linkId: OTHER_LINK, state: 'enabled', enabled: true },
+                    { linkId: PAYER_LINK, state: 'available', enabled: false },
+                ],
+            });
+            expect(await service.status()).toEqual({ available: false, reason: 'not_consented' });
+            expect(await service.offered()).toBe(false);
+            await service.send({ body: BODY, stream: false });
+            expect(fetchSpy).not.toHaveBeenCalled();
+            expect(client.instances.self).toHaveBeenCalled();
+        });
+
+        it("the paying organization's links are read once, then trusted for a while", async () => {
+            const { service, client } = build();
+            await service.send({ body: BODY, stream: false });
+            await service.send({ body: BODY, stream: false });
+            expect(client.instances.self).toHaveBeenCalledTimes(1);
+            expect(fetchSpy).toHaveBeenCalledTimes(2);
+        });
+
+        it('Ever Platform not saying whose links they are: nothing is sent, tried again soon', async () => {
+            const { service } = build({ selfFails: true });
+            expect(await service.status()).toEqual({ available: false, reason: 'unreachable' });
+            await service.send({ body: BODY, stream: false });
+            expect(fetchSpy).not.toHaveBeenCalled();
+        });
+
+        it('a revoke stops it at the next state read, and the handler forgets the token', async () => {
+            const { service, client, consent } = build();
+            await service.send({ body: BODY, stream: false });
+            expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+            consent.states = [{ linkId: PAYER_LINK, state: 'revoked', enabled: false }];
+            service.onIntegrationChanged(
+                new EverConnectIntegrationChangedEvent('hosted_models', false, PAYER_LINK),
+            );
+            const response = await service.send({ body: BODY, stream: false });
+            expect(response.ok).toBe(false);
+            expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+            // Enabled again: used at once, with a new token.
+            consent.states = [{ linkId: PAYER_LINK, state: 'enabled', enabled: true }];
+            service.onIntegrationChanged(
+                new EverConnectIntegrationChangedEvent('hosted_models', true, PAYER_LINK),
+            );
+            await service.send({ body: BODY, stream: false });
+            expect(fetchSpy).toHaveBeenCalledTimes(2);
+            expect(client.call).toHaveBeenCalledTimes(2);
+        });
+
+        it('registers the handler that makes hosted_models offerable, and its states kept', async () => {
+            const { service, handlers } = build();
+            service.onModuleInit();
+            expect(handlers.register).toHaveBeenCalledWith(
+                expect.objectContaining({ key: 'hosted_models' }),
+            );
+            service.refused('credits_exhausted');
+            const handler = handlers.register.mock.calls[0]?.[0] as {
+                onDisabled: () => Promise<void>;
+            };
+            await handler.onDisabled();
+            expect(await service.status()).toEqual({ available: true });
+        });
+
+        it("another integration's change is not this one's", async () => {
+            const { service } = build();
+            service.refused('credits_exhausted');
+            service.onIntegrationChanged(
+                new EverConnectIntegrationChangedEvent('marketplace_installs', false, PAYER_LINK),
+            );
+            expect(await service.status()).toEqual({
+                available: false,
+                reason: 'credits_exhausted',
+            });
         });
     });
 

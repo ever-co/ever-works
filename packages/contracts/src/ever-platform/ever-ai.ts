@@ -14,6 +14,15 @@
 /** The plugin id of the Ever AI provider (`packages/plugins/ever-ai`). */
 export const EVER_AI_PLUGIN_ID = 'ever-ai';
 
+/**
+ * The Ever Platform consent integration Ever AI needs ("Hosted chat
+ * completions"): prompts leave the installation. An owner or admin of the
+ * organization that connected the installation enables it for that
+ * organization's own tenant link; until Ever Platform reports it enabled
+ * there, no prompt is sent.
+ */
+export const EVER_AI_INTEGRATION_KEY = 'hosted_models';
+
 /** True for usage the Ever AI provider recorded: Ever Platform paid the model and debited its own credits. */
 export function isEverAiPluginId(pluginId: unknown): boolean {
 	return pluginId === EVER_AI_PLUGIN_ID;
