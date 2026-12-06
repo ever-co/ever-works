@@ -297,6 +297,152 @@ describe('soft line breaks (document)', () => {
     });
 });
 
+/** Replace the whole document's text with `text`, typed as one paragraph. */
+function typeInto(editor: Editor, text: string) {
+    editor.view.dispatch(editor.state.tr.insertText(text, 1, editor.state.doc.content.size - 1));
+}
+
+/** The text of every block, as the editor holds it. */
+function blockTexts(editor: Editor): string[] {
+    const texts: string[] = [];
+    editor.state.doc.forEach((node) => texts.push(node.textContent));
+    return texts;
+}
+
+describe('<, > and & (document)', () => {
+    it('writes a typed < and > as they are, but keeps a tag-like < escaped', () => {
+        const editor = open('');
+        typeInto(editor, 'p95 < 200 ms, x > y, A -> B, keep <b> as text');
+        expect(readEditorMarkdown(editor, 'document')).toBe(
+            'p95 < 200 ms, x > y, A -> B, keep &lt;b> as text',
+        );
+    });
+
+    it('an edit to one paragraph leaves a < or > in the others as written', () => {
+        const value =
+            'Latency < 200 ms\n\nA -> B mapping\nand x > y\n\n- item < 3\n\n`a<b` stays code\n\nDocs updated';
+        const editor = open(value);
+        editor.view.dispatch(editor.state.tr.insertText(' now', editor.state.doc.content.size - 1));
+        expect(readEditorMarkdown(editor, 'document')).toBe(`${value} now`);
+    });
+
+    it('turns the entities an earlier save wrote back into the characters', () => {
+        const editor = open('a &lt; b\n\nc &gt; d');
+        editor.view.dispatch(editor.state.tr.insertText('!', editor.state.doc.content.size - 1));
+        expect(readEditorMarkdown(editor, 'document')).toBe('a < b\n\nc > d!');
+    });
+
+    it.each([
+        ['an entity', 'write &lt; for <', 'write &amp;lt; for <'],
+        ['&amp;', 'R&amp;D', 'R&amp;amp;D'],
+        ['a decimal reference', 'char &#60; here', 'char &amp;#60; here'],
+        ['a hex reference', 'char &#x3C; here', 'char &amp;#x3C; here'],
+    ])('keeps %s typed as text as it was typed', (_name, typed, written) => {
+        const editor = open('');
+        typeInto(editor, typed);
+        const out = readEditorMarkdown(editor, 'document');
+        expect(out).toBe(written);
+        expect(blockTexts(open(out))).toEqual([typed]);
+    });
+
+    it('leaves a & that starts no character reference as it is', () => {
+        const editor = open('');
+        typeInto(editor, 'AT&T, Q&A, a & b, &&, &nbsp');
+        expect(readEditorMarkdown(editor, 'document')).toBe('AT&T, Q&A, a & b, &&, &nbsp');
+    });
+
+    it.each([
+        ['a tag', 'x <span> y'],
+        ['a closing tag', 'x </span> y'],
+        ['a comment', 'x <!-- c --> y'],
+        ['a processing instruction', 'x <?php ?> y'],
+        ['a URI autolink', 'x <https://ever.works> y'],
+        ['an e-mail autolink', 'x <1.team@ever.works> y'],
+    ])('keeps a < that would open %s escaped, and reads it back as typed', (_name, typed) => {
+        const editor = open('');
+        typeInto(editor, typed);
+        const out = readEditorMarkdown(editor, 'document');
+        expect(out).toBe(typed.replace('<', '&lt;'));
+        expect(blockTexts(open(out))).toEqual([typed]);
+    });
+
+    it('keeps a < escaped at the end of a text a formatted one follows', () => {
+        const editor = open('');
+        editor.commands.insertContent([
+            { type: 'text', text: 'x <' },
+            { type: 'text', text: 'b', marks: [{ type: 'bold' }] },
+            { type: 'text', text: '> y <' },
+        ]);
+        const out = readEditorMarkdown(editor, 'document');
+        expect(out).toBe('x &lt;**b**> y <');
+        expect(open(out).getJSON()).toEqual(editor.getJSON());
+    });
+
+    it.each([
+        ['the start of a paragraph', '> not a quote'],
+        ['the start of a paragraph, behind spaces', '  > not a quote'],
+    ])('keeps a > at %s from starting a quote', (_name, typed) => {
+        const editor = open('');
+        typeInto(editor, typed);
+        const out = readEditorMarkdown(editor, 'document');
+        const reopened = open(out);
+        expect(reopened.state.doc.firstChild?.type.name).toBe('paragraph');
+        expect(blockTexts(reopened)).toEqual([typed.trimStart()]);
+    });
+
+    it('keeps a > typed after a hard break from starting a quote', () => {
+        const editor = open('one');
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+        editor.commands.setHardBreak();
+        // Typed as text (`insertContent` would read a string as Markdown).
+        editor.view.dispatch(editor.state.tr.insertText('> two'));
+        const out = readEditorMarkdown(editor, 'document');
+        expect(out).toBe('one\\\n&gt; two');
+        expect(open(out).getJSON()).toEqual(editor.getJSON());
+    });
+
+    it('keeps a > typed at the start of a line a soft break began from starting a quote', () => {
+        const editor = open('one\nline');
+        const at = editor.state.doc.firstChild!.nodeSize - 1 - 'line'.length;
+        editor.view.dispatch(editor.state.tr.insertText('> two', at, at + 'line'.length));
+        const out = readEditorMarkdown(editor, 'document');
+        expect(out).toBe('one\n&gt; two');
+        expect(open(out).getJSON()).toEqual(editor.getJSON());
+    });
+});
+
+describe('links (document)', () => {
+    it('writes a link whose text is its address as [address](address), never <address>', () => {
+        // An `<address>` autolink is not MDX (the directory site compiles item
+        // bodies as MDX), and its address cannot hold an escape.
+        const editor = open('See');
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+        editor.commands.insertContent([
+            { type: 'text', text: ' ' },
+            {
+                type: 'text',
+                text: 'https://ever.works',
+                marks: [{ type: 'link', attrs: { href: 'https://ever.works' } }],
+            },
+        ]);
+        expect(readEditorMarkdown(editor, 'document')).toBe(
+            'See [https://ever.works](https://ever.works)',
+        );
+    });
+
+    it.each([
+        ['[url](url)', '[https://ever.works/~team/_x](https://ever.works/~team/_x)'],
+        ['an autolink', '<https://ever.works/~team/_x>'],
+    ])('opens %s with a ~ or _ in it and writes it back to the same address', (_name, value) => {
+        const editor = open(`See ${value}`);
+        // An edit before the link (typed at its end, text joins the link).
+        editor.view.dispatch(editor.state.tr.insertText('Now ', 1));
+        const out = readEditorMarkdown(editor, 'document');
+        expect(out).toBe('Now See [https://ever.works/\\~team/\\_x](https://ever.works/~team/_x)');
+        expect(rendersTheSame(`Now See ${value}`, out, 'document')).toBe(true);
+    });
+});
+
 describe('loadRichContent + readEditorMarkdown (lines)', () => {
     const CRITERIA =
         'Tests pass on **CI**\n\n`pnpm build` is green\n1. Numbered on purpose\n- dashed\n# hashed\nSee [spec](https://x.com/spec)';
@@ -347,6 +493,20 @@ describe('loadRichContent + readEditorMarkdown (lines)', () => {
         );
     });
 
+    it('keeps a character reference typed as text as it was typed', () => {
+        const editor = open('', 'lines');
+        typeInto(editor, 'write &lt;br&gt; for a break');
+        const out = readEditorMarkdown(editor, 'lines');
+        expect(out).toBe('write &amp;lt;br&amp;gt; for a break');
+        expect(blockTexts(open(out, 'lines'))).toEqual(['write &lt;br&gt; for a break']);
+    });
+
+    it('writes a criterion that starts with > as it is (a criterion is never a quote)', () => {
+        const editor = open('', 'lines');
+        typeInto(editor, '> 99% uptime');
+        expect(readEditorMarkdown(editor, 'lines')).toBe('> 99% uptime');
+    });
+
     it('refuses an image in a criterion (the editor has none)', () => {
         expect(loadRichContent('![x](https://x.com/x.png) shown', 'lines').ok).toBe(false);
     });
@@ -384,6 +544,14 @@ describe('loadRichContent + readEditorMarkdown (inline)', () => {
         const editor = open('', 'inline');
         editor.view.dispatch(editor.state.tr.insertText('Tools for A -> B, p95 < 200 ms'));
         expect(readEditorMarkdown(editor, 'inline')).toBe('Tools for A -> B, p95 < 200 ms');
+    });
+
+    it('keeps a character reference typed as text as it was typed', () => {
+        const editor = open('', 'inline');
+        typeInto(editor, 'Use &lt; and &amp; in HTML');
+        const out = readEditorMarkdown(editor, 'inline');
+        expect(out).toBe('Use &amp;lt; and &amp;amp; in HTML');
+        expect(blockTexts(open(out, 'inline'))).toEqual(['Use &lt; and &amp; in HTML']);
     });
 
     it('leaves a value with a line break to the Markdown editor (it would be joined)', () => {

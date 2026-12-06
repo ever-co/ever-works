@@ -210,7 +210,8 @@ export function RichMarkdownEditor({
             attributes: {
                 id,
                 role: 'textbox',
-                'aria-multiline': 'true',
+                // `inline` is one line, a textbox's default.
+                ...(variant === 'inline' ? {} : { 'aria-multiline': 'true' }),
                 'aria-labelledby': labelledBy,
                 ...(describedBy ? { 'aria-describedby': describedBy } : {}),
                 ...(required ? { 'aria-required': 'true' } : {}),

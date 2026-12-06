@@ -278,7 +278,7 @@ function restoreAngleBracketsIn(markdown: string, variant: 'lines' | 'inline'): 
 /**
  * Criteria already restored. The editor reads the whole value back on every
  * keystroke, but an edit changes one line: the others are not parsed again
- * (each line with a `<` or `>` costs three parses).
+ * (each line with an `&lt;` or `&gt;` costs three parses).
  */
 const restoredLines = new Map<string, string>();
 const RESTORED_LINES_MAX = 256;
@@ -294,14 +294,17 @@ function restoreLine(line: string): string {
 }
 
 /**
- * The rich editor's Markdown writer (`tiptap-markdown`) writes EVERY `<` and
- * `>` of a text as `&lt;` / `&gt;`, so one edit rewrote every criterion that
- * had one (`Latency < 200 ms` became `Latency &lt; 200 ms`). The page shows
- * both alike, but these one-line texts are also read as written: a
- * criterion's text fills the Goal page's rename box, and a Work's
- * description becomes its repository description. In text (never in code),
+ * The rich editor's text writer (`components/markdown/markdown-text.ts`)
+ * writes a `<` and `>` as typed, but a `>` that starts a line as `&gt;`:
+ * block Markdown would read a quote there. A criterion is read as inline
+ * Markdown, where it is none, and these one-line texts are also read as
+ * written: a criterion's text fills the Goal page's rename box, and a Work's
+ * description becomes its repository description. So in text (never in code)
  * the character comes back unless a `<` could open a tag, and the result is
- * kept only when it still renders the same.
+ * kept only when it still renders the same. A character reference typed as
+ * text is written `&amp;lt;`, which this leaves alone. (`tiptap-markdown`'s
+ * own writer wrote EVERY `<` and `>` as an entity: one edit rewrote every
+ * criterion that had one, `Latency < 200 ms` became `Latency &lt; 200 ms`.)
  */
 export function restoreAngleBrackets(markdown: string, variant: 'lines' | 'inline'): string {
     if (variant === 'inline') return restoreAngleBracketsIn(markdown, 'inline');
