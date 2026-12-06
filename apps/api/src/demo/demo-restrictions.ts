@@ -5,8 +5,10 @@ import { isAppWorkKind } from '@ever-works/contracts';
  * demo" and "Registration"), enforced by `DemoRestrictionsGuard` with `DEMO_DISABLED` (403).
  *
  * - `everyone`: nobody registers or signs in a new identity on a demo host — not a visitor, not
- *   a signed-in operator (operators already exist and log in with their password). The only way
- *   in is `POST /api/auth/demo`, which no row names.
+ *   a signed-in operator (operators already exist and log in with their password). The ways in
+ *   are `POST /api/auth/demo` and, only with `DEMO_EVER_ID_ENABLED=true`, the demo Ever ID
+ *   sign-in of a demo.ever.co visitor (`POST /api/auth/demo/ever-id/*`, see `./ever-id/`): no
+ *   row names either. The regular Ever ID sign-in stays refused.
  * - `demo-users`: refused to a demo sandbox (`registrationProvider = 'demo'`) only — features
  *   that spend money, reach the outside world, or change the account. Operators keep them.
  *
@@ -167,6 +169,10 @@ export const DEMO_BLOCKED_ROUTES: ReadonlyArray<DemoBlockedRoute> = [
     { method: 'GET', path: /^\/api\/oauth\/[^/]+\/(read-packages\/)?connect\/url$/i, feature: 'connected accounts', scope: 'demo-users' },
     { method: 'GET', path: /^\/api\/oauth\/[^/]+\/callback\/plugins(\/read-packages)?$/i, feature: 'connected accounts', scope: 'demo-users' },
     { method: 'POST', path: /^\/api\/auth\/ever-id\/connect\/(authorize|confirm)$/i, feature: 'connected accounts', scope: 'demo-users' },
+    // A demo Ever ID visitor's sandbox is bound to the visitor by its connected identity; removing
+    // it would give the visitor a second sandbox at the next sign-in. Ever ID answers 404 on a
+    // demo anyway (it is not turned on there); this keeps it so if it ever is.
+    { method: 'DELETE', path: /^\/api\/auth\/ever-id\/identities\/[^/]+$/i, feature: 'connected accounts', scope: 'demo-users' },
     { method: 'POST', path: /^\/api\/device-auth\/[^/]+\/start$/i, feature: 'device sign-in', scope: 'demo-users' },
     { method: 'GET', path: /^\/api\/device-auth\/[^/]+\/status$/i, feature: 'device sign-in', scope: 'demo-users' },
     { method: 'POST', path: /^\/api\/deploy\/works\/[^/]+(\/rollback)?$/i, feature: 'deploy', scope: 'demo-users' },

@@ -20,7 +20,7 @@ Two of Ever Works' own sites are easy to confuse:
 
 ## What a visitor gets
 
-- `POST /api/auth/demo` mints a sandbox user (`demo-` plus 8 hex characters, `registrationProvider = 'demo'`) that expires after `DEMO_SANDBOX_TTL_HOURS`. On a demo host this is the only way in for a new identity.
+- `POST /api/auth/demo` mints a sandbox user (`demo-` plus 8 hex characters, `registrationProvider = 'demo'`) that expires after `DEMO_SANDBOX_TTL_HOURS`. On a demo host this is the only way in for a new identity, apart from the optional sign-in of a demo.ever.co visitor (see [Sign in a demo.ever.co visitor](#sign-in-a-demoeverco-visitor-optional)), which is off by default.
 - The sandbox is seeded with a Project Work and a draft directory Work. Pressing Generate on the draft provisions a repository.
 - The seeded starter-kit Agents are active, so "Run now" runs them. None has a heartbeat, so none runs on a schedule or spends AI quota until the visitor asks.
 - A strip on every page reads "You are using a demo account. Finding our software useful? Click here to Sign Up and start using for free!", linking to `DEMO_SIGN_UP_URL`.
@@ -62,7 +62,7 @@ The boot check (`assertDemoConfig`) refuses to start the API when `DEMO` is on a
 
 A blocked request answers `DEMO_DISABLED` (403). Two scopes exist:
 
-- **Everyone** (even a signed-in operator): registration, anonymous sign-in, magic links, social and Ever ID sign-in, GitHub App sign-in, and anonymous uploads. The only way in is `POST /api/auth/demo`.
+- **Everyone** (even a signed-in operator): registration, anonymous sign-in, magic links, social and Ever ID sign-in, GitHub App sign-in, and anonymous uploads. The only way in is `POST /api/auth/demo` (and, when it is switched on, the demo.ever.co visitor's sign-in at `POST /api/auth/demo/ever-id/*`).
 - **Demo sandboxes only**: anything that spends money, reaches the outside world or changes the account. By category: plugin and model-account settings and credentials, your own API keys; webhooks, notification channels, MCP connections, Composio and connected accounts; deploy, custom domains, subdomains, runtime environment, custom databases; screenshot capture (generation skips its image step on a demo, whatever screenshot provider is installed, and items keep their placeholders); importing a repository or a company, copying a template repository, changing a Work's repository owner or visibility, Work invitations (mailed, or an owner-claim link that would transfer the Work and its repositories), and accepting one (a sandbox never joins another account's Work); App Works; invitations by email; public share links of a workspace (turning one on, a new link, or publishing more through it; turning it off stays open); password change, username change, device sign-in, data export, account import, claim and deletion.
 
 The full list is `DEMO_BLOCKED_ROUTES` in `apps/api/src/demo/demo-restrictions.ts`.
@@ -72,6 +72,37 @@ AI is also restricted. Only models whose id ends in `:free` run; paid ids answer
 The assistant chat stays open: it calls the OpenAI-compatible `POST /api/v1/chat/completions`, which runs every call through the same AI policy (OpenRouter, `:free` models, the quotas). A refused chat call answers with its demo code (`DEMO_AI_QUOTA`, `DEMO_AI_BUSY`, `DEMO_MODEL_UNAVAILABLE`) and the chat shows the matching message. A `DEMO_AI_QUOTA` answer also says which limit was hit (`quotaScope`: `sandbox` for `DEMO_AI_REQUESTS_PER_SANDBOX`, `day` for `DEMO_AI_REQUESTS_PER_DAY`), and the message points visitors to the host of `DEMO_SIGN_UP_URL`. A sandbox cannot create an API key, so it reaches that endpoint only with its own session.
 
 **Operators** (normal accounts) can log in on a demo instance. They are not route-blocked, except for the "everyone" rows, but they get free models only.
+
+## Sign in a demo.ever.co visitor (optional)
+
+The Ever platform demo (<https://demo.ever.co>) gives each visitor a throwaway Ever ID user in its `ever-demo` organization. With `DEMO_EVER_ID_ENABLED=true`, that visitor can open this demo as themselves, in a sandbox of their own. It is one more way in: "Start the demo" and the operators' sign-in do not change. Off (the default), none of it exists: the API registers no route, the web's start address answers 404, and the Ever ID callback route is the regular one.
+
+How a sign-in goes:
+
+1. The visitor follows `https://<demo host>/api/auth/demo/ever-id/start` (the platform demo links to it).
+2. The web asks the API for an authorization request (`POST /api/auth/demo/ever-id/authorize`) and keeps the API's sealed transaction in an HttpOnly cookie for 10 minutes. A visitor who is already signed in goes to the dashboard instead.
+3. The browser goes to the demo portal's door, `https://demo.ever.co/auth/demo/login`, with the parameters of an authorization request: `client_id`, `redirect_uri`, `response_type=code`, `scope=openid profile email urn:zitadel:iam:user:resourceowner` (nothing else, no refresh token), `state`, `nonce`, and PKCE `S256`.
+4. The door signs the visitor in at Ever ID, which returns to `https://<demo host>/api/auth/ever-id/callback`. That is the regular Ever ID callback route; the demo's own cookie tells it that a demo sign-in is finishing.
+5. The API (`POST /api/auth/demo/ever-id/callback`) checks the transaction (once only), the `state` and the `iss`, redeems the code with the PKCE verifier and the client secret, and verifies the ID token (RS256 against Ever ID's keys, issuer, audience, nonce, expiry). It accepts only a person whose `urn:zitadel:iam:user:resourceowner:id` is `DEMO_EVER_ID_ORG_ID`. Ever ID's project check also admits the `ever-system` organization, which owns the demo clients, so this claim check is what keeps everyone else out: they get a 403 and no sandbox.
+6. The visitor lands in their own sandbox, seeded like any other. The sandbox is bound to the visitor's Ever ID subject (issuer and subject), never to an e-mail address and never to a real account. A returning visitor gets a new session in the same sandbox, or a new sandbox once the old one was swept.
+
+What stays fenced:
+
+- **Sandbox only.** An identity bound to anything but a demo sandbox is refused (403 `account_disabled`). A sandbox cannot remove its connected Ever ID.
+- **Swept with the visitor.** The sandbox expires `DEMO_SANDBOX_TTL_HOURS` after it was created, and the sweeper deletes it with its binding. The platform demo sweeps the visitor's Ever ID user on its own 24-hour clock, so a sandbox can outlive its visitor by less than a day; nobody can sign in to it once the visitor is gone.
+- **Everything in "What a demo sandbox cannot do".** No mail (`MAILER_PROVIDER=none`), no payment, no webhook.
+- **Limits.** `DEMO_MAX_ACTIVE_SANDBOXES` applies (a full demo lands on the sign-in error page), and each of the two API routes takes 20 requests a minute per address.
+
+| Variable                     | Set on      | Default                                | Meaning                                                                                                                                                                              |
+| ---------------------------- | ----------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DEMO_EVER_ID_ENABLED`       | API and web | unset (off)                            | `true` (any case) turns it on. The API also needs `DEMO`. Server-side only on the web (not `NEXT_PUBLIC_`).                                                                          |
+| `DEMO_EVER_ID_ISSUER`        | API         | none                                   | The demo's Ever ID issuer, `https:` with no trailing slash (`https://auth-stage.ever.co` for Ever's demos). The production Ever ID (`auth.ever.co`) is refused: its people are real. |
+| `DEMO_EVER_ID_CLIENT_ID`     | API         | none                                   | The Works demo's Ever ID client (Terraform output `demo_product_client_ids.works`).                                                                                                  |
+| `DEMO_EVER_ID_CLIENT_SECRET` | API         | none                                   | Its client secret (`demo_product_secrets.works`). Keep it in the secret store.                                                                                                       |
+| `DEMO_EVER_ID_ORG_ID`        | API         | none                                   | The id (not the name) of the `ever-demo` organization (`EVER_ZITADEL_PEOPLE_ORG_ID` of the demo).                                                                                    |
+| `DEMO_EVER_ID_DOOR_URL`      | API         | `https://demo.ever.co/auth/demo/login` | The door. An `https:` URL whose path is `/auth/demo/login`, with no query.                                                                                                           |
+
+With the switch on, the API refuses to boot when one of these is missing or malformed, naming the variable and never its value. The redirect URI is `WEB_URL` followed by `/api/auth/ever-id/callback`, and `WEB_URL` must be `https:`. Register that URI for the Works demo client at Ever ID (Terraform `demo_product_clients.works.redirect_uris`), which also puts it in the portal's `EVER_DEMO_PRODUCT_CLIENTS`. Turn the switch on only after both are live; turn it off before the client is removed.
 
 ## Cleanup: the sweeper
 

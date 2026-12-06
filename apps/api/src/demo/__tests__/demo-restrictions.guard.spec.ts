@@ -577,6 +577,36 @@ describe('DemoRestrictionsGuard', () => {
                 await expect(guard.canActivate(http({ method: 'POST', path }))).resolves.toBe(true);
             }
         });
+
+        it("keeps the demo Ever ID way in open, and the regular Ever ID sign-in's refused", async () => {
+            const { guard } = guardWith();
+
+            for (const path of [
+                '/api/auth/demo/ever-id/authorize',
+                '/api/auth/demo/ever-id/callback',
+            ]) {
+                await expect(guard.canActivate(http({ method: 'POST', path }))).resolves.toBe(true);
+            }
+            await expectDisabled(
+                guard.canActivate(http({ method: 'POST', path: '/api/auth/ever-id/callback' })),
+                'Ever ID sign-in',
+            );
+        });
+
+        it('refuses a demo sandbox removing its connected Ever ID, which binds it to its visitor', async () => {
+            const { guard } = guardWith();
+
+            await expectDisabled(
+                guard.canActivate(
+                    http({
+                        method: 'DELETE',
+                        path: '/api/auth/ever-id/identities/identity-1',
+                        user: demoUser,
+                    }),
+                ),
+                'connected accounts',
+            );
+        });
     });
 
     it('passes a non-HTTP context through untouched', async () => {

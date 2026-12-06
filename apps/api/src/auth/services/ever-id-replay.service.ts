@@ -12,8 +12,9 @@ import { AuthVerification } from '@ever-works/agent/entities';
  * - `pending` — a pending sign-up / account-exists / connect value (FR-23, FR-26).
  * - `logout-jti` — a back-channel logout token's `jti`, 600 s (FR-33, ACC-12-24).
  * - `session-jti` — a device-exchange access token's `jti`, 600 s (FR-40, ACC-12-29).
+ * - `demo-txn` — a demo Ever ID sign-in transaction's `state` (`demo/ever-id`).
  */
-export type EverIdReplayKind = 'txn' | 'pending' | 'logout-jti' | 'session-jti';
+export type EverIdReplayKind = 'txn' | 'pending' | 'logout-jti' | 'session-jti' | 'demo-txn';
 
 /** How long the "signed out by Ever ID" marker outlives the session it ended (plan §5.4). */
 export const EVER_ID_SIGNED_OUT_MARKER_TTL_SECONDS = 300;

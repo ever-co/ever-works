@@ -185,7 +185,8 @@ export class EverIdRequestError extends Error {
     }
 }
 
-async function toRequestError(response: Response): Promise<EverIdRequestError> {
+/** An API refusal as an {@link EverIdRequestError}: status, wire code, `Retry-After`. */
+export async function toRequestError(response: Response): Promise<EverIdRequestError> {
     let body: Record<string, unknown> | null = null;
     try {
         const parsed: unknown = await response.json();
