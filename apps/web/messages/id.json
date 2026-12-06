@@ -2308,7 +2308,7 @@
             },
             "editDialog": {
                 "title": "Edit Mission",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Ubah judul dan deskripsi. Deskripsi disimpan sebagai Markdown: gunakan sakelar Teks kaya / Markdown untuk memilih editor, dan seret kotak untuk mengubah ukurannya.",
                 "saved": "Mission updated"
             },
             "guardrails": {
@@ -9399,7 +9399,7 @@
             },
             "editDialog": {
                 "title": "Edit Goal",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Ubah judul dan deskripsi. Deskripsi disimpan sebagai Markdown: gunakan sakelar Teks kaya / Markdown untuk memilih editor, dan seret kotak untuk mengubah ukurannya.",
                 "saved": "Goal updated"
             },
             "sections": {

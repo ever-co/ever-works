@@ -20,8 +20,9 @@ export interface MissionEditDialogProps {
 }
 
 /**
- * The Mission detail page's Edit action: title + Markdown description with a
- * Write / Preview editor, saved through `PATCH /api/me/missions/:id`. The API
+ * The Mission detail page's Edit action: title + Markdown description in a
+ * rich Markdown field (Rich text / Markdown toggle), saved through
+ * `PATCH /api/me/missions/:id`. The API
  * requires a non-empty description (`@MinLength(1)`), so the dialog does too.
  */
 export function MissionEditDialog({

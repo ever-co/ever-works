@@ -2339,7 +2339,7 @@
             },
             "editDialog": {
                 "title": "Edit Mission",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Променете заглавието и описанието. Описанието се запазва като Markdown: използвайте превключвателя Форматиран текст / Markdown, за да изберете редактор, и плъзнете полето, за да го преоразмерите.",
                 "saved": "Mission updated"
             },
             "guardrails": {
@@ -9472,7 +9472,7 @@
             },
             "editDialog": {
                 "title": "Edit Goal",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "Променете заглавието и описанието. Описанието се запазва като Markdown: използвайте превключвателя Форматиран текст / Markdown, за да изберете редактор, и плъзнете полето, за да го преоразмерите.",
                 "saved": "Goal updated"
             },
             "sections": {
