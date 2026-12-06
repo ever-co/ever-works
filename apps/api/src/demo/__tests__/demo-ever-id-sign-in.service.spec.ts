@@ -1,3 +1,10 @@
+// The service's sandbox mapping is a fake here, but its module still loads the real seeder,
+// which pulls the whole agent graph (and better-auth's ESM): hand it a seeder double, as
+// `demo-ever-id-sandbox.service.spec.ts` does.
+jest.mock('../seed/demo-sandbox-seeder.service', () => ({
+    DemoSandboxSeederService: class DemoSandboxSeederService {},
+}));
+
 import { HttpException, Logger } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { EverIdSealService } from '../../auth/services/ever-id-seal.service';
