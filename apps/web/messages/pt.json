@@ -11332,7 +11332,7 @@
             "loading": "Carregando o editor…",
             "hintRich": "Salvo como Markdown. Use a barra de ferramentas ou digite Markdown: ## título, - lista, **negrito**.",
             "hintInline": "Salvo como Markdown, em uma única linha: **negrito**, *itálico*, `código` e links.",
-            "richUnavailable": "Exibido como Markdown: este texto tem uma formatação que o editor formatado não consegue manter (tabela, imagem, nota de rodapé, lista de tarefas ou HTML).",
+            "richUnavailable": "Exibido como Markdown: este texto tem uma formatação que o editor formatado não consegue manter (imagem, nota de rodapé, lista de tarefas ou HTML).",
             "richUnavailableComplex": "Exibido como Markdown: este texto é longo ou aninhado demais para o editor formatado.",
             "resizeLabel": "Redimensionar {field}",
             "resizeHint": "Arraste ou use as setas para redimensionar; clique duas vezes para ajustar novamente ao texto.",

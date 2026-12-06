@@ -65,7 +65,6 @@ describe('loadRichContent + readEditorMarkdown (document)', () => {
     });
 
     it.each([
-        ['a table', '| a | b |\n|---|:-:|\n| 1 | 2 |'],
         ['an image', 'Look: ![diagram](https://x.com/d.png)'],
         ['a task list', '- [ ] todo\n- [x] done'],
         ['a footnote', 'Claim[^1]\n\n[^1]: Source'],
@@ -442,6 +441,259 @@ describe('links (document)', () => {
         expect(rendersTheSame(`Now See ${value}`, out, 'document')).toBe(true);
     });
 });
+
+describe('tables (document)', () => {
+    /** The end of the text of the first cell that shows `text`. */
+    function endOfCell(editor: Editor, text: string): number {
+        let at = -1;
+        editor.state.doc.descendants((node, pos) => {
+            if (at >= 0) return false;
+            if (/^table(Cell|Header)$/.test(node.type.name) && node.textContent === text) {
+                // Inside the cell, inside its paragraph, after the text.
+                at = pos + node.nodeSize - 2;
+                return false;
+            }
+            return true;
+        });
+        if (at < 0) throw new Error(`no cell ${JSON.stringify(text)}`);
+        return at;
+    }
+
+    function typeInCell(editor: Editor, cell: string, text: string) {
+        editor.view.dispatch(editor.state.tr.insertText(text, endOfCell(editor, cell)));
+    }
+
+    /** The cells' text, row by row, as the page would render `markdown`'s first table. */
+    function renderedCells(markdown: string): string[][] {
+        const root = canonicalMarkdown(markdown) as unknown as {
+            children: {
+                type: string;
+                children: { children: { children: { value?: string }[] }[] }[];
+            }[];
+        };
+        const table = root.children.find((node) => node.type === 'table');
+        if (!table) throw new Error(`no table in ${JSON.stringify(markdown)}`);
+        const text = (node: { value?: string; children?: unknown[] }): string =>
+            node.value ?? (node.children ?? []).map((child) => text(child as typeof node)).join('');
+        return table.children.map((row) => row.children.map((cell) => text(cell)));
+    }
+
+    const TABLES = [
+        ['the editor writes', '| Name | Value |\n| --- | --- |\n| alpha | 1 |'],
+        ['compact', '|Name|Value|\n|-|-|\n|alpha|1|'],
+        ['without edge pipes', 'Name | Value\n--- | ---\nalpha | 1'],
+        ['padded, aligned', '| Name   | Value |\n|:-------|------:|\n| alpha  |     1 |'],
+        ['centered', '| a | b |\n|---|:-:|\n| 1 | 2 |'],
+        ['with a short row', '| a | b |\n| - | - |\n| 1 |'],
+        ['with empty cells', '|  | b |\n|---|---|\n| 1 |  |'],
+        ['header only', '| a | b |\n| --- | --- |'],
+        [
+            'with inline Markdown',
+            '| **Bold** | `a \\| b` | [link](https://ever.works) |\n|---|---|---|\n| x \\| y | ~~old~~ | 1. not a list |',
+        ],
+    ];
+
+    it.each(TABLES)('opens a table (%s) and writes it back byte for byte', (_name, table) => {
+        expect(loadRichContent(table, 'document').ok).toBe(true);
+        expect(roundTrip(table)).toBe(table);
+    });
+
+    it('keeps a table byte for byte when another paragraph is edited', () => {
+        const table = '| Name   | Value |\n|:-------|------:|\n| alpha  |     1 |';
+        const editor = open(`Intro\n\n${table}\n\nOutro`);
+        editor.view.dispatch(
+            editor.state.tr.insertText('!', editor.state.doc.firstChild!.nodeSize - 1),
+        );
+        expect(readEditorMarkdown(editor, 'document')).toBe(`Intro!\n\n${table}\n\nOutro`);
+    });
+
+    it('writes an edited table back as a GFM table, alignment included', () => {
+        const editor = open(
+            'Intro\n\n| Name   | Value |\n|:-------|------:|\n| alpha  |     1 |\n\nOutro',
+        );
+        typeInCell(editor, 'alpha', ' beta');
+        const out = readEditorMarkdown(editor, 'document');
+        expect(out).toBe('Intro\n\n| Name | Value |\n| :--- | ---: |\n| alpha beta | 1 |\n\nOutro');
+        expect(canonicalMarkdown(out)).toMatchObject({
+            children: [
+                { type: 'paragraph' },
+                { type: 'table', align: ['left', 'right'] },
+                { type: 'paragraph' },
+            ],
+        });
+        // And the source again once the edit is undone.
+        editor.commands.undo();
+        expect(readEditorMarkdown(editor, 'document')).toBe(
+            'Intro\n\n| Name   | Value |\n|:-------|------:|\n| alpha  |     1 |\n\nOutro',
+        );
+    });
+
+    it('escapes a | typed in a cell, in text, code and a link alike', () => {
+        const editor = open('| a | b |\n| - | - |\n| 1 | 2 |');
+        typeInCell(editor, '1', ' | one \\| two');
+        editor.commands.setTextSelection(endOfCell(editor, '2'));
+        editor.commands.insertContent([
+            { type: 'text', text: ' ' },
+            { type: 'text', text: 'x|y', marks: [{ type: 'code' }] },
+            { type: 'text', text: ' ' },
+            {
+                type: 'text',
+                text: 'site',
+                marks: [{ type: 'link', attrs: { href: 'https://x.com/?a|b' } }],
+            },
+        ]);
+        const out = readEditorMarkdown(editor, 'document');
+        expect(out).toBe(
+            '| a | b |\n| --- | --- |\n| 1 \\| one \\\\\\| two | 2 `x\\|y` [site](https://x.com/?a\\|b) |',
+        );
+        expect(renderedCells(out)).toEqual([
+            ['a', 'b'],
+            ['1 | one \\| two', '2 x|y site'],
+        ]);
+        expect(JSON.stringify(canonicalMarkdown(out))).toContain('"url":"https://x.com/?a|b"');
+        // Read back as typed (the link aside: `markdown-it` reads its address
+        // as `?a%7Cb`, a link the guard does not take for the same one).
+        const withoutLink = out.replace(' [site](https://x.com/?a\\|b)', '');
+        expect(roundTrip(withoutLink)).toBe(withoutLink);
+    });
+
+    it('writes text that would start a block elsewhere as typed in a cell', () => {
+        const editor = open('| a | b | c | d |\n| - | - | - | - |\n| w | x | y | z |');
+        const typed = ['> quote', '# not a heading', '- not a list', '1. not a list'];
+        ['w', 'x', 'y', 'z'].forEach((name, index) => {
+            const end = endOfCell(editor, name);
+            editor.view.dispatch(editor.state.tr.insertText(typed[index], end - 1, end));
+        });
+        const out = readEditorMarkdown(editor, 'document');
+        expect(out).toBe(
+            '| a | b | c | d |\n| --- | --- | --- | --- |\n| > quote | # not a heading | - not a list | 1. not a list |',
+        );
+        expect(renderedCells(out)[1]).toEqual(typed);
+    });
+
+    it('adds a row with Tab in the last cell, written as a GFM row', () => {
+        const editor = open('| a | b |\n| - | - |\n| 1 | 2 |');
+        editor.commands.setTextSelection(endOfCell(editor, '2'));
+        editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+        editor.view.dispatch(editor.state.tr.insertText('3'));
+        expect(readEditorMarkdown(editor, 'document')).toBe(
+            '| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 |  |',
+        );
+    });
+
+    describe('never writes a table Markdown cannot hold', () => {
+        const TABLE = 'Intro\n\n| a | b |\n|---|---|\n| 1 | 2 |';
+
+        function expectUnchanged(editor: Editor) {
+            expect(readEditorMarkdown(editor, 'document')).toBe(TABLE);
+        }
+
+        it('refuses a merged cell', () => {
+            const editor = open(TABLE);
+            editor.commands.setTextSelection(endOfCell(editor, '1'));
+            editor.commands.setCellAttribute('colspan', 2);
+            expectUnchanged(editor);
+        });
+
+        it('refuses a line break in a cell, and Enter adds no block there', () => {
+            const editor = open(TABLE);
+            editor.commands.setTextSelection(endOfCell(editor, '1'));
+            editor.commands.setHardBreak();
+            editor.commands.enter();
+            editor.commands.toggleBulletList();
+            editor.commands.toggleHeading({ level: 2 });
+            expectUnchanged(editor);
+        });
+
+        it.each([
+            [
+                'merged cells',
+                [
+                    {
+                        type: 'tableRow',
+                        content: [
+                            { type: 'tableHeader', attrs: { colspan: 2 }, content: [p('h')] },
+                        ],
+                    },
+                    { type: 'tableRow', content: [cell('tableCell', 'x'), cell('tableCell', 'y')] },
+                ],
+            ],
+            [
+                'a header cell in a body row',
+                [
+                    {
+                        type: 'tableRow',
+                        content: [cell('tableHeader', 'h'), cell('tableHeader', 'i')],
+                    },
+                    {
+                        type: 'tableRow',
+                        content: [cell('tableHeader', 'x'), cell('tableCell', 'y')],
+                    },
+                ],
+            ],
+            [
+                'a body cell in the header row',
+                [
+                    {
+                        type: 'tableRow',
+                        content: [cell('tableCell', 'h'), cell('tableHeader', 'i')],
+                    },
+                    { type: 'tableRow', content: [cell('tableCell', 'x'), cell('tableCell', 'y')] },
+                ],
+            ],
+        ])('refuses a pasted table with %s', (_name, rows) => {
+            const editor = open(TABLE);
+            editor.commands.setTextSelection(1);
+            editor.commands.insertContent({ type: 'table', content: rows });
+            expectUnchanged(editor);
+        });
+
+        it('opens as Markdown a value whose table it cannot hold', () => {
+            expect(loadRichContent('| a |\n|---|\n| 1<br>2 |', 'document')).toEqual({
+                ok: false,
+                reason: 'unsupported',
+            });
+            expect(
+                loadRichContent('<table><tr><td colspan="2">x</td></tr></table>', 'document'),
+            ).toEqual({ ok: false, reason: 'unsupported' });
+            // markdown-it reads `\\|` in a cell as an escaped pipe (code `x\|y`, which
+            // a cell cannot write), the page as a backslash and a divider.
+            expect(loadRichContent('| a |\n|---|\n| `x\\\\|y` |', 'document')).toEqual({
+                ok: false,
+                reason: 'unsupported',
+            });
+        });
+    });
+
+    it('keeps what a table in a list or a quote renders as', () => {
+        for (const value of [
+            '- item\n\n  | a | b |\n  |---|---|\n  | 1 | 2 |',
+            '> | a | b |\n> |---|---|\n> | 1 | 2 |',
+        ]) {
+            const out = roundTrip(value);
+            expect(rendersTheSame(value, out, 'document')).toBe(true);
+            expect(roundTrip(out)).toBe(out);
+        }
+    });
+
+    it('has no table in the one-line variants', () => {
+        for (const variant of ['lines', 'inline'] as const) {
+            const names = richMarkdownExtensions({ variant }).map((extension) => extension.name);
+            expect(names).not.toContain('table');
+        }
+        expect(richMarkdownExtensions({ variant: 'document' }).map((e) => e.name)).toContain(
+            'table',
+        );
+    });
+});
+
+function p(text: string) {
+    return { type: 'paragraph', content: [{ type: 'text', text }] };
+}
+
+function cell(type: 'tableCell' | 'tableHeader', text: string) {
+    return { type, content: [p(text)] };
+}
 
 describe('loadRichContent + readEditorMarkdown (lines)', () => {
     const CRITERIA =

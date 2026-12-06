@@ -11332,7 +11332,7 @@
             "loading": "Ładowanie edytora…",
             "hintRich": "Zapisywane jako Markdown. Użyj paska narzędzi lub wpisz Markdown: ## nagłówek, - lista, **pogrubienie**.",
             "hintInline": "Zapisywane jako Markdown w jednym wierszu: **pogrubienie**, *kursywa*, `kod` i linki.",
-            "richUnavailable": "Wyświetlane jako Markdown: ten tekst zawiera formatowanie, którego edytor sformatowanego tekstu nie potrafi zachować (tabela, obraz, przypis, lista zadań lub HTML).",
+            "richUnavailable": "Wyświetlane jako Markdown: ten tekst zawiera formatowanie, którego edytor sformatowanego tekstu nie potrafi zachować (obraz, przypis, lista zadań lub HTML).",
             "richUnavailableComplex": "Wyświetlane jako Markdown: ten tekst jest zbyt długi lub zbyt głęboko zagnieżdżony dla edytora sformatowanego tekstu.",
             "resizeLabel": "Zmień rozmiar pola {field}",
             "resizeHint": "Przeciągnij lub użyj strzałek, aby zmienić rozmiar; kliknij dwukrotnie, aby ponownie dopasować do tekstu.",

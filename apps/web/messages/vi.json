@@ -11332,7 +11332,7 @@
             "loading": "Đang tải trình soạn thảo…",
             "hintRich": "Được lưu dưới dạng Markdown. Dùng thanh công cụ hoặc gõ Markdown: ## tiêu đề, - danh sách, **đậm**.",
             "hintInline": "Được lưu dưới dạng Markdown trên một dòng: **đậm**, *nghiêng*, `mã` và liên kết.",
-            "richUnavailable": "Hiển thị dưới dạng Markdown: văn bản này có định dạng mà trình soạn thảo định dạng không giữ được (bảng, hình ảnh, chú thích cuối trang, danh sách việc cần làm hoặc HTML).",
+            "richUnavailable": "Hiển thị dưới dạng Markdown: văn bản này có định dạng mà trình soạn thảo định dạng không giữ được (hình ảnh, chú thích cuối trang, danh sách việc cần làm hoặc HTML).",
             "richUnavailableComplex": "Hiển thị dưới dạng Markdown: văn bản này quá dài hoặc lồng nhau quá sâu cho trình soạn thảo định dạng.",
             "resizeLabel": "Đổi kích thước {field}",
             "resizeHint": "Kéo hoặc dùng phím mũi tên để đổi kích thước; nhấp đúp để khớp lại với văn bản.",

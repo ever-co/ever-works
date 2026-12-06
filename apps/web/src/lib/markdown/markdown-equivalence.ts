@@ -11,13 +11,14 @@ import { assessInlineMarkdownText, assessMarkdownText } from './markdown-limits'
  * Markdown into its own document and writes Markdown back. The text it writes
  * is normalized (`*` bullets become `-`, `_it_` becomes `*it*`, a setext
  * heading becomes `#`), which is harmless, but some Markdown it cannot hold at
- * all: a table, an image, a footnote, a task list or raw HTML would be lost or
- * turned into text. This module is the guard: it parses both texts with the
- * SAME parser the detail pages render with (`remark-parse` + `remark-gfm`,
- * see `MarkdownContent`) and compares the trees, ignoring what the page does
- * not show differently (positions, list tightness, whitespace runs in text,
- * reference-style vs inline links). A text whose trees differ is never put in
- * the rich editor; it is edited as Markdown instead.
+ * all: an image, a footnote, a task list or raw HTML would be lost or turned
+ * into text. This module is the guard: it parses both texts with the SAME
+ * parser the detail pages render with (`remark-parse` + `remark-gfm`, see
+ * `MarkdownContent`) and compares the trees, ignoring what the page does not
+ * show differently (positions, list tightness, whitespace runs in text,
+ * reference-style vs inline links, a table row shorter or longer than its
+ * header). A text whose trees differ is never put in the rich editor; it is
+ * edited as Markdown instead.
  */
 
 /** The mdast nodes this module reads. Anything else compares by type and children. */
@@ -172,8 +173,20 @@ function canonicalNode(node: MdNode, definitions: Map<string, MdNode>): Canonica
                 alt: node.alt ?? '',
             };
         }
-        case 'table':
-            return { type: 'table', align: node.align ?? [], children: children() };
+        case 'table': {
+            // The page shows every row as long as the header row: a short row
+            // gets empty cells, a long row loses its extra ones (remark-rehype).
+            const align = node.align ?? [];
+            const rows = children().map((row) => {
+                const cells = ((row.children as Canonical[] | undefined) ?? []).slice(
+                    0,
+                    align.length,
+                );
+                while (cells.length < align.length) cells.push({ type: 'tableCell', children: [] });
+                return { ...row, children: cells };
+            });
+            return { type: 'table', align, children: rows };
+        }
         case 'footnoteReference':
         case 'footnoteDefinition':
             return { type: node.type, identifier: node.identifier, children: children() };

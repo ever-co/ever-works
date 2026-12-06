@@ -11332,7 +11332,7 @@
             "loading": "Caricamento dell’editor…",
             "hintRich": "Salvato come Markdown. Usa la barra degli strumenti o scrivi in Markdown: ## titolo, - elenco, **grassetto**.",
             "hintInline": "Salvato come Markdown su una sola riga: **grassetto**, *corsivo*, `codice` e link.",
-            "richUnavailable": "Mostrato come Markdown: questo testo ha una formattazione che l’editor formattato non può conservare (tabella, immagine, nota a piè di pagina, elenco di attività o HTML).",
+            "richUnavailable": "Mostrato come Markdown: questo testo ha una formattazione che l’editor formattato non può conservare (immagine, nota a piè di pagina, elenco di attività o HTML).",
             "richUnavailableComplex": "Mostrato come Markdown: questo testo è troppo lungo o troppo annidato per l’editor formattato.",
             "resizeLabel": "Ridimensiona {field}",
             "resizeHint": "Trascina o usa i tasti freccia per ridimensionare; fai doppio clic per adattarlo di nuovo al testo.",

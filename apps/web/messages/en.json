@@ -14051,7 +14051,7 @@
             "loading": "Loading the editor…",
             "hintRich": "Saved as Markdown. Use the toolbar or type Markdown: ## heading, - list, **bold**.",
             "hintInline": "Saved as Markdown, on one line: **bold**, *italic*, `code` and links.",
-            "richUnavailable": "Shown as Markdown: this text has formatting the rich editor can't keep (a table, image, footnote, task list or HTML).",
+            "richUnavailable": "Shown as Markdown: this text has formatting the rich editor can't keep (an image, footnote, task list or HTML).",
             "richUnavailableComplex": "Shown as Markdown: this text is too long or too deeply nested for the rich editor.",
             "resizeLabel": "Resize {field}",
             "resizeHint": "Drag or use the arrow keys to resize; double-click to fit the text again.",

@@ -112,8 +112,8 @@ export interface MarkdownFieldProps {
  * The value is always the Markdown string the API stores: switching modes
  * never changes it, and opening a value in the rich editor does not either —
  * only an edit there writes (normalized) Markdown back. A value the rich
- * editor cannot keep exactly (a table, an image, a footnote, a task list, raw
- * HTML; checked against the renderer the detail pages use) opens as Markdown,
+ * editor cannot keep exactly (an image, a footnote, a task list, raw HTML;
+ * checked against the renderer the detail pages use) opens as Markdown,
  * with a note, so nothing is lost. The choice of mode is remembered in this
  * browser for every field.
  *

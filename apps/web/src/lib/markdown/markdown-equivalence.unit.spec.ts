@@ -23,12 +23,25 @@ describe('rendersTheSame (document)', () => {
         ['escaped vs plain text', 'a \\* b &lt; c', 'a * b < c'],
         ['indented vs fenced code', '    const x = 1;', '```\nconst x = 1;\n```'],
         ['two-space vs backslash hard break', 'a  \nb', 'a\\\nb'],
+        [
+            'a padded vs a plain table',
+            '|a  |b|\n|:--|-:|\n|1  |2|',
+            '| a | b |\n| :--- | ---: |\n| 1 | 2 |',
+        ],
+        [
+            'a short table row vs its empty cells',
+            '| a | b |\n|---|---|\n| 1 |',
+            '| a | b |\n| --- | --- |\n| 1 |  |',
+        ],
+        ['a long table row vs its shown cells', '| a |\n|---|\n| 1 | 2 |', '| a |\n| --- |\n| 1 |'],
     ])('treats %s as the same', (_name, original, rewritten) => {
         expect(rendersTheSame(original, rewritten, 'document')).toBe(true);
     });
 
     it.each([
         ['a table flattened to text', '| a | b |\n|---|---|\n| 1 | 2 |', 'ab12'],
+        ['a table column alignment', '| a |\n|:-:|\n| 1 |', '| a |\n| --- |\n| 1 |'],
+        ['a table cell', '| a | b |\n|---|---|\n| 1 | 2 |', '| a | b |\n|---|---|\n| 1 | 3 |'],
         ['an image dropped', 'x ![alt](https://x.com/a.png)', 'x'],
         ['raw HTML escaped', 'a <b>bold</b>', 'a &lt;b&gt;bold&lt;/b&gt;'],
         ['a task list escaped', '- [ ] todo', '- \\[ \\] todo'],

@@ -11331,7 +11331,7 @@
             "loading": "Editor wird geladen…",
             "hintRich": "Wird als Markdown gespeichert. Nutze die Symbolleiste oder schreibe Markdown: ## Überschrift, - Liste, **fett**.",
             "hintInline": "Wird als Markdown in einer Zeile gespeichert: **fett**, *kursiv*, `Code` und Links.",
-            "richUnavailable": "Als Markdown angezeigt: Dieser Text enthält Formatierungen, die der formatierte Editor nicht erhalten kann (Tabelle, Bild, Fußnote, Aufgabenliste oder HTML).",
+            "richUnavailable": "Als Markdown angezeigt: Dieser Text enthält Formatierungen, die der formatierte Editor nicht erhalten kann (Bild, Fußnote, Aufgabenliste oder HTML).",
             "richUnavailableComplex": "Als Markdown angezeigt: Dieser Text ist für den formatierten Editor zu lang oder zu tief verschachtelt.",
             "resizeLabel": "Größe von {field} ändern",
             "resizeHint": "Ziehen oder Pfeiltasten verwenden, um die Größe zu ändern; Doppelklick passt sie wieder an den Text an.",

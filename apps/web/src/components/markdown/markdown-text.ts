@@ -25,7 +25,8 @@ import { SOFT_BREAK_NODE } from './representable-emphasis';
  *    (the next text, written after a delimiter, cannot be checked here);
  *  - a `>` that starts a line, behind spaces at most, is written `&gt;`: there
  *    it would start a quote. A line starts at the start of the block and after
- *    a line break (a hard break, or the `document` variant's soft break).
+ *    a line break (a hard break, or the `document` variant's soft break); a
+ *    table cell's text, written after the row's `| `, never starts one.
  *
  * Everything else is written as typed: `p95 < 200 ms`, `A -> B`, `x > y`,
  * `AT&T`. Code (a code mark, a code block) never reaches this writer: its
@@ -44,10 +45,18 @@ function isLineBreak(node: ProseMirrorNode | null | undefined): boolean {
     return node?.type.name === 'hardBreak' || node?.type.name === SOFT_BREAK_NODE;
 }
 
-/** The {@link TextPosition} of the child at `index` of `parent`. */
-export function textPosition(parent: ProseMirrorNode, index: number): TextPosition {
+/**
+ * The {@link TextPosition} of the child at `index` of `parent`. `inTableCell`:
+ * the text is in a table cell (the serializer state's `inTable`), one line of
+ * inline Markdown that never starts a block.
+ */
+export function textPosition(
+    parent: ProseMirrorNode,
+    index: number,
+    inTableCell = false,
+): TextPosition {
     return {
-        startsLine: index === 0 || isLineBreak(parent.maybeChild(index - 1)),
+        startsLine: !inTableCell && (index === 0 || isLineBreak(parent.maybeChild(index - 1))),
         endsLine: index === parent.childCount - 1 || isLineBreak(parent.maybeChild(index + 1)),
     };
 }
@@ -104,12 +113,13 @@ export const MarkdownText = Node.create({
         return {
             markdown: {
                 serialize(
-                    state: { text(text: string, escape?: boolean): void },
+                    state: { inTable?: boolean; text(text: string, escape?: boolean): void },
                     node: ProseMirrorNode,
                     parent: ProseMirrorNode,
                     index: number,
                 ) {
-                    state.text(escapeMarkdownText(node.text ?? '', textPosition(parent, index)));
+                    const position = textPosition(parent, index, state.inTable === true);
+                    state.text(escapeMarkdownText(node.text ?? '', position));
                 },
             },
         };
