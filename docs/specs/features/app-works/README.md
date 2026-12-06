@@ -5,7 +5,7 @@
 **Created:** 2026-09-17
 **Authored against:** `origin/develop` @ `a655b53ca` · **Verified against:** `develop` @ `873274c9f` (2026-09-17; previously `e5f43f44d`, and `ee45946e5` for the first re-verification — see [EXISTING-SUBSTRATE](./EXISTING-SUBSTRATE.md) for what each pass re-checked)
 **Audience:** Product, Engineering (backend, frontend, platform/infra), Design
-**Governance:** [Spec Kit](../../README.md) · [Constitution](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md)
+**Governance:** [Spec Kit](../../README.md) · [Constitution](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md)
 **Companion documents:** [BUILD-READINESS.md](./BUILD-READINESS.md) (**start here to build it** — what is
 decided, fixed, built and still missing) · [EXISTING-SUBSTRATE.md](./EXISTING-SUBSTRATE.md) (what already ships,
 with file evidence) · [TRACKER.md](./TRACKER.md) (status) · [ACCEPTANCE.md](./ACCEPTANCE.md) (the end-to-end

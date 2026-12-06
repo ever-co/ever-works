@@ -298,7 +298,7 @@ The decision sheet's 11 `OWNER` rows are now all closed. Each line below records
 
 ## 7. State of the branch — **committed and pushed**
 
-Branch **`plan/any-repo-as-work`** on `ever-works/ever-works`, on top of `873274c9f` (which was three commits behind
+Branch **`plan/any-repo-as-work`** on `ever-co/works`, on top of `873274c9f` (which was three commits behind
 `origin/develop`; those commits do not touch any path this program cites — **re-verified 2026-09-17 against
 `origin/develop` @ `653449ad3`**: all four Wave 0 defects are still present at the same lines, so nothing here has
 been silently fixed upstream and nothing here is racing a fix).
@@ -320,7 +320,7 @@ hosts, synthetic digests, `<redacted>` for every secret). The private Workspace 
 `knowledge/notes/2026-09-17-app-works/spec/`, kept in sync additively.
 
 **The PR is not open.** The program's own note stands — _"opening that PR is an owner call"_ — and the branch is
-ready for one: `https://github.com/ever-works/ever-works/pull/new/plan/any-repo-as-work`.
+ready for one: `https://github.com/ever-co/works/pull/new/plan/any-repo-as-work`.
 
 **Re-verify before branching Wave 0 off `develop`:** the cited line numbers in this report are against `873274c9f`.
 They were re-checked against `origin/develop @ 653449ad3` (identical defect lines) but a fresh `git fetch` before

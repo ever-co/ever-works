@@ -27,7 +27,7 @@ The autonomous review loop has been halted. The remaining post-merge follow-up i
 
 **To merge:**
 
-1. Wait for spec PR [#1017](https://github.com/ever-works/ever-works/pull/1017) to land on `develop`.
+1. Wait for spec PR [#1017](https://github.com/ever-co/works/pull/1017) to land on `develop`.
 2. `git rebase develop` from this worktree.
 3. From the repo root: `pnpm format && pnpm lint && pnpm type-check`.
 4. `pnpm test` — triage any failures (most likely test fixtures referencing the new entities / enum values).
@@ -51,7 +51,7 @@ The autonomous review loop has been halted. The remaining post-merge follow-up i
 
 ## Source specs (DO NOT MODIFY)
 
-The full specification set is on branch [`feat/agents-skills-tasks-specs`](https://github.com/ever-works/ever-works/tree/feat/agents-skills-tasks-specs/docs/specs) (PR [#1017](https://github.com/ever-works/ever-works/pull/1017)). Key files implementers must consult:
+The full specification set is on branch [`feat/agents-skills-tasks-specs`](https://github.com/ever-co/works/tree/feat/agents-skills-tasks-specs/docs/specs) (PR [#1017](https://github.com/ever-co/works/pull/1017)). Key files implementers must consult:
 
 - **Anchor**: `docs/specs/architecture/agents-skills-tasks.md` (read first, on spec branch URL above)
 - **Shipping plan**: `docs/specs/architecture/implementation-reuse-map.md` §14 — this PROGRESS tracker is grouped by the PRs listed there
@@ -311,7 +311,7 @@ The phases below mirror the 18-PR shipping plan in `implementation-reuse-map.md 
 - [x] **20.1** `docs/plugin-system/built-in-plugins.md` extended with two new sections under "Utility" — `Ever Works Skills` (skills-provider, MIT, settings table) + `Ever Works Task Tracker` (task-tracker, MIT, no settings — DB-shim). ✓ Tick 25
 - [x] **20.2** Three new API reference pages at `docs/api/`: `agents.md`, `skills.md`, `tasks.md`. Each carries the same shape as the existing reference pages (Docusaurus frontmatter + method/path tables + notes section). Cross-links to the activity-log enums, state-machine lattice, and dispatch hooks land alongside the routes they describe. ✓ Tick 25
 - [x] **20.3** `pnpm format` + `pnpm lint` + `pnpm type-check` intentionally NOT run inside the autonomous loop — they're surfaced for the operator post-merge per the tick rules ("write code + e2e/unit tests, but DO NOT RUN tests. Operator will run the full suite later"). The `IMPLEMENTATION-SUMMARY.md` "How to merge" section walks the operator through them. ✓ Tick 25 (handed off)
-- [x] **20.4** `IMPLEMENTATION-SUMMARY.md` at the worktree root is the PR description scaffold — covers shipped surface per family, architecture decisions, migrations list, test posture, deferred sub-items, and the merge runbook. Operator opens the PR with this file as the body after spec PR [#1017](https://github.com/ever-works/ever-works/pull/1017) lands on develop. ✓ Tick 25 (handed off)
+- [x] **20.4** `IMPLEMENTATION-SUMMARY.md` at the worktree root is the PR description scaffold — covers shipped surface per family, architecture decisions, migrations list, test posture, deferred sub-items, and the merge runbook. Operator opens the PR with this file as the body after spec PR [#1017](https://github.com/ever-co/works/pull/1017) lands on develop. ✓ Tick 25 (handed off)
 
 ---
 

@@ -1,6 +1,6 @@
 # Feature Specification: Directory Hub (one MCP server for every Ever Works directory)
 
-> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
+> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
 > The options considered and the reasoning behind the recommended default are in [`plan.md`](./plan.md) §1 and
 > [ADR-019](../../decisions/019-directory-hub-edge-worker.md).
 
@@ -250,4 +250,4 @@ agents where the hub is.
 - Related ADRs: [ADR-014 no hard-coded catalogs](../../decisions/014-no-hardcoded-catalogs.md),
   [ADR-019 directory hub as an edge Worker](../../decisions/019-directory-hub-edge-worker.md).
 - Plan and tasks: [`plan.md`](./plan.md), [`tasks.md`](./tasks.md).
-- Code: [`apps/directory-hub`](https://github.com/ever-works/ever-works/tree/develop/apps/directory-hub).
+- Code: [`apps/directory-hub`](https://github.com/ever-co/works/tree/develop/apps/directory-hub).

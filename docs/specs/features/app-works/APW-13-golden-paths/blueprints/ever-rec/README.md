@@ -11,7 +11,7 @@ Blueprint must not be published until the upstream change below lands and the po
 
 ## What this repository is
 
-The Ever Works App Blueprint for [`ever-co/ever-rec`](https://github.com/ever-co/ever-rec), **metadata-only**: the
+The Ever Works App Blueprint for [`ever-co/rec`](https://github.com/ever-co/rec), **metadata-only**: the
 application's source is not in this repository.
 
 - `.works/works.yml` — the App spec, the only file the Blueprint resolver reads and applies.

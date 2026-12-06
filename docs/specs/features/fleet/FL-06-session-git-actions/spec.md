@@ -1,6 +1,6 @@
 # FL-06 — Session git & actions: worktree, git line, PR, actions menu
 
-> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
+> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
 > No class names, no code. The only file references are the evidence citations in §2 and §11
 > that program rule 13 requires. Implementation lives in [plan.md](./plan.md).
 

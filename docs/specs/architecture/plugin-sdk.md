@@ -404,4 +404,4 @@ links. CI builds every plugin with strict tsconfig — drift from
     - [`settings-system`](./settings-system.md)
     - [`ai-facade`](./ai-facade.md)
     - [`pipeline-overview`](./pipeline-overview.md)
-- Constitution: [`.specify/memory/constitution.md`](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md)
+- Constitution: [`.specify/memory/constitution.md`](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md)

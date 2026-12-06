@@ -1,7 +1,7 @@
 # Agents / Skills / Tasks — Implementation Summary
 
 **Branch**: `feat/agents-skills-tasks-impl` off `origin/develop`
-**Spec PR**: [#1017](https://github.com/ever-works/ever-works/pull/1017) (specs branch `feat/agents-skills-tasks-specs`)
+**Spec PR**: [#1017](https://github.com/ever-co/works/pull/1017) (specs branch `feat/agents-skills-tasks-specs`)
 **Started**: 2026-05-25 · **Completed**: 2026-05-26
 **Mode**: 34 autonomous 15-min ticks via `/loop`
 
@@ -199,7 +199,7 @@ These items are genuinely gated on external work (not autonomous-loop-sized):
 
 ## How to merge
 
-1. Wait for spec PR [#1017](https://github.com/ever-works/ever-works/pull/1017) to land on `develop`.
+1. Wait for spec PR [#1017](https://github.com/ever-co/works/pull/1017) to land on `develop`.
 2. Rebase `feat/agents-skills-tasks-impl` onto the updated `develop`.
 3. Run `pnpm format && pnpm lint && pnpm type-check` from the repo root.
 4. Run `pnpm test` — full suite. Triage any failures (most likely test fixtures that need updating for the new entities / enum values).

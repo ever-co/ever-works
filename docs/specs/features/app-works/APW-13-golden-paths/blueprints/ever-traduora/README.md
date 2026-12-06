@@ -9,7 +9,7 @@ image, its database a SQLite file on a volume, no App dependency. It is the firs
 
 ## What this repository is
 
-The Ever Works App Blueprint for [`ever-co/ever-traduora`](https://github.com/ever-co/ever-traduora), **metadata-only**:
+The Ever Works App Blueprint for [`ever-co/traduora`](https://github.com/ever-co/traduora), **metadata-only**:
 the application's source is not in this repository.
 
 - `.works/works.yml` — the App spec, the only file the Blueprint resolver reads and applies.

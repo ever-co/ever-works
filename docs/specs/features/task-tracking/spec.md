@@ -167,7 +167,7 @@ _Then_ it renders as a wikilink — same WikiLinkExtension reused from `KbEditor
 ### 3.2 Lifecycle
 
 - **FR-7** Status enum: `backlog`, `todo`, `in_progress`, `in_review`, `blocked`, `done`, `cancelled`.
-- **FR-8** Status transitions: `backlog → todo → in_progress → in_review → done`. `* → blocked` and `blocked → previous` allowed. `* → cancelled` allowed. `done → *` is rejected **except** `done → in_progress`, which is permitted as a soft re-open path for cases where a Task was closed by mistake or new information surfaced after completion. The soft re-open is the only post-`done` transition; everything else (`done → todo`, `done → in_review`, `done → blocked`, etc.) stays rejected. Users should prefer filing a new Task when the re-opened work is genuinely separate scope. (Carve-out resolved 2026-05-26 in [PR #1021](https://github.com/ever-works/ever-works/pull/1021) as FU-12 — implementation in `TaskTransitionService.ALLOWED[done] = ['in_progress']` matches this spec.)
+- **FR-8** Status transitions: `backlog → todo → in_progress → in_review → done`. `* → blocked` and `blocked → previous` allowed. `* → cancelled` allowed. `done → *` is rejected **except** `done → in_progress`, which is permitted as a soft re-open path for cases where a Task was closed by mistake or new information surfaced after completion. The soft re-open is the only post-`done` transition; everything else (`done → todo`, `done → in_review`, `done → blocked`, etc.) stays rejected. Users should prefer filing a new Task when the re-opened work is genuinely separate scope. (Carve-out resolved 2026-05-26 in [PR #1021](https://github.com/ever-co/works/pull/1021) as FU-12 — implementation in `TaskTransitionService.ALLOWED[done] = ['in_progress']` matches this spec.)
 - **FR-8a** (EW-P1-6, Gauzy ↔ Ever Works integration, 2026-10-16) `cancelled → backlog` and `cancelled → todo` are
   allowed for every caller (re-open). `cancelled` is no longer terminal; every other move out of it stays rejected. The
   web board (`TASK_BOARD_TRANSITIONS`) and the Task detail page offer the two re-open targets.
@@ -488,4 +488,4 @@ Only explicit `@<user-slug>` or `@<agent-slug>` mentions trigger dispatches/noti
 - Agents: [`../agents/spec.md`](../agents/spec.md)
 - Existing Kanban: [`apps/web/src/components/works/WorksKanbanView.tsx`](../../../../apps/web/src/components/works/WorksKanbanView.tsx)
 - KB editor reused for descriptions/chat: [`apps/web/src/components/works/detail/kb/KbEditor.tsx`](../../../../apps/web/src/components/works/detail/kb/KbEditor.tsx)
-- Constitution: [`../../../.specify/memory/constitution.md`](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md)
+- Constitution: [`../../../.specify/memory/constitution.md`](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md)

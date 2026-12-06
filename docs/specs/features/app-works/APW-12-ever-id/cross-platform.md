@@ -3,7 +3,7 @@
 **Epic**: [`APW-12-ever-id`](./spec.md) · **Applies to**: Ever Teams and Ever Gauzy (the phases this epic calls P2 and P3)
 **Status**: `Draft` · **Created**: 2026-09-17 · **Revised**: 2026-10-01 (Gauzy placement: one plugin, environment-only
 flags; schedule; linking rule 2)
-**Verified against**: `ever-co/ever-gauzy` `develop` at `84a527d85` and `ever-co/ever-teams` `develop` at `e6ebffadb`,
+**Verified against**: `ever-co/gauzy` `develop` at `84a527d85` and `ever-co/teams` `develop` at `e6ebffadb`,
 read on 2026-10-01 through the GitHub contents API. Paths drift; re-open each one before its task starts.
 
 > **Schedule.** Ever Teams and Ever Gauzy adopt Ever ID directly after Ever Works, side by side on their development
@@ -133,7 +133,7 @@ Teams accounts are Gauzy users, so Teams needs the Gauzy plugin's **token route*
 Gauzy's own web sign-in uses (§5.1); loaded alone it adds no Gauzy UI and has no effect unless someone signs in with
 Ever ID.
 
-### 4.1 The Gauzy side — the `auth-zitadel` plugin and its token route (in `ever-co/ever-gauzy`)
+### 4.1 The Gauzy side — the `auth-zitadel` plugin and its token route (in `ever-co/gauzy`)
 
 - **Placement: one plugin, not core.** New `packages/plugins/auth-zitadel` (`@gauzy/plugin-auth-zitadel`, a
   `@GauzyCorePlugin` named after the provider, never after the product) holds every piece of Gauzy's Ever ID
@@ -187,13 +187,13 @@ Ever ID.
   `200`; a row whose revocation fails is kept, the failure is logged, and the plugin's daily job retries it until it
   succeeds, so a sign-out notice is never lost. The route is on whenever the plugin is loaded; only
   `ZITADEL_BACKCHANNEL_LOGOUT_ENABLED=false` turns it off (404).
-- **Tests (tracked in `ever-co/ever-gauzy`; Jest `*.spec.ts`, a local `jose` key pair as the fake provider):**
+- **Tests (tracked in `ever-co/gauzy`; Jest `*.spec.ts`, a local `jose` key pair as the fake provider):**
   `packages/auth/src/lib/oidc/{pkce,transaction,jwks,id-token,logout-token}.spec.ts`,
   `packages/plugins/auth-zitadel/src/lib/specs/{token,backchannel,no-silent-link,link.confirmed,signup,email-unverified}.spec.ts`,
   and, new under `apps/api/src/e2e/`, `zitadel.token.e2e.spec.ts` and `preservation.e2e.spec.ts` (every existing sign-in
   route answers byte for byte the same with the plugin loaded and unloaded) — mapping in §7.
 
-### 4.2 Ever Teams changes (in `ever-co/ever-teams`)
+### 4.2 Ever Teams changes (in `ever-co/teams`)
 
 - `apps/web/core/lib/utils/check-provider-env-vars.ts`: a generic Auth.js OIDC provider `{ id: 'ever-id', name:
 'Ever ID', type: 'oidc', issuer: EVER_ID_ISSUER_URL, clientId: EVER_ID_CLIENT_ID, clientSecret:
@@ -232,7 +232,7 @@ EVER_ID_CLIENT_SECRET, checks: ['pkce', 'state'], idToken: true }`, filtered lik
   the same account; a Connect entry inside Teams settings is a later addition (§8).
 - The App Launcher's token route for Teams is a separate, later change, described with the launcher
   ([`../APW-11-app-launcher/cross-platform.md`](../APW-11-app-launcher/cross-platform.md)); it is not part of this adoption.
-- **Tests (tracked in `ever-co/ever-teams`):** Jest (`apps/web/jest.config.ts`, `*.test.ts(x)` beside the source) —
+- **Tests (tracked in `ever-co/teams`):** Jest (`apps/web/jest.config.ts`, `*.test.ts(x)` beside the source) —
   existing `apps/web/core/lib/utils/check-provider-env-vars.test.ts` (extended), new
   `apps/web/core/components/auth/social-logins-buttons.test.tsx`,
   `apps/web/core/services/server/requests/o-auth.ever-id.test.ts`,
@@ -296,7 +296,7 @@ EVER_ID_CLIENT_SECRET, checks: ['pkce', 'state'], idToken: true }`, filtered lik
   **Connect Ever ID**, **Disconnect**, the confirmation screen with both e-mails and the other workspaces' rows), and the
   pages `#/auth/ever-id` (redeems the hand-off, then the existing workspace picker), `#/auth/ever-id/confirm` (the code
   screen) and `#/auth/ever-id/signup` (the explicit sign-up confirmation). The page is hidden when `/config` answers 404.
-- **Tests (tracked in `ever-co/ever-gauzy`):** Jest — `packages/plugins/auth-zitadel/src/lib/specs/{handoff,link.explicit}.spec.ts`,
+- **Tests (tracked in `ever-co/gauzy`):** Jest — `packages/plugins/auth-zitadel/src/lib/specs/{handoff,link.explicit}.spec.ts`,
   the `auth-zitadel-ui` components' specs and the extended
   `packages/ui-auth/src/lib/components/social-links/social-links.component.spec.ts`; Playwright —
   `apps/gauzy-e2e/tests/ever-id-signin-start.har.spec.ts` (the recorded sign-in start carries no e-mail and no token)
@@ -310,7 +310,7 @@ EVER_ID_CLIENT_SECRET, checks: ['pkce', 'state'], idToken: true }`, filtered lik
   the pending authorization request continues exactly as after `userAuthenticator` succeeds.
 - `apps/mcp-auth/src/mcp-oauth/mcp-oauth.service.ts`: wires it from `MCP_AUTH_EVER_ID_ENABLED` (default
   `false`) and the Gauzy client settings. The e-mail/password login stays the default. This is its own, later change.
-- **Tests (tracked in `ever-co/ever-gauzy`):** `packages/auth/src/lib/mcp/server/oauth-authorization-server.ever-id.spec.ts`
+- **Tests (tracked in `ever-co/gauzy`):** `packages/auth/src/lib/mcp/server/oauth-authorization-server.ever-id.spec.ts`
   and `apps/mcp-auth/src/mcp-oauth/mcp-oauth.service.spec.ts` (Jest, `apps/mcp-auth/jest.config.ts`).
 
 ### 5.4 P3 rollout
@@ -351,44 +351,44 @@ other file is new in that task.
 **Ever Teams (P2)**
 
 - [ ] **XP-T-01** A Teams user linked to an Ever ID signs in with it and lands in the same workspace and team they reach with their usual method.
-      _Tests (tracked in `ever-co/ever-teams`):_ `apps/web/cypress/e2e/ever-id-sign-in.cy.ts` (linked user → usual
+      _Tests (tracked in `ever-co/teams`):_ `apps/web/cypress/e2e/ever-id-sign-in.cy.ts` (linked user → usual
       workspace and team); `apps/web/core/services/server/requests/o-auth.ever-id.test.ts` (for provider `ever-id` the
       `id_token` goes to `POST /api/auth/zitadel/token` and Gauzy's tokens stay in the existing cookies). _Tracked in
-      `ever-co/ever-gauzy`:_ `packages/plugins/auth-zitadel/src/lib/specs/token.spec.ts` and
+      `ever-co/gauzy`:_ `packages/plugins/auth-zitadel/src/lib/specs/token.spec.ts` and
       `apps/api/src/e2e/zitadel.token.e2e.spec.ts` (a linked pair returns the linked workspaces). Task T35, T36.
 - [ ] **XP-T-02** An unlinked Ever ID signs nobody in and creates no Gauzy user, tenant or social account unless the person explicitly signs up.
-      _Tests (tracked in `ever-co/ever-gauzy`):_ `packages/plugins/auth-zitadel/src/lib/specs/no-silent-link.spec.ts`
+      _Tests (tracked in `ever-co/gauzy`):_ `packages/plugins/auth-zitadel/src/lib/specs/no-silent-link.spec.ts`
       (`explicit` mode, an existing user with the same verified e-mail → `no_workspace`, zero rows written) and
       `packages/plugins/auth-zitadel/src/lib/specs/signup.spec.ts` (sign-up off or a self-hosted install → zero users; no
-      confirmation → zero users). _Tracked in `ever-co/ever-teams`:_
+      confirmation → zero users). _Tracked in `ever-co/teams`:_
       `apps/web/core/services/server/requests/o-auth.ever-id.test.ts` (`GauzyAdapter` `createUser` and `linkAccount` are
       no-ops for `ever-id`; with `EVER_ID_TEAMS_AUTO_PROVISION` on, `createUser` runs only after the sign-up is confirmed;
       `no_workspace` and `signup_required` handled). Task
       T35, T36.
 - [ ] **XP-T-03** Explicit linking needs a signed-in session, `auth_time` ≤ 300 s and a confirmation; the confirmed link on Ever's hosted Gauzy and Teams needs no session but writes nothing before the e-mailed code is accepted.
-      _Tests (tracked in `ever-co/ever-gauzy`):_ `packages/plugins/auth-zitadel/src/lib/specs/link.explicit.spec.ts`
+      _Tests (tracked in `ever-co/gauzy`):_ `packages/plugins/auth-zitadel/src/lib/specs/link.explicit.spec.ts`
       (`auth_time` 300 s accepted, 361 s refused with `reauth_required`; other workspaces' rows only when chosen and proved;
       unlinking the last sign-in method → 409) and `packages/plugins/auth-zitadel/src/lib/specs/link.confirmed.spec.ts`
-      (nothing written before `/confirm`; five wrong codes → 410). _Tracked in `ever-co/ever-teams`:_
+      (nothing written before `/confirm`; five wrong codes → 410). _Tracked in `ever-co/teams`:_
       `apps/web/app/api/auth/ever-id/confirm/route.test.ts` (the code is forwarded, never placed in an address). Task T35,
       T36.
 - [ ] **XP-T-04** A sign-out notice from Ever ID revokes the Gauzy tokens issued since that Ever ID sign-in; the Teams session ends on its next API call; tokens from before it and other users' sessions are untouched, and a failed revocation is retried.
-      _Tests (tracked in `ever-co/ever-gauzy`):_ `packages/plugins/auth-zitadel/src/lib/specs/backchannel.spec.ts`
+      _Tests (tracked in `ever-co/gauzy`):_ `packages/plugins/auth-zitadel/src/lib/specs/backchannel.spec.ts`
       (revokes only that user's tokens in that workspace issued since the `sid`'s sign-in; earlier tokens and other users
       untouched; a failed revocation keeps its row for the daily retry; reused `jti` or `iat` over 300 s → 400).
-      _Tracked in `ever-co/ever-teams`:_ `apps/web/app/api/auth/ever-id/backchannel-logout/route.test.ts` and
+      _Tracked in `ever-co/teams`:_ `apps/web/app/api/auth/ever-id/backchannel-logout/route.test.ts` and
       `apps/web/core/lib/auth/ever-id/logout-token.test.ts` (a valid token is forwarded to the configured Gauzy origin
       without following redirects and answered 200; a malformed token → 400; a duplicate delivery is de-duplicated). Task
       T35, T36.
 - [ ] **XP-T-05** No Ever ID or Gauzy token appears in any address, log line or `localStorage` entry.
-      _Tests (tracked in `ever-co/ever-teams`):_ `apps/web/cypress/e2e/ever-id-sign-in.cy.ts` (every visited URL, console
+      _Tests (tracked in `ever-co/teams`):_ `apps/web/cypress/e2e/ever-id-sign-in.cy.ts` (every visited URL, console
       entry and `localStorage` value scanned for the minted tokens, with a planted control). _Tracked in
-      `ever-co/ever-gauzy`:_ `packages/plugins/auth-zitadel/src/lib/specs/handoff.spec.ts` (no JWT in any `Location`
+      `ever-co/gauzy`:_ `packages/plugins/auth-zitadel/src/lib/specs/handoff.spec.ts` (no JWT in any `Location`
       header). Task T36, T37.
 - [ ] **XP-T-06** With `ZITADEL_ENABLED` unset, no Ever ID route exists on Gauzy and every existing Teams sign-in test passes unchanged.
-      _Tests (tracked in `ever-co/ever-gauzy`):_ `apps/api/src/e2e/preservation.e2e.spec.ts` (every existing sign-in route
+      _Tests (tracked in `ever-co/gauzy`):_ `apps/api/src/e2e/preservation.e2e.spec.ts` (every existing sign-in route
       answers identically with the plugin loaded and unloaded; `/api/auth/zitadel/config` → 404 when unset, `'false'`,
-      `'TRUE'` or `'1'`). _Tracked in `ever-co/ever-teams`:_ `apps/web/test/architecture/ever-id-provider-off.test.ts`
+      `'TRUE'` or `'1'`). _Tracked in `ever-co/teams`:_ `apps/web/test/architecture/ever-id-provider-off.test.ts`
       (provider absent and new routes 404 with the env unset); existing `apps/web/core/hooks/auth/use-authentication-passcode.test.tsx`,
       `apps/web/app/api/auth/register/route.test.ts` and `apps/web/core/lib/utils/check-provider-env-vars.test.ts`
       (Ever ID hidden unless advertised and configured). Task T35, T36.
@@ -396,28 +396,28 @@ other file is new in that task.
 **Ever Gauzy (P3)**
 
 - [ ] **XP-G-01** Gauzy web sign-in with Ever ID lists only workspaces whose user is linked to the pair.
-      _Tests (tracked in `ever-co/ever-gauzy`):_ `apps/api/src/e2e/zitadel.token.e2e.spec.ts` and the `auth-zitadel-ui`
+      _Tests (tracked in `ever-co/gauzy`):_ `apps/api/src/e2e/zitadel.token.e2e.spec.ts` and the `auth-zitadel-ui`
       hand-off page's spec (two linked workspaces listed, a third workspace with the same e-mail but no link absent; the page
       redeems the key and opens the existing workspace picker). Task T40.
 - [ ] **XP-G-02** The hand-off key is single-use and expires after 60 s.
-      _Tests (tracked in `ever-co/ever-gauzy`):_ `packages/plugins/auth-zitadel/src/lib/specs/handoff.spec.ts` (second
+      _Tests (tracked in `ever-co/gauzy`):_ `packages/plugins/auth-zitadel/src/lib/specs/handoff.spec.ts` (second
       redemption → 410; 61 s → 410). Task T39.
 - [ ] **XP-G-03** The callback address never contains a JWT, refresh token, user ID or e-mail.
-      _Tests (tracked in `ever-co/ever-gauzy`):_ `packages/plugins/auth-zitadel/src/lib/specs/handoff.spec.ts` (every
+      _Tests (tracked in `ever-co/gauzy`):_ `packages/plugins/auth-zitadel/src/lib/specs/handoff.spec.ts` (every
       redirect is `#/auth/ever-id…?handoff=<32-byte key>` only, asserted against a JWT pattern, the issued refresh token and
       the user id); `apps/gauzy-e2e/tests/ever-id-signin-start.har.spec.ts` (no `@` and no `login_hint` in the recorded
       start). Task T39.
 - [ ] **XP-G-04** With `ZITADEL_ENABLED` unset or `ZITADEL_AUTH_LINK` empty, no Ever ID button renders; with the plugin unloaded `GET /api/auth/zitadel` answers not found.
-      _Tests (tracked in `ever-co/ever-gauzy`):_ `apps/api/src/e2e/preservation.e2e.spec.ts` (routes absent while unloaded);
+      _Tests (tracked in `ever-co/gauzy`):_ `apps/api/src/e2e/preservation.e2e.spec.ts` (routes absent while unloaded);
       existing `packages/ui-auth/src/lib/components/social-links/social-links.component.spec.ts`, extended (no Ever ID entry
       unless the link is set and `/config` says `enabled`). Task T39, T40.
 - [ ] **XP-G-05** The MCP authorization server's e-mail/password login is unchanged; with the flag on, federated login completes a pending PKCE authorization.
-      _Tests (tracked in `ever-co/ever-gauzy`):_ `packages/auth/src/lib/mcp/server/oauth-authorization-server.ever-id.spec.ts`
+      _Tests (tracked in `ever-co/gauzy`):_ `packages/auth/src/lib/mcp/server/oauth-authorization-server.ever-id.spec.ts`
       (e-mail/password login with the flag off and on; federated login resumes the pending PKCE request);
       `apps/mcp-auth/src/mcp-oauth/mcp-oauth.service.spec.ts` (`MCP_AUTH_EVER_ID_ENABLED` unset → no federated route).
       Task T41.
 - [ ] **XP-G-06** Every existing Gauzy sign-in method passes its end-to-end suite on stage before the production flag is set.
-      _Tests (tracked in `ever-co/ever-gauzy`):_ existing `apps/gauzy-e2e/tests/login.smoke.spec.ts` and
+      _Tests (tracked in `ever-co/gauzy`):_ existing `apps/gauzy-e2e/tests/login.smoke.spec.ts` and
       `apps/gauzy-e2e/tests/bdd/features/login.feature` run against stage, plus the social sign-ins configured there;
       the run links are recorded in the private operations change log as `apw12-gauzy-stage-signin-regression`.
       Task T42.

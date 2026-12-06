@@ -150,7 +150,7 @@ baked fingerprint; `helper admit` shows both fingerprints and records a **publis
 `--allow-unpublished`). A dispatch of the workflow is a dry run, also on a `node-v*` tag ref (only a tag push
 publishes): it builds and bakes, uploads nothing and runs `npm publish --dry-run`. In the cluster, by hand from the
 homelab repo:
-`python scripts/ci-builds-run.py ever-co/ever-works <branch> publish-node.yml 4 --event workflow_dispatch --no-push`.
+`python scripts/ci-builds-run.py ever-co/works <branch> publish-node.yml 4 --event workflow_dispatch --no-push`.
 
 **macOS is not published yet.** Its helpers need a macOS build machine (Apple's SDK and linker), and the in-cluster
 engine runs Linux only. Until one builds them, Macs build and admit the helper themselves (below and

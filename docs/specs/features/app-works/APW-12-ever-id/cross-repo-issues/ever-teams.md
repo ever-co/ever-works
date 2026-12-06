@@ -1,9 +1,9 @@
-# Draft issue for `ever-co/ever-teams` — sign in with Ever ID, off by default
+# Draft issue for `ever-co/teams` — sign in with Ever ID, off by default
 
 **Epic**: APW-12 (Ever Works) · **Tracking**: tasks T36, T37, T38 in [`../tasks.md`](../tasks.md) · **Design**:
 [`../cross-platform.md`](../cross-platform.md) §4 · **Filed as**: see the table in [`README.md`](./README.md)
 
-Everything under **Issue body** is the text filed in `ever-co/ever-teams`. Its links are absolute because the issue
+Everything under **Issue body** is the text filed in `ever-co/teams`. Its links are absolute because the issue
 lives in another repository; paths were verified on `develop` at `e6ebffadb` (2026-10-01).
 
 **Issue title**: `Sign in with Ever ID: an optional provider, off by default`
@@ -19,10 +19,10 @@ current sign-in changes, and with the provider's settings unset Teams behaves ex
 
 Teams has no user store of its own: every account is a Gauzy user. The accounts, the Ever ID links and the sign-out
 handling therefore live in the Gauzy API Teams talks to — its `auth-zitadel` plugin (companion issue
-ever-co/ever-gauzy#10368). Teams adds the provider, the button and three small routes.
+ever-co/gauzy#10368). Teams adds the provider, the button and three small routes.
 
 The full contract, with every route, flag and test file:
-[Ever ID — adoption by Ever Teams and Ever Gauzy](https://github.com/ever-works/ever-works/blob/develop/docs/specs/features/app-works/APW-12-ever-id/cross-platform.md),
+[Ever ID — adoption by Ever Teams and Ever Gauzy](https://github.com/ever-co/works/blob/develop/docs/specs/features/app-works/APW-12-ever-id/cross-platform.md),
 §4.
 
 ### Scope

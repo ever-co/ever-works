@@ -76,11 +76,11 @@ landed. The recently merged ones are in your checkout already; do not redo them 
 --- BEGIN WORK IN FLIGHT [3f9a0c1b2d4e] ---
 
 Open, newest first:
-- #131 (T-2291) https://github.com/ever-jobs/ever-jobs/pull/131 — Fix salary filter dropping zero-minimum jobs
-- #129 (T-2290) https://github.com/ever-jobs/ever-jobs/pull/129 — Deduplicated jobs posted twice by the same company.
+- #131 (T-2291) https://github.com/ever-co/jobs/pull/131 — Fix salary filter dropping zero-minimum jobs
+- #129 (T-2290) https://github.com/ever-co/jobs/pull/129 — Deduplicated jobs posted twice by the same company.
 
 Recently merged:
-- #126 (T-2286) https://github.com/ever-jobs/ever-jobs/pull/126 — Fixed the RSS parser crashing on an empty feed.
+- #126 (T-2286) https://github.com/ever-co/jobs/pull/126 — Fixed the RSS parser crashing on an empty feed.
 
 --- END WORK IN FLIGHT [3f9a0c1b2d4e] ---
 ```

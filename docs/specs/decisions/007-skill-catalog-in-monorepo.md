@@ -2,7 +2,7 @@
 
 ## Status
 
-**Superseded — 2026-05-25.** This decision was **incorrect** and has been replaced. Reversed by operator instruction during round 6 review of PR [#1017](https://github.com/ever-works/ever-works/pull/1017).
+**Superseded — 2026-05-25.** This decision was **incorrect** and has been replaced. Reversed by operator instruction during round 6 review of PR [#1017](https://github.com/ever-co/works/pull/1017).
 
 ## The corrected decisions
 
@@ -15,7 +15,7 @@ The Skill catalog is **NOT** in the platform monorepo. Two superseding ADRs codi
 
 The original (now-superseded) reasoning argued that in-monorepo catalog storage gave "atomic versioning with code" and "smaller v1 surface." Both pros are real but overruled by stronger arguments:
 
-- **Platform monorepo bloat.** Skills are expected to grow into the thousands of entries; bloats `ever-works/ever-works` indefinitely.
+- **Platform monorepo bloat.** Skills are expected to grow into the thousands of entries; bloats `ever-co/works` indefinitely.
 - **Community contribution friction.** PRs against a small focused catalog repo are dramatically easier than PRs against the platform monorepo (which gates contributions through full lint + type-check + test suites).
 - **Plugin-first architecture.** Constitution Principle I says external integrations are plugins. Skills source code shouldn't be a special case — it should be a plugin like every other capability.
 - **Per-tenant flexibility.** A plugin model lets tenants enable multiple `skills-provider` plugins simultaneously (community catalogs + Ever Works default).

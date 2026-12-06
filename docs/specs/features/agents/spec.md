@@ -434,4 +434,4 @@ This is **distinct from** the bulk account-transfer flow in [ADR-008](../../deci
 - Architecture: [`../../architecture/agents-skills-tasks.md`](../../architecture/agents-skills-tasks.md)
 - Related feature: [Skills](../skills/spec.md), [Task-tracking](../task-tracking/spec.md), [Missions / Ideas / Works](../missions-ideas-works/spec.md)
 - ADR-006: [`../../decisions/006-agents-skills-tasks-as-core-not-plugins.md`](../../decisions/006-agents-skills-tasks-as-core-not-plugins.md)
-- Constitution: [`../../../.specify/memory/constitution.md`](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md)
+- Constitution: [`../../../.specify/memory/constitution.md`](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md)

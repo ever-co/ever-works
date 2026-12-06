@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted — 2026-05-25.** Operator instruction during round 6 review of PR [#1017](https://github.com/ever-works/ever-works/pull/1017). **Supersedes the relevant part of [ADR-006](./006-agents-skills-tasks-as-core-not-plugins.md)** (Tasks are no longer "core not plugin").
+**Accepted — 2026-05-25.** Operator instruction during round 6 review of PR [#1017](https://github.com/ever-co/works/pull/1017). **Supersedes the relevant part of [ADR-006](./006-agents-skills-tasks-as-core-not-plugins.md)** (Tasks are no longer "core not plugin").
 
 ## Date
 

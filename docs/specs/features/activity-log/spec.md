@@ -347,7 +347,7 @@ JITSU_HOST or JITSU_WRITE_KEY` once at boot when not
 - [x] **VI — Tests**: covered by `activity-log.service.spec.ts` in
       `packages/agent`, plus `jitsu.service.spec.ts` (9) and
       `activity-log.listener.spec.ts` (25) in `apps/api` (PR
-      [#482](https://github.com/ever-works/ever-works/pull/482)).
+      [#482](https://github.com/ever-co/works/pull/482)).
       plus `activity-log.controller.spec.ts` in `apps/api` (OQ-1).
 - [x] **VII — Secret hygiene**: producers strip secrets before
       writing; `details` and `metadata` columns are documented as
@@ -393,6 +393,6 @@ JITSU_HOST or JITSU_WRITE_KEY` once at boot when not
       schedule lifecycle events that produce
       `SCHEDULE_*` activity rows.
 - PRs:
-    - [#482](https://github.com/ever-works/ever-works/pull/482) — added
+    - [#482](https://github.com/ever-co/works/pull/482) — added
       the `JitsuService` (9 tests) and `ActivityLogListener` (25
       tests) unit suites.

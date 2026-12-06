@@ -588,7 +588,7 @@ false`. This prevents accidental cross-account linking via
 - [ ] `POST /api/github-app/webhooks` with an `installation_repositories`
       payload triggers a fresh `syncInstallation` with no user filter.
 - [ ] All 22 unit tests in PR
-      [#502](https://github.com/ever-works/ever-works/pull/502)
+      [#502](https://github.com/ever-co/works/pull/502)
       remain green (controller surface + the three pre-existing
       service-level suites).
 
@@ -669,8 +669,8 @@ false`. This prevents accidental cross-account linking via
       in `packages/agent/src/database/migrations/`.
 - [x] Tests accompany the change: ✅ — 22 controller-level + the
       three pre-existing service-level suites in
-      [`apps/api/src/integrations/github-app/`](https://github.com/ever-works/ever-works/tree/develop/apps/api/src/integrations/github-app).
-      See PR [#502](https://github.com/ever-works/ever-works/pull/502).
+      [`apps/api/src/integrations/github-app/`](https://github.com/ever-co/works/tree/develop/apps/api/src/integrations/github-app).
+      See PR [#502](https://github.com/ever-co/works/pull/502).
 - [x] Secrets handled per `x-secret` rules: ✅ — App ID, client
       secret, private key, and webhook secret all read from env
       vars. None are echoed in responses or logs.
@@ -683,7 +683,7 @@ false`. This prevents accidental cross-account linking via
 ## 10. References
 
 - Source:
-    - [`apps/api/src/integrations/github-app/`](https://github.com/ever-works/ever-works/tree/develop/apps/api/src/integrations/github-app)
+    - [`apps/api/src/integrations/github-app/`](https://github.com/ever-co/works/tree/develop/apps/api/src/integrations/github-app)
     - [`apps/api/src/integrations/github-app/github-app.module.ts`](../../../../apps/api/src/integrations/github-app/github-app.module.ts)
     - [`apps/api/src/integrations/github-app/github-app.service.ts`](../../../../apps/api/src/integrations/github-app/github-app.service.ts)
     - [`apps/api/src/integrations/github-app/github-app-onboarding.service.ts`](../../../../apps/api/src/integrations/github-app/github-app-onboarding.service.ts)
@@ -698,7 +698,7 @@ false`. This prevents accidental cross-account linking via
     - [`packages/agent/src/database/repositories/github-app-user-link.repository.ts`](../../../../packages/agent/src/database/repositories/github-app-user-link.repository.ts)
 - Tests: 22 controller-level unit tests + 3 service-level unit suites
   in `apps/api/src/integrations/github-app/*.spec.ts` — see PR
-  [#502](https://github.com/ever-works/ever-works/pull/502).
+  [#502](https://github.com/ever-co/works/pull/502).
 - External:
     - [GitHub Apps — REST API](https://docs.github.com/en/rest/apps)
     - [Webhook events — `installation`, `installation_repositories`](https://docs.github.com/en/webhooks/webhook-events-and-payloads)

@@ -1,10 +1,10 @@
-# Draft issue for `ever-co/ever-gauzy` — sign in with Ever ID, as a plugin, off by default
+# Draft issue for `ever-co/gauzy` — sign in with Ever ID, as a plugin, off by default
 
 **Epic**: APW-12 (Ever Works) · **Tracking**: tasks T35, T39, T40, T41, T42 in [`../tasks.md`](../tasks.md) ·
 **Design**: [`../cross-platform.md`](../cross-platform.md) §4.1 and §5 · **Filed as**: see the table in
 [`README.md`](./README.md)
 
-Everything under **Issue body** is the text filed in `ever-co/ever-gauzy`. Its links are absolute because the issue
+Everything under **Issue body** is the text filed in `ever-co/gauzy`. Its links are absolute because the issue
 lives in another repository; paths were verified on `develop` at `84a527d85` (2026-10-01).
 
 **Issue title**: `Sign in with Ever ID: an optional auth-zitadel plugin, off by default`
@@ -23,12 +23,12 @@ own accounts. Ever ID is an **addition**:
 - With the plugin unloaded (the default) Gauzy behaves exactly as it does today, including every existing test.
 
 Ever Teams signs in through Gauzy's API, so the same plugin also gives Ever Teams its Ever ID sign-in (companion issue
-ever-co/ever-teams#4502).
+ever-co/teams#4502).
 
 Implementation in progress: #10362.
 
 The full contract, with every route, flag and test file:
-[Ever ID — adoption by Ever Teams and Ever Gauzy](https://github.com/ever-works/ever-works/blob/develop/docs/specs/features/app-works/APW-12-ever-id/cross-platform.md),
+[Ever ID — adoption by Ever Teams and Ever Gauzy](https://github.com/ever-co/works/blob/develop/docs/specs/features/app-works/APW-12-ever-id/cross-platform.md),
 §4.1 and §5.
 
 ### Scope

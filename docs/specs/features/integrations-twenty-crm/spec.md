@@ -349,7 +349,7 @@ backoffMultiplier=2, maxDelayMs=30000)` MUST compute
       ETIMEDOUT / ENOTFOUND / 5xx / 429 and `false` for everything
       else.
 - [ ] `MappingUtils` produces the exact mapping shape pinned by the
-      tests in PR [#498](https://github.com/ever-works/ever-works/pull/498)
+      tests in PR [#498](https://github.com/ever-co/works/pull/498)
       (multi-word vs single-token name split, USD-default currency,
       50% probability NEW-stage deals, URL parse fallback to
       `undefined`).
@@ -357,7 +357,7 @@ backoffMultiplier=2, maxDelayMs=30000)` MUST compute
       `work_<workId>`, falls back to `globalTenantId`, then to
       `'global_everworks'`.
 - [ ] All 107 unit tests in
-      [#498](https://github.com/ever-works/ever-works/pull/498)
+      [#498](https://github.com/ever-co/works/pull/498)
       remain green.
 
 ## 8. Open Questions
@@ -423,7 +423,7 @@ backoffMultiplier=2, maxDelayMs=30000)` MUST compute
 - [ ] Schema changes ship as forward-only migrations: N/A — no DB
       schema added.
 - [x] Tests accompany the change: 107 unit tests in PR
-      [#498](https://github.com/ever-works/ever-works/pull/498). ✅
+      [#498](https://github.com/ever-co/works/pull/498). ✅
 - [x] Secrets handled per `x-secret` rules: API key in env var
       only, never logged, never echoed back. ✅
 - [ ] Plugin counts touch the canonical doc only: N/A — not a
@@ -436,7 +436,7 @@ backoffMultiplier=2, maxDelayMs=30000)` MUST compute
 ## 10. References
 
 - Source:
-    - [`apps/api/src/integrations/twenty-crm/`](https://github.com/ever-works/ever-works/tree/develop/apps/api/src/integrations/twenty-crm)
+    - [`apps/api/src/integrations/twenty-crm/`](https://github.com/ever-co/works/tree/develop/apps/api/src/integrations/twenty-crm)
     - [`apps/api/src/integrations/twenty-crm/twenty-crm.module.ts`](../../../../apps/api/src/integrations/twenty-crm/twenty-crm.module.ts)
     - [`apps/api/src/integrations/twenty-crm/services/twenty-crm.service.ts`](../../../../apps/api/src/integrations/twenty-crm/services/twenty-crm.service.ts)
     - [`apps/api/src/integrations/twenty-crm/services/client.service.ts`](../../../../apps/api/src/integrations/twenty-crm/services/client.service.ts)
@@ -451,5 +451,5 @@ backoffMultiplier=2, maxDelayMs=30000)` MUST compute
     - [`apps/api/src/integrations/twenty-crm/controllers/companies.service.ts`](../../../../apps/api/src/integrations/twenty-crm/controllers/companies.service.ts)
     - [`apps/api/src/integrations/twenty-crm/controllers/people.controler.ts`](../../../../apps/api/src/integrations/twenty-crm/controllers/people.controler.ts)
 - Tests: 107 unit tests across the module — see PR
-  [#498](https://github.com/ever-works/ever-works/pull/498).
+  [#498](https://github.com/ever-co/works/pull/498).
 - External: [Twenty CRM REST API docs](https://twenty.com/developers/section/api/rest-api).

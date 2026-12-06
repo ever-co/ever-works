@@ -276,4 +276,4 @@ When a user saves settings:
     - [`features/plugin-system/spec`](../features/plugin-system/spec.md)
     - [`features/data-management/spec`](../features/data-management/spec.md)
 - User docs: [`docs/plugin-system/settings.md`](../../plugin-system/settings.md)
-- Constitution VII: [`.specify/memory/constitution.md`](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md)
+- Constitution VII: [`.specify/memory/constitution.md`](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md)

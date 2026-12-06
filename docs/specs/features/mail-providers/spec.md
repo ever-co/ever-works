@@ -297,7 +297,7 @@ inviteeName, dashboardUrl, …}`.** Anything richer lives in the
 - [x] Tests cover both providers + the constructor log + the
       Handlebars template path — see `mailer.service.spec.ts`
       (14 tests) and `faker-mailer.service.spec.ts` (2 tests),
-      [#492](https://github.com/ever-works/ever-works/pull/492).
+      [#492](https://github.com/ever-co/works/pull/492).
 
 ## 8. Open Questions
 
@@ -352,7 +352,7 @@ inviteeName, dashboardUrl, …}`.** Anything richer lives in the
       including SMTP/Resend/faker branching, recipient log shape,
       Handlebars template read path, Buffer/text body resolution,
       and constructor log
-      ([#492](https://github.com/ever-works/ever-works/pull/492)).
+      ([#492](https://github.com/ever-co/works/pull/492)).
       Listener-side coverage of `MailService` is a documented
       follow-up (T15 in `tasks.md`).
 - [x] **VII — Secret hygiene**: SMTP credentials and Resend API key
@@ -388,6 +388,6 @@ inviteeName, dashboardUrl, …}`.** Anything richer lives in the
     - [`../activity-log/spec.md`](../activity-log/spec.md) — listens
       to the same user-lifecycle events for the audit trail.
 - PR:
-  [#492](https://github.com/ever-works/ever-works/pull/492) — added
+  [#492](https://github.com/ever-co/works/pull/492) — added
   the 16 unit tests covering both providers and pinned the
   Resend-with-undefined-`to` follow-up bug (OQ-1).

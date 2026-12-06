@@ -1,6 +1,6 @@
 # FL-14 — Checkouts on computers: discovery, clone, worktree, bin
 
-> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
+> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
 > No class names, no code. The only file references in this document are the evidence citations
 > in §2 and §11 that program rule 13 requires. Implementation lives in [plan.md](./plan.md).
 

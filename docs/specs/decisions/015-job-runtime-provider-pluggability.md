@@ -63,7 +63,7 @@ The background-job runtime becomes a **pluggable provider** selected at deployme
 
 ### Constitution note
 
-[Constitution](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md) **Principle IV** currently reads "Long-running work via Trigger.dev." This ADR generalises it to "Long-running work via the **configured job-runtime provider** (Trigger.dev default)." That is a constitution amendment and must land as part of this initiative's first PR (Principle IV text + this ADR cross-link). Flagged here so the gate check in the feature spec (`spec.md` §9 / `plan.md` §12) is honest rather than silently in conflict.
+[Constitution](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md) **Principle IV** currently reads "Long-running work via Trigger.dev." This ADR generalises it to "Long-running work via the **configured job-runtime provider** (Trigger.dev default)." That is a constitution amendment and must land as part of this initiative's first PR (Principle IV text + this ADR cross-link). Flagged here so the gate check in the feature spec (`spec.md` §9 / `plan.md` §12) is honest rather than silently in conflict.
 
 ## Consequences
 

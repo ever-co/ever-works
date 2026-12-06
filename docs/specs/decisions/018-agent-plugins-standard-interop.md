@@ -129,7 +129,7 @@ _server_, `apps/mcp`), and an export serializer.
 
 ## Addendum, 2026-09-03: recognising Agent Plugins 1.1.0 as compatible
 
-Recorded while implementing Phase 0 ([PR #2314](https://github.com/ever-works/ever-works/pull/2314)).
+Recorded while implementing Phase 0 ([PR #2314](https://github.com/ever-co/works/pull/2314)).
 
 ### What changed upstream
 

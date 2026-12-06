@@ -1,6 +1,6 @@
 # FL-03 — Computer health & inventory
 
-> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
+> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
 > No class names, no file paths, no code. Implementation lives in [plan.md](./plan.md).
 
 **Epic ID:** `FL-03-computer-health`

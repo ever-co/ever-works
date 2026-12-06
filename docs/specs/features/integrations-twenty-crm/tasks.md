@@ -103,7 +103,7 @@
     - **NOT registered in `TwentyCrmModule.forRoot()`** — see
       OQ-2 follow-up T20.
 
-## Phase 7 — Tests (shipped via PR [#498](https://github.com/ever-works/ever-works/pull/498))
+## Phase 7 — Tests (shipped via PR [#498](https://github.com/ever-co/works/pull/498))
 
 - [x] **T14**. 107 unit tests covering:
     - `RetryUtils` (16) — `withRetry` exponential back-off,
@@ -208,7 +208,7 @@ own future PR.
 ## Definition of Done
 
 - All checkboxes T1–T17 ticked. ✅ (this is a retrospective spec)
-- 107 unit tests in PR [#498](https://github.com/ever-works/ever-works/pull/498) passing.
+- 107 unit tests in PR [#498](https://github.com/ever-co/works/pull/498) passing.
 - `pnpm format:check`, `pnpm lint`, and `pnpm --filter ever-works-api test`
   green at PR-merge time.
 - Outstanding follow-ups T18–T29 captured above; none are blocking.

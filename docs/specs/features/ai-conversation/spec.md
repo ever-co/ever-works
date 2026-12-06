@@ -435,7 +435,7 @@ are upgraded to an AI-summarised title in the background.
       forward-only migrations under `apps/api/src/database/migrations/`.
       (Principle V)
 - [x] Tests accompany the change: 56 unit tests across the four
-      classes (PR [#484](https://github.com/ever-works/ever-works/pull/484)).
+      classes (PR [#484](https://github.com/ever-co/works/pull/484)).
       (Principle VI)
 - [x] Secrets handled per `x-secret` rules: API keys are sourced from
       plugin settings (already secret-tagged); the OpenAI-compat
@@ -451,7 +451,7 @@ are upgraded to an AI-summarised title in the background.
 - Related features: [`auth-jwt-oauth`](../auth-jwt-oauth/spec.md),
   [`plugin-system`](../plugin-system/spec.md),
   [`subscriptions`](../subscriptions/spec.md).
-- Source: [`apps/api/src/ai-conversation/`](https://github.com/ever-works/ever-works/tree/develop/apps/api/src/ai-conversation),
+- Source: [`apps/api/src/ai-conversation/`](https://github.com/ever-co/works/tree/develop/apps/api/src/ai-conversation),
   [`packages/agent/src/database/repositories/conversation.repository.ts`](../../../../packages/agent/src/database/repositories/conversation.repository.ts),
   [`packages/agent/src/entities/conversation.entity.ts`](../../../../packages/agent/src/entities/conversation.entity.ts),
   [`packages/agent/src/entities/conversation-message.entity.ts`](../../../../packages/agent/src/entities/conversation-message.entity.ts).
@@ -459,4 +459,4 @@ are upgraded to an AI-summarised title in the background.
   [`apps/api/src/ai-conversation/conversation-title.service.spec.ts`](../../../../apps/api/src/ai-conversation/conversation-title.service.spec.ts),
   [`apps/api/src/ai-conversation/openai-compat.controller.spec.ts`](../../../../apps/api/src/ai-conversation/openai-compat.controller.spec.ts),
   [`apps/api/src/ai-conversation/openai-compat.service.spec.ts`](../../../../apps/api/src/ai-conversation/openai-compat.service.spec.ts).
-- Test PR: [#484](https://github.com/ever-works/ever-works/pull/484).
+- Test PR: [#484](https://github.com/ever-co/works/pull/484).

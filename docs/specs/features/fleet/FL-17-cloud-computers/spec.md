@@ -1,6 +1,6 @@
 # FL-17 — Cloud computers: machine-provider plugins, cost, idle policy
 
-> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
+> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
 > No class names, no code. Substrate citations (`path:Lnn`) appear only as evidence for "we do not
 > have this today" claims (program rule 13). Implementation lives in [plan.md](./plan.md).
 

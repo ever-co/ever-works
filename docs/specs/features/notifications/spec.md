@@ -176,7 +176,7 @@ _None on develop._
       `null`); deduplication is enforced by a partial unique index on
       `(userId, deduplicationKey)` where `deduplicationKey IS NOT NULL`.
 - [x] **VI**: covered by `apps/api/src/notifications/*.spec.ts`
-      (controller + cleanup) — 14 unit tests, [#490](https://github.com/ever-works/ever-works/pull/490).
+      (controller + cleanup) — 14 unit tests, [#490](https://github.com/ever-co/works/pull/490).
 - [x] **VII**: no secrets in notifications; producer methods take only
       user-visible strings (provider name, work name, free-form error
       message).

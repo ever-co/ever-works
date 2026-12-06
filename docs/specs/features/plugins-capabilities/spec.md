@@ -499,10 +499,10 @@ redirects users to the work-specific endpoint?]` — see OQ-1.
 
 ## 10. References
 
-- Implementation: [`apps/api/src/plugins-capabilities/`](https://github.com/ever-works/ever-works/tree/develop/apps/api/src/plugins-capabilities)
+- Implementation: [`apps/api/src/plugins-capabilities/`](https://github.com/ever-co/works/tree/develop/apps/api/src/plugins-capabilities)
 - Related feature: [`plugin-system`](../plugin-system/spec.md) (registry, discovery, settings cascade)
 - Related feature: [`auth-jwt-oauth`](../auth-jwt-oauth/spec.md) (`AuthSessionGuard`, `AuthAccountRepository`)
 - Related feature: [`activity-log`](../activity-log/spec.md) (`ActivityLogListener` for deploy events)
 - Related feature: [`integrations-github-app`](../integrations-github-app/spec.md) (alternative GitHub auth path)
-- Constitution: [`.specify/memory/constitution.md`](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md)
+- Constitution: [`.specify/memory/constitution.md`](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md)
 - Coverage tracker: [`COVERAGE-TRACKER.md`](../../../internal/COVERAGE-TRACKER.md)

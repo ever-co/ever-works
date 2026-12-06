@@ -134,7 +134,7 @@
 - [x] **T11**. `GitHubAppUserLink` entity at
       [`packages/agent/src/entities/github-app-user-link.entity.ts`](../../../../packages/agent/src/entities/github-app-user-link.entity.ts)
 - [x] **T12**. Repository classes for all three entities at
-      [`packages/agent/src/database/repositories/`](https://github.com/ever-works/ever-works/tree/develop/packages/agent/src/database/repositories)
+      [`packages/agent/src/database/repositories/`](https://github.com/ever-co/works/tree/develop/packages/agent/src/database/repositories)
     - `GitHubAppInstallationRepository.upsertFromGithub` w/
       unique-constraint retry,
       `claimOwnershipIfUnassigned` w/ `WHERE createdByUserId IS NULL`
@@ -167,7 +167,7 @@
       `github-app-webhook.controller.spec.ts` (7). Mocks
       `@ever-works/agent/{database,entities,import,services}` plus
       the `@src/auth` barrel — see PR
-      [#502](https://github.com/ever-works/ever-works/pull/502).
+      [#502](https://github.com/ever-co/works/pull/502).
 
 ## Outstanding follow-ups
 
@@ -252,5 +252,5 @@
 - [Spec](./spec.md), [Plan](./plan.md)
 - Source: `apps/api/src/integrations/github-app/`
 - Tests: 22 controller + 3 service unit suites — see PR
-  [#502](https://github.com/ever-works/ever-works/pull/502).
+  [#502](https://github.com/ever-co/works/pull/502).
 - External: see `spec.md` §10.

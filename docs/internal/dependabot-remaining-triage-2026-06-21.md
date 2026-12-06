@@ -1,6 +1,6 @@
 # Dependabot REMAINING (low + moderate) triage — 2026-06-21
 
-Follow-on to `dependabot-moderate-triage-2026-06-21.md` (PR #1532 — 28/33 moderates silenced). Source: `gh api repos/ever-works/ever-works/dependabot/alerts` filtered to `state == "open" && severity in (moderate, low)`, plus the one HIGH (`#388 piscina`) that slipped through #1532's scope because its parent (`@swc/cli@0.8.1`) is a build-time-only dep and the advisory had not yet been crawled when #1532's audit was taken.
+Follow-on to `dependabot-moderate-triage-2026-06-21.md` (PR #1532 — 28/33 moderates silenced). Source: `gh api repos/ever-co/works/dependabot/alerts` filtered to `state == "open" && severity in (moderate, low)`, plus the one HIGH (`#388 piscina`) that slipped through #1532's scope because its parent (`@swc/cli@0.8.1`) is a build-time-only dep and the advisory had not yet been crawled when #1532's audit was taken.
 
 **5 distinct alerts open on `develop` at the time of triage** (was: 11 expected; #1532's overrides closed 6 of the original moderates more aggressively than its summary table indicated). Of the 5:
 

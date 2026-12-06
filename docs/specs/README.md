@@ -10,7 +10,7 @@ The specs follow the
 [GitHub Spec Kit](https://github.com/github/spec-kit) methodology adapted
 to the Ever Works monorepo. The Spec Kit infrastructure
 (constitution, templates, bootstrap scripts) lives in
-[`.specify/`](https://github.com/ever-works/ever-works/tree/develop/.specify)
+[`.specify/`](https://github.com/ever-co/works/tree/develop/.specify)
 at the monorepo root.
 
 ## Layout
@@ -124,7 +124,7 @@ which now live folded into `tasks.md`).
 
 ## Reading order for new contributors
 
-1. **[Constitution](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md)** —
+1. **[Constitution](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md)** —
    the non-negotiable engineering principles every spec reconciles with
    (lives in `.specify/memory/constitution.md` at the monorepo root).
 2. **Architecture overviews** —
@@ -148,7 +148,7 @@ Three artifacts per feature, produced sequentially:
 | `/tasks`   | `tasks.md` | **Execution** — ordered, granular tasks with explicit file paths             |
 
 Each step is gated by the
-[constitution checklist](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md#compliance-checklist).
+[constitution checklist](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md#compliance-checklist).
 A spec that conflicts with a non-negotiable principle blocks the next step
 until the conflict is resolved (either by amending the spec or by amending
 the constitution via PR).
@@ -190,7 +190,7 @@ specs once they merge to `develop` and stabilise.
 ## Spec Format
 
 Each Spec Kit feature spec follows
-[`.specify/templates/spec-template.md`](https://github.com/ever-works/ever-works/blob/develop/.specify/templates/spec-template.md).
+[`.specify/templates/spec-template.md`](https://github.com/ever-co/works/blob/develop/.specify/templates/spec-template.md).
 Sections (in order):
 
 1. Overview

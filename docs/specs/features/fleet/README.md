@@ -5,7 +5,7 @@
 **Status:** `Draft` — design approved by the owner on 2026-10-18 (§8); epics drafted from it
 **Created:** 2026-10-17
 **Audience:** Product, Engineering (platform API, web, node runtime), Design
-**Governance:** [Spec Kit](../../README.md) · [Constitution](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md)
+**Governance:** [Spec Kit](../../README.md) · [Constitution](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md)
 **Migration block:** `1796xx` (`1796` + two-digit epic + two-digit slot + `00000`)
 
 ---

@@ -188,7 +188,7 @@ ship to all environments and only activate where configured.
   request-scoped.
 - **Principle V (Forward-only migrations)**: N/A — no DB schema.
 - **Principle VI (Tests)**: ✅ — 107 unit tests in PR
-  [#498](https://github.com/ever-works/ever-works/pull/498).
+  [#498](https://github.com/ever-co/works/pull/498).
 - **Principle VII (Secrets via `x-secret`)**: ✅ — API key in env vars
   only, never logged, never echoed.
 - **Principle VIII (Plugin counts in canonical doc)**: N/A — not a
@@ -203,7 +203,7 @@ ship to all environments and only activate where configured.
 - Tasks: `./tasks.md`
 - Source: see `spec.md` §10.
 - Tests: 107 unit tests across the module —
-  [#498](https://github.com/ever-works/ever-works/pull/498).
+  [#498](https://github.com/ever-co/works/pull/498).
 - External: [Twenty CRM REST API docs](https://twenty.com/developers/section/api/rest-api).
 - Related specs:
   [`auth-jwt-oauth`](../auth-jwt-oauth/spec.md),

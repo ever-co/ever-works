@@ -115,7 +115,7 @@ existing `vector-store`/`content-extractor` categories.
 
 ### P2.3 — First-party `memory` plugin (promote `agentmemory`)
 
-- Update [`packages/plugins/agentmemory/`](https://github.com/ever-works/ever-works/tree/develop/packages/plugins/agentmemory) manifest to
+- Update [`packages/plugins/agentmemory/`](https://github.com/ever-co/works/tree/develop/packages/plugins/agentmemory) manifest to
   declare `category: 'memory'`, `capabilities: ['memory', 'agent-memory']` — **additive**: it
   keeps the `agent-memory` capability so the shipped agent-memory pipeline is unbroken, and gains
   the org-aware `memory` capability. `defaultForCapabilities: ['memory']`.

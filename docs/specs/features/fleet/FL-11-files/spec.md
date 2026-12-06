@@ -1,6 +1,6 @@
 # FL-11 — Files & clipboard: browse allowed roots, move files, paste into a desktop
 
-> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
+> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
 > No class names, no code. The only file references are the substrate citations program rule 13
 > requires in §2; implementation lives in [plan.md](./plan.md).
 

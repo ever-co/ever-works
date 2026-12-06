@@ -284,12 +284,12 @@ These are not owner decisions. They are build-order facts that must be written d
 - **Why it matters — verified:** **none of those paths exist in this repository.** `packages/common/` does not
   exist; `packages/contracts/src/lib/` does not exist; there is no `apps/api/src/plugins.ts`, no
   `plugin.config.ts`, and no `PluginMetadata` symbol anywhere; no `featureEnabled()` symbol anywhere. They are
-  **`ever-co/ever-gauzy`** paths. This repository's plugin packages are `@ever-works/<name>-plugin`, discovered
+  **`ever-co/gauzy`** paths. This repository's plugin packages are `@ever-works/<name>-plugin`, discovered
   from a filesystem path list (`packages/agent/src/plugins/plugins.constants.ts:14-21`), its auth is Better Auth
   (`apps/api/src/auth/providers/auth-runtime.instance.ts:1,335`), and its fail-open flag helpers are
   `config.features.zeroFrictionOnboarding()` (`apps/api/src/config/constants.ts:403-404`) and
   `config.fleet.isEnabled()` (`packages/agent/src/config/index.ts:549`).
-- **Mechanical fix:** prefix every Gauzy path in those two files with `ever-co/ever-gauzy:` (the file header
+- **Mechanical fix:** prefix every Gauzy path in those two files with `ever-co/gauzy:` (the file header
   already says _"Paths in other repositories are relative to that repository's root"_ —
   `APW-12-ever-id/tasks.md:18-20` — but the mid-document paths still read as local). A reader who greps
   `apps/api/src/plugins.ts` in this repo finds nothing and concludes the spec is wrong.

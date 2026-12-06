@@ -14,7 +14,7 @@ Blueprint (`../ever-teams/`).
 
 ## What this repository is
 
-The Ever Works App Blueprint for [`ever-co/ever-gauzy`](https://github.com/ever-co/ever-gauzy), **metadata-only**: the
+The Ever Works App Blueprint for [`ever-co/gauzy`](https://github.com/ever-co/gauzy), **metadata-only**: the
 application's source is not in this repository.
 
 - `.works/works.yml` — the App spec, the only file the Blueprint resolver reads and applies.

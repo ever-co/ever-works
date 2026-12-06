@@ -490,11 +490,11 @@ rememberMe: true}})`;
 - **NFR-8 (testability)**: All four services are covered by
   Jest unit tests:
     - `auth.service.spec.ts` — 45 tests
-      ([#486](https://github.com/ever-works/ever-works/pull/486)).
+      ([#486](https://github.com/ever-co/works/pull/486)).
     - `social-auth.service.spec.ts` — 37 tests
-      ([#488](https://github.com/ever-works/ever-works/pull/488)).
+      ([#488](https://github.com/ever-co/works/pull/488)).
     - `api-key.service.spec.ts` — 15 tests
-      ([#486](https://github.com/ever-works/ever-works/pull/486)).
+      ([#486](https://github.com/ever-co/works/pull/486)).
     - `github-email.utils.spec.ts` — primary-email resolution from
       `/user/emails`.
 
