@@ -35,15 +35,21 @@ export function siteImageRef(owner: string, repo: string, branch: string): strin
 /**
  * The labels of a tagged image (`config.Labels` of its image config), `{}` when it has none, `null` when
  * it could not be read (network, auth, a multi-platform index, an unexpected or oversized answer). The
- * reference is lower case (`host/name:tag`), as GHCR requires and {@link siteImageRef} writes it; any
- * other answers `null`.
+ * reference is `host/name:tag` with a lower-case host and name, as GHCR requires and {@link siteImageRef}
+ * writes them; the tag may mix case, as Docker allows. Any other reference answers `null`.
  */
 export type ImageLabelReader = (
     image: string,
     credentials?: { username: string; password: string },
 ) => Promise<Record<string, string> | null>;
 
-const IMAGE_REF = /^([a-z0-9.-]+(?::\d+)?)\/([a-z0-9._/-]+):([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$/;
+/**
+ * `host[:port]/name:tag` in the Docker reference grammar, host and name lower case: host labels of
+ * letters and digits joined by `-` and `.`, name parts joined by `.`, `_`, `__` or `-` and split by `/`.
+ * A leading, trailing or doubled separator (`ghcr.io.`, `-x`, `a//b`) is refused.
+ */
+const IMAGE_REF =
+    /^([a-z0-9]+(?:-+[a-z0-9]+)*(?:\.[a-z0-9]+(?:-+[a-z0-9]+)*)*(?::\d+)?)\/([a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*):([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$/;
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
 /** One image manifest, never an index: an index would take a second manifest read. */
 const MANIFEST_TYPES = [

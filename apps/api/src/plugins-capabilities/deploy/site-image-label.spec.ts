@@ -170,7 +170,40 @@ describe('site image labels', () => {
             .fn()
             .mockRejectedValue(new Error('ECONNRESET')) as unknown as typeof fetch;
         expect(await createImageLabelReader(throwing)(IMAGE)).toBeNull();
-        expect(await createImageLabelReader(registry().fetchImpl)('not an image')).toBeNull();
+    });
+
+    it('refuses a malformed reference before any request', async () => {
+        for (const image of [
+            'not an image',
+            'ghcr.io/Ever-Works/blog-website:prod', // GHCR names are lower case
+            'GHCR.io/ever-works/blog-website:prod',
+            'ghcr.io./ever-works/blog-website:prod',
+            '-ghcr.io/ever-works/blog-website:prod',
+            'ghcr..io/ever-works/blog-website:prod',
+            'ghcr.io:port/ever-works/blog-website:prod',
+            'ghcr.io/ever-works//blog-website:prod',
+            'ghcr.io/ever-works/blog-website.:prod',
+            'ghcr.io/ever-works/-blog-website:prod',
+            'ghcr.io/ever-works/blog-website',
+            'ghcr.io/ever-works/blog-website:.prod',
+            `ghcr.io/ever-works/blog-website:${'t'.repeat(129)}`,
+        ]) {
+            const { calls, fetchImpl } = registry();
+            expect(await createImageLabelReader(fetchImpl)(image)).toBeNull();
+            expect(calls).toHaveLength(0);
+        }
+
+        // the grammar's own forms are read: a port, `__` and `-` in a name, a mixed-case tag
+        const { calls, fetchImpl } = registry();
+        await createImageLabelReader(fetchImpl)('registry.example:5000/a__b/c-d.e:Prod_1');
+        expect(calls[0].url).toBe(
+            'https://registry.example:5000/token?scope=repository%3Aa__b%2Fc-d.e%3Apull&service=registry.example%3A5000',
+        );
+        const tagged = registry();
+        await createImageLabelReader(tagged.fetchImpl)('ghcr.io/ever-works/blog-website:Prod');
+        expect(tagged.calls[1].url).toBe(
+            'https://ghcr.io/v2/ever-works/blog-website/manifests/Prod',
+        );
     });
 
     it('refuses an answer larger than its bound, declared or streamed', async () => {
