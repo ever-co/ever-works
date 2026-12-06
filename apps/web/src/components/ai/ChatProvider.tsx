@@ -368,11 +368,12 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     );
 
     const chatRef = useRef(chat);
+    const tRef = useRef(t);
 
     // Keep the "latest value" refs current WITHOUT writing during render.
-    // These four exist so the long-lived callbacks below (sendMessage, the
-    // conversation loaders) can read today's value without taking it as a
-    // dependency and re-creating themselves on every keystroke. Assigning
+    // These exist so the long-lived callbacks below (sendMessage, the
+    // conversation loaders, the provider load) can read today's value without
+    // taking it as a dependency and re-creating themselves on every keystroke. Assigning
     // `.current` in the render body is what `react-hooks/refs` forbids — a
     // render may be thrown away or replayed, which would publish a value that
     // was never committed. Syncing here instead runs after every commit, so
@@ -384,6 +385,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         selectedProviderRef.current = selectedProvider;
         selectedModelRef.current = selectedModel;
         chatRef.current = chat;
+        tRef.current = t;
     });
 
     // Restore active conversation on mount if messages are empty
@@ -422,7 +424,12 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
             });
     }, [setPersistedConvId, setSelectedProvider]);
 
-    // Fetch providers on mount
+    // Fetch providers on mount, and only then. The error text is read through
+    // `tRef` rather than taken as a dependency: `t` gets a new identity every
+    // time a server action revalidates the layout (the messages come back with
+    // the new tree), so depending on it re-fetched the providers after every
+    // such action, and because Next runs server actions one at a time, that
+    // extra read sat in front of whatever the person did next.
     useEffect(() => {
         let cancelled = false;
         async function fetchProviders() {
@@ -441,19 +448,19 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
                         if (defaultProvider) setSelectedProvider(defaultProvider.id);
                     }
                 } else {
-                    toast.error(t('providersError'));
+                    toast.error(tRef.current('providersError'));
                 }
             } catch (error) {
                 if (cancelled) return;
                 console.error('Failed to load AI providers:', error);
-                toast.error(t('providersError'));
+                toast.error(tRef.current('providersError'));
             }
         }
         fetchProviders();
         return () => {
             cancelled = true;
         };
-    }, [setSelectedProvider, t]);
+    }, [setSelectedProvider]);
 
     const updateConversationId = useCallback(
         (id: string | null) => {

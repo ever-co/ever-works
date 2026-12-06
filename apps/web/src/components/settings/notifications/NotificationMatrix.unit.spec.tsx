@@ -229,6 +229,71 @@ describe('NotificationMatrix', () => {
         expect(screen.getByRole('status').textContent).toBe("Couldn't save Generation failed");
     });
 
+    it('follows a write that outlived the timeout but then landed: the stored value and "Saved"', async () => {
+        // Next runs server actions one at a time, so a save queued behind the
+        // page's own actions is late, not lost: the server still applies it.
+        let land: (value: { success: true; data: { targetIds: string[] } }) => void = () => {};
+        setTargets.mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    land = resolve;
+                }),
+        );
+        render(<NotificationMatrix initialMatrix={matrix()} />);
+        fireEvent.click(box('Generation failed → Email'));
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(400 + 8_000);
+        });
+        expect(box('Generation failed → Email').getAttribute('aria-checked')).toBe('false');
+        expect(screen.getByText("Couldn't save")).toBeTruthy();
+
+        await act(async () => {
+            land({ success: true, data: { targetIds: ['in-app', 'email'] } });
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        expect(box('Generation failed → Email').getAttribute('aria-checked')).toBe('true');
+        expect(screen.queryByText("Couldn't save")).toBeNull();
+        expect(screen.getByRole('status').textContent).toBe('Saved');
+        expect(setTargets).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores a late write once the row has been changed again; the newer change is saved', async () => {
+        let land: (value: { success: true; data: { targetIds: string[] } }) => void = () => {};
+        setTargets.mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    land = resolve;
+                }),
+        );
+        render(<NotificationMatrix initialMatrix={matrix()} />);
+        const email = box('Generation failed → Email');
+        const inApp = box('Generation failed → In-app');
+        fireEvent.click(email);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(400 + 8_000);
+        });
+        expect(screen.getByText("Couldn't save")).toBeTruthy();
+
+        // After the failure the person turns In-app off; that change is pending
+        // when the first write finally lands.
+        fireEvent.click(inApp);
+        await act(async () => {
+            land({ success: true, data: { targetIds: ['in-app', 'email'] } });
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        expect(inApp.getAttribute('aria-checked')).toBe('false');
+        expect(email.getAttribute('aria-checked')).toBe('false');
+
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(400);
+        });
+        expect(setTargets).toHaveBeenCalledTimes(2);
+        expect(setTargets).toHaveBeenLastCalledWith('generation_error', []);
+        expect(inApp.getAttribute('aria-checked')).toBe('false');
+        expect(email.getAttribute('aria-checked')).toBe('false');
+        expect(screen.getByRole('status').textContent).toBe('Saved');
+    });
+
     it('never moves a locked switch', async () => {
         render(<NotificationMatrix initialMatrix={matrix()} />);
         const locked = box('Agent needs a decision → In-app');

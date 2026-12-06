@@ -46,9 +46,15 @@ function selectionsOf(matrix: NotificationMatrixDto): Record<string, string[]> {
     return Object.fromEntries(matrix.events.map((e) => [e.key, [...e.selectedTargets]]));
 }
 
+class SaveTimeoutError extends Error {
+    constructor() {
+        super('timeout');
+    }
+}
+
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('timeout')), ms);
+        const timer = setTimeout(() => reject(new SaveTimeoutError()), ms);
         promise.then(
             (value) => {
                 clearTimeout(timer);
@@ -71,7 +77,10 @@ const UNKNOWN_CHANNEL = /unknown or unauthorized notification channel/i;
  * Each switch applies immediately. Writes for one row are coalesced over
  * {@link MATRIX_SAVE_DEBOUNCE_MS}, a write that fails or outlives
  * {@link MATRIX_SAVE_TIMEOUT_MS} reverts only its own row to the last value
- * the server confirmed, and nothing here ever blocks another row. The grid is
+ * the server confirmed, and nothing here ever blocks another row. A write that
+ * outlived the timeout can still land (server actions run one at a time, so it
+ * may only have been waiting its turn): when it does and the row has not been
+ * changed since, the row takes the stored value and says "Saved". The grid is
  * a single tab stop with arrow-key movement; Shift+Space flips a whole row.
  */
 export function NotificationMatrix({ initialMatrix }: { initialMatrix: NotificationMatrixDto }) {
@@ -87,6 +96,8 @@ export function NotificationMatrix({ initialMatrix }: { initialMatrix: Notificat
     const confirmedRef = useRef<Record<string, string[]>>(selectionsOf(initialMatrix));
     const timersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
     const inflightRef = useRef(new Map<string, number>());
+    /** The token of the newest write started for each row, kept after it settles. */
+    const latestWriteRef = useRef(new Map<string, number>());
     const tokenRef = useRef(0);
 
     const [rowStates, setRowStates] = useState<Record<string, RowState>>({});
@@ -153,23 +164,44 @@ export function NotificationMatrix({ initialMatrix }: { initialMatrix: Notificat
         return result.success;
     }, [applyServerMatrix]);
 
+    /** Show a row as saved with `saved` as the value the server stored. */
+    const showSaved = useCallback(
+        (event: NotificationMatrixEventDto, saved: string[]) => {
+            setRowState(event.key, { status: 'saved' });
+            setAnnouncement(t('announce.saved'));
+            setMatrix((prev) => ({
+                ...prev,
+                events: prev.events.map((e) =>
+                    e.key === event.key ? { ...e, explicit: true, selectedTargets: saved } : e,
+                ),
+            }));
+            setTimeout(() => {
+                setRowStates((prev) =>
+                    prev[event.key]?.status === 'saved' ? { ...prev, [event.key]: IDLE } : prev,
+                );
+            }, MATRIX_SAVED_VISIBLE_MS);
+        },
+        [setRowState, t],
+    );
+
     const commit = useCallback(
         async (event: NotificationMatrixEventDto) => {
             timersRef.current.delete(event.key);
             const value = selectionsRef.current[event.key] ?? [];
             const token = ++tokenRef.current;
             inflightRef.current.set(event.key, token);
+            latestWriteRef.current.set(event.key, token);
 
+            const write = setNotificationEventTargets(event.key, value);
             let error: string | undefined;
             let saved: string[] | undefined;
+            let timedOut = false;
             try {
-                const result = await withTimeout(
-                    setNotificationEventTargets(event.key, value),
-                    MATRIX_SAVE_TIMEOUT_MS,
-                );
+                const result = await withTimeout(write, MATRIX_SAVE_TIMEOUT_MS);
                 if (result.success) saved = result.data?.targetIds ?? value;
                 else error = result.error ?? 'failed';
             } catch (err) {
+                timedOut = err instanceof SaveTimeoutError;
                 error = err instanceof Error ? err.message : 'failed';
             }
 
@@ -178,25 +210,7 @@ export function NotificationMatrix({ initialMatrix }: { initialMatrix: Notificat
 
             if (saved) {
                 confirmedRef.current = { ...confirmedRef.current, [event.key]: saved };
-                if (!timersRef.current.has(event.key)) {
-                    setRowState(event.key, { status: 'saved' });
-                    setAnnouncement(t('announce.saved'));
-                    setMatrix((prev) => ({
-                        ...prev,
-                        events: prev.events.map((e) =>
-                            e.key === event.key
-                                ? { ...e, explicit: true, selectedTargets: saved! }
-                                : e,
-                        ),
-                    }));
-                    setTimeout(() => {
-                        setRowStates((prev) =>
-                            prev[event.key]?.status === 'saved'
-                                ? { ...prev, [event.key]: IDLE }
-                                : prev,
-                        );
-                    }, MATRIX_SAVED_VISIBLE_MS);
-                }
+                if (!timersRef.current.has(event.key)) showSaved(event, saved);
                 return;
             }
 
@@ -210,8 +224,28 @@ export function NotificationMatrix({ initialMatrix }: { initialMatrix: Notificat
                 setBanner(t('errors.channelRemoved'));
                 void refetch();
             }
+
+            if (timedOut) {
+                // Giving up does not cancel the write: Next runs server actions
+                // one at a time, so a save queued behind the page's own actions
+                // still reaches the server after the timeout. When it lands,
+                // follow what was stored rather than keep claiming a failure the
+                // server never saw, unless the row has been changed since.
+                write.then(
+                    (late) => {
+                        if (!late.success) return;
+                        if (latestWriteRef.current.get(event.key) !== token) return;
+                        if (timersRef.current.has(event.key)) return;
+                        const stored = late.data?.targetIds ?? value;
+                        confirmedRef.current = { ...confirmedRef.current, [event.key]: stored };
+                        setSelection(event.key, stored);
+                        showSaved(event, stored);
+                    },
+                    () => undefined,
+                );
+            }
         },
-        [refetch, setRowState, setSelection, t],
+        [refetch, setRowState, setSelection, showSaved, t],
     );
 
     const applyRow = useCallback(

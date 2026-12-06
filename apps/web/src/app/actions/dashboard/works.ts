@@ -1110,7 +1110,14 @@ export async function syncWorkData(workId: string): Promise<SyncWorkResponse | n
 
     try {
         const res = await workAPI.syncData(workId);
-        if (res.status === 'success') {
+        // Only a sync that changed something has anything to revalidate. Every
+        // page mount of a Work with a data repository calls this, and almost
+        // every call is a no-op (`updated: []`, as the API's own cache
+        // invalidation already treats it). Revalidating anyway made the action
+        // answer with a re-render of the whole page from the root layout, and
+        // held the page's server-action queue (Next runs them one at a time)
+        // until that render was applied.
+        if (res.status === 'success' && (res.updated?.length ?? 0) > 0) {
             revalidatePath(`/works/${workId}`);
             revalidatePath(`/works`);
         }
