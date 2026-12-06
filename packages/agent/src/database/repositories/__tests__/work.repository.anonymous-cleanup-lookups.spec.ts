@@ -10,8 +10,8 @@ import { WorkInvitationRepository } from '../work-invitation.repository';
  * Handover C4b — the two lookups the expired-anonymous-account Work clean-up
  * reads before it deletes a repository, run against a real in-memory
  * better-sqlite3 database. `sourceRepository` is a `simple-json` column, so the
- * role comparison happens in code after the SQL narrows by owner: only a real
- * driver shows the two halves agree.
+ * role comparison happens in code after the SQL narrows by the repository name
+ * in that column's text: only a real driver shows the two halves agree.
  *
  * Every uuid below is obviously synthetic; no host or address appears.
  */
@@ -155,7 +155,7 @@ describe('Anonymous-account Work clean-up lookups', () => {
                 data: `${ORG}/${REPO}-website`,
                 website: `${ORG}/${REPO}-website`,
             });
-            // The same repository name in someone's own account: the SQL owner filter drops it.
+            // The same repository name in someone's own account: the exact owner match drops it.
             await seed(WORK_C, {
                 owner: 'member',
                 source: `member/${REPO}`,
@@ -165,6 +165,22 @@ describe('Anonymous-account Work clean-up lookups', () => {
             await expect(works.findOtherWorksNamingRepository(ORG, REPO, WORK_A)).resolves.toEqual(
                 [],
             );
+        });
+
+        it('finds a Work of another owner that names the platform repository in a role', async () => {
+            await seed(WORK_A, { source: `${ORG}/${REPO}`, data: `${ORG}/${REPO}` });
+            // Its own repositories live in a member's account (`works.owner` is the member),
+            // but its data role points at the platform's repository.
+            await seed(WORK_B, {
+                userId: USER_B,
+                owner: 'member',
+                source: 'member/their-own-list',
+                data: `${ORG}/${REPO}`,
+            });
+
+            await expect(works.findOtherWorksNamingRepository(ORG, REPO, WORK_A)).resolves.toEqual([
+                WORK_B,
+            ]);
         });
 
         it('survives rows without a source repository or with malformed roles', async () => {
