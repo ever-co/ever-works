@@ -1107,4 +1107,29 @@ describe('a typed slug is held to the length a repository name allows (92)', () 
         expect(result.success).toBe(true);
         expect(workAPICreateMock.mock.calls[0]![0]).toMatchObject({ slug: SLUG_93, kind: 'repo' });
     });
+
+    it('createWork does not cap an App Work, whose linked or forked repository keeps its own name', async () => {
+        checkGitProviderConnectionMock.mockResolvedValue({
+            success: true,
+            connected: true,
+            username: 'me',
+            organizations: [],
+        });
+        const { createWork } = await import('./works');
+
+        const result = await createWork({
+            slug: SLUG_93,
+            name: 'Tasks App',
+            description: 'acme/tasks-app',
+            organization: false,
+            gitProvider: 'github',
+            kind: 'app',
+            repositoryUrl: 'https://github.com/acme/tasks-app',
+            repositoryMode: 'fork',
+            targetOwner: 'my-org',
+        });
+
+        expect(result.success).toBe(true);
+        expect(workAPICreateMock.mock.calls[0]![0]).toMatchObject({ slug: SLUG_93, kind: 'app' });
+    });
 });
