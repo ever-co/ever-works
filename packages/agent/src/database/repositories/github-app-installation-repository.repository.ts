@@ -85,6 +85,23 @@ export class GitHubAppInstallationRepoRepository {
         });
     }
 
+    /**
+     * Bring every snapshot row of one GitHub repository up to its new name, keyed by
+     * the numeric repository id (a name changes on rename and transfer; the id does
+     * not). Returns how many rows were updated. An empty id matches nothing.
+     */
+    async renameByGithubRepoId(
+        githubRepoId: string,
+        names: { owner: string; repo: string; fullName: string },
+    ): Promise<number> {
+        if (!githubRepoId) return 0;
+        const result = await this.repository.update(
+            { githubRepoId },
+            { owner: names.owner, repo: names.repo, fullName: names.fullName },
+        );
+        return result.affected ?? 0;
+    }
+
     async replaceForInstallation(
         installationEntityId: string,
         repositories: GitHubAppRepositoryRecord[],
