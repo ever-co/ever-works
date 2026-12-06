@@ -1635,7 +1635,7 @@ export class DataGeneratorService {
                   pipelineOptions,
                   onProgress,
               ));
-        // A store's products carry their price as a field as well as at the end
+        // A store's products carry their price as a field, moved out of the end
         // of the description (see `store-catalog.ts`).
         return profile === 'store' ? withStorePrices(result) : result;
     }

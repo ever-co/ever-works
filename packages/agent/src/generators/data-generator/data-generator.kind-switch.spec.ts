@@ -351,7 +351,7 @@ describe('DataGeneratorService kind switch', () => {
         },
     );
 
-    it('writes each product with its price as a field, read from the end of its description', async () => {
+    it('writes each product with its price as a field, moved out of the end of its description', async () => {
         const mug = {
             name: 'Stoneware mug',
             description: 'A 350 ml mug. Price: $24.00',
@@ -376,7 +376,7 @@ describe('DataGeneratorService kind switch', () => {
             expect.objectContaining({
                 slug: 'stoneware-mug',
                 price: '$24.00',
-                description: 'A 350 ml mug. Price: $24.00',
+                description: 'A 350 ml mug.',
             }),
         );
         // A product whose description states no price gets no `price` key.

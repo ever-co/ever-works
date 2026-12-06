@@ -3,6 +3,7 @@ import {
     STORE_CATALOG_BRIEF,
     STORE_DATA_CONFIG,
     normalizeStorePrice,
+    storeDescriptionWithoutPrice,
     storePriceFromDescription,
     withStoreCatalogBrief,
     withStorePrices,
@@ -45,11 +46,15 @@ describe('store catalog brief', () => {
         );
     });
 
-    it('asks for products with a price as text, never an invented one, and names no sample categories', () => {
+    it('asks for products with a price on the last line, never an invented one, and names no sample categories', () => {
         expect(STORE_CATALOG_BRIEF).toContain('one product a customer can buy');
         expect(STORE_CATALOG_BRIEF).toContain(
-            "End each description with the product's price as text",
+            "End each description with a last line giving the product's price",
         );
+        // The line is moved to the price field, so the description proper states no price.
+        expect(STORE_CATALOG_BRIEF).toContain("That line becomes the product's price field");
+        expect(STORE_CATALOG_BRIEF).toContain('mention no price above it');
+        expect(STORE_CATALOG_BRIEF).not.toContain('as text');
         expect(STORE_CATALOG_BRIEF).toContain('Price on request');
         expect(STORE_CATALOG_BRIEF).toContain('never invent a price');
         // Concrete category names in a prompt can become the store's starting categories.
@@ -63,23 +68,44 @@ describe('store catalog brief', () => {
 
 describe('store prices', () => {
     it.each([
-        ['A stoneware mug, 350 ml. Price: $24.00', '$24.00'],
-        ['A stoneware mug, 350 ml. Price: $24.00.', '$24.00'],
-        ['A stoneware mug. Price: €19,90  ', '€19,90'],
-        ['Set of four bowls — Price: from $48 per set', 'from $48 per set'],
-        ['A gift card (Price: $25)', '$25'],
-        ['Hand-thrown vase.\nPrice: 1 200 ₽', '1 200 ₽'],
-        ['A custom commission. Price on request.', 'Price on request'],
-        ['A custom commission — price on request', 'Price on request'],
-        ['A custom commission (Price on request)', 'Price on request'],
-        ['A custom commission. Price: on request', 'Price on request'],
-        ['A mug. Price: $24.00!', '$24.00'],
-        ['A kiln. Price: 1,299.00 USD', '1,299.00 USD'],
-        ['A mug. Price: $24 (VAT incl)', '$24 (VAT incl)'],
-        ['A mug. Price: $24.00 (was $30.00)', '$24.00 (was $30.00)'],
-        ['Great price: lowest in town. Price: $24.00', '$24.00'],
-    ])('reads the price the brief asks for at the end of %j', (description, price) => {
-        expect(storePriceFromDescription(description)).toBe(price);
+        ['A stoneware mug, 350 ml. Price: $24.00', '$24.00', 'A stoneware mug, 350 ml.'],
+        ['A stoneware mug, 350 ml. Price: $24.00.', '$24.00', 'A stoneware mug, 350 ml.'],
+        ['A stoneware mug. Price: €19,90  ', '€19,90', 'A stoneware mug.'],
+        ['Set of four bowls — Price: from $48 per set', 'from $48 per set', 'Set of four bowls'],
+        ['A gift card (Price: $25)', '$25', 'A gift card'],
+        ['Hand-thrown vase.\nPrice: 1 200 ₽', '1 200 ₽', 'Hand-thrown vase.'],
+        ['Hand-thrown vase.\n\nPrice: $40\n', '$40', 'Hand-thrown vase.'],
+        ['A custom commission. Price on request.', 'Price on request', 'A custom commission.'],
+        ['A custom commission — price on request', 'Price on request', 'A custom commission'],
+        ['A custom commission (Price on request)', 'Price on request', 'A custom commission'],
+        ['A custom commission. Price: on request', 'Price on request', 'A custom commission.'],
+        ['A mug. Price: $24.00!', '$24.00', 'A mug.'],
+        ['A kiln. Price: 1,299.00 USD', '1,299.00 USD', 'A kiln.'],
+        ['A mug. Price: $24 (VAT incl)', '$24 (VAT incl)', 'A mug.'],
+        ['A mug. Price: $24.00 (was $30.00)', '$24.00 (was $30.00)', 'A mug.'],
+        ['Great price: lowest in town. Price: $24.00', '$24.00', 'Great price: lowest in town.'],
+        // The colon that led into the price goes with it; one in the copy stays.
+        ['A mug: Price: $24', '$24', 'A mug'],
+        ['Glaze: celadon; Price: $24', '$24', 'Glaze: celadon'],
+        // Trailing whitespace after the price does not shift the cut.
+        ['A stoneware mug. Price: $24.00 \n\t ', '$24.00', 'A stoneware mug.'],
+        [
+            `${'A long description. '.repeat(20)}Price: $24.00`,
+            '$24.00',
+            'A long description. '.repeat(20).trimEnd(),
+        ],
+    ])(
+        'reads the price the brief asks for at the end of %j, and the description without it',
+        (description, price, rest) => {
+            expect(storePriceFromDescription(description)).toBe(price);
+            expect(storeDescriptionWithoutPrice(description)).toBe(rest);
+        },
+    );
+
+    it('keeps a description that is nothing but the price (a product keeps a description)', () => {
+        expect(storePriceFromDescription('Price: $24.00')).toBe('$24.00');
+        expect(storeDescriptionWithoutPrice('Price: $24.00')).toBeUndefined();
+        expect(storeDescriptionWithoutPrice('(Price on request)')).toBeUndefined();
     });
 
     it.each([
@@ -101,8 +127,9 @@ describe('store prices', () => {
         ],
         ['not text', 42],
         ['nothing', undefined],
-    ])('finds no price in %s', (_label, description) => {
+    ])('finds no price in %s, and leaves the description alone', (_label, description) => {
         expect(storePriceFromDescription(description)).toBeUndefined();
+        expect(storeDescriptionWithoutPrice(description)).toBeUndefined();
     });
 
     it('reads any model output in bounded time (no backtracking on long whitespace)', () => {
@@ -111,13 +138,19 @@ describe('store prices', () => {
             `price:${' '.repeat(50_000)}${nl}foo${nl}bar`,
             'price: '.repeat(20_000),
             `${'x '.repeat(30_000)}Price: $24.00`,
+            // A long run of separators in front of the price, after a word.
+            `${' '.repeat(50_000)}x${' — '.repeat(30_000)}Price: $24.00`,
         ];
         const ceilingMs = 500;
         const readAll = () => {
-            for (const text of hostile) storePriceFromDescription(text);
+            for (const text of hostile) {
+                storePriceFromDescription(text);
+                storeDescriptionWithoutPrice(text);
+            }
         };
         expect(cpuMs(readAll, ceilingMs)).toBeLessThan(ceilingMs);
         expect(storePriceFromDescription(hostile[2])).toBe('$24.00');
+        expect(storeDescriptionWithoutPrice(hostile[3])).toBe(`${' '.repeat(50_000)}x`);
     });
 
     it('normalizes a price a pipeline returned, and refuses one that is not a price', () => {
@@ -149,7 +182,7 @@ describe('store prices', () => {
             totalSteps: 1,
         }) as unknown as PipelineResult;
 
-    it('copies each product price into its `price` field and keeps the description as it was', () => {
+    it('moves each product price from the end of its description into its `price` field', () => {
         const mug = {
             name: 'Mug',
             description: 'A mug. Price: $24.00',
@@ -164,25 +197,45 @@ describe('store prices', () => {
 
         const out = withStorePrices(input);
 
-        expect(out.outputs.items).toEqual([{ ...mug, price: '$24.00' }, bowl]);
+        expect(out.outputs.items).toEqual([
+            { ...mug, description: 'A mug.', price: '$24.00' },
+            bowl,
+        ]);
         expect(out.outputs.items[1]).not.toHaveProperty('price');
         // The input is not mutated.
         expect(mug).not.toHaveProperty('price');
-        expect(input.outputs.items[0]).not.toHaveProperty('price');
+        expect(mug.description).toBe('A mug. Price: $24.00');
+        expect(input.outputs.items[0]).toBe(mug);
     });
 
-    it('keeps a price a pipeline already wrote, and returns the same result when nothing changes', () => {
+    it('keeps a price a pipeline already wrote, still taking the price off the description', () => {
         const priced = { name: 'Mug', description: 'A mug. Price: $24.00', price: '$22.00' };
-        const input = resultOf([priced]);
+        expect(withStorePrices(resultOf([priced])).outputs.items).toEqual([
+            { name: 'Mug', description: 'A mug.', price: '$22.00' },
+        ]);
+    });
+
+    it('returns the same result when nothing changes', () => {
+        const done = { name: 'Mug', description: 'A mug.', price: '$22.00' };
+        const plain = { name: 'Bowl', description: 'A bowl.' };
+        const input = resultOf([done, plain]);
         expect(withStorePrices(input)).toBe(input);
         const empty = resultOf([]);
         expect(withStorePrices(empty)).toBe(empty);
     });
+
+    it('keeps a description that is only a price as it is, and still prices the product', () => {
+        const bare = { name: 'Mug', description: 'Price: $24.00' };
+        expect(withStorePrices(resultOf([bare])).outputs.items).toEqual([
+            { name: 'Mug', description: 'Price: $24.00', price: '$24.00' },
+        ]);
+    });
+
     it("replaces a pipeline price that is not a price with the description's, and drops it when there is none", () => {
         const blank = { name: 'Mug', description: 'A mug. Price: $24.00', price: '   ' };
         const junk = { name: 'Bowl', description: 'A bowl.', price: 'N/A' };
         const out = withStorePrices(resultOf([blank, junk]));
-        expect(out.outputs.items[0]).toEqual({ ...blank, price: '$24.00' });
+        expect(out.outputs.items[0]).toEqual({ ...blank, description: 'A mug.', price: '$24.00' });
         expect(out.outputs.items[1]).toEqual({ name: 'Bowl', description: 'A bowl.' });
     });
 });

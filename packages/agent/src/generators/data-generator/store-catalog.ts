@@ -18,19 +18,18 @@ import type { IDataConfig } from './data-repository';
  * (`last_request_data`, `initial_prompt`) keeps the member's own prompt.
  *
  * Prices: the pipeline plugins return no price field, so the brief asks for
- * the price as text at the end of the description, and
- * {@link withStorePrices} copies it into the item's `price` field, which the
- * directory template shows on the card and the item page once its copy has
- * the field (a template without it ignores the key). The text stays in the
- * description too, so a site on a template without the field still shows
- * the price. Payments are out of scope (no checkout).
+ * the price on the last line of the description, and
+ * {@link withStorePrices} moves it into the item's `price` field, which the
+ * directory template (`classic`, directory-web-template#1233) shows on the
+ * card and the item page. The description is stored without it, so a site
+ * does not show the price twice. Payments are out of scope (no checkout).
  */
 export const STORE_CATALOG_BRIEF =
     'Product catalog of an online store. Every item is one product a customer can buy (not a company, a website, ' +
     "an article or a tool), named as its seller names it, with the product's own page as its source URL. End " +
-    'each description with the product\'s price as text, as the seller states it (for example "Price: $24.00"), ' +
-    'or "Price on request" when none is stated; never invent a price. Categories are kinds of product; tags are ' +
-    'material, style or use.';
+    'each description with a last line giving the product\'s price as the seller states it ("Price: $24.00"), ' +
+    'or "Price on request" when none is stated; never invent a price. That line becomes the product\'s price ' +
+    'field, so mention no price above it. Categories are kinds of product; tags are material, style or use.';
 
 /**
  * The pipeline request of a store: {@link STORE_CATALOG_BRIEF}, then the
@@ -96,15 +95,29 @@ export function normalizeStorePrice(value: unknown): string | undefined {
  * bounded whatever the model returns.
  */
 export function storePriceFromDescription(description: unknown): string | undefined {
+    return readStorePriceSuffix(description)?.price;
+}
+
+/**
+ * The price a description ends with ({@link storePriceFromDescription}) and
+ * where that price text starts in the description: the "Price" of
+ * `Price: <text>` or of `Price on request`.
+ */
+function readStorePriceSuffix(description: unknown): { price: string; start: number } | undefined {
     if (typeof description !== 'string') return undefined;
     const text = description.trimEnd();
-    const line = text.slice(text.lastIndexOf('\n') + 1).slice(-PRICE_TAIL_LENGTH);
+    const lineStart = text.lastIndexOf('\n') + 1;
+    // The line is read from its last PRICE_TAIL_LENGTH characters, which start
+    // this far into the description.
+    const offset = lineStart + Math.max(0, text.length - lineStart - PRICE_TAIL_LENGTH);
+    const line = text.slice(offset);
     const lower = line.toLowerCase();
 
     // "… Price on request." / "(Price on request)"
     const tail = stripTrailingPunctuation(lower);
-    if (tail.endsWith(ON_REQUEST) && isBoundary(tail[tail.length - ON_REQUEST.length - 1])) {
-        return 'Price on request';
+    const onRequestAt = tail.length - ON_REQUEST.length;
+    if (tail.endsWith(ON_REQUEST) && isBoundary(tail[onRequestAt - 1])) {
+        return { price: 'Price on request', start: offset + onRequestAt };
     }
 
     // "… Price: <text>", the last label on the line.
@@ -117,18 +130,51 @@ export function storePriceFromDescription(description: unknown): string | undefi
     value = value.replace(/[.!\s]+$/, '');
     const unmatched = (value.match(/\)/g)?.length ?? 0) - (value.match(/\(/g)?.length ?? 0);
     if (unmatched > 0 && value.endsWith(')')) value = value.slice(0, -1).replace(/[.!\s]+$/, '');
-    if (value.toLowerCase() === 'on request') return 'Price on request';
+    if (value.toLowerCase() === 'on request') {
+        return { price: 'Price on request', start: offset + at };
+    }
     // Another sentence after the price ("Price: $24. Ships in two days") means the
     // description does not end with it: no price rather than half a sentence.
     if (/[.!?]\s+\S/.test(value)) return undefined;
-    return normalizeStorePrice(value);
+    const price = normalizeStorePrice(value);
+    return price ? { price, start: offset + at } : undefined;
 }
 
 /**
- * A store's pipeline result with every item's `price` set: a price the
- * pipeline already wrote, normalized ({@link normalizeStorePrice}), or else the
- * one at the end of its description ({@link storePriceFromDescription}). An
- * item with neither gets no `price` key. The input is not mutated.
+ * A separator left in front of a removed price: whitespace or a clause mark
+ * that led into it ("A mug — Price: $24", "A gift card (Price: $25)"). A
+ * sentence's own closing mark stays ("A mug. Price: $24" → "A mug.").
+ */
+const isSeparator = (char: string) => /[\s(,;:—–-]/u.test(char);
+
+/**
+ * The description without the price it ends with, or `undefined` when it
+ * ends with no price ({@link readStorePriceSuffix}) or is nothing but the
+ * price (a product keeps a description). The separators are walked back one
+ * character at a time rather than matched with a `…+$` pattern, which
+ * backtracks over a long run of them.
+ */
+export function storeDescriptionWithoutPrice(description: unknown): string | undefined {
+    const suffix = readStorePriceSuffix(description);
+    if (!suffix) return undefined;
+    // `suffix.start` indexes the description without its trailing whitespace,
+    // the text `readStorePriceSuffix` reads; cut that same text.
+    const text = (description as string).trimEnd();
+    let end = suffix.start;
+    while (end > 0 && isSeparator(text[end - 1])) end--;
+    const rest = text.slice(0, end);
+    return /[\p{L}\p{N}]/u.test(rest) ? rest : undefined;
+}
+
+/**
+ * A store's pipeline result with every item's `price` set and its
+ * description without the price: a price the pipeline already wrote,
+ * normalized ({@link normalizeStorePrice}), or else the one at the end of its
+ * description ({@link storePriceFromDescription}). The price at the end of a
+ * description is removed from it either way
+ * ({@link storeDescriptionWithoutPrice}): the template shows the field, so it
+ * would show the price twice. An item with no price gets no `price` key. The
+ * input is not mutated.
  */
 export function withStorePrices(result: PipelineResult): PipelineResult {
     const items = result.outputs?.items;
@@ -137,11 +183,11 @@ export function withStorePrices(result: PipelineResult): PipelineResult {
     const priced = items.map((item) => {
         const price =
             normalizeStorePrice(item.price) ?? storePriceFromDescription(item.description);
-        if (price === item.price) return item;
+        const description = storeDescriptionWithoutPrice(item.description) ?? item.description;
+        if (price === item.price && description === item.description) return item;
         changed = true;
-        if (price) return { ...item, price };
         const { price: _dropped, ...rest } = item;
-        return rest;
+        return price ? { ...rest, description, price } : { ...rest, description };
     });
     return changed ? { ...result, outputs: { ...result.outputs, items: priced } } : result;
 }
