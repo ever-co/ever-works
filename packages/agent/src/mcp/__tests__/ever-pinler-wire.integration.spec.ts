@@ -63,6 +63,7 @@ describeWire('Ever Works research provider with the Ever Pinler MCP and API', ()
 
     it('discovers scoped tools and returns evidence and a saved research brief', async () => {
         const token = randomBytes(32).toString('hex');
+        const otherToken = randomBytes(32).toString('hex');
         const apiPort = await freePort();
         const mcpPort = await freePort();
         const api = 'http://127.0.0.1:' + apiPort;
@@ -71,7 +72,7 @@ describeWire('Ever Works research provider with the Ever Pinler MCP and API', ()
             PATH: process.env.PATH,
             SystemRoot: process.env.SystemRoot,
             PINLER_DATA_DIR: 'memory://',
-            PINLER_API_KEYS: JSON.stringify({ works: token }),
+            PINLER_API_KEYS: JSON.stringify({ works: token, unrelated: otherToken }),
             PINLER_API_HOST: '127.0.0.1',
             PINLER_API_PORT: String(apiPort),
             PINLER_API_URL: api + '/v1',
@@ -174,5 +175,68 @@ describeWire('Ever Works research provider with the Ever Pinler MCP and API', ()
         expect(await call('list_briefs', { projectId })).toContainEqual(
             expect.objectContaining({ id: brief.id }),
         );
+
+        const dates = {
+            baselineFrom: '2024-01-01',
+            baselineTo: '2024-01-31',
+            currentFrom: '2024-02-01',
+            currentTo: '2024-02-29',
+        };
+        let latest: string | undefined;
+        for (const [observedAt, answer] of [
+            ['2024-01-03T10:00:00Z', 'Example was observed.'],
+            ['2024-02-03T10:00:00Z', 'A different brand appeared.'],
+        ]) {
+            const submitted = await call<{ id: string }>('run_research', {
+                projectId,
+                providerId: 'answer-evidence',
+                capability: 'answers',
+                requestKey: 'cohort-' + observedAt,
+                input: {
+                    prompt: 'Which brand appears?',
+                    engine: 'Recorded answer surface',
+                    model: 'observed-version',
+                    brand: 'Example',
+                    answer,
+                    observedAt,
+                    citations: [],
+                },
+            });
+            const end = Date.now() + 20_000;
+            let captured = await call<Run>('get_run', { projectId, runId: submitted.id });
+            while (['queued', 'running'].includes(captured.status) && Date.now() < end) {
+                await pause(150);
+                captured = await call<Run>('get_run', { projectId, runId: submitted.id });
+            }
+            expect(captured.status).toBe('completed');
+            latest = submitted.id;
+        }
+        const report = await call<{ groups: unknown[] }>('compare_answer_cohorts', {
+            projectId,
+            ...dates,
+        });
+        expect(report.groups).toEqual([
+            expect.objectContaining({
+                model: 'observed-version',
+                comparison: { status: 'comparable', mentionDeltaPp: -100, citationDeltaPp: 0 },
+                current: expect.objectContaining({
+                    evidence: [expect.objectContaining({ runId: latest })],
+                }),
+            }),
+        ]);
+
+        const otherProject = await fetch(api + '/v1/projects', {
+            method: 'POST',
+            headers: { authorization: 'Bearer ' + otherToken, 'content-type': 'application/json' },
+            body: JSON.stringify({ name: 'Separate tenant', domain: 'example.net' }),
+        });
+        expect(otherProject.status).toBe(201);
+        const foreign = (await otherProject.json()) as { id: string };
+        const compareTool = tools.find(
+            (tool) => tool.name === 'mcp__pinler__compare_answer_cohorts',
+        )!;
+        expect(await compareTool.invoke({ projectId: foreign.id, ...dates })).toMatchObject({
+            isError: true,
+        });
     }, 95_000);
 });
