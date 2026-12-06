@@ -37,6 +37,7 @@ const {
     redirectMock,
     syncUpstreamMock,
     retryUpstreamReadinessMock,
+    syncDataMock,
 } = vi.hoisted(() => ({
     getAuthFromCookieMock: vi.fn(),
     checkGitProviderConnectionMock: vi.fn(),
@@ -48,6 +49,7 @@ const {
     redirectMock: vi.fn(),
     syncUpstreamMock: vi.fn(),
     retryUpstreamReadinessMock: vi.fn(),
+    syncDataMock: vi.fn(),
 }));
 
 vi.mock('@/lib/auth', () => ({
@@ -71,6 +73,7 @@ vi.mock('@/lib/api', () => ({
         generateDetails: generateDetailsMock,
         syncUpstream: syncUpstreamMock,
         retryUpstreamReadiness: retryUpstreamReadinessMock,
+        syncData: syncDataMock,
     },
     itemsGeneratorAPI: {
         generate: itemsGenerateMock,
@@ -108,6 +111,7 @@ vi.mock('@/lib/feature-flags/work-kinds', () => ({
 // The class `serverFetch` throws on a non-2xx answer — mocked with the module
 // above, so the same class object reaches both this spec and `works.ts`.
 import { ApiResponseError } from '@/lib/api/server-api';
+import { revalidatePath } from 'next/cache';
 
 /** Catalog payload with the managed-storage card flipped on or off. */
 function catalogWithEverWorksGit(available: boolean) {
@@ -1131,5 +1135,52 @@ describe('a typed slug is held to the length a repository name allows (92)', () 
 
         expect(result.success).toBe(true);
         expect(workAPICreateMock.mock.calls[0]![0]).toMatchObject({ slug: SLUG_93, kind: 'app' });
+    });
+});
+
+describe('syncWorkData — revalidates only a sync that changed something', () => {
+    beforeEach(() => {
+        getAuthFromCookieMock.mockReset().mockResolvedValue({ id: 'user-1' });
+        syncDataMock.mockReset();
+        vi.mocked(revalidatePath).mockReset();
+    });
+
+    it('revalidates nothing for a no-op sync, the answer every page mount gets', async () => {
+        // A revalidating action answers with a re-render of the whole page and
+        // holds the page's server-action queue until it is applied.
+        syncDataMock.mockResolvedValue({
+            status: 'success',
+            updated: [],
+            message: 'Work already up to date.',
+        });
+        const { syncWorkData } = await import('./works');
+
+        const result = await syncWorkData('work-1');
+
+        expect(result).toEqual({
+            status: 'success',
+            updated: [],
+            message: 'Work already up to date.',
+        });
+        expect(revalidatePath).not.toHaveBeenCalled();
+    });
+
+    it('revalidates the Work and the list when the sync changed something', async () => {
+        syncDataMock.mockResolvedValue({ status: 'success', updated: ['itemsCount'] });
+        const { syncWorkData } = await import('./works');
+
+        await syncWorkData('work-1');
+
+        expect(revalidatePath).toHaveBeenCalledWith('/works/work-1');
+        expect(revalidatePath).toHaveBeenCalledWith('/works');
+    });
+
+    it('revalidates nothing when the sync failed', async () => {
+        syncDataMock.mockResolvedValue({ status: 'error', updated: ['itemsCount'] });
+        const { syncWorkData } = await import('./works');
+
+        await syncWorkData('work-1');
+
+        expect(revalidatePath).not.toHaveBeenCalled();
     });
 });

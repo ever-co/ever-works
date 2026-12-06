@@ -126,6 +126,11 @@ export function ConnectedIdentitiesCard({
     const [reauthFromNotice] = useState(notice === 'reauth_required');
     const [disconnectTarget, setDisconnectTarget] = useState<EverIdIdentity | null>(null);
     const [disconnectError, setDisconnectError] = useState<string | null>(null);
+    // Identities the server has confirmed disconnected. They leave the card the
+    // moment the action answers, rather than when the refreshed page arrives:
+    // that page is rendered and sent after the action's own answer, and with
+    // Next running server actions one at a time it can come seconds later.
+    const [disconnectedIds, setDisconnectedIds] = useState<ReadonlySet<string>>(() => new Set());
 
     // Announce a notice carried back in the address once, then drop it from the
     // address so a reload does not announce it again. The success toast waits one
@@ -142,7 +147,7 @@ export function ConnectedIdentitiesCard({
         router.replace(ROUTES.DASHBOARD_SETTINGS_SECURITY, { scroll: false });
     }, [notice, router, t]);
 
-    const items = identities?.items ?? [];
+    const items = (identities?.items ?? []).filter((item) => !disconnectedIds.has(item.id));
     const canDisconnect = identities?.canDisconnect !== false;
     const manageUrl = isHttpUrl(identities?.manageUrl) ? identities?.manageUrl : undefined;
     const reauthRequired = connectError?.code === 'reauth_required' || reauthFromNotice;
@@ -193,6 +198,7 @@ export function ConnectedIdentitiesCard({
         startDisconnect(async () => {
             const result = await disconnectEverId(target.id);
             if (result.success) {
+                setDisconnectedIds((previous) => new Set(previous).add(target.id));
                 setDisconnectTarget(null);
                 toast.success(t('disconnectedToast'));
                 router.refresh();

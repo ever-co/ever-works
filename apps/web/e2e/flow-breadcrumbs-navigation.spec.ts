@@ -222,8 +222,18 @@ test.describe('Breadcrumb / nested-route navigation trail', () => {
         await expect(overviewTab).toBeVisible({ timeout: RENDER_TIMEOUT });
 
         // Descend one level via the trail link itself (a real "click a crumb").
-        await settingsTab.click();
-        await page.waitForURL(/\/works\/[^/]+\/settings(\/)?$/, { timeout: NAV_TIMEOUT });
+        // Soft navigation through the same WorkTabs <Link> row as the Overview crumb
+        // in the next test, which lost exactly this click (stage run 41605694388,
+        // shard 7: the tab took focus, the URL never moved, the retry passed). This
+        // test kept the one-shot `click()` + 20 s `waitForURL` and stayed on the
+        // flaky list. `clickAndExpectUrl` polls the URL and re-clicks only while it
+        // has not moved, so a click that did land is never repeated.
+        await clickAndExpectUrl(
+            page,
+            settingsTab,
+            new RegExp(`/works/${work.id}/settings/?$`),
+            FIRST_RENDER_TIMEOUT,
+        );
 
         // Level 2: SettingsSubTabs <nav aria-label="Settings tabs"> is the deepest
         // crumb row — General is the leaf, Budgets/Members are siblings linking

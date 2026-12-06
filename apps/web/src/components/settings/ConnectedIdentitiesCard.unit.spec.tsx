@@ -308,6 +308,38 @@ describe('ConnectedIdentitiesCard — disconnect (spec §6.4)', () => {
         expect(mocks.refresh).toHaveBeenCalled();
     });
 
+    it('takes the identity off the card as soon as the disconnect succeeds, before the page refreshes', async () => {
+        // The refreshed page is rendered after the action's own answer, and
+        // Next runs server actions one at a time, so it can arrive seconds
+        // later. The card does not wait for it (the props here never change).
+        mocks.disconnectEverId.mockResolvedValue({ success: true });
+        renderCard({ canConnect: true });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+        const dialog = await screen.findByTestId('ever-id-disconnect-dialog');
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }));
+
+        expect(await screen.findByTestId('ever-id-not-connected')).toBeInTheDocument();
+        expect(screen.queryByTestId('ever-id-identity')).not.toBeInTheDocument();
+    });
+
+    it('keeps the identity on the card when the disconnect is refused', async () => {
+        mocks.disconnectEverId.mockResolvedValue({
+            success: false,
+            error: 'Ever ID could not be disconnected.',
+            code: 'transaction_invalid',
+        });
+        renderCard({ canConnect: true });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+        const dialog = await screen.findByTestId('ever-id-disconnect-dialog');
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }));
+
+        await screen.findByTestId('ever-id-disconnect-error');
+        expect(screen.getByTestId('ever-id-identity')).toBeInTheDocument();
+        expect(screen.queryByTestId('ever-id-not-connected')).not.toBeInTheDocument();
+    });
+
     it('a refusal stays in the dialog, announced', async () => {
         mocks.disconnectEverId.mockResolvedValue({
             success: false,
