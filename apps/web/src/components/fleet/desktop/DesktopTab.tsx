@@ -76,14 +76,7 @@ import { useDesktopControl } from './use-desktop-control';
 const POINTER_MOVE_EVERY_MS = 33;
 
 type Phase =
-    | 'checking'
-    | 'unavailable'
-    | 'ready'
-    | 'opening'
-    | 'connecting'
-    | 'live'
-    | 'stalled'
-    | 'ended';
+    'checking' | 'unavailable' | 'ready' | 'opening' | 'connecting' | 'live' | 'stalled' | 'ended';
 
 const QUALITY_KEY = 'ew:fleet:desktop:quality';
 

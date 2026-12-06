@@ -150,9 +150,7 @@ export interface AppEnvListenerSpecAppliedEvent {
  * (`app-env.service.ts:509`) and `AppDependencyReconcileResult.reason` follow.
  */
 export type AppEnvListenerSkipReason =
-    | 'workIdMissing'
-    | 'envServiceUnavailable'
-    | 'dependenciesServiceUnavailable';
+    'workIdMissing' | 'envServiceUnavailable' | 'dependenciesServiceUnavailable';
 
 /**
  * What one `app.spec.applied` produced. Carries **no value**: `generation.created`

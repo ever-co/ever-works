@@ -21,12 +21,7 @@ import {
 
 /** `credit_ledger_entries.kind` — mirrors the agent's CreditLedgerKind. */
 export type CreditLedgerKind =
-    | 'purchase'
-    | 'grant'
-    | 'daily-free'
-    | 'consumption'
-    | 'adjustment'
-    | 'expiry';
+    'purchase' | 'grant' | 'daily-free' | 'consumption' | 'adjustment' | 'expiry';
 
 export const CREDIT_LEDGER_KINDS: readonly CreditLedgerKind[] = [
     'purchase',

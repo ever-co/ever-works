@@ -153,10 +153,7 @@ import { safeFetchWithDnsPin } from '../utils/ssrf-guard';
  * plugin's member is optional — the spec asserts the two are mutually assignable.
  */
 export type AppPublicSmokeClassification =
-    | 'dns_not_pointing'
-    | 'tls_not_ready'
-    | 'unreachable'
-    | 'check_failed';
+    'dns_not_pointing' | 'tls_not_ready' | 'unreachable' | 'check_failed';
 
 /**
  * The classifications that are **warnings** and never count toward health — §5.6 step 9

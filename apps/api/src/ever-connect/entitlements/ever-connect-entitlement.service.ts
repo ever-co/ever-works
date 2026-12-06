@@ -78,11 +78,7 @@ export interface EverConnectInstanceLicence {
 
 /** What a read came to. */
 export type EntitlementRefreshOutcome =
-    | 'stored'
-    | 'unchanged'
-    | 'refused'
-    | 'failed'
-    | 'not_connected';
+    'stored' | 'unchanged' | 'refused' | 'failed' | 'not_connected';
 
 interface Claims {
     readonly iat?: number;

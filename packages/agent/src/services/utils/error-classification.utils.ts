@@ -21,11 +21,7 @@ function sanitizeErrorMessage(message: string): string {
 }
 
 export type ErrorClassificationType =
-    | 'ai_credits'
-    | 'ai_provider'
-    | 'git_auth'
-    | 'account_level'
-    | 'unknown';
+    'ai_credits' | 'ai_provider' | 'git_auth' | 'account_level' | 'unknown';
 
 export type ErrorClassification = {
     type: ErrorClassificationType;

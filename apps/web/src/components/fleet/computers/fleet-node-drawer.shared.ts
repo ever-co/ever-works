@@ -112,12 +112,7 @@ export function formatFleetJobDuration(ms: number | null | undefined): string | 
  * is precisely the combination that used to be invisible.
  */
 export type FleetWorkerStateKey =
-    | 'idle'
-    | 'working'
-    | 'paused'
-    | 'quarantined'
-    | 'throttled'
-    | 'unknown';
+    'idle' | 'working' | 'paused' | 'quarantined' | 'throttled' | 'unknown';
 
 /**
  * The i18n key for a node's worker state.
@@ -164,12 +159,7 @@ export function fleetWorkerStateBadgeClass(key: FleetWorkerStateKey): string {
 
 /** Outcome vocabulary for one history row — the reconciled verdict, not the job's. */
 export type FleetJobOutcomeKey =
-    | 'queued'
-    | 'running'
-    | 'completed'
-    | 'failed'
-    | 'cancelled'
-    | 'unknown';
+    'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'unknown';
 
 /**
  * What actually HAPPENED to the work this job carried.

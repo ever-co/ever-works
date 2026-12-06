@@ -165,8 +165,7 @@ export async function transitionTaskAction(
  * render. `transitionTaskAction` above is unchanged for its other callers.
  */
 export type TransitionTaskBoardResult =
-    | { ok: true; task: Task }
-    | { ok: false; code: string; message: string };
+    { ok: true; task: Task } | { ok: false; code: string; message: string };
 
 export async function transitionTaskBoardAction(
     id: string,

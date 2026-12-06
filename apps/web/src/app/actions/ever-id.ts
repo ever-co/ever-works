@@ -69,16 +69,14 @@ export type EverIdActionResult =
       };
 
 export type EverIdAdminTestResult =
-    | { success: true; checks: EverIdCheck[] }
-    | { success: false; error: string };
+    { success: true; checks: EverIdCheck[] } | { success: false; error: string };
 
 export type EverIdAdminToggleResult =
     | { success: true; status: EverIdAdminStatus }
     | { success: false; error: string; checks?: EverIdCheck[] };
 
 export type EverIdAdminSettingsResult =
-    | { success: true; status: EverIdAdminStatus }
-    | { success: false; error: string };
+    { success: true; status: EverIdAdminStatus } | { success: false; error: string };
 
 /** The shape `register` already validates terms claims against (`./auth.ts`). */
 const termsClaimsSchema = z

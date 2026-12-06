@@ -201,8 +201,7 @@ export function unescapeLineStart(line: string): string {
 }
 
 export type RichContent =
-    | { ok: true; doc: JSONContent }
-    | { ok: false; reason: 'complex' | 'unsupported' };
+    { ok: true; doc: JSONContent } | { ok: false; reason: 'complex' | 'unsupported' };
 
 /**
  * The rich editor's document for a value, or why the value cannot be edited

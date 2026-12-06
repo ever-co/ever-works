@@ -289,13 +289,7 @@ export type WorkspaceSearchKind =
 	| 'connection';
 
 export type WorkspaceSearchMatchReason =
-	| 'exact'
-	| 'prefix'
-	| 'wordPrefix'
-	| 'contains'
-	| 'identifier'
-	| 'secondary'
-	| 'fuzzy';
+	'exact' | 'prefix' | 'wordPrefix' | 'contains' | 'identifier' | 'secondary' | 'fuzzy';
 
 export interface WorkspaceSearchHit {
 	id: string; // `${kind}:${sourceId}` — stable client key

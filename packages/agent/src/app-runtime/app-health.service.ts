@@ -775,9 +775,7 @@ interface AppHealthSweepCounts {
 
 /** A `Promise.race` outcome that never rejects and always says which half won (string discriminant). */
 type AppHealthRace<T> =
-    | { state: 'settled'; value: T }
-    | { state: 'timeout' }
-    | { state: 'failed'; error: unknown };
+    { state: 'settled'; value: T } | { state: 'timeout' } | { state: 'failed'; error: unknown };
 
 /* -------------------------------------------------------------------------- *
  * The service

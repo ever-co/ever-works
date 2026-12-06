@@ -150,14 +150,12 @@ describe('tenantAwareInngestFunctionHandler — tenant isolation', () => {
 		const plugin = new InngestJobRuntimePlugin();
 		const captured: IJobRuntimeProvider[] = [];
 
-		const resolveSnapshot = vi.fn(
-			async (tenantId: string): Promise<TenantCredentialSnapshot> => ({
-				tenantId,
-				providerId: 'inngest',
-				credentialVersion: 1,
-				credentials: { eventKey: `key-${tenantId.slice(0, 1)}` }
-			})
-		);
+		const resolveSnapshot = vi.fn(async (tenantId: string): Promise<TenantCredentialSnapshot> => ({
+			tenantId,
+			providerId: 'inngest',
+			credentialVersion: 1,
+			credentials: { eventKey: `key-${tenantId.slice(0, 1)}` }
+		}));
 
 		const wrap = tenantAwareInngestFunctionHandler({ plugin, resolveSnapshot });
 		const wrapped = wrap(async (_ctx, binding) => {

@@ -9,8 +9,7 @@ import type { RecordListView, VisibilityAggregate } from '@ever-works/contracts'
  *                     regardless of owner, and never a `private` row.
  */
 export type VisibilityPrincipal =
-    | { kind: 'user'; userId: string }
-    | { kind: 'integration'; organizationIds: readonly string[] };
+    { kind: 'user'; userId: string } | { kind: 'integration'; organizationIds: readonly string[] };
 
 /**
  * Everything the read predicate needs, resolved ONCE per request by

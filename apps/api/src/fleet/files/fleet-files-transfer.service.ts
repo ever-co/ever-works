@@ -859,8 +859,7 @@ export class FleetFilesTransferService {
                     json: (message) => {
                         if (message.type !== FLEET_FILES_MESSAGES.unpacked || settled) return;
                         const failure = message.error as
-                            | { code?: unknown; hint?: unknown }
-                            | undefined;
+                            { code?: unknown; hint?: unknown } | undefined;
                         if (failure) {
                             finish('failed', {
                                 code: isFleetLinkErrorCode(failure.code)

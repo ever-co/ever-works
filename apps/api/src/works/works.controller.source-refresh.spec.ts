@@ -72,9 +72,9 @@ function build(opts: { sourceRefresh?: { followMovedRepository: jest.Mock } | nu
     // route reads are real doubles; `installClaims` (the slot before) stays unbound.
     const slots: unknown[] = new Array(28).fill({});
     slots[10] = workOwnershipService;
-    const controller = new (WorksController as unknown as new (
-        ...args: unknown[]
-    ) => WorksController)(...slots, undefined, sourceRefresh);
+    const controller = new (
+        WorksController as unknown as new (...args: unknown[]) => WorksController
+    )(...slots, undefined, sourceRefresh);
     return { controller, workOwnershipService, sourceRefresh };
 }
 

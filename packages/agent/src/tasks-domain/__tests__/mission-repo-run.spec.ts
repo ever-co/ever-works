@@ -210,9 +210,9 @@ describe('TaskTransitionService.dispatchAgentRun — a Mission’s unattended Ta
                 permissions: opts.permissions ?? BOTH,
             })),
         };
-        return new (TaskTransitionService as unknown as new (
-            ...args: unknown[]
-        ) => TaskTransitionService)(
+        return new (
+            TaskTransitionService as unknown as new (...args: unknown[]) => TaskTransitionService
+        )(
             { casUpdateStatus: jest.fn(), findById: jest.fn() },
             { findByTaskId: jest.fn().mockResolvedValue([]) },
             { allApproved: jest.fn().mockResolvedValue(true) },

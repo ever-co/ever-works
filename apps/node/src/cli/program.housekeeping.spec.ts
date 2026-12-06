@@ -198,17 +198,15 @@ function harness(
 					}))
 		};
 	});
-	const reap = vi.fn(
-		async (plan: WorkspaceReapPlan): Promise<WorkspaceReapResult> => ({
-			dryRun: plan.policy.dryRun === true,
-			removed: plan.remove.map((verdict) => ({ record: verdict.record, freedBytes: verdict.record.sizeBytes })),
-			kept: plan.keep,
-			removedPools: [],
-			keptPools: plan.keepPools,
-			freedBytes: plan.remove.reduce((sum, verdict) => sum + verdict.record.sizeBytes, 0),
-			errors: []
-		})
-	);
+	const reap = vi.fn(async (plan: WorkspaceReapPlan): Promise<WorkspaceReapResult> => ({
+		dryRun: plan.policy.dryRun === true,
+		removed: plan.remove.map((verdict) => ({ record: verdict.record, freedBytes: verdict.record.sizeBytes })),
+		kept: plan.keep,
+		removedPools: [],
+		keptPools: plan.keepPools,
+		freedBytes: plan.remove.reduce((sum, verdict) => sum + verdict.record.sizeBytes, 0),
+		errors: []
+	}));
 	const deps: CliDeps = {
 		io: {
 			fetchFn: okFetch,

@@ -11,9 +11,7 @@ import { redeemMagicLink } from '@/app/actions/auth';
 import { REDIRECT_SEARCH_PARAM, ROUTES } from '@/lib/constants';
 
 type RedeemState =
-    | { status: 'loading' }
-    | { status: 'missing-token' }
-    | { status: 'error'; message: string };
+    { status: 'loading' } | { status: 'missing-token' } | { status: 'error'; message: string };
 
 export function MagicLinkRedeemClient() {
     const searchParams = useSearchParams();

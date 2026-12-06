@@ -73,8 +73,7 @@ export interface RunnerTooSmall {
 
 /** What {@link selectRunner} answers. */
 export type RunnerSelection =
-	| { readonly ok: true; readonly runner: SelectedRunner }
-	| { readonly ok: false; readonly blocked: RunnerTooSmall };
+	{ readonly ok: true; readonly runner: SelectedRunner } | { readonly ok: false; readonly blocked: RunnerTooSmall };
 
 /** What the selection needs to know about the Build. */
 export interface SelectRunnerInput {

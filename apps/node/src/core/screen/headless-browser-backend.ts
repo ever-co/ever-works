@@ -442,8 +442,7 @@ class BrowserPageSource implements CaptureSource {
 		const sessionId = await this.foregroundSession();
 		const metrics = await this.cdp.send('Page.getLayoutMetrics', {}, sessionId);
 		const viewport = (metrics.cssVisualViewport ?? metrics.cssLayoutViewport ?? metrics.layoutViewport) as
-			| { clientWidth?: number; clientHeight?: number }
-			| undefined;
+			{ clientWidth?: number; clientHeight?: number } | undefined;
 		const size = scaleForWidth(viewport?.clientWidth ?? 1280, viewport?.clientHeight ?? 800, request.width);
 		const shot = await this.cdp.send(
 			'Page.captureScreenshot',

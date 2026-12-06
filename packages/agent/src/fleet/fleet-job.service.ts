@@ -167,7 +167,8 @@ export const FLEET_JOB_CANCELLED_LEASE_LAPSED_ERROR =
 export interface CancelFleetJobOutcome {
     /** True when the request changed the job's course (dropped, or flagged for the node). */
     cancelled: boolean;
-    state: /** Queued row failed outright; nothing ever ran. */
+    state:
+        /** Queued row failed outright; nothing ever ran. */
         | 'queued-dropped'
         /** A node holds it; flagged, and its next job heartbeat will be refused. */
         | 'cancel-requested'
@@ -296,9 +297,7 @@ export class FleetJobService {
     private reportAppWorkLeased(candidate: FleetJob, node: { id: string; userId: string }): void {
         if (candidate.kind !== 'agent-task' || !this.appWorkLeaseAdmission?.onLeased) return;
         const payload = candidate.payload as
-            | { appWorkId?: unknown; taskId?: unknown }
-            | null
-            | undefined;
+            { appWorkId?: unknown; taskId?: unknown } | null | undefined;
         const workId = payload?.appWorkId;
         if (typeof workId !== 'string' || workId.length === 0) return;
         const taskId =

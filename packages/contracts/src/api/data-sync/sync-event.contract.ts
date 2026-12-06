@@ -41,11 +41,7 @@ export type SyncEventSkipReason =
  * fallback when nothing matches.
  */
 export type SyncEventErrorClass =
-	| 'data-repo-unreachable'
-	| 'main-repo-push-rejected'
-	| 'work-not-found'
-	| 'timeout'
-	| 'unknown';
+	'data-repo-unreachable' | 'main-repo-push-rejected' | 'work-not-found' | 'timeout' | 'unknown';
 
 export interface SyncEventSuccess {
 	kind: 'success';

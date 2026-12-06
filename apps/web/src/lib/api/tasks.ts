@@ -19,13 +19,7 @@ import type {
 import { ApiResponseError, serverFetch, serverMutation } from './server-api';
 
 export type TaskStatus =
-    | 'backlog'
-    | 'todo'
-    | 'in_progress'
-    | 'in_review'
-    | 'blocked'
-    | 'done'
-    | 'cancelled';
+    'backlog' | 'todo' | 'in_progress' | 'in_review' | 'blocked' | 'done' | 'cancelled';
 
 export type TaskPriority = 'p0' | 'p1' | 'p2' | 'p3' | 'p4';
 export type TaskActorType = 'user' | 'agent';
@@ -43,13 +37,7 @@ export type TaskIsolationMode = 'on' | 'off';
 
 /** Wave 2 M7 — lifecycle of the Task's isolated branch. */
 export type TaskBranchState =
-    | 'created'
-    | 'pushed'
-    | 'pr-open'
-    | 'conflict'
-    | 'merged'
-    | 'discarded'
-    | 'cleaned';
+    'created' | 'pushed' | 'pr-open' | 'conflict' | 'merged' | 'discarded' | 'cleaned';
 
 /** Kanban run cockpit (Wave 2) — AgentRun lifecycle mirrored on the board. */
 export type TaskRunStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';

@@ -65,9 +65,7 @@ export function organizationRequiresHttpsForCredentials(policy: unknown): boolea
  *   refused         nothing may be sent; `reason` says why
  */
 export type CredentialTransportVerdict =
-	| { verdict: 'secure' }
-	| { verdict: 'insecure' }
-	| { verdict: 'refused'; reason: CredentialTransportRefusalReason };
+	{ verdict: 'secure' } | { verdict: 'insecure' } | { verdict: 'refused'; reason: CredentialTransportRefusalReason };
 
 /**
  *   credential_references  a `{{cred.key}}` reference aimed at plain http

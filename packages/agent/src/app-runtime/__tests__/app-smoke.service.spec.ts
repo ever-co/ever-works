@@ -75,35 +75,31 @@ function pluginFake(overrides: Record<string, unknown> = {}) {
         destroyApp: jest.fn(async () => {
             throw new Error('destroyApp must never be called by a smoke run');
         }),
-        runAppJob: jest.fn(
-            async (): Promise<AppJobResult> => ({
-                name: 'smoke',
-                when: 'post-deploy',
-                runName: 'job-smoke-abc',
-                status: 'succeeded',
-                startedAt: '2026-09-18T10:00:00.000Z',
-                http: { name: 'health', status: 'passed', httpStatus: 200, latencyMs: 12 },
-            }),
-        ),
+        runAppJob: jest.fn(async (): Promise<AppJobResult> => ({
+            name: 'smoke',
+            when: 'post-deploy',
+            runName: 'job-smoke-abc',
+            status: 'succeeded',
+            startedAt: '2026-09-18T10:00:00.000Z',
+            http: { name: 'health', status: 'passed', httpStatus: 200, latencyMs: 12 },
+        })),
         ...overrides,
     };
 }
 
 function facadeFake(plugin: Record<string, unknown>) {
     return {
-        resolveClusterAccess: jest.fn(
-            async (_workId: string): Promise<unknown> => ({
-                outcome: 'access',
-                access: {
-                    target: 'your-cluster',
-                    ref: REF,
-                    credential: KUBECONFIG,
-                    pluginId: 'k8s',
-                    plugin,
-                    clusterSource: 'custom-kubeconfig',
-                },
-            }),
-        ),
+        resolveClusterAccess: jest.fn(async (_workId: string): Promise<unknown> => ({
+            outcome: 'access',
+            access: {
+                target: 'your-cluster',
+                ref: REF,
+                credential: KUBECONFIG,
+                pluginId: 'k8s',
+                plugin,
+                clusterSource: 'custom-kubeconfig',
+            },
+        })),
     };
 }
 

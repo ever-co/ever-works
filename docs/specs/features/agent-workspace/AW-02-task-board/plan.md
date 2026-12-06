@@ -389,9 +389,7 @@ Response:
 			"key": "todo",
 			"statuses": ["todo"],
 			"total": 140,
-			"cards": [
-				/* Task rows, run-embedded, plus the enrichment block below */
-			]
+			"cards": [/* Task rows, run-embedded, plus the enrichment block below */]
 		}
 	],
 	"recurring": [

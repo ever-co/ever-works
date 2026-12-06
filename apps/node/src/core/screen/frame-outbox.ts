@@ -158,7 +158,7 @@ export class ComputerFrameOutbox {
 	private trimPictures(): void {
 		let pictures = this.backlog();
 		if (pictures <= COMPUTER_OUTBOX_MAX_PENDING_PICTURES) return;
-		for (let i = 0; i < this.queue.length && pictures > COMPUTER_OUTBOX_MAX_PENDING_PICTURES; ) {
+		for (let i = 0; i < this.queue.length && pictures > COMPUTER_OUTBOX_MAX_PENDING_PICTURES;) {
 			if (this.queue[i].kind === 'frame') {
 				this.queue.splice(i, 1);
 				pictures -= 1;

@@ -76,8 +76,7 @@ export type TimedAttempt<T> = { timedOut: true } | { timedOut: false; value: T }
 
 /** What a retry loop ended with. */
 export type BootRetryOutcome<T> =
-	| { timedOut: false; value: T; attempts: number }
-	| { timedOut: true; attempts: number; deadlinesMs: number[] };
+	{ timedOut: false; value: T; attempts: number } | { timedOut: true; attempts: number; deadlinesMs: number[] };
 
 /** Said before each retry, so the log shows the machine was busy rather than the probe being silent. */
 export interface BootRetryEvent {

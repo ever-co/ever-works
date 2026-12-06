@@ -46,13 +46,7 @@ export type GoalDoDSource = 'operator' | 'planner';
 export type GoalLoopStatus = 'running' | 'paused' | 'done' | 'cancelled' | 'stuck';
 export type GoalExecutionTarget = 'cloud' | 'local-runner';
 export type GoalEventKind =
-    | 'route'
-    | 'dispatch'
-    | 'complete'
-    | 'limit'
-    | 'nudge'
-    | 'control'
-    | 'dod';
+    'route' | 'dispatch' | 'complete' | 'limit' | 'nudge' | 'control' | 'dod';
 
 export const GOAL_DOD_STATUSES: GoalDoDStatus[] = ['open', 'done', 'waived'];
 export const GOAL_LOOP_STATUSES: GoalLoopStatus[] = [

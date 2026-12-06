@@ -1,12 +1,5 @@
 export type OnboardingStatus =
-	| 'received'
-	| 'validating'
-	| 'validated'
-	| 'queued'
-	| 'generating'
-	| 'deployed'
-	| 'failed'
-	| 'rejected';
+	'received' | 'validating' | 'validated' | 'queued' | 'generating' | 'deployed' | 'failed' | 'rejected';
 
 export const ONBOARDING_TERMINAL_STATUSES: ReadonlyArray<OnboardingStatus> = ['deployed', 'failed', 'rejected'];
 

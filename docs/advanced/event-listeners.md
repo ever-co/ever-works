@@ -266,9 +266,7 @@ import { OnEvent } from '@nestjs/event-emitter';
 export class MailService {
 	@OnEvent(UserCreatedEvent.EVENT_NAME)
 	async sendSignupConfirmation(data: UserCreatedEvent): Promise<void> {
-		await this.mailerService.sendMail({
-			/* ... */
-		});
+		await this.mailerService.sendMail({/* ... */});
 	}
 }
 ```

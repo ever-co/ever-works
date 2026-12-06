@@ -75,9 +75,8 @@ export class ConversationAttachmentResolver {
             const author = attachingAuthor(message);
             if (!author) return message;
             const uploads = found.get(author) ?? new Map<string, UserUpload>();
-            const attachments = (message.attachments ?? []).map(
-                (ref): ConversationAttachmentView =>
-                    describeAttachment(author, ref, uploads.get(ref.uploadId.toLowerCase())),
+            const attachments = (message.attachments ?? []).map((ref): ConversationAttachmentView =>
+                describeAttachment(author, ref, uploads.get(ref.uploadId.toLowerCase())),
             );
             return { ...message, attachments };
         });

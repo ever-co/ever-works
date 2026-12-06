@@ -13,10 +13,7 @@ const suggestionKeys = ['s1', 's2', 's3', 's4'] as const;
 
 type CapabilityKey = 'workCreation' | 'webResearch' | 'contentGeneration' | 'smartSuggestions';
 type CapabilityDescKey =
-    | 'workCreationDesc'
-    | 'webResearchDesc'
-    | 'contentGenerationDesc'
-    | 'smartSuggestionsDesc';
+    'workCreationDesc' | 'webResearchDesc' | 'contentGenerationDesc' | 'smartSuggestionsDesc';
 
 const capabilities: Array<{
     icon: typeof FolderSearch;

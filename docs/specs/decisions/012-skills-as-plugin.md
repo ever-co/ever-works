@@ -90,9 +90,7 @@ Lives at `packages/plugins/everworks-skills/`. `package.json` `everworks.plugin`
 	"capabilities": ["skills-provider"],
 	"defaultForCapabilities": ["skills-provider"],
 	"visibility": "public",
-	"settingsSchema": {
-		/* repo ref, local path override, refresh interval */
-	}
+	"settingsSchema": {/* repo ref, local path override, refresh interval */}
 }
 ```
 

@@ -233,9 +233,7 @@ export function isRequireHumanMergePath(spec: AppSpec | null | undefined, path: 
  * documented defaults: `upstreamSync` absent, both switches off.
  */
 export type LoosenedSpecSwitch =
-    | 'upstreamSync'
-    | 'upstreamPullRequests.enabled'
-    | 'provisioning.autoReprovision';
+    'upstreamSync' | 'upstreamPullRequests.enabled' | 'provisioning.autoReprovision';
 
 export function loosenedSpecSwitches(
     before: AppSpec | null | undefined,

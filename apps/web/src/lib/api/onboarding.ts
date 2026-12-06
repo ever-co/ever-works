@@ -26,13 +26,7 @@ import type {
  * `MISSING_MESSAGE` in front of a new user.
  */
 export type RosterLaneLabelKey =
-    | 'coordination'
-    | 'research'
-    | 'content'
-    | 'outreach'
-    | 'visibility'
-    | 'social'
-    | 'marketWatch';
+    'coordination' | 'research' | 'content' | 'outreach' | 'visibility' | 'social' | 'marketWatch';
 
 export interface RosterLaneOption {
     readonly laneKey: RosterLaneKey;

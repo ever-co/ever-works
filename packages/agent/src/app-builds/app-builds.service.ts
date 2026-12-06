@@ -967,10 +967,7 @@ export interface AppBuildReconfirmResult {
 
 /** Why a provider run produced no Build — the accept rules of §7.5. */
 export type AppBuildRunRefusal =
-    | 'unknownWork'
-    | 'strategyNotBuilt'
-    | 'forkPullRequestHead'
-    | 'manualRunUncorrelated';
+    'unknownWork' | 'strategyNotBuilt' | 'forkPullRequestHead' | 'manualRunUncorrelated';
 
 /** What `recordProviderRun` answers. */
 export type AppBuildRecordRunResult =

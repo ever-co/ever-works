@@ -142,11 +142,7 @@ export interface DeliverDigestResult {
 
 /** Why one organization was not sent a digest on this pass. */
 export type OrgDigestSkipReason =
-    | 'org-not-found'
-    | 'digest-off'
-    | 'period-mismatch'
-    | 'quiet-period'
-    | 'no-recipient';
+    'org-not-found' | 'digest-off' | 'period-mismatch' | 'quiet-period' | 'no-recipient';
 
 export interface DeliverOrgDigestResult {
     delivered: boolean;

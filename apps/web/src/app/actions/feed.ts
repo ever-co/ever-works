@@ -17,8 +17,7 @@ import { ROUTES } from '@/lib/constants';
 export type FeedLoadErrorCode = 'invalid-cursor' | 'too-many-agents' | 'load-failed';
 
 export type FeedActionResult<T> =
-    | { success: true; data: T }
-    | { success: false; error: FeedLoadErrorCode };
+    { success: true; data: T } | { success: false; error: FeedLoadErrorCode };
 
 function toErrorCode(error: unknown): FeedLoadErrorCode {
     if (error instanceof ApiResponseError && error.statusCode === 400) {

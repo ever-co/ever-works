@@ -418,13 +418,11 @@ export function useConversationOutbox({
     );
 
     const rows: OutboxRow[] = [
-        ...messages.map(
-            (message): OutboxRow => ({
-                source: 'server',
-                message,
-                retrying: retrying.has(message.id),
-            }),
-        ),
+        ...messages.map((message): OutboxRow => ({
+            source: 'server',
+            message,
+            retrying: retrying.has(message.id),
+        })),
         ...entries
             // A send the server already stored is shown once, as the server's row.
             .filter(

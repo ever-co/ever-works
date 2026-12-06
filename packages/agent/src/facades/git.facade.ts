@@ -784,8 +784,7 @@ export class GitFacadeService implements IGitFacade {
             if (account) {
                 const username =
                     ((account.metadata as Record<string, unknown> | null | undefined)?.login as
-                        | string
-                        | undefined) ||
+                        string | undefined) ||
                     account.username ||
                     undefined;
                 const email = account.email || undefined;

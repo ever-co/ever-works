@@ -314,8 +314,7 @@ import {
                 appHostsRebuildRequester(
                     () =>
                         getOptionalProvider<AppBuildsRebuildLike>(moduleRef, AppBuildsService) as
-                            | AppBuildsRebuildLike
-                            | undefined,
+                            AppBuildsRebuildLike | undefined,
                     works,
                 ),
             inject: [ModuleRef, { token: WorkRepository, optional: true }],

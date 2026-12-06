@@ -727,8 +727,7 @@ function externalUpdateOf(row: InboxItem, patch: ExternalInboxItemUpdate): Exter
     if (patch.body !== undefined) change('body', bodyText(patch.body));
     if (patch.choices !== undefined) change('options', choicesOf(row.kind, patch.choices));
     const options = (patch.choices !== undefined ? set.options : row.options) as
-        | InboxItemOption[]
-        | null;
+        InboxItemOption[] | null;
 
     if (patch.resolution !== undefined && patch.resolution !== null && patch.state !== 'resolved') {
         throw invalid('resolution', "is only for state 'resolved'");

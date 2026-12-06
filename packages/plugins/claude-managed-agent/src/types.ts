@@ -120,8 +120,7 @@ export interface ManagedAgentsSessionGithubRepositoryResource {
 }
 
 export type ManagedAgentsSessionResource =
-	| ManagedAgentsSessionFileResource
-	| ManagedAgentsSessionGithubRepositoryResource;
+	ManagedAgentsSessionFileResource | ManagedAgentsSessionGithubRepositoryResource;
 
 export interface ManagedAgentOperationSummary {
 	created_files?: string[];

@@ -67,9 +67,7 @@ app.use(urlencoded({ limit: '10mb', extended: true }));
 app.use((req, res, next) => {
 	if (req.path.startsWith('/api/docs')) {
 		return helmet({
-			contentSecurityPolicy: {
-				/* relaxed */
-			}
+			contentSecurityPolicy: {/* relaxed */}
 		})(req, res, next);
 	}
 	return helmet()(req, res, next);
@@ -257,9 +255,7 @@ If an error escapes all interceptors, NestJS built-in exception filters convert 
 ### Per-Module Middleware
 
 ```typescript
-@Module({
-	/* ... */
-})
+@Module({/* ... */})
 export class WorksModule implements NestModule {
 	configure(consumer: MiddlewareConsumer) {
 		consumer.apply(RequestLoggerMiddleware).forRoutes('works');

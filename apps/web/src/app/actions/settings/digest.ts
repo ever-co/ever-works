@@ -39,8 +39,7 @@ function errorMessage(error: unknown, fallback: string): string {
 }
 
 export type DigestActionResult<T> =
-    | { success: true; data: T; error: null }
-    | { success: false; data: null; error: string };
+    { success: true; data: T; error: null } | { success: false; data: null; error: string };
 
 export async function updateDigestSettingsAction(
     payload: UpdateDigestSettingsPayload,

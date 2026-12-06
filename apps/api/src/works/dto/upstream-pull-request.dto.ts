@@ -58,14 +58,11 @@ export class UpstreamPullRequestViewDto {
     @ApiProperty({ type: String, nullable: true }) disclosureText: string | null;
     @ApiProperty() maintainerCanModify: boolean;
     @ApiProperty({ enum: [...UPSTREAM_CHECKS_SUMMARIES], nullable: true }) checksSummary:
-        | string
-        | null;
+        string | null;
     @ApiProperty({ enum: [...UPSTREAM_REVIEW_SUMMARIES], nullable: true }) reviewSummary:
-        | string
-        | null;
+        string | null;
     @ApiProperty({ enum: [...UPSTREAM_SIGNATURE_STATES], nullable: true }) signatureState:
-        | string
-        | null;
+        string | null;
     @ApiProperty({ type: String, nullable: true }) refusalCode: string | null;
     @ApiProperty({ type: String, nullable: true }) refusalDetail: string | null;
     @ApiProperty({ type: UpstreamDiffStatsDto, nullable: true })

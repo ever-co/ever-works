@@ -30,12 +30,7 @@ import { normalizeWorkKind } from '@ever-works/contracts';
  * kind is never switched to a profile that cannot run.
  */
 export type GenerationProfile =
-    | 'directory'
-    | 'store'
-    | 'blog'
-    | 'landing-page'
-    | 'website'
-    | 'knowledge-base';
+    'directory' | 'store' | 'blog' | 'landing-page' | 'website' | 'knowledge-base';
 
 /** The profiles that do not run the item pipeline. */
 export type SiteContentProfile = Exclude<GenerationProfile, 'directory' | 'store'>;

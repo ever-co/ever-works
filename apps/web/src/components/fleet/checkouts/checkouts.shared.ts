@@ -83,14 +83,7 @@ export function compareCheckoutRows(a: FleetCheckoutView, b: FleetCheckoutView):
 
 /** The actions a row offers (P1: refresh, fetch, archive, restore; P2: pull, push, delete, forget). */
 export type CheckoutRowAction =
-    | 'refresh'
-    | 'fetch'
-    | 'pull'
-    | 'push'
-    | 'archive'
-    | 'restore'
-    | 'delete'
-    | 'forget';
+    'refresh' | 'fetch' | 'pull' | 'push' | 'archive' | 'restore' | 'delete' | 'forget';
 
 /** Why an action is disabled — an `fleet.checkouts.disabled.*` key. */
 export type CheckoutDisabledReason =

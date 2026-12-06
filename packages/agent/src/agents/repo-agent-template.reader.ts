@@ -181,8 +181,7 @@ export interface RepoAgentTemplate {
 }
 
 export type RepoAgentTemplateReadResult =
-    | { readonly status: 'ok'; readonly template: RepoAgentTemplate }
-    | RepoAgentTemplateRefusal;
+    { readonly status: 'ok'; readonly template: RepoAgentTemplate } | RepoAgentTemplateRefusal;
 
 /**
  * Raised by an instantiation when the catalog refuses a template.
@@ -214,8 +213,7 @@ export interface RepoAgentTemplateSkills {
 }
 
 export type RepoAgentTemplateSkillsParseResult =
-    | { readonly status: 'ok'; readonly skills: RepoAgentTemplateSkills }
-    | RepoAgentTemplateRefusal;
+    { readonly status: 'ok'; readonly skills: RepoAgentTemplateSkills } | RepoAgentTemplateRefusal;
 
 /** One catalog file read. */
 export interface RepoAgentTemplateFileRequest {

@@ -346,14 +346,12 @@ function createHarness(options: { spec?: AppSpec | null } = {}): Harness {
     };
 
     const specs = {
-        read: jest.fn(
-            async (): Promise<AppBuildSpecRead> => ({
-                spec: options.spec === undefined ? SPEC : options.spec,
-                commitSha: SHA,
-                specHash: 'f'.repeat(64),
-                valid: true,
-            }),
-        ),
+        read: jest.fn(async (): Promise<AppBuildSpecRead> => ({
+            spec: options.spec === undefined ? SPEC : options.spec,
+            commitSha: SHA,
+            specHash: 'f'.repeat(64),
+            valid: true,
+        })),
     };
 
     const works = { read: jest.fn(async () => context) };

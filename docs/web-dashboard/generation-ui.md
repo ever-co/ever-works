@@ -187,12 +187,12 @@ Renders a horizontal row of provider buttons for a single category (AI, search, 
 
 **Props**:
 
-| Prop        | Type               | Description                                       |
+| Prop | Type | Description |
 | ----------- | ------------------ | ------------------------------------------------- | ----------------------------------------------------- |
-| `label`     | `string`           | Category label (displayed in a 128px-wide column) |
-| `providers` | `ProviderOption[]` | Available providers for this category             |
-| `value`     | `string            | null`                                             | Currently selected provider ID (`null` = use default) |
-| `onChange`  | `(id: string       | null) => void`                                    | Selection handler                                     |
+| `label` | `string` | Category label (displayed in a 128px-wide column) |
+| `providers` | `ProviderOption[]` | Available providers for this category |
+| `value` | `string            | null` | Currently selected provider ID (`null` = use default) |
+| `onChange` | `(id: string       | null) => void` | Selection handler |
 
 **Default Resolution**: Uses `resolveEffectiveDefault()` from `@ever-works/plugin` to determine which provider is the effective default when no explicit selection has been made. The default provider cannot be deselected.
 

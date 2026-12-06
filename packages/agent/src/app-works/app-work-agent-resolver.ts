@@ -43,11 +43,7 @@ import { resolveWorkDefaultAgent } from '../tasks-domain/work-default-agent';
 
 /** Where the resolved Agent came from. */
 export type AppWorkAgentSource =
-    | 'work-default'
-    | 'recent-task'
-    | 'pinned'
-    | 'assigned'
-    | 'tenant-default';
+    'work-default' | 'recent-task' | 'pinned' | 'assigned' | 'tenant-default';
 
 /** The resolver's answer. */
 export interface AppWorkAgentResolution {

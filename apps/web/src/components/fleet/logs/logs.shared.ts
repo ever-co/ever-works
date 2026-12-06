@@ -287,13 +287,7 @@ export function firstHeldAtOrAfter(lines: readonly HeldLine[], at: string): numb
 export type LogFollowPhase = 'connecting' | 'live' | 'reconnecting' | 'stopped' | 'error';
 
 export type LogStopReason =
-    | 'gone'
-    | 'stopped'
-    | 'kill-switch'
-    | 'lost'
-    | 'closed'
-    | 'not-following'
-    | null;
+    'gone' | 'stopped' | 'kill-switch' | 'lost' | 'closed' | 'not-following' | null;
 
 /** Scrolled up by more than one viewport stops the follow (FR-16). */
 export function shouldStopFollowing(

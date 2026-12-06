@@ -39,8 +39,7 @@ export const APP_IMAGE_REDEPLOY_BLOCKS: readonly string[] = [
 ];
 
 export type AppSpecAppliedTriggerOutcome =
-    | { requested: true; result: AppDeployRequestResult }
-    | { requested: false; reason: string };
+    { requested: true; result: AppDeployRequestResult } | { requested: false; reason: string };
 
 @Injectable()
 export class AppSpecAppliedListener {

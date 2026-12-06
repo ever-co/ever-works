@@ -225,8 +225,7 @@ export interface FleetAiCompletionPayload {
  * still reads `reason` / `value` type-safely.
  */
 export type FleetAiCompletionParse<T> =
-	| { ok: true; value: T; reason?: undefined }
-	| { ok: false; reason: string; value?: undefined };
+	{ ok: true; value: T; reason?: undefined } | { ok: false; reason: string; value?: undefined };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
 	return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -446,13 +445,7 @@ export function readFleetAiCompletionUsage(api: FleetAiWireApi, body: unknown): 
  *   - `failed`          a node took the request and reported a failure.
  */
 export type FleetAiCompletionFailure =
-	| 'no-node'
-	| 'stopped'
-	| 'invalid-request'
-	| 'too-large'
-	| 'timeout'
-	| 'cancelled'
-	| 'failed';
+	'no-node' | 'stopped' | 'invalid-request' | 'too-large' | 'timeout' | 'cancelled' | 'failed';
 
 export const FLEET_AI_COMPLETION_FAILURES: readonly FleetAiCompletionFailure[] = [
 	'no-node',

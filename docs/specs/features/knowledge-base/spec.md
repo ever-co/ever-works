@@ -1519,16 +1519,7 @@ export interface CitationDto {
 }
 
 export type KbDocumentClass =
-	| 'brand'
-	| 'legal'
-	| 'seo'
-	| 'glossary'
-	| 'competitors'
-	| 'personas'
-	| 'style'
-	| 'research'
-	| 'output'
-	| 'freeform';
+	'brand' | 'legal' | 'seo' | 'glossary' | 'competitors' | 'personas' | 'style' | 'research' | 'output' | 'freeform';
 ```
 
 ---

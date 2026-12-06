@@ -155,8 +155,7 @@ export class AppBuildPullCredentialSource implements AppImagePullCredentialSourc
     constructor(
         private readonly builds: AppDeployBuildSource | undefined,
         private readonly works:
-            | { findById(id: string): Promise<AppPullCredentialWorkView | null> }
-            | undefined,
+            { findById(id: string): Promise<AppPullCredentialWorkView | null> } | undefined,
         private readonly git: AppPullCredentialGitTokens | undefined,
         private readonly fetchImpl?: FetchLike,
         // Lane aw-deploy-3 — APW-05 T17's stored, read-only registry pull token (preferred).
@@ -853,9 +852,7 @@ export class AppDeployDispatchRelay {
         if (!gate) return null;
         if (typeof gate.isEnabled === 'function' && gate.isEnabled() === false) return null;
         const resolved = (typeof gate.resolve === 'function' ? gate.resolve() : gate) as
-            | AppDeployOrchestratorDispatcher
-            | null
-            | undefined;
+            AppDeployOrchestratorDispatcher | null | undefined;
         if (typeof resolved?.dispatchAppDeploy !== 'function') return null;
         return resolved.dispatchAppDeploy(payload, opts);
     }

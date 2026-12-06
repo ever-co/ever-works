@@ -38,9 +38,7 @@ type WorkScheduleReadiness = {
     featureEnabled: boolean;
     canEnable: boolean;
     blockingCode?:
-        | 'SCHEDULED_UPDATES_DISABLED'
-        | 'INITIAL_WORK_SETUP_REQUIRED'
-        | 'CONFIG_UNAVAILABLE';
+        'SCHEDULED_UPDATES_DISABLED' | 'INITIAL_WORK_SETUP_REQUIRED' | 'CONFIG_UNAVAILABLE';
     blockingReason?: string;
 };
 

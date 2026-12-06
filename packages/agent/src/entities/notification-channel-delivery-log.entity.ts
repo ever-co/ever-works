@@ -16,11 +16,7 @@ import { PortableDateColumn } from './_types';
  * Possible delivery statuses for one channel attempt.
  */
 export type NotificationChannelDeliveryStatus =
-    | 'pending'
-    | 'delivered'
-    | 'failed'
-    | 'retrying'
-    | 'dropped';
+    'pending' | 'delivered' | 'failed' | 'retrying' | 'dropped';
 
 /**
  * Per-attempt delivery log for `NotificationChannel.send` calls.

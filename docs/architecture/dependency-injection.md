@@ -246,9 +246,7 @@ export class RequestContextService {
 The `ApiModule` uses `OnApplicationBootstrap` to initialize the plugin system after all modules are loaded:
 
 ```typescript
-@Module({
-	/* ... */
-})
+@Module({/* ... */})
 export class ApiModule implements OnApplicationBootstrap {
 	constructor(private readonly pluginBootstrap: PluginBootstrapService) {}
 

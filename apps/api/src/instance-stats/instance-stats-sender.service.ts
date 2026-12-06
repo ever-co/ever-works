@@ -61,8 +61,7 @@ export const INSTANCE_STATS_SEND_TIMEOUT_MS: number = CONSTANTS.timeouts_ms.writ
 export type InstanceStatsSkipReason = 'env' | 'ui' | 'not_due' | 'parked' | 'lease_busy';
 
 export type InstanceStatsRunOutcome =
-    | { ran: false; reason: InstanceStatsSkipReason }
-    | { ran: true; results: StatsSendResult[] };
+    { ran: false; reason: InstanceStatsSkipReason } | { ran: true; results: StatsSendResult[] };
 
 /**
  * One send of the anonymous usage statistics module: lease → build → sign →

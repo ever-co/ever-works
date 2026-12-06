@@ -1156,8 +1156,7 @@ export class ClaudeCodePlugin implements IPlugin, IPipelinePlugin, IFormSchemaPr
 	async executeCodeEdit(request: CodeEditRequest, options?: CodeEditOptions): Promise<CodeEditResult> {
 		const startTime = Date.now();
 		const execContext = options?.execContext as
-			| { resolveSettings?: () => Promise<Record<string, unknown>> }
-			| undefined;
+			{ resolveSettings?: () => Promise<Record<string, unknown>> } | undefined;
 		const settings = (
 			execContext?.resolveSettings
 				? await execContext.resolveSettings()

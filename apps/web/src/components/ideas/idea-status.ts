@@ -70,8 +70,7 @@ const LIVE_STATUSES: ReadonlySet<WorkProposalStatus> = new Set(['queued', 'build
  * opens can never disagree, exactly like `deriveIdeaBuiltState`.
  */
 export type IdeaBadge =
-    | { kind: 'status'; status: WorkProposalStatus }
-    | { kind: 'built'; count: number };
+    { kind: 'status'; status: WorkProposalStatus } | { kind: 'built'; count: number };
 
 export function deriveIdeaBadge(
     status: WorkProposalStatus,

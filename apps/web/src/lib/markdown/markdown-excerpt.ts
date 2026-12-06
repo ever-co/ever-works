@@ -274,7 +274,7 @@ function restoreEscapes(text: string, keepBackslash: boolean): string {
  */
 function protectCodeSpans(line: string, codes: string[]): string {
     const runs: Array<{ start: number; length: number }> = [];
-    for (let i = 0; i < line.length; ) {
+    for (let i = 0; i < line.length;) {
         if (line[i] !== '`') {
             i++;
             continue;
@@ -440,7 +440,7 @@ function stripEmphasis(text: string): string {
     }
     const runs: Run[] = [];
     const stacks: Record<string, Run[]> = { '*': [], _: [], '~': [] };
-    for (let i = 0; i < text.length; ) {
+    for (let i = 0; i < text.length;) {
         const char = text[i];
         if (char !== '*' && char !== '_' && char !== '~') {
             i++;

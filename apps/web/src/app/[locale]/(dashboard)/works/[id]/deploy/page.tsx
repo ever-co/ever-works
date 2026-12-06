@@ -71,17 +71,15 @@ export default async function DeployPage({ params }: DeployPageParams) {
         // A failed read never 404s the tab: the target falls back to the one
         // derived from `deployProvider`, and the status to "not running".
         const [appTarget, appStatus] = await Promise.all([
-            appRuntimeAPI.getAppTarget(id, work.deployProvider).catch(
-                (): AppTargetView => ({
-                    target: deriveAppTargetFromProvider(work.deployProvider),
-                    settings: null,
-                    namespace: null,
-                    clusterCheck: null,
-                    clusterCheckedAt: null,
-                    eligibility: null,
-                    routeAvailable: false,
-                }),
-            ),
+            appRuntimeAPI.getAppTarget(id, work.deployProvider).catch((): AppTargetView => ({
+                target: deriveAppTargetFromProvider(work.deployProvider),
+                settings: null,
+                namespace: null,
+                clusterCheck: null,
+                clusterCheckedAt: null,
+                eligibility: null,
+                routeAvailable: false,
+            })),
             appRuntimeAPI.getAppStatus(id).catch(() => null),
         ]);
         return (

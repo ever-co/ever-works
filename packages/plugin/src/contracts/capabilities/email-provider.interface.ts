@@ -216,14 +216,7 @@ export interface EmailDeliveryEvent {
 	readonly provider: string;
 	readonly providerMessageId: string;
 	readonly type:
-		| 'accepted'
-		| 'delivered'
-		| 'bounced'
-		| 'complained'
-		| 'opened'
-		| 'clicked'
-		| 'deferred'
-		| 'unsubscribed';
+		'accepted' | 'delivered' | 'bounced' | 'complained' | 'opened' | 'clicked' | 'deferred' | 'unsubscribed';
 	readonly recipient: string;
 	readonly occurredAt: Date;
 	readonly raw?: Readonly<Record<string, unknown>>;

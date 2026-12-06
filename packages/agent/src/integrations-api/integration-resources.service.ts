@@ -55,13 +55,7 @@ const KEYSET_START_CURSOR = encodeKeysetCursor({
  * missions: EW-P2-5).
  */
 export type IntegrationResourceKind =
-    | 'task'
-    | 'team'
-    | 'agent'
-    | 'work'
-    | 'idea'
-    | 'goal'
-    | 'mission';
+    'task' | 'team' | 'agent' | 'work' | 'idea' | 'goal' | 'mission';
 
 type Row = ObjectLiteral & { id: string; updatedAt: Date; organizationId?: string | null };
 type Builder = (manager: EntityManager, id: string) => Promise<AggregateSnapshot<object> | null>;

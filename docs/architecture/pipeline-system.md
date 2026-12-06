@@ -241,9 +241,7 @@ The `PipelineModule` registers all pipeline services and imports:
 		PipelineOrchestratorService,
 		PipelineFacadeService
 	],
-	exports: [
-		/* all providers */
-	]
+	exports: [/* all providers */]
 })
 export class PipelineModule {}
 ```

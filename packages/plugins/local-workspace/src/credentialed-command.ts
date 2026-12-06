@@ -771,9 +771,7 @@ export interface RewriteRule {
 }
 
 type OperatorPosture =
-	| { readonly kind: 'unset' }
-	| { readonly kind: 'value'; readonly value: string }
-	| { readonly kind: 'scoped' };
+	{ readonly kind: 'unset' } | { readonly kind: 'value'; readonly value: string } | { readonly kind: 'scoped' };
 
 /**
  * What the OPERATOR's scopes say about one single-valued key.

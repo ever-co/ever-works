@@ -5,13 +5,7 @@ export type HelpOpenSource = 'shortcut' | 'header' | 'sidebar' | 'palette' | 'de
 
 /** Where an article was opened from. */
 export type HelpArticleSource =
-    | 'browse'
-    | 'on_this_screen'
-    | 'search'
-    | 'related'
-    | 'article_link'
-    | 'deep_link'
-    | 'url';
+    'browse' | 'on_this_screen' | 'search' | 'related' | 'article_link' | 'deep_link' | 'url';
 
 /** The kind of surface a help link sits on. */
 export type HelpLinkSurface = 'empty_state' | 'error_banner' | 'attention_item';

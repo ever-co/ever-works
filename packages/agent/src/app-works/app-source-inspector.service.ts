@@ -1364,8 +1364,7 @@ async function materialiseDeploymentPlugin(
     logger?: Logger,
 ): Promise<IDeploymentPlugin | null> {
     const plugin = registered?.plugin as
-        | (IDeploymentPlugin & { __materialize?: () => Promise<IDeploymentPlugin> })
-        | undefined;
+        (IDeploymentPlugin & { __materialize?: () => Promise<IDeploymentPlugin> }) | undefined;
     if (!plugin) {
         return null;
     }

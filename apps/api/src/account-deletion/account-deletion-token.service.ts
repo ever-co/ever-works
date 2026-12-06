@@ -52,11 +52,7 @@ export interface DeletionRequestInput {
 
 /** What the background issuance did — for tests and hashed logs only, never the HTTP response. */
 export type DeletionIssueOutcome =
-    | 'sent'
-    | 'no-account'
-    | 'rate-limited'
-    | 'invalid'
-    | 'send-failed';
+    'sent' | 'no-account' | 'rate-limited' | 'invalid' | 'send-failed';
 
 /** Raised for every unusable link: unknown, malformed, used, expired or revoked. */
 export class InvalidDeletionLinkError extends Error {

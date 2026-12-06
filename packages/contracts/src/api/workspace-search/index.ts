@@ -34,13 +34,7 @@ export type WorkspaceSearchKind = (typeof WORKSPACE_SEARCH_KINDS)[number];
 
 /** How a hit matched the query — the band that produced its base score. */
 export type WorkspaceSearchMatchReason =
-	| 'exact'
-	| 'prefix'
-	| 'wordPrefix'
-	| 'contains'
-	| 'identifier'
-	| 'secondary'
-	| 'fuzzy';
+	'exact' | 'prefix' | 'wordPrefix' | 'contains' | 'identifier' | 'secondary' | 'fuzzy';
 
 /** Shortest trimmed query the server answers; shorter queries return no groups. */
 export const WORKSPACE_SEARCH_MIN_QUERY_LENGTH = 2;

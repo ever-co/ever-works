@@ -25,13 +25,7 @@ import type {
  *                 `fleetSessionId`, CONTRACTS R-1).
  */
 export type AgentRunTriggerKind =
-    | 'heartbeat'
-    | 'manual'
-    | 'task'
-    | 'chat'
-    | 'event'
-    | 'conversation'
-    | 'session';
+    'heartbeat' | 'manual' | 'task' | 'chat' | 'event' | 'conversation' | 'session';
 
 /**
  * Self-build slice AU — the fleet node a run's CLI session lives on (see

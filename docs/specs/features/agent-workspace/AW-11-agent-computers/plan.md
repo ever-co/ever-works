@@ -493,8 +493,8 @@ seam the terminal relay uses and is **out of scope** (spec §7).
 | Demonstration review           | `apps/web/src/app/[locale]/(dashboard)/agents/[id]/demonstrations/[demoId]/page.tsx`         |
 
 - Add `DASHBOARD_AGENT_COMPUTER: (id: string) => `/agents/${id}/computer``(and the two
-sub-routes) to`apps/web/src/lib/constants.ts`, beside the existing
-`DASHBOARD_AGENT_TERMINAL` at line 189.
+  sub-routes) to`apps/web/src/lib/constants.ts`, beside the existing
+  `DASHBOARD_AGENT_TERMINAL` at line 189.
 - Add a `computer` entry to the tab list in
   `apps/web/src/components/agents/AgentDetailTabs.tsx`, immediately after `terminal`.
 - Add the **Watch computer** button to the hero action row on

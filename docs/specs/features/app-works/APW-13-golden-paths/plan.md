@@ -523,17 +523,17 @@ split into serial tests with their own budgets), `trace: 'retain-on-failure'`, a
 - **Consumer-derived routes (added 2026-09-17).** The list above was written from what APW-13 calls; other epics call
   more, so the fake's route table is derived from its consumers and each row names the epic that needs it:
 
-| Route(s)                                                                                                | Consuming epic                                | Response fields the consumer reads                                                               |
+| Route(s) | Consuming epic | Response fields the consumer reads |
 | ------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------ |
-| `GET /repos/:o/:r/forks`                                                                                | APW-02 (`findExistingFork`)                   | `full_name`, `owner.login`, `default_branch`, `clone_url`, `fork`, `archived`                    |
-| `POST /git/refs`, `PATCH /git/refs/:ref`, `GET /git/refs/:ref`                                          | APW-02, APW-03 (`commitFiles`)                | `ref`, `object.sha`                                                                              |
-| `POST /git/trees`, `POST /git/blobs`, `POST /git/commits`, `GET /git/trees/:sha?recursive=1`            | APW-03 (`commitFiles`, `getRepositoryTree`)   | `sha`, `tree[].{path,type,mode,sha}`                                                             |
-| `PUT /repos/:o/:r/topics`, `POST /repos/:o/:r/hooks`, `DELETE /repos/:o/:r/hooks/:id`                   | APW-02, APW-03 (apply, webhooks)              | `names`, `id`, `config.url`                                                                      |
-| `PUT /repos/:o/:r/actions/workflows/:id/disable`, `PUT …/enable`                                        | APW-02 (Actions hygiene)                      | `204`                                                                                            |
-| `GET /repos/:o/:r/actions/secrets/public-key`, `PUT /repos/:o/:r/actions/secrets/:name`                 | APW-05 (build secrets)                        | `key_id`, `key`                                                                                  |
-| `GET /repos/:o/:r/actions/runs`, `…/runs/:id`, `…/runs/:id/jobs`, `…/runs/:id/artifacts`                | APW-05 (`run-observer`, result artifact)      | `id`, `status`, `conclusion`, `head_sha`, `run_started_at`, `jobs[].steps[]`, `artifacts[].name` |
-| `GET                                                                                                    | PUT /repos/:o/:r/branches/:branch/protection` | APW-05 (protected branch)                                                                        | `required_status_checks`, `enforce_admins` |
-| `GET /repos/:o/:r/branches/:branch`, `GET /repos/:o/:r/issues/:n/comments`, `POST …/issues/:n/comments` | APW-09, APW-13 (PR status, no-comment pins)   | `commit.sha`, `body`                                                                             |
+| `GET /repos/:o/:r/forks` | APW-02 (`findExistingFork`) | `full_name`, `owner.login`, `default_branch`, `clone_url`, `fork`, `archived` |
+| `POST /git/refs`, `PATCH /git/refs/:ref`, `GET /git/refs/:ref` | APW-02, APW-03 (`commitFiles`) | `ref`, `object.sha` |
+| `POST /git/trees`, `POST /git/blobs`, `POST /git/commits`, `GET /git/trees/:sha?recursive=1` | APW-03 (`commitFiles`, `getRepositoryTree`) | `sha`, `tree[].{path,type,mode,sha}` |
+| `PUT /repos/:o/:r/topics`, `POST /repos/:o/:r/hooks`, `DELETE /repos/:o/:r/hooks/:id` | APW-02, APW-03 (apply, webhooks) | `names`, `id`, `config.url` |
+| `PUT /repos/:o/:r/actions/workflows/:id/disable`, `PUT …/enable` | APW-02 (Actions hygiene) | `204` |
+| `GET /repos/:o/:r/actions/secrets/public-key`, `PUT /repos/:o/:r/actions/secrets/:name` | APW-05 (build secrets) | `key_id`, `key` |
+| `GET /repos/:o/:r/actions/runs`, `…/runs/:id`, `…/runs/:id/jobs`, `…/runs/:id/artifacts` | APW-05 (`run-observer`, result artifact) | `id`, `status`, `conclusion`, `head_sha`, `run_started_at`, `jobs[].steps[]`, `artifacts[].name` |
+| `GET                                                                                                    | PUT /repos/:o/:r/branches/:branch/protection` | APW-05 (protected branch) | `required_status_checks`, `enforce_admins` |
+| `GET /repos/:o/:r/branches/:branch`, `GET /repos/:o/:r/issues/:n/comments`, `POST …/issues/:n/comments` | APW-09, APW-13 (PR status, no-comment pins) | `commit.sha`, `body` |
 
 - **Fault vocabulary (added 2026-09-17).** `POST /_control/fault` takes
   `{ route, times?, status?, body?, token?, behaviour? }` with `behaviour` ∈ `delay` (fork readiness after N seconds),

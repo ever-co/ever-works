@@ -69,8 +69,7 @@ export interface OwnerSessionLaunch {
 }
 
 export type OwnerSessionLaunchResult =
-	| { ok: true; launch: OwnerSessionLaunch }
-	| { ok: false; error: { code: FleetLinkErrorCode; hint: string } };
+	{ ok: true; launch: OwnerSessionLaunch } | { ok: false; error: { code: FleetLinkErrorCode; hint: string } };
 
 const PROVIDER_LABEL: Record<FleetSessionStartableProvider, string> = {
 	shell: 'A shell',

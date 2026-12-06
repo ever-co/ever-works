@@ -125,9 +125,7 @@ export function taskBoardColumnForStatus(layout: TaskBoardLayout, status: TaskBo
 }
 
 export type TaskBoardDropResolution =
-	| { kind: 'apply'; to: TaskBoardStatus }
-	| { kind: 'ask'; options: TaskBoardStatus[] }
-	| { kind: 'refuse' };
+	{ kind: 'apply'; to: TaskBoardStatus } | { kind: 'ask'; options: TaskBoardStatus[] } | { kind: 'refuse' };
 
 /**
  * What a drop of a card in `from` onto `column` means:

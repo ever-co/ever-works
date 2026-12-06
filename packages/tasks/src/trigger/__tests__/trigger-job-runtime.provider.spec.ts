@@ -300,8 +300,7 @@ describe('TriggerJobRuntimeProvider', () => {
                 const view = byo.bindToTenant(byoSnapshot);
                 const dispatch = (view.dispatchers as Record<string, unknown>)
                     .dispatchPluginOperation as
-                    | ((p: unknown) => Promise<string | null>)
-                    | undefined;
+                    ((p: unknown) => Promise<string | null>) | undefined;
 
                 expect(typeof dispatch).toBe('function');
                 await expect(dispatch!({ pluginId: 'acme', operation: 'op' })).resolves.toBe(

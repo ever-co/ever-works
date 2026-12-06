@@ -28,10 +28,7 @@ import { RowMenuItem } from './LibraryDocumentRow';
 
 /** What the shelf is showing. */
 export type LibrarySelection =
-    | { kind: 'all' }
-    | { kind: 'unfiled' }
-    | { kind: 'archived' }
-    | { kind: 'folder'; id: string };
+    { kind: 'all' } | { kind: 'unfiled' } | { kind: 'archived' } | { kind: 'folder'; id: string };
 
 export interface LibraryFolderRailProps {
     tree: KbLibraryTreeDto | null;

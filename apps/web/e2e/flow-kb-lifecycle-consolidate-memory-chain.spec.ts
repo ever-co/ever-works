@@ -447,8 +447,7 @@ test.describe('KB → Memory chain — one document across surfaces', () => {
         });
         expect(list.status()).toBe(200);
         const listed = (await list.json()) as
-            | { items: Array<{ id: string }> }
-            | Array<{ id: string }>;
+            { items: Array<{ id: string }> } | Array<{ id: string }>;
         const ids = Array.isArray(listed) ? listed.map((d) => d.id) : listed.items.map((d) => d.id);
         expect(ids).toContain(workDoc.id);
         expect(ids).not.toContain(orgDoc.id);

@@ -225,9 +225,7 @@ export interface AppSpecTemplateSyntaxPart {
 
 /** One tokenized piece of a `template`. */
 export type AppSpecTemplatePart =
-    | AppSpecTemplateLiteralPart
-    | AppSpecTemplateReferencePart
-    | AppSpecTemplateSyntaxPart;
+    AppSpecTemplateLiteralPart | AppSpecTemplateReferencePart | AppSpecTemplateSyntaxPart;
 
 // ---------------------------------------------------------------------------
 // Tokenizer

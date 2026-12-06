@@ -31,8 +31,7 @@ export type InstallRequestActionCode =
     | 'failed';
 
 export type InstallRequestActionResult<T> =
-    | { success: true; data: T }
-    | { success: false; code: InstallRequestActionCode };
+    { success: true; data: T } | { success: false; code: InstallRequestActionCode };
 
 const KNOWN_CODES = new Set<InstallRequestActionCode>([
     'package_not_allowlisted',

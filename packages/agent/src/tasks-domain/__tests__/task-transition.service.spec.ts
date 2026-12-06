@@ -337,9 +337,9 @@ describe('TaskTransitionService.dispatchAgentRun — FR-9 commit permission on a
                 ...(permissions ? { permissions } : {}),
             })),
         };
-        return new (TaskTransitionService as unknown as new (
-            ...args: unknown[]
-        ) => TaskTransitionService)(
+        return new (
+            TaskTransitionService as unknown as new (...args: unknown[]) => TaskTransitionService
+        )(
             { casUpdateStatus: jest.fn(), findById: jest.fn() },
             { findByTaskId: jest.fn().mockResolvedValue([]) },
             { allApproved: jest.fn().mockResolvedValue(true) },

@@ -40,8 +40,7 @@ import {
  */
 
 export type FleetActionsRunnersResult<T> =
-    | { ok: true; data: T }
-    | { ok: false; error: FleetLinkError };
+    { ok: true; data: T } | { ok: false; error: FleetLinkError };
 
 async function ensureAuth() {
     const user = await getAuthFromCookie();

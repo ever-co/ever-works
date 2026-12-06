@@ -173,11 +173,7 @@ const SVG_OPEN_TAG_RE = /<svg\b([^>]*)>/i;
 const NORMALIZED_VIEWBOX = '0 0 24 24';
 
 export type SanitizeFailureReason =
-    | 'empty'
-    | 'too-large'
-    | 'no-svg-tag'
-    | 'unclosed-svg'
-    | 'dangerous-content';
+    'empty' | 'too-large' | 'no-svg-tag' | 'unclosed-svg' | 'dangerous-content';
 
 export interface SanitizeFailure {
     readonly ok: false;

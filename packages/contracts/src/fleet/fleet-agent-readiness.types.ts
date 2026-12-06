@@ -60,13 +60,7 @@ import {
  * - `unknown`       — the node could not tell.
  */
 export type FleetAgentReadinessStatus =
-	| 'ready'
-	| 'not_signed_in'
-	| 'access_denied'
-	| 'limit_reached'
-	| 'not_installed'
-	| 'unsupported'
-	| 'unknown';
+	'ready' | 'not_signed_in' | 'access_denied' | 'limit_reached' | 'not_installed' | 'unsupported' | 'unknown';
 
 export const FLEET_AGENT_READINESS_STATUSES: readonly FleetAgentReadinessStatus[] = [
 	'ready',

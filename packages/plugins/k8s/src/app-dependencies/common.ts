@@ -510,8 +510,7 @@ export function isForbidden(error: unknown): boolean {
 	const candidate = error as { code?: unknown; cause?: unknown } | undefined;
 	if (candidate?.code === 'UNAUTHORIZED') return true;
 	const cause = candidate?.cause as
-		| { statusCode?: number; code?: number; response?: { statusCode?: number } }
-		| undefined;
+		{ statusCode?: number; code?: number; response?: { statusCode?: number } } | undefined;
 	return cause?.statusCode === 403 || cause?.code === 403 || cause?.response?.statusCode === 403;
 }
 

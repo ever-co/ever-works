@@ -210,14 +210,12 @@ describe('TenantAwareBullMqWorkerHostFactory — tenant isolation', () => {
 		const plugin = new BullMqJobRuntimePlugin();
 		const captured: IJobRuntimeProvider[] = [];
 
-		const resolveSnapshot = vi.fn(
-			async (tenantId: string): Promise<TenantCredentialSnapshot> => ({
-				tenantId,
-				providerId: 'bullmq',
-				credentialVersion: 1,
-				credentials: { queuePrefix: `tenant-${tenantId.slice(0, 1)}` }
-			})
-		);
+		const resolveSnapshot = vi.fn(async (tenantId: string): Promise<TenantCredentialSnapshot> => ({
+			tenantId,
+			providerId: 'bullmq',
+			credentialVersion: 1,
+			credentials: { queuePrefix: `tenant-${tenantId.slice(0, 1)}` }
+		}));
 
 		const factory = new TenantAwareBullMqWorkerHostFactory({
 			deps: makeDeps(),

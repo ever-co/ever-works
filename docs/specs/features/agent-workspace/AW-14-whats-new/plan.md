@@ -299,9 +299,7 @@ export interface ChangelogCatalogEntry {
 	readonly cta?: { readonly label: string; readonly href: string }; // FR-4, FR-39
 }
 
-export const CHANGELOG_ENTRIES: readonly ChangelogCatalogEntry[] = [
-	/* … */
-] as const;
+export const CHANGELOG_ENTRIES: readonly ChangelogCatalogEntry[] = [/* … */] as const;
 ```
 
 Every constraint in FR-5/6/8/39 is asserted by `changelog.catalog.spec.ts` (§10), which is the

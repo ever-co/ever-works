@@ -72,12 +72,7 @@ export const EMAIL_SEND_ORIGINS: readonly EmailSendOrigin[] = ['agent', 'human',
 
 /** Which ceiling a refused send hit. */
 export type EmailSendCapLimitKind =
-	| 'recipientsPerMessage'
-	| 'inboxBurst'
-	| 'inboxRecipients'
-	| 'inboxDaily'
-	| 'workspaceDaily'
-	| 'workspaceMonthly';
+	'recipientsPerMessage' | 'inboxBurst' | 'inboxRecipients' | 'inboxDaily' | 'workspaceDaily' | 'workspaceMonthly';
 
 /** Evaluation order — the first ceiling a send breaks is the one reported. */
 export const EMAIL_SEND_CAP_LIMIT_KINDS: readonly EmailSendCapLimitKind[] = [

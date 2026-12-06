@@ -96,9 +96,7 @@ Shared modules provide reusable services with no controllers. They are imported 
 @Module({
 	imports: [
 		ConfigModule.forFeature(databaseConfig),
-		TypeOrmModule.forRootAsync({
-			/* ... */
-		}),
+		TypeOrmModule.forRootAsync({/* ... */}),
 		TypeOrmModule.forFeature(ENTITIES)
 	],
 	providers: [
@@ -196,9 +194,7 @@ Note that the `FacadesModule` relies on `PluginsModule` being registered globall
 The `ApiModule` uses `OnApplicationBootstrap` to run post-initialization logic:
 
 ```typescript
-@Module({
-	/* imports, providers */
-})
+@Module({/* imports, providers */})
 export class ApiModule implements OnApplicationBootstrap {
 	constructor(private readonly pluginBootstrap: PluginBootstrapService) {}
 
