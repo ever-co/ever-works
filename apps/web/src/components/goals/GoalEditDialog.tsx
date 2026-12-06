@@ -20,8 +20,9 @@ export interface GoalEditDialogProps {
 }
 
 /**
- * The Goal detail page's Edit action: title + Markdown description with a
- * Write / Preview editor, saved through `PATCH /api/me/goals/:id`. A Goal's
+ * The Goal detail page's Edit action: title + Markdown description in a
+ * rich Markdown field (Rich text / Markdown toggle), saved through
+ * `PATCH /api/me/goals/:id`. A Goal's
  * description is optional; clearing it sends `null`.
  */
 export function GoalEditDialog({ goal, open, onOpenChange, onSaved }: GoalEditDialogProps) {

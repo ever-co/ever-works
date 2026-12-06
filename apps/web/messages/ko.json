@@ -2308,7 +2308,7 @@
             },
             "editDialog": {
                 "title": "Edit Mission",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "제목과 설명을 변경합니다. 설명은 Markdown으로 저장됩니다. 서식 있는 텍스트 / Markdown 전환으로 편집기를 선택하고, 상자를 드래그해 크기를 조절할 수 있습니다.",
                 "saved": "Mission updated"
             },
             "guardrails": {
@@ -9399,7 +9399,7 @@
             },
             "editDialog": {
                 "title": "Edit Goal",
-                "description": "Change the title and the description. The description is Markdown: switch to Preview to see how it will look on this page.",
+                "description": "제목과 설명을 변경합니다. 설명은 Markdown으로 저장됩니다. 서식 있는 텍스트 / Markdown 전환으로 편집기를 선택하고, 상자를 드래그해 크기를 조절할 수 있습니다.",
                 "saved": "Goal updated"
             },
             "sections": {
