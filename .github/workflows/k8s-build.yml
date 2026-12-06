@@ -110,7 +110,7 @@ jobs:
       # GH_PACKAGES_TOKEN (classic PAT with write:packages on IMAGE_OWNER) and
       # the variable GH_PACKAGES_USER (that PAT's login). Without them such a
       # push fails with 403; it never falls back to the repository's own org.
-      - uses: docker/login-action@v4.7.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ vars.GH_PACKAGES_USER || github.actor }}
