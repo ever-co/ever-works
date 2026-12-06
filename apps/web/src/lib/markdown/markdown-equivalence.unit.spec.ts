@@ -16,7 +16,8 @@ describe('rendersTheSame (document)', () => {
             'see [docs][1]\n\n[1]: https://x.com "T"',
             'see [docs](https://x.com "T")',
         ],
-        ['a soft break vs a space', 'one\ntwo', 'one two'],
+        ['a soft break kept as typed', 'one\ntwo', 'one\ntwo'],
+        ['spaces around a soft break', 'one \n  two', 'one\ntwo'],
         ['trailing spaces and blank lines', 'a   \n\n\n\nb', 'a\n\nb'],
         ['tight vs loose list', '- a\n\n- b', '- a\n- b'],
         ['escaped vs plain text', 'a \\* b &lt; c', 'a * b < c'],
@@ -37,6 +38,10 @@ describe('rendersTheSame (document)', () => {
         ['a link target', '[a](https://x.com)', '[a](https://y.com)'],
         ['an ordered list start', '3. a', '1. a'],
         ['a hard break lost', 'a\\\nb', 'a b'],
+        ['a soft break joined into a space', 'one\ntwo', 'one two'],
+        ['a soft break joined into nothing', 'one\ntwo', 'onetwo'],
+        ['a soft break turned into a hard break', 'one\ntwo', 'one\\\ntwo'],
+        ['a soft break inside emphasis joined', '*one\ntwo*', '*one two*'],
         ['text changed', 'hello', 'help'],
     ])('detects %s', (_name, original, rewritten) => {
         expect(rendersTheSame(original, rewritten, 'document')).toBe(false);

@@ -48,6 +48,16 @@ const inlineProcessor = unified()
     .use(remarkGfm)
     .use(remarkInlineOnly as Plugin);
 
+/**
+ * Whitespace runs as the page shows them: spaces and tabs fold into one
+ * space, but a line break inside a paragraph (a soft break) stays one, and
+ * the spaces around it never show. The break is kept as typed in the stored
+ * text, so a rewrite that joins two lines is a difference, not a space.
+ */
+function foldWhitespace(text: string): string {
+    return text.replace(/[ \t\f\v]*(?:\r\n|\r|\n)[ \t\f\v]*/g, '\n').replace(/[ \t\f\v]+/g, ' ');
+}
+
 /** The containers whose first and last text are trimmed (the parser trims them too). */
 const TEXT_BLOCKS = new Set(['paragraph', 'heading', 'tableCell']);
 
@@ -75,9 +85,8 @@ function canonicalChildren(
         if (!canonical) continue;
         const previous = out[out.length - 1];
         if (canonical.type === 'text' && previous?.type === 'text') {
-            previous.value = `${previous.value as string}${canonical.value as string}`.replace(
-                /\s+/g,
-                ' ',
+            previous.value = foldWhitespace(
+                `${previous.value as string}${canonical.value as string}`,
             );
         } else {
             out.push(canonical);
@@ -104,7 +113,7 @@ function canonicalNode(node: MdNode, definitions: Map<string, MdNode>): Canonica
             // Resolved into the references that use it (below).
             return null;
         case 'text':
-            return { type: 'text', value: (node.value ?? '').replace(/\s+/g, ' ') };
+            return { type: 'text', value: foldWhitespace(node.value ?? '') };
         case 'heading':
             return { type: 'heading', depth: node.depth, children: children() };
         case 'list':

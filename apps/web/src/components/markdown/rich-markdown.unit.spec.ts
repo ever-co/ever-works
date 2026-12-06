@@ -102,6 +102,68 @@ describe('loadRichContent + readEditorMarkdown (document)', () => {
     });
 });
 
+describe('soft line breaks (document)', () => {
+    const VALUE =
+        'First line\nsecond line of one paragraph\n\nSecond paragraph, one line\n\nThird\nwith *emphasis*\nand a [link](https://ever.works)\n\n- item one\n  continues here\n- item two\n\n> quoted\n> twice';
+
+    /** Type `text` at the end of the first paragraph, the way a user edit lands. */
+    function typeAtEndOfFirstParagraph(editor: Editor, text: string) {
+        const end = editor.state.doc.firstChild!.nodeSize - 1;
+        editor.view.dispatch(editor.state.tr.insertText(text, end));
+    }
+
+    it('writes an untouched value back byte for byte', () => {
+        expect(roundTrip(VALUE)).toBe(VALUE);
+    });
+
+    it('keeps every other paragraph byte for byte when one is edited', () => {
+        const editor = open(VALUE);
+        typeAtEndOfFirstParagraph(editor, '!');
+        expect(readEditorMarkdown(editor, 'document')).toBe(
+            VALUE.replace('one paragraph', 'one paragraph!'),
+        );
+    });
+
+    it('keeps the soft break inside the paragraph that is edited', () => {
+        const editor = open('Alpha\nbeta');
+        typeAtEndOfFirstParagraph(editor, ' gamma');
+        expect(readEditorMarkdown(editor, 'document')).toBe('Alpha\nbeta gamma');
+        const edited = open('Alpha\nbeta');
+        edited.commands.setTextSelection(3);
+        edited.commands.insertContent('X');
+        expect(readEditorMarkdown(edited, 'document')).toBe('AlXpha\nbeta');
+    });
+
+    it('is not a hard break: nothing is added to the line', () => {
+        const out = roundTrip('one\ntwo');
+        expect(out).toBe('one\ntwo');
+        expect(out).not.toMatch(/\\\n| {2}\n/);
+    });
+
+    it('keeps a soft break inside and next to emphasis, links and code', () => {
+        const value = '*one\ntwo* and `code`\n**bold**\n[a](https://ever.works)\nend';
+        expect(roundTrip(value)).toBe(value);
+    });
+
+    it('leaves a hard break as the editor writes it', () => {
+        expect(rendersTheSame('a  \nb\nc', roundTrip('a  \nb\nc'), 'document')).toBe(true);
+    });
+
+    it('is the guard that refuses a rewrite which would join lines', () => {
+        expect(rendersTheSame('one\ntwo', 'one two', 'document')).toBe(false);
+    });
+
+    it('does not add the node to the one-line variants', () => {
+        for (const variant of ['lines', 'inline'] as const) {
+            const names = richMarkdownExtensions({ variant }).map((extension) => extension.name);
+            expect(names).not.toContain('softBreak');
+        }
+        expect(richMarkdownExtensions({ variant: 'document' }).map((e) => e.name)).toContain(
+            'softBreak',
+        );
+    });
+});
+
 describe('loadRichContent + readEditorMarkdown (lines)', () => {
     const CRITERIA =
         'Tests pass on **CI**\n\n`pnpm build` is green\n1. Numbered on purpose\n- dashed\n# hashed\nSee [spec](https://x.com/spec)';
@@ -191,8 +253,8 @@ describe('loadRichContent + readEditorMarkdown (inline)', () => {
         expect(readEditorMarkdown(editor, 'inline')).toBe('Tools for A -> B, p95 < 200 ms');
     });
 
-    it('joins a soft line break onto the line (the page shows a space there)', () => {
-        expect(roundTrip('a\nb', 'inline')).toBe('a b');
+    it('leaves a value with a line break to the Markdown editor (it would be joined)', () => {
+        expect(loadRichContent('a\nb', 'inline')).toEqual({ ok: false, reason: 'unsupported' });
     });
 
     it('refuses what one line of inline formatting cannot show', () => {
