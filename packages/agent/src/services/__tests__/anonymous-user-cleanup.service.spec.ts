@@ -312,6 +312,141 @@ describe('AnonymousUserCleanupService (EW-617 G2)', () => {
         });
     });
 
+    // Handover C4b — the Works of an expired anonymous account, behind
+    // `ANONYMOUS_USER_REPO_CLEANUP_ENABLED` (off by default).
+    describe('Work clean-up switch', () => {
+        const SWITCH = 'ANONYMOUS_USER_REPO_CLEANUP_ENABLED';
+        const NOW = new Date('2026-12-06T03:17:00Z');
+        let saved: string | undefined;
+
+        beforeEach(() => {
+            saved = process.env[SWITCH];
+            delete process.env[SWITCH];
+        });
+
+        afterEach(() => {
+            if (saved === undefined) {
+                delete process.env[SWITCH];
+            } else {
+                process.env[SWITCH] = saved;
+            }
+        });
+
+        const buildWithWorks = (wired = true) => {
+            const userRepository = {
+                findExpiredAnonymous: jest.fn().mockResolvedValue([{ id: 'u-1' }, { id: 'u-2' }]),
+                deleteAnonymous: jest.fn().mockResolvedValue(undefined),
+            } as any;
+            const workCleanup = {
+                cleanUpWorks: jest.fn(async () => ({
+                    worksDeleted: 1,
+                    reposDeleted: 1,
+                    worksKept: 0,
+                    failed: 0,
+                })),
+            } as any;
+            const storage = { deleteAllByOwner: jest.fn(async () => ({ deleted: 1 })) };
+            const service = new AnonymousUserCleanupService(
+                userRepository,
+                storage,
+                undefined,
+                undefined,
+                undefined,
+                wired ? workCleanup : undefined,
+            );
+            return { service, userRepository, workCleanup, storage };
+        };
+
+        it.each([undefined, '', 'false', '1', 'yes', 'on', 'TRUE-ish'])(
+            'leaves every Work alone when the switch is %p',
+            async (value) => {
+                if (value !== undefined) {
+                    process.env[SWITCH] = value;
+                }
+                const { service, userRepository, workCleanup } = buildWithWorks();
+
+                const summary = await service.purgeExpired(NOW);
+
+                expect(workCleanup.cleanUpWorks).not.toHaveBeenCalled();
+                expect(summary).not.toHaveProperty('workCleanup');
+                expect(userRepository.deleteAnonymous).toHaveBeenCalledTimes(2);
+            },
+        );
+
+        it('cleans up the Works of each account before the account goes when the switch is true', async () => {
+            process.env[SWITCH] = ' True ';
+            const { service, userRepository, workCleanup, storage } = buildWithWorks();
+
+            const summary = await service.purgeExpired(NOW);
+
+            expect(workCleanup.cleanUpWorks).toHaveBeenNthCalledWith(1, { id: 'u-1' }, 'on', NOW);
+            expect(workCleanup.cleanUpWorks).toHaveBeenNthCalledWith(2, { id: 'u-2' }, 'on', NOW);
+            // Per account: its Works, then its uploaded files, then its row.
+            const cleanUps = workCleanup.cleanUpWorks.mock.invocationCallOrder;
+            const fileGc = storage.deleteAllByOwner.mock.invocationCallOrder;
+            const deletes = userRepository.deleteAnonymous.mock.invocationCallOrder;
+            for (const i of [0, 1]) {
+                expect(cleanUps[i]).toBeLessThan(fileGc[i]);
+                expect(fileGc[i]).toBeLessThan(deletes[i]);
+            }
+            expect(cleanUps[1]).toBeGreaterThan(deletes[0]);
+            expect(summary.workCleanup).toEqual({
+                mode: 'on',
+                worksDeleted: 2,
+                reposDeleted: 2,
+                worksKept: 0,
+                failed: 0,
+            });
+            expect(summary).toMatchObject({ scanned: 2, deleted: 2, failed: 0 });
+        });
+
+        it('passes dry-run through, and reports it', async () => {
+            process.env[SWITCH] = 'dry-run';
+            const { service, workCleanup } = buildWithWorks();
+
+            const summary = await service.purgeExpired(NOW);
+
+            expect(workCleanup.cleanUpWorks).toHaveBeenCalledTimes(2);
+            expect(workCleanup.cleanUpWorks).toHaveBeenCalledWith({ id: 'u-1' }, 'dry-run', NOW);
+            expect(summary.workCleanup?.mode).toBe('dry-run');
+        });
+
+        it('counts a Work clean-up that throws and still removes every account', async () => {
+            process.env[SWITCH] = 'true';
+            const { service, userRepository, workCleanup } = buildWithWorks();
+            workCleanup.cleanUpWorks.mockRejectedValueOnce(new Error('db down'));
+
+            const summary = await service.purgeExpired(NOW);
+
+            expect(userRepository.deleteAnonymous).toHaveBeenCalledWith('u-1');
+            expect(userRepository.deleteAnonymous).toHaveBeenCalledWith('u-2');
+            expect(summary.workCleanup).toEqual({
+                mode: 'on',
+                worksDeleted: 1,
+                reposDeleted: 1,
+                worksKept: 0,
+                failed: 1,
+            });
+            expect(summary).toMatchObject({ deleted: 2, failed: 0 });
+        });
+
+        it('removes the accounts as before when the switch is on but the clean-up is not wired', async () => {
+            process.env[SWITCH] = 'true';
+            const { service, userRepository } = buildWithWorks(false);
+
+            const summary = await service.purgeExpired(NOW);
+
+            expect(userRepository.deleteAnonymous).toHaveBeenCalledTimes(2);
+            expect(summary.workCleanup).toEqual({
+                mode: 'on',
+                worksDeleted: 0,
+                reposDeleted: 0,
+                worksKept: 0,
+                failed: 0,
+            });
+        });
+    });
+
     describe('shared folder hand-over without the folder repositories wired', () => {
         it('deletes exactly as before', async () => {
             // `buildService` wires no folder repositories and its user

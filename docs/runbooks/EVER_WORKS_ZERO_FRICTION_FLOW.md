@@ -110,8 +110,43 @@ user.isAnonymous: true }`.
   `/save-account`, which posts this call. After it the strip is gone, the
   dashboard shows "Account saved", and the nightly cleanup no longer selects
   the account. Without it, the cleanup deletes the user row and its Works
-  (DB cascade) after `ANONYMOUS_USER_TTL_DAYS` (default 3); the Works' git
-  repositories in the managed org are NOT deleted or archived by it.
+  (DB cascade) after `ANONYMOUS_USER_TTL_DAYS` (default 3). By default
+  (`ANONYMOUS_USER_REPO_CLEANUP_ENABLED` unset) that is all it does: the
+  Works' git repositories in the managed org, their sites and their DNS
+  records stay behind, and nothing deletes or archives them.
+- `ANONYMOUS_USER_REPO_CLEANUP_ENABLED=true` (API) makes the same nightly
+  task first put each Work of an expired, still-anonymous account through
+  the normal Work delete path (sites, cluster objects and DNS records go
+  as they do for a user's own delete), deleting at most one repository per
+  Work, and only when all of these hold:
+    - it was created for the Work in the managed "Ever Works Git" org
+      (`storageProvider: ever-works-git`, owner =
+      `EVER_WORKS_CUSTOMERS_GITHUB_ORG`, `STORAGE_EVER_WORKS_GIT_ENABLED=true`,
+      `EVER_WORKS_CUSTOMERS_GITHUB_PAT` set), is the Work's data repository,
+      and its GitHub id was recorded at creation (recorded since commit
+      `44dda34`, on develop 2026-12-02; Works an environment created before
+      it ran that code have none, so theirs stay);
+    - GitHub still answers that same id under that same name, and no other
+      Work, of any account, names it;
+    - the Work was never shared, claimed or handed over (no other member, no
+      accepted or pending owner-claim invitation, no transfer, no other
+      member of its Organization or workspace), is not an App, Repository or
+      Project Work, and has no generation running.
+
+    A Work that fails any of the last group is not touched at all; a Work
+    that fails only a repository check is deleted with every repository
+    kept. Website repositories (`<slug>-website`) are never deleted: their
+    name is derived from the slug and shared across accounts and
+    environments, so the cleanup cannot prove one belongs to the Work.
+    One failure is logged and the sweep goes on; the account row is still
+    removed. Log lines start with `anonymous-user-cleanup:` (one per
+    deletion, keep or failure; the run's totals at the end), and the task's
+    result carries `workCleanup` totals.
+
+- `ANONYMOUS_USER_REPO_CLEANUP_ENABLED=dry-run` logs what `true` would delete
+  (`dry run, nothing deleted: would delete …`) and deletes nothing. Run it
+  for at least one night and read the log before turning on `true`.
+  Any other value, or unset, is off.
 - Or with GitHub / Google from the same page: the OAuth round trip comes
   back to the web callback, which posts `POST /api/oauth/:providerId/claim`
   `{ code, state, expectedUserId, terms? }` with the anonymous session (the
@@ -142,17 +177,18 @@ user.isAnonymous: true }`.
 
 ## Configuration cheat-sheet
 
-| Env var                         | Owned by | Notes                                                                     |
-| ------------------------------- | -------- | ------------------------------------------------------------------------- |
-| `ANONYMOUS_USER_TTL_DAYS`       | G2       | Default 7. Garbage values fall back to 7.                                 |
-| `CAPTCHA_PROVIDER`              | G7       | `turnstile` / `hcaptcha` / `recaptcha` or empty (disabled).               |
-| `CAPTCHA_SECRET`                | G7       | Server-side secret for the provider's `/siteverify`.                      |
-| `CLOUDFLARE_API_TOKEN`          | G5       | Scoped: DNS:Edit on the `ever.works` zone only. Never the global key.     |
-| `CLOUDFLARE_ZONE_ID`            | G5       | 32-char hex.                                                              |
-| `EVER_WORKS_DEPLOY_LB_HOSTNAME` | G5       | Cluster ingress LB DNS name. Required for DNS automation.                 |
-| `EVER_WORKS_DOMAIN`             | G5       | Defaults to `ever.works`.                                                 |
-| `DEPLOY_EVER_WORKS_ENABLED`     | EW-608   | Gates the `ever-works` deploy provider end-to-end.                        |
-| `NEXT_PUBLIC_APP_URL`           | G1       | Where the landing page sends users. Defaults to `https://app.ever.works`. |
+| Env var                               | Owned by | Notes                                                                     |
+| ------------------------------------- | -------- | ------------------------------------------------------------------------- |
+| `ANONYMOUS_USER_TTL_DAYS`             | G2       | Default 3. Garbage values fall back to 3.                                 |
+| `ANONYMOUS_USER_REPO_CLEANUP_ENABLED` | G3       | Off by default. `true` / `dry-run`: see Stage 8.                          |
+| `CAPTCHA_PROVIDER`                    | G7       | `turnstile` / `hcaptcha` / `recaptcha` or empty (disabled).               |
+| `CAPTCHA_SECRET`                      | G7       | Server-side secret for the provider's `/siteverify`.                      |
+| `CLOUDFLARE_API_TOKEN`                | G5       | Scoped: DNS:Edit on the `ever.works` zone only. Never the global key.     |
+| `CLOUDFLARE_ZONE_ID`                  | G5       | 32-char hex.                                                              |
+| `EVER_WORKS_DEPLOY_LB_HOSTNAME`       | G5       | Cluster ingress LB DNS name. Required for DNS automation.                 |
+| `EVER_WORKS_DOMAIN`                   | G5       | Defaults to `ever.works`.                                                 |
+| `DEPLOY_EVER_WORKS_ENABLED`           | EW-608   | Gates the `ever-works` deploy provider end-to-end.                        |
+| `NEXT_PUBLIC_APP_URL`                 | G1       | Where the landing page sends users. Defaults to `https://app.ever.works`. |
 
 ### Live values (dev / stage / prod, as of 2026-05-15)
 

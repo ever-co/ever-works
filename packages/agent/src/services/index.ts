@@ -26,6 +26,7 @@ export * from './webhook-owner-access.service';
 export * from './webhook-subscription-delivery.service';
 export * from './state-marker.service';
 export * from './anonymous-user-cleanup.service';
+export * from './anonymous-user-work-cleanup.service';
 export * from './platform-sync-secret.service';
 export * from './webhook-secret.service';
 export * from './work-runtime-env.service';

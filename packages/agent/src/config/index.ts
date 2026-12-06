@@ -3046,7 +3046,39 @@ export const config = {
         createPerIpPerHour: (): number =>
             demoPositiveInt('DEMO_CREATE_PER_IP_PER_HOUR', DEMO_DEFAULTS.createPerIpPerHour),
     },
+
+    /**
+     * Temporary accounts of "start without sign-up" (`POST /api/auth/anonymous`).
+     */
+    anonymousUsers: {
+        /**
+         * `ANONYMOUS_USER_REPO_CLEANUP_ENABLED` — what the nightly purge of expired
+         * anonymous accounts (`AnonymousUserCleanupService`) does with their Works
+         * before the account goes (`AnonymousUserWorkCleanupService`):
+         *
+         *   - `true` → `on`: each Work nobody else shares goes through the normal Work
+         *     delete, which takes down its site and DNS record and deletes the one
+         *     repository the platform made for it in its own GitHub org, when that is
+         *     proven to be the Work's.
+         *   - `dry-run` → logs what `on` would delete and deletes nothing.
+         *   - unset, empty or anything else → `off`: the account row goes and its Works
+         *     with it (database cascade); every repository and site stays.
+         *
+         * Read on every sweep. Case and surrounding blanks are ignored.
+         */
+        repoCleanupMode(): AnonymousUserRepoCleanupMode {
+            const raw = (process.env.ANONYMOUS_USER_REPO_CLEANUP_ENABLED ?? '')
+                .trim()
+                .toLowerCase();
+            if (raw === 'true') return 'on';
+            if (raw === 'dry-run') return 'dry-run';
+            return 'off';
+        },
+    },
 };
+
+/** `config.anonymousUsers.repoCleanupMode()` — see there. */
+export type AnonymousUserRepoCleanupMode = 'off' | 'dry-run' | 'on';
 
 /** Demo env var: a positive integer, else the default. */
 function demoPositiveInt(name: string, fallback: number): number {

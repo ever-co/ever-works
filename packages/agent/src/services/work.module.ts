@@ -21,7 +21,11 @@ import { WorkGenerationService } from './work-generation.service';
 import { WorkMemoryService } from './work-memory.service';
 import { WorkScheduleService } from './work-schedule.service';
 import { WorkScheduleDispatcherService } from './work-schedule-dispatcher.service';
-import { AnonymousUserCleanupService } from './anonymous-user-cleanup.service';
+import {
+    ANON_CLEANUP_WORK_CLEANUP,
+    AnonymousUserCleanupService,
+} from './anonymous-user-cleanup.service';
+import { AnonymousUserWorkCleanupService } from './anonymous-user-work-cleanup.service';
 import { WorkMemberService } from './work-member.service';
 import { WorkInvitationService } from './work-invitation.service';
 import { WorkImportService } from './work-import.service';
@@ -110,6 +114,11 @@ import { AgentRepository } from '@src/database/repositories/agent.repository';
         WorkScheduleService,
         WorkScheduleDispatcherService,
         AnonymousUserCleanupService,
+        // Handover C4b — the Works of an expired anonymous account, before the account
+        // goes, when `ANONYMOUS_USER_REPO_CLEANUP_ENABLED` asks for it. Reaches
+        // `AnonymousUserCleanupService` through the token below only. Internal: not exported.
+        AnonymousUserWorkCleanupService,
+        { provide: ANON_CLEANUP_WORK_CLEANUP, useExisting: AnonymousUserWorkCleanupService },
         WorkMemberService,
         WorkInvitationService,
         WorkImportService,
