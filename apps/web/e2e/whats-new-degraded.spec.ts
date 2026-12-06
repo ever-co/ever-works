@@ -8,6 +8,7 @@ import {
 } from '@playwright/test';
 import { API_BASE, authedHeaders, registerUserViaAPI, type RegisteredUser } from './helpers/api';
 import { loginViaUI } from './helpers/auth';
+import { trackServerActions } from './helpers/server-actions';
 
 /**
  * What's new (AW-14) — degradation. A changelog is never important enough to
@@ -86,6 +87,7 @@ test.describe("What's new — degradation", () => {
         const page = await context.newPage();
         try {
             await loginViaUI(page, { email: user.email, password: user.password });
+            const serverActions = trackServerActions(page);
             await page.goto('/en/works', { waitUntil: 'networkidle' });
 
             const control = page.getByTestId('whats-new-button');
@@ -102,15 +104,39 @@ test.describe("What's new — degradation", () => {
             // and leaves no badge behind. The click is retried only while no
             // dialog is attached — a click that lands before hydration is
             // dropped.
-            const [listResponse] = await Promise.all([
-                page.waitForResponse(isChangelogListResponse, { timeout: 45_000 }),
-                expect(async () => {
-                    if ((await dialog.count()) === 0) {
-                        await control.click({ timeout: 3_000 });
-                    }
-                    await expect(dialog).toBeAttached({ timeout: 3_000 });
-                }).toPass({ timeout: 30_000 }),
-            ]);
+            //
+            // The list action is sent only after every server action queued
+            // before it has answered (Next runs them one at a time), so this
+            // wait covers the page's whole queue. It timed out once on stage
+            // (run 42094324505, shard 30) with the panel open and no cause in
+            // the log; a timeout now says what the panel showed and which
+            // server action was still in flight.
+            let listResponse: Response;
+            try {
+                [listResponse] = await Promise.all([
+                    page.waitForResponse(isChangelogListResponse, { timeout: 45_000 }),
+                    expect(async () => {
+                        if ((await dialog.count()) === 0) {
+                            await control.click({ timeout: 3_000 });
+                        }
+                        await expect(dialog).toBeAttached({ timeout: 3_000 });
+                    }).toPass({ timeout: 30_000 }),
+                ]);
+            } catch (error) {
+                const shows =
+                    (await dialog.getByTestId('whats-new-error').count()) > 0
+                        ? 'its error state'
+                        : (await dialog.getByTestId('whats-new-list').count()) > 0
+                          ? 'its list (so the list response was missed, not missing)'
+                          : (await dialog.count()) > 0
+                            ? 'nothing yet (still loading)'
+                            : 'no panel';
+                const reason = error instanceof Error ? error.message : String(error);
+                throw new Error(
+                    [reason, `The panel shows ${shows}.`, serverActions.summary()].join('\n'),
+                    { cause: error },
+                );
+            }
             const changelogActionId = listResponse.request().headers()['next-action'];
             await expect(dialog.getByTestId('whats-new-list')).toBeVisible({ timeout: 15_000 });
             await page.keyboard.press('Escape');

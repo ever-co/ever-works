@@ -26,7 +26,7 @@ import { API_BASE, authedHeaders, registerUserViaAPI } from './helpers/api';
  *     machine. THIS file touches build only to pin the keyless 400-with-commit.
  *   - flow-idea-to-work-accept.spec.ts  — accept happy/idempotent/ownership.
  * What THIS file uniquely pins: the happy create→read DTO birth-state; list
- * DEFAULT-PENDING + creation-order + limit/offset PAGINATION and its [1,101]/[0,∞)
+ * DEFAULT-PENDING + newest-first order + limit/offset PAGINATION and its [1,101]/[0,∞)
  * guards; the `status` endpoint `{researching, canRefresh}` contract; `refresh`
  * 202 `{status:'queued'}` IDEMPOTENCY on the keyless stack; the IDEA-scoped
  * (ownerType 'idea') budget envelope + its cross-user 404 + anon 401; the
@@ -41,7 +41,10 @@ import { API_BASE, authedHeaders, registerUserViaAPI } from './helpers/api';
  *    failureKind all null, suggestedCategories/suggestedFields/recommendedPlugins
  *    all [], generatedPrompt === description.
  *  GET  /api/me/work-proposals                → 200 array, DEFAULT statuses =
- *    [pending], creation order; ?limit=1 → 1 row, ?offset=1 → the next page.
+ *    [pending], newest first (`generatedAt DESC`); ?limit=1 → 1 row, ?offset=1 →
+ *    the next page. `generatedAt` has SECOND precision on this sqlite stack and
+ *    rows created in the same second tie (order among ties is unspecified), so
+ *    the ordering test spaces its two Ideas onto distinct seconds.
  *    ?limit=0 → 400 "limit must not be less than 1"; ?limit=102 → 400 "…not
  *    greater than 101"; ?offset=-1 → 400 "offset must not be less than 0".
  *  GET  /api/me/work-proposals/status         → 200 {researching:false,
@@ -82,6 +85,15 @@ function uniq(label: string): string {
 function msgOf(body: { message?: unknown }): string {
     return Array.isArray(body?.message) ? body.message.join(' ') : String(body?.message);
 }
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * `generatedAt` has SECOND precision on this stack (sqlite `datetime('now')`).
+ * A gap over one second puts two Ideas on distinct seconds, so their
+ * newest-first order is decided by the timestamp rather than by a tie.
+ */
+const DISTINCT_SECOND_GAP_MS = 1100;
 
 /**
  * Upload a tiny file via `POST /api/uploads/file` and return its content-addressed
@@ -178,22 +190,29 @@ test.describe('Work-Proposals — create → read positive round-trip', () => {
 });
 
 test.describe('Work-Proposals — list default-status, ordering & pagination', () => {
-    test('the default list returns only PENDING in creation order, and ?limit/?offset paginate', async ({
+    test('the default list returns only PENDING newest first, and ?limit/?offset paginate', async ({
         request,
     }) => {
         const user = await registerUserViaAPI(request);
         const headers = authedHeaders(user.access_token);
+        // The list is ordered `generatedAt DESC` (`WorkProposalRepository.findByUser`),
+        // and `generatedAt` has second precision here. Created back to back, the two
+        // Ideas usually TIED on the same second, so the list fell back to insertion
+        // order — `[a, b]`, which this test used to pin as "creation order". When the
+        // second create crossed a second boundary (a slow API late in a shard) the
+        // real order `[b, a]` came back and the test failed, then passed on retry.
+        // Spacing them onto distinct seconds pins the order the endpoint promises.
         const a = await createIdea(request, headers, `${IDEA_DESC_MIN} ${uniq('page-a')}`);
+        await sleep(DISTINCT_SECOND_GAP_MS);
         const b = await createIdea(request, headers, `${IDEA_DESC_MIN} ${uniq('page-b')}`);
 
-        // Default (no ?statuses) lists PENDING only and includes BOTH fresh Ideas
-        // in creation order (the user is isolated, so the first two own rows are
-        // exactly a then b).
+        // Default (no ?statuses) lists PENDING only and includes BOTH fresh Ideas,
+        // newest first (the user is isolated, so its two own rows are exactly b then a).
         const defRes = await request.get(`${API_BASE}/api/me/work-proposals`, { headers });
         expect(defRes.status()).toBe(200);
         const def = (await defRes.json()) as IdeaRow[];
         const ownIds = def.map((p) => p.id).filter((id) => id === a.id || id === b.id);
-        expect(ownIds).toEqual([a.id, b.id]);
+        expect(ownIds).toEqual([b.id, a.id]);
         expect(def.every((p) => p.status === 'pending')).toBe(true);
 
         // ?limit=1 caps the page to a single row; ?offset=1 skips the first.
@@ -203,7 +222,7 @@ test.describe('Work-Proposals — list default-status, ordering & pagination', (
         expect(firstPage.status()).toBe(200);
         const firstRows = (await firstPage.json()) as IdeaRow[];
         expect(firstRows).toHaveLength(1);
-        expect(firstRows[0].id).toBe(a.id);
+        expect(firstRows[0].id).toBe(b.id);
 
         const secondPage = await request.get(`${API_BASE}/api/me/work-proposals?limit=1&offset=1`, {
             headers,
@@ -211,7 +230,7 @@ test.describe('Work-Proposals — list default-status, ordering & pagination', (
         expect(secondPage.status()).toBe(200);
         const secondRows = (await secondPage.json()) as IdeaRow[];
         expect(secondRows).toHaveLength(1);
-        expect(secondRows[0].id).toBe(b.id);
+        expect(secondRows[0].id).toBe(a.id);
     });
 
     test('pagination guards reject out-of-range ?limit/?offset with 400 boundary messages', async ({

@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { API_BASE, authedHeaders, registerUserViaAPI } from './helpers/api';
+import { clickUntil } from './helpers/nav';
 import { loadSeededTestUser } from './helpers/seeded-test-user';
 
 /**
@@ -381,7 +382,18 @@ test.describe('Notification matrix — autosave, explicit nothing, reset', () =>
             // "Saving…" from the toggle until the write lands, then "Saved" for 2 s; a write
             // that fails or outlives the client's save timeout says "Couldn't save" instead.
             const row = page.locator('[role="row"][data-event-key="schedule_paused"]');
-            await inApp.click();
+            // The switch is server-rendered, so it is visible before React has wired its
+            // handler, and a click that early is dropped: a local run failed with the switch
+            // still on and the row idle (no "Saving…"), its focus replayed but not its click.
+            // Click again only while the row shows no sign of the first click, so a click
+            // that did land is never undone.
+            await clickUntil(
+                inApp,
+                async () =>
+                    (await inApp.getAttribute('aria-checked')) === 'false' ||
+                    (await row.getByText(/Saving…|Saved|Couldn.t save/).count()) > 0,
+                30_000,
+            );
             await expect(inApp).toHaveAttribute('aria-checked', 'false');
             await expect(row.getByText('Saved', { exact: true })).toBeVisible({ timeout: TIMEOUT });
             await expect(row.getByText("Couldn't save")).toHaveCount(0);
