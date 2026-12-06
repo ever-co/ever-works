@@ -1,4 +1,4 @@
-import { MAX_ENTRIES_PER_RUN, readEntriesPerRun } from './entries-per-run';
+import { ENTRIES_PER_RUN_SETTING, MAX_ENTRIES_PER_RUN, readEntriesPerRun } from './entries-per-run';
 
 const blogFile = (generation: unknown, extra: Record<string, unknown> = {}) => ({
     kind: 'blog',
@@ -84,16 +84,90 @@ describe('readEntriesPerRun (works.yml spec.generation.posts_per_run)', () => {
             }),
         ).toBeUndefined();
     });
+});
 
-    it.each(['website', 'knowledge-base', 'landing-page'] as const)(
-        'is a blog setting: a %s run never reads it',
+describe('readEntriesPerRun (each content kind reads its own setting)', () => {
+    it.each([
+        ['blog', 'posts_per_run'],
+        ['website', 'pages_per_run'],
+        ['knowledge-base', 'articles_per_run'],
+    ] as const)('names %s’s setting %s', (profile, key) => {
+        expect(ENTRIES_PER_RUN_SETTING[profile]).toBe(key);
+    });
+
+    it.each([
+        ['website', 'pages_per_run'],
+        ['knowledge-base', 'articles_per_run'],
+    ] as const)('reads a %s file’s %s', (profile, key) => {
+        expect(
+            readEntriesPerRun(profile, { kind: profile, spec: { generation: { [key]: 3 } } }),
+        ).toBe(3);
+        expect(
+            readEntriesPerRun(profile, { spec: { kind: profile, generation: { [key]: 1 } } }),
+        ).toBe(1);
+        expect(
+            readEntriesPerRun(profile, { kind: profile, spec: { generation: { [key]: 99 } } }),
+        ).toBe(MAX_ENTRIES_PER_RUN);
+    });
+
+    it.each(['website', 'knowledge-base'] as const)(
+        'ignores a %s value that is not a whole number of at least one',
         (profile) => {
-            expect(
-                readEntriesPerRun(profile, {
-                    kind: profile,
-                    spec: { generation: { posts_per_run: 2 } },
-                }),
-            ).toBeUndefined();
+            const key = ENTRIES_PER_RUN_SETTING[profile];
+            for (const value of [0, -1, 2.5, '3', null, Infinity]) {
+                expect(
+                    readEntriesPerRun(profile, {
+                        kind: profile,
+                        spec: { generation: { [key]: value } },
+                    }),
+                ).toBeUndefined();
+            }
         },
     );
+
+    it('reads only the kind’s own key, never another kind’s', () => {
+        const generation = { posts_per_run: 2, pages_per_run: 3, articles_per_run: 4 };
+        expect(readEntriesPerRun('blog', { kind: 'blog', spec: { generation } })).toBe(2);
+        expect(readEntriesPerRun('website', { kind: 'website', spec: { generation } })).toBe(3);
+        expect(
+            readEntriesPerRun('knowledge-base', { kind: 'knowledge-base', spec: { generation } }),
+        ).toBe(4);
+
+        expect(
+            readEntriesPerRun('website', {
+                kind: 'website',
+                spec: { generation: { posts_per_run: 2, articles_per_run: 4 } },
+            }),
+        ).toBeUndefined();
+        expect(
+            readEntriesPerRun('knowledge-base', {
+                kind: 'knowledge-base',
+                spec: { generation: { posts_per_run: 2, pages_per_run: 3 } },
+            }),
+        ).toBeUndefined();
+    });
+
+    it('does not read a website setting from a spec written for another kind', () => {
+        expect(
+            readEntriesPerRun('website', {
+                kind: 'website',
+                spec: { kind: 'knowledge-base', generation: { pages_per_run: 3 } },
+            }),
+        ).toBeUndefined();
+        expect(
+            readEntriesPerRun('knowledge-base', {
+                kind: 'blog',
+                spec: { generation: { articles_per_run: 3 } },
+            }),
+        ).toBeUndefined();
+    });
+
+    it('a landing page writes no entries, so it reads no setting', () => {
+        expect(
+            readEntriesPerRun('landing-page', {
+                kind: 'landing-page',
+                spec: { generation: { posts_per_run: 2, pages_per_run: 2, articles_per_run: 2 } },
+            }),
+        ).toBeUndefined();
+    });
 });

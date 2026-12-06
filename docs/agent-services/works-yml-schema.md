@@ -97,10 +97,16 @@ spec:
     nav:
         header:
             - { label: Docs, href: /docs }
+    generation:
+        pages_per_run: 3
     branding: { logo: /logo.svg, theme: slate, locale: en }
     seo: { title: …, description: …, keywords: [...] }
     analytics: { provider: plausible }
 ```
+
+`generation.pages_per_run` sets how many pages every run writes, the first
+run included (a whole number from 1 to 12). Without it, the first run writes 4
+pages and each later run 2.
 
 ### `landing-page`
 
@@ -133,6 +139,25 @@ spec:
         topics_prompt: Summarise notable AI agent releases
         posts_per_run: 3
 ```
+
+`generation.posts_per_run` sets how many posts every run writes, the first run
+included (a whole number from 1 to 12). Without it, the first run writes 5
+posts and each later run 3.
+
+### `knowledge-base`
+
+```yaml
+kind: knowledge-base
+spec:
+    kind: knowledge-base
+    generation:
+        articles_per_run: 4
+    branding: { theme: slate }
+```
+
+`generation.articles_per_run` sets how many articles every run writes, the
+first run included (a whole number from 1 to 12). Without it, the first run
+writes 6 articles and each later run 3.
 
 ### `directory`
 

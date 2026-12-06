@@ -154,8 +154,9 @@ export interface SiteContentGenerationOptions {
     hasSiteContent?: boolean;
     /**
      * How many posts, pages or articles this run writes, in place of the
-     * built-in first-run / update-run count: a blog's `works.yml`
-     * `spec.generation.posts_per_run` (`readEntriesPerRun`). Capped at
+     * built-in first-run / update-run count: the `works.yml`
+     * `spec.generation.posts_per_run` of a blog, `pages_per_run` of a website
+     * or `articles_per_run` of a knowledge base (`readEntriesPerRun`). Capped at
      * {@link MAX_ENTRIES_PER_RUN}; ignored by a landing page.
      */
     entriesPerRun?: number;

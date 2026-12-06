@@ -104,6 +104,20 @@ describe('TriggerGenerationOrchestrator: the website step', () => {
         expect(markdownGenerator.initialize).not.toHaveBeenCalled();
     });
 
+    it.each([
+        ['the data repository already had items', { hasExistingItems: true }],
+        [
+            'the run added items',
+            { stats: { newItemsCount: 2, updatedItemsCount: 0, totalItemsCount: 2 } },
+        ],
+    ])('generates the website when %s', async (_label, overrides) => {
+        const { orchestrator, websiteGenerator } = build(ok(overrides));
+
+        await orchestrator.run({ work, user, dto: {} as never, historyId: 'history-1' });
+
+        expect(websiteGenerator.initialize).toHaveBeenCalledTimes(1);
+    });
+
     it('still skips the website when a run wrote neither items nor site copy', async () => {
         const { orchestrator, websiteGenerator } = build(ok({}));
 

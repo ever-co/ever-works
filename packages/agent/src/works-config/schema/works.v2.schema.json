@@ -147,6 +147,17 @@
                             },
                             "additionalProperties": {}
                         },
+                        "generation": {
+                            "type": "object",
+                            "properties": {
+                                "pages_per_run": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 12
+                                }
+                            },
+                            "additionalProperties": {}
+                        },
                         "branding": {
                             "type": "object",
                             "properties": {
@@ -450,8 +461,93 @@
                                 },
                                 "posts_per_run": {
                                     "type": "integer",
-                                    "exclusiveMinimum": 0,
-                                    "maximum": 9007199254740991
+                                    "minimum": 1,
+                                    "maximum": 12
+                                }
+                            },
+                            "additionalProperties": {}
+                        },
+                        "branding": {
+                            "type": "object",
+                            "properties": {
+                                "logo": {
+                                    "type": "string"
+                                },
+                                "favicon": {
+                                    "type": "string"
+                                },
+                                "theme": {
+                                    "type": "string"
+                                },
+                                "locale": {
+                                    "type": "string"
+                                }
+                            },
+                            "additionalProperties": {}
+                        },
+                        "seo": {
+                            "type": "object",
+                            "properties": {
+                                "title": {
+                                    "type": "string"
+                                },
+                                "description": {
+                                    "type": "string"
+                                },
+                                "keywords": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string"
+                                            }
+                                        }
+                                    ]
+                                },
+                                "author": {
+                                    "type": "string"
+                                },
+                                "image": {
+                                    "type": "string"
+                                },
+                                "twitter": {
+                                    "type": "string"
+                                },
+                                "url": {
+                                    "type": "string"
+                                }
+                            },
+                            "additionalProperties": {}
+                        }
+                    },
+                    "required": [
+                        "kind"
+                    ],
+                    "additionalProperties": {}
+                },
+                {
+                    "title": "spec for kind: knowledge-base",
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "knowledge-base"
+                        },
+                        "template": {
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "generation": {
+                            "type": "object",
+                            "properties": {
+                                "articles_per_run": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 12
                                 }
                             },
                             "additionalProperties": {}
@@ -2515,6 +2611,7 @@
                                     "website",
                                     "landing-page",
                                     "blog",
+                                    "knowledge-base",
                                     "directory",
                                     "awesome-repo",
                                     "repo",

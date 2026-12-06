@@ -1,5 +1,9 @@
 import * as yaml from 'yaml';
 import {
+    MAX_ENTRIES_PER_RUN,
+    MIN_ENTRIES_PER_RUN,
+} from '../../../generators/site-content/entries-per-run';
+import {
     REPO_CHECKS_MAX,
     REPO_CHECK_MAX_LENGTH,
     WORKS_CONFIG_SCHEMA_VERSION,
@@ -139,9 +143,26 @@ describe('worksConfigSchema', () => {
 
     describe('per-kind spec', () => {
         it.each([
-            ['website', { kind: 'website', template: 'web', pages: [{ path: '/pricing' }] }],
+            [
+                'website',
+                {
+                    kind: 'website',
+                    template: 'web',
+                    pages: [{ path: '/pricing' }],
+                    generation: { pages_per_run: 3 },
+                },
+            ],
             ['landing-page', { kind: 'landing-page', hero: { headline: 'Ship faster' } }],
             ['blog', { kind: 'blog', generation: { cadence: 'daily', posts_per_run: 2 } }],
+            [
+                'knowledge-base',
+                {
+                    kind: 'knowledge-base',
+                    template: 'web',
+                    generation: { articles_per_run: 4 },
+                    seo: { title: 'Help centre' },
+                },
+            ],
             [
                 'directory',
                 { kind: 'directory', submissions: { enabled: true, moderation: 'manual' } },
@@ -243,6 +264,52 @@ describe('worksConfigSchema', () => {
                 spec: { kind: 'blog', generation: { posts_per_run: 'three' } },
             });
             expect(result.errors.join(' ')).toMatch(/posts_per_run/);
+        });
+
+        /**
+         * How many entries a content kind's run writes: a whole number from
+         * MIN_ENTRIES_PER_RUN to MAX_ENTRIES_PER_RUN. The generator ignores
+         * a value it cannot use and caps a larger one; the schema is what
+         * tells the member (`works validate`).
+         */
+        describe.each([
+            ['blog', 'posts_per_run'],
+            ['website', 'pages_per_run'],
+            ['knowledge-base', 'articles_per_run'],
+        ])('%s spec.generation.%s', (kind, key) => {
+            it.each([MIN_ENTRIES_PER_RUN, 6, MAX_ENTRIES_PER_RUN])('accepts %s', (value) => {
+                const result = validateWorksConfig({
+                    kind,
+                    spec: { kind, generation: { [key]: value } },
+                });
+                expect(result.errors).toEqual([]);
+                expect(result.data?.spec).toMatchObject({ generation: { [key]: value } });
+            });
+
+            it.each([
+                ['zero', 0],
+                ['a negative number', -1],
+                ['more than the cap', MAX_ENTRIES_PER_RUN + 1],
+                ['a fraction', 2.5],
+                ['a string', '3'],
+            ])('rejects %s', (_label, value) => {
+                const result = validateWorksConfig({
+                    kind,
+                    spec: { kind, generation: { [key]: value } },
+                });
+                expect(result.errors.join(' ')).toContain(key);
+            });
+
+            it('keeps the other keys of spec.generation', () => {
+                const result = validateWorksConfig({
+                    kind,
+                    spec: { kind, generation: { [key]: 2, tone: 'friendly' } },
+                });
+                expect(result.errors).toEqual([]);
+                expect(result.data?.spec).toMatchObject({
+                    generation: { [key]: 2, tone: 'friendly' },
+                });
+            });
         });
 
         it('rejects an out-of-range enum', () => {
