@@ -71,11 +71,19 @@ function build(
         states?: LinkState[];
         /** Ever Platform's view of the installation fails. */
         selfFails?: boolean;
+        /** The tenant links Ever Platform names (default: the paying organization's and another one's). */
+        tenantLinks?: Array<{ id: string; org_id: string }>;
     } = {},
 ) {
     const row = {
         status: options.status ?? 'active',
         platformInstanceId: (options.status ?? 'active') === 'disconnected' ? null : 'ins-1',
+    };
+    const instance = {
+        tenantLinks: options.tenantLinks ?? [
+            { id: PAYER_LINK, org_id: PAYER },
+            { id: OTHER_LINK, org_id: 'org-other' },
+        ],
     };
     const client = {
         call: jest.fn(async () => {
@@ -87,10 +95,7 @@ function build(
                 if (options.selfFails) throw new TypeError('fetch failed');
                 return {
                     instance: { id: 'ins-1', owner_org_id: PAYER },
-                    tenant_links: [
-                        { id: PAYER_LINK, org_id: PAYER },
-                        { id: OTHER_LINK, org_id: 'org-other' },
-                    ],
+                    tenant_links: instance.tenantLinks,
                 };
             }),
         },
@@ -136,6 +141,7 @@ function build(
         integrations,
         handlers,
         users,
+        instance,
     };
 }
 
@@ -362,25 +368,28 @@ describe('EverAiService — Ever AI on the installation', () => {
 
     describe('the consent (hosted_models), read from the states Ever Platform reports', () => {
         it.each([
-            ['no link has it', [] as LinkState[], 'not_consented'],
+            ['no link has it', [] as LinkState[], 'not_consented', true],
             [
                 'the paying organization has not enabled it',
                 [{ linkId: PAYER_LINK, state: 'available', enabled: false }],
                 'not_consented',
+                true,
             ],
             [
                 'revoked',
                 [{ linkId: PAYER_LINK, state: 'revoked', enabled: false }],
                 'not_consented',
+                true,
             ],
             [
                 'not offered on Ever Platform yet',
                 [{ linkId: PAYER_LINK, state: 'coming_soon', enabled: false }],
                 'not_offered',
+                false,
             ],
         ] as const)(
-            '%s: not offered, and no prompt, token or other request leaves',
-            async (_name, states, reason) => {
+            '%s: not offered, and no prompt or token request leaves',
+            async (_name, states, reason, linksRead) => {
                 const { service, client } = build({ states: [...states] });
                 expect(await service.offered()).toBe(false);
                 expect(await service.status()).toEqual({ available: false, reason });
@@ -392,10 +401,71 @@ describe('EverAiService — Ever AI on the installation', () => {
                 expect(response.ok).toBe(false);
                 expect(fetchSpy).not.toHaveBeenCalled();
                 expect(client.call).not.toHaveBeenCalled();
-                // Nothing enabled anywhere: Ever Platform is not even asked whose links they are.
-                expect(client.instances.self).not.toHaveBeenCalled();
+                // Only Ever Platform's view of the installation (whose links they are) may be read,
+                // to tell "no link to consent on" from "not consented"; never while not offered.
+                expect(client.instances.self).toHaveBeenCalledTimes(linksRead ? 1 : 0);
             },
         );
+
+        it.each([
+            [
+                'nothing enabled, the paying organization has no link here',
+                [] as LinkState[],
+                [OTHER_LINK],
+            ],
+            ['no link at all', [] as LinkState[], []],
+            [
+                "another organization's link enabled, the paying organization has none",
+                [{ linkId: OTHER_LINK, state: 'enabled', enabled: true }] as LinkState[],
+                [OTHER_LINK],
+            ],
+        ] as const)(
+            '%s: no_payer_link (an Organization must be linked to it first), and nothing leaves',
+            async (_name, states, links) => {
+                const { service, client } = build({
+                    states: [...states],
+                    tenantLinks: (links as readonly string[]).map((id) => ({
+                        id,
+                        org_id: 'org-other',
+                    })),
+                });
+                expect(await service.offered()).toBe(false);
+                expect(await service.status()).toEqual({
+                    available: false,
+                    reason: 'no_payer_link',
+                });
+                expect(await service.view(null)).toMatchObject({
+                    offered: false,
+                    unavailableReason: 'no_payer_link',
+                });
+                const response = await service.send({ body: BODY, stream: false });
+                expect(response.status).toBe(403);
+                expect(await response.json()).toMatchObject({
+                    error: { code: 'ever_ai_no_payer_link' },
+                });
+                expect(fetchSpy).not.toHaveBeenCalled();
+                expect(client.call).not.toHaveBeenCalled();
+            },
+        );
+
+        it('an Organization linked to the paying organization ends no_payer_link at once', async () => {
+            const { service, instance } = build({ states: [], tenantLinks: [] });
+            expect(await service.status()).toEqual({ available: false, reason: 'no_payer_link' });
+
+            instance.tenantLinks = [{ id: PAYER_LINK, org_id: PAYER }];
+            service.onLinkChanged();
+            // Linked, not consented yet.
+            expect(await service.status()).toEqual({ available: false, reason: 'not_consented' });
+        });
+
+        it('nothing enabled and Ever Platform not saying whose links they are: not consented, asked again only after a minute', async () => {
+            const { service, client } = build({ states: [], selfFails: true });
+            expect(await service.status()).toEqual({ available: false, reason: 'not_consented' });
+            expect(await service.status()).toEqual({ available: false, reason: 'not_consented' });
+            expect(client.instances.self).toHaveBeenCalledTimes(1);
+            await service.send({ body: BODY, stream: false });
+            expect(fetchSpy).not.toHaveBeenCalled();
+        });
 
         it("another organization's link consented does not let the paying organization's prompts out", async () => {
             const { service, client } = build({

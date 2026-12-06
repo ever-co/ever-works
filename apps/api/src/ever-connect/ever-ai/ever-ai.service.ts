@@ -66,6 +66,8 @@ export const EVER_AI_REMEMBER_MS: Readonly<Record<EverAiUnavailableReason, numbe
         // The consent is read from the state Ever Platform reports; a refusal for it is only
         // a race with a revoke, held briefly.
         not_consented: 60_000,
+        // Read from the states and the installation's links, never remembered.
+        no_payer_link: 0,
         credits_exhausted: 15 * 60_000,
         free_daily_limit: 26 * 60 * 60_000,
         // A 429 or 503 holds until its Retry-After, at most this long (1 minute without one).
@@ -88,6 +90,8 @@ const CONNECTION_TTL_MS = 30_000;
  * at the next state read anyway.
  */
 const PAYER_LINKS_TTL_MS = 5 * 60_000;
+/** How long the paying organization's links are not asked again after Ever Platform did not say them. */
+const PAYER_LINKS_RETRY_MS = 60_000;
 
 /**
  * How long Ever Platform may take to start answering: the headers of a stream
@@ -153,6 +157,8 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
     } | null = null;
     private connected: { value: boolean; until: number } | null = null;
     private payer: { links: ReadonlySet<string>; until: number } | null = null;
+    /** Until when the paying organization's links are not asked again after a failed read. */
+    private payerUnreadableUntil = 0;
     /** The last request Ever AI did not answer, for Settings (in memory, this replica). */
     private lastNotAnswered: (EverAiNotAnswered & { readonly at: number }) | null = null;
     private token: HeldToken | null = null;
@@ -348,6 +354,7 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
         this.token = null;
         this.connected = null;
         this.payer = null;
+        this.payerUnreadableUntil = 0;
         this.remembered = null;
     }
 
@@ -362,6 +369,7 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
         if (event.enabled) {
             this.remembered = null;
             this.payer = null;
+            this.payerUnreadableUntil = 0;
         } else {
             this.forget();
         }
@@ -371,12 +379,14 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
     @OnEvent(EverConnectLinkChangedEvent.EVENT_NAME)
     onLinkChanged(): void {
         this.payer = null;
+        this.payerUnreadableUntil = 0;
     }
 
     /** The consent went off: forget the token, the refusal and the paying organization's links. */
     private forget(): void {
         this.token = null;
         this.payer = null;
+        this.payerUnreadableUntil = 0;
         this.remembered = null;
     }
 
@@ -384,8 +394,10 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
      * Why prompts may not leave for want of the consent, read from the states
      * Ever Platform reported (never by sending a prompt); `null` when
      * `hosted_models` is enabled on a tenant link of the organization that pays.
-     * With no link enabled at all nothing is asked of Ever Platform; otherwise
-     * its own view of the installation names the paying organization's links.
+     * Ever Platform's own view of the installation (no prompt, no AI request)
+     * names the paying organization's links: none at all means there is nothing
+     * to consent on yet (`no_payer_link`: an Organization must be linked to it
+     * first).
      */
     private async consentReason(): Promise<EverAiUnavailableReason | null> {
         const integrations = this.integrations;
@@ -398,23 +410,31 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
         }
         const enabled = states.filter((link) => link.enabled);
         if (enabled.length === 0) {
-            return states.some((link) => link.state === 'coming_soon')
-                ? 'not_offered'
-                : 'not_consented';
+            if (states.some((link) => link.state === 'coming_soon')) return 'not_offered';
+            // Nothing consented: whether the paying organization has a link here to consent on.
+            // Not read, it stays "not consented" (nothing is sent either way).
+            const payer = await this.payerLinks(false);
+            return payer !== null && payer.size === 0 ? 'no_payer_link' : 'not_consented';
         }
-        const payer = await this.payerLinks();
+        const payer = await this.payerLinks(true);
         if (payer === null) return 'unreachable';
-        return enabled.some((link) => payer.has(link.linkId)) ? null : 'not_consented';
+        if (enabled.some((link) => payer.has(link.linkId))) return null;
+        return payer.size === 0 ? 'no_payer_link' : 'not_consented';
     }
 
     /**
      * The tenant links of the organization that connected the installation (it
      * pays), from Ever Platform's view of the installation; `null` when it
-     * could not be read (then remembered as `unreachable`, so it is not asked
-     * again at once).
+     * could not be read: not asked again for a minute, and, with
+     * `rememberFailure` (some link has the consent), remembered as
+     * `unreachable`.
      */
-    private async payerLinks(): Promise<ReadonlySet<string> | null> {
+    private async payerLinks(rememberFailure: boolean): Promise<ReadonlySet<string> | null> {
         if (this.payer && this.payer.until > Date.now()) return this.payer.links;
+        if (this.payerUnreadableUntil > Date.now()) {
+            if (rememberFailure) this.refused('unreachable');
+            return null;
+        }
         try {
             const client = await this.connection.client();
             if (!client) return null;
@@ -430,9 +450,11 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
                 }
             }
             this.payer = { links, until: Date.now() + PAYER_LINKS_TTL_MS };
+            this.payerUnreadableUntil = 0;
             return links;
         } catch {
-            this.refused('unreachable');
+            this.payerUnreadableUntil = Date.now() + PAYER_LINKS_RETRY_MS;
+            if (rememberFailure) this.refused('unreachable');
             return null;
         }
     }
@@ -610,6 +632,7 @@ const UNAVAILABLE_ANSWERS: Readonly<
     not_connected: { status: 403, code: 'installation_not_connected' },
     not_offered: { status: 404, code: 'module_disabled' },
     not_consented: { status: 403, code: 'integration_disabled' },
+    no_payer_link: { status: 403, code: 'ever_ai_no_payer_link' },
     credits_exhausted: { status: 402, code: 'credits_exhausted' },
     free_daily_limit: { status: 402, code: EVER_AI_FREE_DAILY_LIMIT_CODE },
     cooling_down: { status: 429, code: 'ever_ai_cooling_down' },

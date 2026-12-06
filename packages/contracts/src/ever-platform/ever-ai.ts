@@ -35,6 +35,10 @@ export function isEverAiPluginId(pluginId: unknown): boolean {
  * - `not_offered`: Ever Platform does not serve hosted chat completions (`404`);
  * - `not_consented`: the organization that connected the installation has not
  *   enabled "Hosted chat completions" for its link on Ever Platform (`403`);
+ * - `no_payer_link`: the organization that connected the installation has no
+ *   tenant link here (no Organization of the installation is linked to it), so
+ *   there is nothing to enable hosted chat completions on: an Organization must
+ *   be linked to it first. Ever AI stays off;
  * - `credits_exhausted`: the organization's credits on Ever Platform are spent (`402`);
  * - `free_daily_limit`: a daily allowance of free community credits on Ever AI
  *   is used up (`402 free_credits_daily_limit`; the organization's, the one
@@ -60,6 +64,7 @@ export const EVER_AI_UNAVAILABLE_REASONS = [
 	'not_connected',
 	'not_offered',
 	'not_consented',
+	'no_payer_link',
 	'credits_exhausted',
 	'free_daily_limit',
 	'cooling_down',
@@ -77,6 +82,8 @@ export const EVER_AI_UNAVAILABLE_MESSAGES: Readonly<Record<EverAiUnavailableReas
 	not_offered: 'Ever Platform does not offer Ever AI right now.',
 	not_consented:
 		'The organization that connected this installation has not enabled hosted chat completions for it on Ever Platform. An owner or admin of that organization enables them for its link on app.ever.co; that consent covers every AI request this installation sends, whatever the organization or user here that sends it.',
+	no_payer_link:
+		'No Organization of this installation is linked to the organization that connected it on Ever Platform, so there is no link to enable hosted chat completions on. Link an Organization here to that organization (Settings → Ever Platform → Organization link, with a link code from app.ever.co); then an owner or admin of that organization enables hosted chat completions for the link.',
 	credits_exhausted: "The organization's Ever Platform credits are used up for now.",
 	free_daily_limit:
 		'A daily allowance of free Ever AI credits is used up; it starts again at midnight UTC. Buying credits on Ever Platform removes this daily limit.',

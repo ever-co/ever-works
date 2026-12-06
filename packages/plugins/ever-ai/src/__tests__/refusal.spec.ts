@@ -29,6 +29,8 @@ describe('classifyRefusal', () => {
 		// Not offered there yet (the live switch is off): no one can enable it, not the organization's doing.
 		[403, problem('integration_not_available'), 'not_offered', true],
 		[403, openAi('installation_not_connected'), 'not_connected', true],
+		// The host's own answer: the paying organization has no link here (read from the states).
+		[403, openAi('ever_ai_no_payer_link'), 'no_payer_link', false],
 		[403, problem('instance_pending_approval'), 'not_connected', true],
 		[403, openAi('something_else'), 'refused', true],
 		[403, 'not json', 'refused', true],

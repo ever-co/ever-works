@@ -72,7 +72,9 @@ Ever AI did not answer, and Settings → Ever Platform shows the last one.
 "For a while" is set by the API (`EVER_AI_REMEMBER_MS` in `apps/api/src/ever-connect/ever-ai/ever-ai.service.ts`):
 the next requests go straight to the own keys until it ends or the connection changes.
 
-Settings → Ever Platform shows why Ever AI is not in use.
+Settings → Ever Platform shows why Ever AI is not in use. When the organization that connected the installation has
+no Organization of this installation linked to it, there is nothing to consent on yet (`no_payer_link`, from the
+states, never by sending a prompt): Settings says to link an Organization to it first, and Ever AI stays off.
 
 ## Turn it on
 

@@ -875,12 +875,20 @@ Ever pays for with the installation's plan can answer its AI requests:
   (`hosted_models`) enabled on a tenant link of the organization that pays for
   it (the one that connected the installation). Ever Works reads that from the
   integration states Ever Platform reports (`GET /v1/instances/me/integrations`,
-  read at start and again on every consent event of the feed) and, once some
-  link has it enabled, which links are the paying organization's
-  (`GET /v1/instances/me`, trusted for 5 minutes). It never learns the consent
-  by sending a prompt: with no consent no request goes to Ever Platform's AI,
-  and a revoke stops it at the next state read. Another organization's consent
-  on its own link does not count: Ever Platform debits the paying organization.
+  read at start and again on every consent event of the feed) and which links
+  are the paying organization's (`GET /v1/instances/me`, Ever Platform's view of
+  the installation, trusted for 5 minutes, read again when a link is made or
+  ended here). It never learns the consent by sending a prompt: with no consent
+  no request goes to Ever Platform's AI, and a revoke stops it at the next state
+  read. Another organization's consent on its own link does not count: Ever
+  Platform debits the paying organization.
+- **No link to consent on.** The consent is given for a tenant link, so the
+  paying organization needs an Organization of this installation linked to it
+  first. While it has none, Ever AI stays off and Settings → Ever Platform says
+  what to do: link an Organization here to that organization (Settings → Ever
+  Platform → Organization link, with a link code from app.ever.co), then an
+  owner or admin of that organization enables Hosted chat completions for the
+  link.
 - **The provider.** "Ever AI" is listed among the AI providers only while the
   switch is on, the installation is connected and the paying organization's
   link has the consent (never on the Trigger.dev worker, which has no
@@ -982,10 +990,11 @@ answered it or it failed because Ever Platform debits it. The balance is not
 shown: Ever Platform has no balance read for an installation yet.
 
 The organization that connected the installation enables **Hosted chat
-completions** (`hosted_models`) for its link on app.ever.co; until Ever Platform
-reports it enabled there, Ever AI is not listed, nothing is sent, every request
-is answered with the installation's own keys, and Settings → Ever Platform says
-why.
+completions** (`hosted_models`) for its link on app.ever.co (an Organization of
+this installation must be linked to it first); until Ever Platform reports it
+enabled there, Ever AI is not listed, nothing is sent, every request is
+answered with the installation's own keys, and Settings → Ever Platform says
+why and what to do.
 
 ## `/.well-known/ever-connect`
 

@@ -151,6 +151,8 @@ export function refusalCode(bodyText: string): string | undefined {
 const HOST_UNREACHABLE = 'ever_ai_unreachable';
 /** The host's own answer once Ever Platform refused the credential twice: the host holds it already. */
 const HOST_CREDENTIAL_REFUSED = 'ever_ai_credential_refused';
+/** The host's own answer while the paying organization has no link here: read from the states, not remembered. */
+const HOST_NO_PAYER_LINK = 'ever_ai_no_payer_link';
 
 /**
  * Classifies an answer whose status is not 2xx. `retryAfter` is its
@@ -190,6 +192,9 @@ export function classifyRefusal(
 		return withCode({ reason: 'credits_exhausted' as const, remember: true, status });
 	}
 	if (status === 403) {
+		if (code === HOST_NO_PAYER_LINK) {
+			return withCode({ reason: 'no_payer_link' as const, remember: false, status });
+		}
 		if (code === 'installation_not_connected' || code === 'instance_pending_approval') {
 			return withCode({ reason: 'not_connected' as const, remember: true, status });
 		}
