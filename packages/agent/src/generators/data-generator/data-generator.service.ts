@@ -809,10 +809,16 @@ export class DataGeneratorService {
             );
             this.logger.log(`All processed and pushed to ${work.getRepoOwner()}/${repo}`);
 
-            // Update work items count
-            await this.workOperations.updateWork(work.id, {
-                itemsCount: pipelineResult.outputs.items.length + existingData.existingItems.length,
-            });
+            // The Work's item count: the items its data repository holds now,
+            // counted on the checkout this run just pushed. Not this run's
+            // items plus the existing ones it could read: an existing item
+            // that does not read made that "none" (and an updated item was
+            // counted twice), which stored 6, the items of one run, for a
+            // directory of 4,239.
+            const itemsCount = await this.countDataRepositoryItems(data, work);
+            if (itemsCount !== null) {
+                await this.workOperations.updateWork(work.id, { itemsCount });
+            }
 
             // Refresh the denormalised cache columns (counts + parsed
             // config) so the Overview / Generator dashboard tabs can
@@ -1290,21 +1296,52 @@ export class DataGeneratorService {
     /**
      * Returns a lightweight snapshot of the data repository for sync purposes.
      * Uses the shared repositoryData() helper to respect cloning/pulling patterns.
+     *
+     * `itemsCount` is the repository's item directories, counted without
+     * parsing a single item, so the sync stores the real count of a Work whose
+     * stored one is stale (a past run's) even when an item does not read. It
+     * used to be the length of every item parsed, where one unreadable item
+     * turned the count into 0. `null` when the items cannot be counted: the
+     * sync then leaves the stored count alone.
      */
     async getDataSyncSnapshot(work: Work, user: User) {
         const data = await this.repositoryData(work, user);
 
-        const [items, config, markdownTemplate] = await Promise.all([
-            data.getItems().catch(() => []),
+        const [itemsCount, config, markdownTemplate] = await Promise.all([
+            this.countDataRepositoryItems(data, work),
             data.getConfig().catch(() => null),
             data.readMarkdownTemplate().catch(() => null),
         ]);
 
         return {
-            itemsCount: items.length,
+            itemsCount,
             prUpdate: config?.metadata?.pr_update,
             readmeTemplate: markdownTemplate,
         };
+    }
+
+    /**
+     * How many items a data repository checkout holds: its non-empty item
+     * directories ({@link DataRepository.countItems}), counted without reading
+     * the items, so one item whose YAML does not parse, or a directory whose
+     * name is not a slug, is still counted instead of making the whole count
+     * "none". `null` when the checkout cannot be counted, so the caller keeps
+     * the stored count instead of writing a wrong one.
+     */
+    private async countDataRepositoryItems(
+        data: DataRepository,
+        work: Work,
+    ): Promise<number | null> {
+        try {
+            return await data.countItems();
+        } catch (error) {
+            this.logger.warn(
+                `Could not count the items of work ${work.id}; its stored item count is kept: ${
+                    error instanceof Error ? error.message : String(error)
+                }`,
+            );
+            return null;
+        }
     }
 
     /**
@@ -2440,6 +2477,8 @@ export class DataGeneratorService {
 
             if (changes.length === 0) {
                 this.logger.log('No repository changes found during source sync.');
+                const totalItemsCount =
+                    (await this.countDataRepositoryItems(data, work)) ?? existingItems.length;
                 return {
                     success: true,
                     prUpdate: null,
@@ -2447,7 +2486,7 @@ export class DataGeneratorService {
                     stats: {
                         newItemsCount: 0,
                         updatedItemsCount: 0,
-                        totalItemsCount: existingItems.length,
+                        totalItemsCount,
                     },
                 };
             }
@@ -2467,10 +2506,13 @@ export class DataGeneratorService {
                 { userId: user.id, providerId: work.gitProvider, workId: work.id },
             );
 
-            // Update DB stats
-            await this.workOperations.updateWork(work.id, {
-                itemsCount: existingItems.length + newItemsCount,
-            });
+            // Update DB stats: the items the checkout holds after the sync, not
+            // the existing items that parsed plus the new ones (an unreadable
+            // item turned the first part into none).
+            const itemsCount = await this.countDataRepositoryItems(data, work);
+            if (itemsCount !== null) {
+                await this.workOperations.updateWork(work.id, { itemsCount });
+            }
 
             // Refresh the denormalised cache so the Overview / Generator
             // tabs see the synced counts without re-cloning the repo.
@@ -2479,7 +2521,7 @@ export class DataGeneratorService {
             const stats: GenerationStats = {
                 newItemsCount,
                 updatedItemsCount,
-                totalItemsCount: existingItems.length + newItemsCount,
+                totalItemsCount: itemsCount ?? existingItems.length + newItemsCount,
             };
 
             let prUpdate: PRUpdate | null = null;

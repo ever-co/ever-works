@@ -186,6 +186,49 @@ describe('WorkLifecycleService', () => {
         );
     });
 
+    it("replaces a stale stored item count with the data repository's (the next sync is the backfill)", async () => {
+        // awesome-mcp-servers: 6 stored by a run in May, 4,239 items in its data repository.
+        const work = {
+            id: 'dir-1',
+            kind: 'directory',
+            itemsCount: 6,
+            lastPullRequest: null,
+            readmeConfig: {},
+        } as any;
+        ownershipService.ensureCanEdit.mockResolvedValue({ work });
+        dataGenerator.getDataSyncSnapshot.mockResolvedValue({
+            itemsCount: 4239,
+            prUpdate: null,
+            readmeTemplate: null,
+        });
+
+        const result = await service.syncFromDataRepository(work.id, user);
+
+        expect(workRepository.update).toHaveBeenCalledWith(work.id, { itemsCount: 4239 });
+        expect(result.updated).toEqual(['itemsCount']);
+    });
+
+    it('keeps the stored item count when the data repository could not be counted', async () => {
+        const work = {
+            id: 'dir-1',
+            kind: 'directory',
+            itemsCount: 4239,
+            lastPullRequest: null,
+            readmeConfig: {},
+        } as any;
+        ownershipService.ensureCanEdit.mockResolvedValue({ work });
+        dataGenerator.getDataSyncSnapshot.mockResolvedValue({
+            itemsCount: null,
+            prUpdate: null,
+            readmeTemplate: null,
+        });
+
+        const result = await service.syncFromDataRepository(work.id, user);
+
+        expect(workRepository.update).not.toHaveBeenCalled();
+        expect(result.updated).toEqual([]);
+    });
+
     describe('syncFromDataRepository — kinds without a data repository', () => {
         // An App Work provisions no data repository by design
         // (`WORK_KIND_CAPABILITIES.app.repos.data === false`), yet every App
