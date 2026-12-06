@@ -1,11 +1,12 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	findOrphanedPools,
 	normalizeRepositoryUrl,
 	ORPHAN_WINDOW_MS,
+	orphanWindowFor,
 	PROVISIONED_REPOSITORIES_FILE,
 	readProvisionedRepositories,
 	recordProvisionedRepositories,
@@ -13,7 +14,7 @@ import {
 	type ProvisionedRepositories
 } from './provisioned-repositories';
 import type { WorkspaceInventory, WorkspacePoolRecord, WorkspaceRecord } from './workspace-inventory';
-import { planWorkspaceReap } from './workspace-reaper';
+import { planWorkspaceReap, startWorkspaceReaperTimer, type WorkspaceReapPlan } from './workspace-reaper';
 
 const DAY = 24 * 60 * 60_000;
 const NOW = Date.parse('2026-12-05T12:00:00.000Z');
@@ -148,6 +149,31 @@ describe('findOrphanedPools', () => {
 	});
 });
 
+describe('orphanWindowFor — "no longer provisioned" never undercuts the max age', () => {
+	it('is the max age when that is longer than the 7-day window, else the window', () => {
+		expect(orphanWindowFor(30 * DAY)).toBe(30 * DAY);
+		expect(orphanWindowFor(14 * DAY)).toBe(14 * DAY);
+		expect(orphanWindowFor(1 * DAY)).toBe(ORPHAN_WINDOW_MS);
+		expect(orphanWindowFor(Number.NaN)).toBe(ORPHAN_WINDOW_MS);
+	});
+
+	it('keeps a repository this node has not seen for 8 days under a 30-day max age (a weekly loop, other nodes)', () => {
+		const weekly = pool(OLD_POOL, OLD_URL, { registeredWorktrees: 1 });
+		const inventory = inventoryOf(
+			[weekly, pool(NEW_POOL, NEW_URL)],
+			[tree(OLD_POOL, 'fleet-weekly', { lastUsedAt: NOW - 8 * DAY })]
+		);
+		const seen = registry(
+			{ [normalizeRepositoryUrl(OLD_URL)]: NOW - 8 * DAY, [normalizeRepositoryUrl(NEW_URL)]: NOW - 1 * DAY },
+			NOW - 60 * DAY
+		);
+		const policy = { maxAgeMs: 30 * DAY, maxCount: null };
+		const orphanedPools = findOrphanedPools(inventory, seen, NOW, orphanWindowFor(policy.maxAgeMs));
+		expect(orphanedPools.size).toBe(0);
+		expect(planWorkspaceReap(inventory, { ...policy, orphanedPools }, NOW).remove).toEqual([]);
+	});
+});
+
 describe('planWorkspaceReap — orphaned pools', () => {
 	const orphanedPools = new Set([OLD_POOL]);
 	const policy = { maxAgeMs: 14 * DAY, maxCount: null };
@@ -256,5 +282,56 @@ describe('the provisioned-repositories file', () => {
 
 	it('swallows a write failure', async () => {
 		expect(await recordProvisionedRepositories(join(root, 'missing', '\0bad'), [NEW_URL], NOW)).toBeNull();
+	});
+
+	it('the reaper timer judges "no longer provisioned" over the max age, not 7 days', async () => {
+		writeFileSync(
+			join(root, PROVISIONED_REPOSITORIES_FILE),
+			JSON.stringify(
+				registry(
+					{
+						[normalizeRepositoryUrl(OLD_URL)]: NOW - 8 * DAY,
+						[normalizeRepositoryUrl(NEW_URL)]: NOW - 1 * DAY
+					},
+					NOW - 60 * DAY
+				)
+			)
+		);
+		const inventory = inventoryOf(
+			[pool(OLD_POOL, OLD_URL, { registeredWorktrees: 1 }), pool(NEW_POOL, NEW_URL)],
+			[tree(OLD_POOL, 'fleet-weekly', { lastUsedAt: NOW - 8 * DAY })]
+		);
+		const plans: WorkspaceReapPlan[] = [];
+		let fire: () => void = () => undefined;
+		const timer = startWorkspaceReaperTimer({
+			rootPath: root,
+			policy: { maxAgeMs: 30 * DAY, maxCount: null },
+			scheduler: {
+				setTimeout: (callback: () => void) => {
+					fire = callback;
+					return 1;
+				},
+				clearTimeout: () => undefined
+			},
+			scan: async () => inventory,
+			reap: async (plan) => {
+				plans.push(plan);
+				return {
+					dryRun: false,
+					removed: [],
+					kept: [],
+					removedPools: [],
+					keptPools: [],
+					freedBytes: 0,
+					errors: []
+				};
+			},
+			now: () => NOW
+		});
+		fire();
+		await vi.waitFor(() => expect(plans).toHaveLength(1));
+		timer.stop();
+		expect(plans[0].remove).toEqual([]);
+		expect(plans[0].policy.orphanedPools?.size).toBe(0);
 	});
 });

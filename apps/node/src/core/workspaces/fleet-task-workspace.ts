@@ -698,6 +698,8 @@ export class FleetTaskWorkspaceProvisioner {
 	/** What this node has been asked to provision; see provisioned-repositories.ts. */
 	private repositoryRegistry: ProvisionedRepositories | null | undefined;
 	private repositoryRegistryWrites: Promise<unknown> = Promise.resolve();
+	/** Bindings a provision is about to use, counted; see `activeBindingKeys`. */
+	private readonly reservedBindings = new Map<string, number>();
 	private readonly isProcessAlive: (pid: number) => boolean;
 	private readonly now: () => number;
 	private readonly logger: Pick<Logger, 'warn'> | undefined;
@@ -754,9 +756,15 @@ export class FleetTaskWorkspaceProvisioner {
 		}
 	}
 
-	/** Bindings this process currently holds a lease on (in-flight jobs). */
+	/**
+	 * Bindings this process currently holds a lease on (in-flight jobs), and
+	 * the bindings a provision under way is about to use but may not have
+	 * leased yet.
+	 */
 	activeBindingKeys(): ReadonlySet<string> {
-		return new Set([...this.leases.values()].map((lease) => lease.bindingKey));
+		const keys = new Set([...this.leases.values()].map((lease) => lease.bindingKey));
+		for (const key of this.reservedBindings.keys()) keys.add(key);
+		return keys;
 	}
 
 	async provision(
@@ -769,19 +777,45 @@ export class FleetTaskWorkspaceProvisioner {
 	): Promise<FleetTaskWorkspaceDescriptor> {
 		const normalizedTaskId = validateTaskId(taskId);
 		const spec = validateWorkspaceSpec(rawSpec);
-		// The lease admitted this job on a reading taken seconds ago; disk
-		// can have dropped since (another job's fetch, the operator, a
-		// download). Re-checked here, before the first byte is written.
-		await this.assertDiskHeadroom(signal);
-		const leased: string[] = [];
+		// The headroom gate below can start a pressure reap, and it runs
+		// BEFORE this provision leases its own worktrees: reserve them first,
+		// or the reap could remove the very checkout this job is about to use.
+		const reserved = this.reserveBindings(normalizedTaskId, spec);
 		try {
-			return await this.provisionAll(normalizedTaskId, spec, leased, signal, options);
-		} catch (error) {
-			// A provision that did not produce a workspace holds no job: drop
-			// whatever leases it took on the way, or the reaper would see a
-			// "running" job in a checkout nothing is using.
-			await this.dropLeases(leased);
-			throw error;
+			// The lease admitted this job on a reading taken seconds ago; disk
+			// can have dropped since (another job's fetch, the operator, a
+			// download). Re-checked here, before the first byte is written.
+			await this.assertDiskHeadroom(signal);
+			const leased: string[] = [];
+			try {
+				return await this.provisionAll(normalizedTaskId, spec, leased, signal, options);
+			} catch (error) {
+				// A provision that did not produce a workspace holds no job: drop
+				// whatever leases it took on the way, or the reaper would see a
+				// "running" job in a checkout nothing is using.
+				await this.dropLeases(leased);
+				throw error;
+			}
+		} finally {
+			// Leased by now (or failed): the lease takes over from here.
+			this.releaseReservedBindings(reserved);
+		}
+	}
+
+	/** Reserve the primary and every mount binding of one provision (counted: a retry may overlap). */
+	private reserveBindings(normalizedTaskId: string, spec: FleetTaskWorkspaceSpec): string[] {
+		const keys = [spec.repositoryId, ...(spec.mounts ?? []).map((mount) => mount.repositoryId.trim())].map(
+			(repositoryId) => taskBindingKey(normalizedTaskId, repositoryId)
+		);
+		for (const key of keys) this.reservedBindings.set(key, (this.reservedBindings.get(key) ?? 0) + 1);
+		return keys;
+	}
+
+	private releaseReservedBindings(keys: readonly string[]): void {
+		for (const key of keys) {
+			const remaining = (this.reservedBindings.get(key) ?? 0) - 1;
+			if (remaining > 0) this.reservedBindings.set(key, remaining);
+			else this.reservedBindings.delete(key);
 		}
 	}
 

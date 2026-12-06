@@ -14,8 +14,8 @@ import {
 	measureWorkspacePressure,
 	orderPressureRemovals
 } from './workspace-pressure';
-import { scanWorkspaceRoot, type WorkspaceRecord } from './workspace-inventory';
-import type { WorkspaceReapPlan } from './workspace-reaper';
+import { scanWorkspaceRoot, type WorkspaceInventory, type WorkspaceRecord } from './workspace-inventory';
+import { planWorkspaceReap, runWorkspaceReap, type WorkspaceReapPlan } from './workspace-reaper';
 
 const DAY = 24 * 60 * 60_000;
 const NOW = Date.parse('2026-12-05T12:00:00.000Z');
@@ -317,6 +317,84 @@ describe('reap under pressure — real Git worktrees, a stubbed statfs', { timeo
 		expect(existsSync(second.path)).toBe(false);
 	});
 
+	it('never removes the worktree the provision itself is about to reuse', async () => {
+		const rootPath = freshRoot();
+		// The job's own checkout is the least recently used one on the node.
+		const mine = await provisionAt(rootPath, 'mine', 'ever/mine', NOW - 6 * DAY);
+		const other = await provisionAt(rootPath, 'other', 'ever/other', NOW - 1 * DAY);
+		// Below the inode floor until ONE worktree is gone.
+		const counting = inodeProbe(rootPath, 2);
+		const probe: DiskProbeIo = {
+			freeBytes: () => 50 * GIB,
+			inodes: async () => {
+				const reading = await counting.inodes!(rootPath);
+				return reading && { free: reading.free * 2, total: reading.total };
+			}
+		};
+		let provisioner: FleetTaskWorkspaceProvisioner | null = null;
+		const reclaimer = createWorkspacePressureReclaimer({
+			rootPath,
+			diskProbe: probe,
+			minFreeDiskBytes: FLOOR,
+			activeBindings: () => provisioner?.activeBindingKeys() ?? new Set<string>(),
+			now: () => NOW
+		});
+		provisioner = new FleetTaskWorkspaceProvisioner({
+			rootPath,
+			diskProbe: probe,
+			minFreeDiskBytes: FLOOR,
+			reclaimUnderPressure: (signal) => reclaimer.reclaim(signal)
+		});
+
+		const descriptor = await provisioner.provision('mine', {
+			repositoryId: 'ever/mine',
+			repoUrl: remoteUrl,
+			baseRef: 'main',
+			branch: 'task/mine'
+		});
+		expect(descriptor.path).toBe(mine.path);
+		expect(descriptor.reused).toBe(true);
+		expect(existsSync(other.path)).toBe(false);
+	});
+
+	it('keeps a binding that became active after the shared run was planned', async () => {
+		const rootPath = freshRoot();
+		const joining = await provisionAt(rootPath, 'joining', 'ever/joining', NOW - 6 * DAY);
+		const active = new Set<string>();
+		const reclaimer = createWorkspacePressureReclaimer({
+			rootPath,
+			diskProbe: { freeBytes: () => 50 * GIB, inodes: () => ({ free: 1_000, total: 1_000_000 }) },
+			minFreeDiskBytes: FLOOR,
+			activeBindings: () => active,
+			// A provision reserves its binding while the run is between its plan and its removals.
+			reap: (plan, deps) => {
+				expect(plan.remove.map((verdict) => verdict.record.path)).toEqual([joining.path]);
+				const key = plan.remove[0]?.record.bindingKey;
+				if (key) active.add(key);
+				return runWorkspaceReap(plan, deps);
+			},
+			now: () => NOW
+		});
+		expect(await reclaimer.reclaim()).toMatchObject({ reaped: true, removed: 0 });
+		expect(existsSync(joining.path)).toBe(true);
+	});
+
+	it('two reapers of one process never work on the same worktree at once', async () => {
+		const rootPath = freshRoot();
+		const paths = [
+			(await provisionAt(rootPath, 'twice-a', 'ever/twice-a', NOW - 6 * DAY)).path,
+			(await provisionAt(rootPath, 'twice-b', 'ever/twice-b', NOW - 5 * DAY)).path
+		];
+		const inventory = await scanWorkspaceRoot(rootPath, { refreshRemote: true, now: () => NOW });
+		const plan = planWorkspaceReap(inventory, { maxAgeMs: 0, maxCount: null }, NOW);
+		expect(plan.remove).toHaveLength(2);
+
+		const [first, second] = await Promise.all([runWorkspaceReap(plan), runWorkspaceReap(plan)]);
+		expect([...first.errors, ...second.errors]).toEqual([]);
+		expect(first.removed.length + second.removed.length).toBe(2);
+		for (const path of paths) expect(existsSync(path)).toBe(false);
+	});
+
 	it('without a reclaimer the same provision is still refused, as before', async () => {
 		const rootPath = freshRoot();
 		const kept = await provisionAt(rootPath, 'kept', 'ever/kept', NOW - 5 * DAY);
@@ -334,5 +412,45 @@ describe('reap under pressure — real Git worktrees, a stubbed statfs', { timeo
 			})
 		).rejects.toMatchObject({ code: 'disk-low', message: expect.stringContaining('out of inodes') });
 		expect(existsSync(kept.path)).toBe(true);
+	});
+});
+
+describe('the shared pressure run and a caller that gives up', () => {
+	it('a caller whose signal fires stops waiting; the run goes on for everyone else, with no cooldown', async () => {
+		let releaseScan: () => void = () => undefined;
+		const scanSignals: Array<AbortSignal | undefined> = [];
+		const empty = {
+			rootPath: '/r',
+			exists: true,
+			scannedAt: NOW,
+			remoteRefreshed: true,
+			repositories: [],
+			totalBytes: 0,
+			unrecognised: []
+		} as unknown as WorkspaceInventory;
+		const scan = vi.fn(async (_root: string, options?: { signal?: AbortSignal }) => {
+			scanSignals.push(options?.signal);
+			await new Promise<void>((resolve) => {
+				releaseScan = resolve;
+			});
+			return empty;
+		});
+		const reclaimer = createWorkspacePressureReclaimer({
+			rootPath: '/r',
+			diskProbe: { freeBytes: () => 50 * GIB, inodes: () => ({ free: 1_000, total: 1_000_000 }) },
+			minFreeDiskBytes: FLOOR,
+			scan: scan as never,
+			now: () => NOW
+		});
+		const job = new AbortController();
+		const cancelled = reclaimer.reclaim(job.signal);
+		const waiting = reclaimer.reclaim();
+		await vi.waitFor(() => expect(scan).toHaveBeenCalledOnce());
+		job.abort(new Error('job cancelled'));
+		expect(await cancelled).toMatchObject({ reaped: false });
+		releaseScan();
+		expect(await waiting).toMatchObject({ underPressure: true, reaped: true });
+		// The run was never bound to the cancelled job's signal.
+		expect(scanSignals).toEqual([undefined]);
 	});
 });

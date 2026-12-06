@@ -174,7 +174,10 @@ export function createWorkspacePressureReclaimer(
 				...(options.logger ? { logger: options.logger } : {}),
 				now,
 				...(signal ? { signal } : {}),
-				shouldStop: async () => !isUnderPressure(await measure())
+				shouldStop: async () => !isUnderPressure(await measure()),
+				// Re-read before every removal: a provision that joined this run
+				// after it was planned has reserved its bindings since.
+				isBindingActive: (bindingKey) => options.activeBindings?.().has(bindingKey) === true
 			});
 			const after = await measure();
 			const still = isUnderPressure(after);
@@ -202,11 +205,43 @@ export function createWorkspacePressureReclaimer(
 	return {
 		reclaim(signal) {
 			if (!inFlight) {
-				inFlight = run(signal).finally(() => {
+				// The run is SHARED, so no one caller's signal may end it: a
+				// cancelled job would otherwise abort every other caller's reap
+				// and put the reclaimer into its cooldown. A caller whose signal
+				// fires just stops waiting.
+				inFlight = run(undefined).finally(() => {
 					inFlight = null;
 				});
 			}
-			return inFlight;
+			return signal ? stopWaitingOnAbort(inFlight, signal) : inFlight;
 		}
 	};
+}
+
+const ABANDONED: WorkspacePressureOutcome = {
+	underPressure: true,
+	reaped: false,
+	removed: 0,
+	stillUnderPressure: true
+};
+
+function stopWaitingOnAbort(
+	run: Promise<WorkspacePressureOutcome>,
+	signal: AbortSignal
+): Promise<WorkspacePressureOutcome> {
+	if (signal.aborted) return Promise.resolve(ABANDONED);
+	return new Promise((resolve) => {
+		const onAbort = (): void => resolve(ABANDONED);
+		signal.addEventListener('abort', onAbort, { once: true });
+		void run.then(
+			(outcome) => {
+				signal.removeEventListener('abort', onAbort);
+				resolve(outcome);
+			},
+			() => {
+				signal.removeEventListener('abort', onAbort);
+				resolve(ABANDONED);
+			}
+		);
+	});
 }

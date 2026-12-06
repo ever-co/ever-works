@@ -18,7 +18,7 @@ import {
 	removeMountLink,
 	samePath
 } from './fleet-task-workspace';
-import { loadOrphanedPools } from './provisioned-repositories';
+import { loadOrphanedPools, orphanWindowFor } from './provisioned-repositories';
 import { HARDENED_DIRTY_STATUS_ARGS, statusHardeningEnv } from './status-hardening';
 import {
 	FLEET_WORKSPACE_INTENTS_DIR,
@@ -340,6 +340,13 @@ export interface WorkspaceReapDeps {
 	 * back above its floors, instead of emptying the node.
 	 */
 	shouldStop?: () => Promise<boolean>;
+	/**
+	 * Asked right before every worktree removal: true keeps it. The plan's
+	 * `activeBindings` were read once, when it was made; a provision that
+	 * starts while a shared pressure run is under way reserves its bindings
+	 * after that, and must still never lose its own checkout.
+	 */
+	isBindingActive?: (bindingKey: string) => boolean;
 }
 
 export interface WorkspaceReapResult {
@@ -401,6 +408,11 @@ export async function runWorkspaceReap(
 		if (stopped || (await deps.shouldStop?.())) {
 			stopped = true;
 			result.kept.push({ record: verdict.record, reason: STOPPED_REASON });
+			if (verdict.record.poolPath) poolHadKeep.add(verdict.record.poolPath);
+			continue;
+		}
+		if (verdict.record.bindingKey !== null && deps.isBindingActive?.(verdict.record.bindingKey) === true) {
+			result.kept.push({ record: verdict.record, reason: 'in use by this process' });
 			if (verdict.record.poolPath) poolHadKeep.add(verdict.record.poolPath);
 			continue;
 		}
@@ -505,6 +517,39 @@ async function removeWorktree(
 		return { ok: false, reason: 'ownership evidence incomplete' };
 	}
 	const gitDir = record.gitDir;
+	// The reaper's lease is re-entrant for this process (same pid, same
+	// purpose), so it does not keep two reapers of ONE process — the timer
+	// and the pressure reclaimer — apart. This does.
+	const removalKey = process.platform === 'win32' ? gitDir.toLowerCase() : gitDir;
+	if (removalsInProcess.has(removalKey)) {
+		return { ok: false, reason: 'being removed by another reaper in this process' };
+	}
+	removalsInProcess.add(removalKey);
+	try {
+		// Gone since the scan: another reaper (in this process or not) got there first.
+		if (!(await exists(gitDir)) && !(await exists(record.path))) return { ok: false, reason: 'already removed' };
+		return await removeLeasedWorktree(record, gitDir, deps);
+	} finally {
+		removalsInProcess.delete(removalKey);
+	}
+}
+
+/** Private gitdirs a reaper of this process is removing right now. */
+const removalsInProcess = new Set<string>();
+
+async function removeLeasedWorktree(
+	record: WorkspaceRecord,
+	gitDir: string,
+	deps: {
+		plugin: { teardown(handle: WorkspaceHandle): Promise<void> };
+		isProcessAlive: (pid: number) => boolean;
+		now: () => number;
+		signal: AbortSignal | undefined;
+	}
+): Promise<RemovalOutcome> {
+	if (!record.bindingKey || !record.branch || !record.poolPath) {
+		return { ok: false, reason: 'ownership evidence incomplete' };
+	}
 	const acquisition = await acquireWorkspaceLease(
 		gitDir,
 		{ version: 1, purpose: 'gc', pid: process.pid, since: new Date(deps.now()).toISOString() },
@@ -788,7 +833,16 @@ export function startWorkspaceReaperTimer(options: WorkspaceReaperTimerOptions):
 				const inventory = await scan(options.rootPath, { refreshRemote: true, now });
 				// Pools of a repository the node no longer provisions do not wait
 				// for the max age (the safety proof still applies to each one).
-				const orphanedPools = await loadOrphanedPools(options.rootPath, inventory, now());
+				// "No longer" is judged over a window never shorter than that max
+				// age: a repository this node merely has not seen lately (a weekly
+				// loop, work routed to other nodes) keeps its pool as long as the
+				// age rule would keep it.
+				const orphanedPools = await loadOrphanedPools(
+					options.rootPath,
+					inventory,
+					now(),
+					orphanWindowFor(options.policy.maxAgeMs)
+				);
 				const plan = planWorkspaceReap(
 					inventory,
 					{ ...options.policy, orphanedPools },

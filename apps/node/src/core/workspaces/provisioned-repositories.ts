@@ -144,10 +144,22 @@ export function findOrphanedPools(
 	return orphans;
 }
 
+/**
+ * The window a reaper that honours a max age judges "no longer provisioned"
+ * over: never shorter than that max age. Outside pressure an orphan verdict
+ * skips the max age, so a shorter window would let a repository this node
+ * merely has not seen lately (a weekly loop, work routed to other nodes)
+ * lose its pool before the age rule would have touched it.
+ */
+export function orphanWindowFor(maxAgeMs: number): number {
+	return Math.max(ORPHAN_WINDOW_MS, Number.isNaN(maxAgeMs) ? 0 : maxAgeMs);
+}
+
 export async function loadOrphanedPools(
 	rootPath: string,
 	inventory: WorkspaceInventory,
-	now: number
+	now: number,
+	windowMs: number = ORPHAN_WINDOW_MS
 ): Promise<Set<string>> {
-	return findOrphanedPools(inventory, await readProvisionedRepositories(rootPath), now);
+	return findOrphanedPools(inventory, await readProvisionedRepositories(rootPath), now, windowMs);
 }

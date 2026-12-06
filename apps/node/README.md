@@ -421,20 +421,21 @@ inodes the node refuses with "workspace filesystem is out of inodes (N free …)
 `inodes` line. A volume that reports no inode limit, or a reading that cannot be taken, admits (only the
 byte reading fails closed); `--no-disk-floor` switches this check off with the byte floor.
 
-**Reaping under pressure.** A volume below either floor does not wait for the max age. At the first lease
-poll after start, before each lease is refused for disk, and before each provision, the node reaps the
-**least recently used** worktrees that pass the same proof as the reaper below (no unpushed commit —
-re-read live right before removal — no lease, no pending intent, no link out of the root), one at a time,
-and stops as soon as both floors hold again. Worktrees of a repository the node no longer provisions go
-first. It logs what it removed and why; if nothing is eligible it leaves the refusal standing and does
+**Reaping under pressure.** A volume below either floor does not wait for the max age. When a lease poll
+is refused for disk (the first one after start included) the node starts a reap in the background, and a
+provision refused for disk waits for one. The reap removes the **least recently used** worktrees that pass
+the same proof as the reaper below (no unpushed commit — re-read live right before removal — no lease, no
+pending intent, no link out of the root), never the ones a provision under way is about to use, one at a
+time, and stops as soon as both floors hold again. Worktrees of a repository the node no longer provisions
+go first. It logs what it removed and why; if nothing is eligible it leaves the refusal standing and does
 not rescan for ten minutes. `doctor --json` reports `inodesBelowFloor` beside `belowFloor`.
 
 **Repositories that are no longer provisioned.** The node keeps `.provisioned-repositories.json` in the
 workspace root: the repository URLs its provisions asked for, with the time of the last one (no
-credentials). A pool whose remote no provision has asked for in 7 days — the old pool of a renamed
-repository — stops waiting for the max age: its worktrees are reaped as soon as they pass the safety
-proof, and the emptied pool with them. Nothing is orphaned until the node has been recording for 7
-days, or while nothing at all was provisioned in that time.
+credentials). A pool whose remote no provision has asked for in 7 days, or in the max age when that is
+longer — the old pool of a renamed repository — stops waiting for the max age: its worktrees are reaped as
+soon as they pass the safety proof, and the emptied pool with them. Nothing is orphaned until the node has
+been recording for that long, or while nothing at all was provisioned in that time.
 
 **A full disk names what is full.** When `git` fails with ENOSPC / EDQUOT, the run error says
 `workspace filesystem full (bytes)` or `workspace filesystem full (inodes)`, decided by a `statfs` read
