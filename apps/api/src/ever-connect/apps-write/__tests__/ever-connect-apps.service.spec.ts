@@ -1833,7 +1833,9 @@ describe('EverConnectAppsService', () => {
                 apps.create(person, 'key-1', body({ blueprint_id: undefined })),
             );
             expect(refusal).toMatchObject({ status: 422, code: 'blueprint_required' });
-            expect(String(refusal.message)).toContain('repository_url');
+            expect(String((refusal as Record<string, unknown>).message)).toContain(
+                'repository_url',
+            );
         });
 
         it('previews it: the prompts and targets, the repository and how it becomes the App, nothing created', async () => {
@@ -1948,7 +1950,9 @@ describe('EverConnectAppsService', () => {
                     apps.create(person, 'key-1', body({ blueprint_id: undefined })),
                 );
                 expect(refusal).toMatchObject({ status: 422, code: 'blueprint_required' });
-                expect(String(refusal.message)).not.toContain('repository_url');
+                expect(String((refusal as Record<string, unknown>).message)).not.toContain(
+                    'repository_url',
+                );
             });
         });
     });
