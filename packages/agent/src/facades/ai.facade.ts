@@ -1,6 +1,11 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { z } from 'zod';
 import type { ReasoningEffort } from '@ever-works/contracts';
+import {
+    EVER_AI_PLUGIN_ID,
+    EVER_AI_UNAVAILABLE_MESSAGES,
+    isEverAiPluginId,
+} from '@ever-works/contracts';
 import type {
     AskJsonOptions,
     AskJsonResponse,
@@ -21,7 +26,13 @@ import type {
     AskJsonCompletionResponse,
     TaskComplexity,
 } from '@ever-works/plugin';
-import { PLUGIN_CAPABILITIES, substituteVariables } from '@ever-works/plugin';
+import {
+    PLUGIN_CAPABILITIES,
+    isEverAiUnavailableError,
+    substituteVariables,
+    type EverAiUnavailableError,
+    type TokenUsage,
+} from '@ever-works/plugin';
 import { jsonrepair } from '@ever-works/plugin/ai';
 import {
     PluginRegistryService,
@@ -61,6 +72,35 @@ import {
     type DemoAiCallMode,
     type DemoAiQuotaPort,
 } from '../demo';
+
+/**
+ * The cost a provider stated for a call, in US cents (Ever AI: the credits
+ * Ever Platform debited). `undefined` when it stated none: the cost is then
+ * estimated from the model's prices.
+ */
+export function statedCostCents(usage: TokenUsage | undefined): number | undefined {
+    const cents = usage?.costCents;
+    return typeof cents === 'number' && Number.isFinite(cents) && cents >= 0 ? cents : undefined;
+}
+
+/** A chat call's options for the provider that answers instead of Ever AI: its own model, not Ever AI's. */
+function withoutEverAiModel(options: ChatCompletionOptions): ChatCompletionOptions {
+    const copy: Record<string, unknown> = { ...options };
+    delete copy.model;
+    delete copy.modelOverride;
+    return copy as unknown as ChatCompletionOptions;
+}
+
+/** An askJson call's options for the provider that answers instead of Ever AI: no Ever AI pin, no Ever AI model. */
+function withoutEverAiRouting<Template extends string>(
+    options: AskJsonOptions<Template> | undefined,
+): AskJsonOptions<Template> | undefined {
+    if (!options?.routing) return options;
+    const routing: Record<string, unknown> = { ...options.routing };
+    delete routing.providerOverride;
+    delete routing.modelOverride;
+    return { ...options, routing: routing as AiRoutingOptions };
+}
 
 export class AiFacadeError extends FacadeError {
     constructor(message: string, operation: string, provider?: string, cause?: Error) {
@@ -474,6 +514,14 @@ export class AiFacadeService extends BaseFacadeService implements IAiFacade {
         try {
             response = await this.withEscalation(call, settings, model, routing);
         } catch (error) {
+            if (this.isEverAiRefusal(plugin, error)) {
+                // Ever AI never blocks: the installation's own provider answers instead.
+                const fallback = await this.everAiFallback(facadeOptions, error);
+                return this.askJson(promptTemplate, schema, withoutEverAiRouting(options), {
+                    ...facadeOptions,
+                    providerOverride: fallback,
+                });
+            }
             await this.reportModelAccountFailure(account, error);
             throw demo ? this.demoUpstreamError(error, attemptedModel) : error;
         }
@@ -496,7 +544,11 @@ export class AiFacadeService extends BaseFacadeService implements IAiFacade {
             );
         }
 
-        const cost = await this.calculateCost(plugin, response.model, response.usage, settings);
+        const stated = statedCostCents(response.usage);
+        const cost =
+            stated !== undefined
+                ? stated / 100
+                : await this.calculateCost(plugin, response.model, response.usage, settings);
 
         await this.pluginUsageService?.record({
             workId: facadeOptions.workId,
@@ -511,7 +563,7 @@ export class AiFacadeService extends BaseFacadeService implements IAiFacade {
             pluginId: plugin.id,
             capability: PluginUsageCapability.AI,
             units: response.usage?.totalTokens ?? 1,
-            costCents: cost != null ? cost * 100 : 0,
+            costCents: stated ?? (cost != null ? cost * 100 : 0),
             modelId: response.model,
             metadata: {
                 operation: 'askJson',
@@ -607,6 +659,8 @@ export class AiFacadeService extends BaseFacadeService implements IAiFacade {
         try {
             return await call();
         } catch (error) {
+            // Ever AI refused: another provider answers (askJson), not a bigger model there.
+            if (isEverAiUnavailableError(error)) throw error;
             if (routing?.autoEscalate !== false && routing?.complexity) {
                 let escalated = this.escalateModel(settings, routing.complexity);
                 // Platform demo mode: never escalate to a model that is not free.
@@ -722,6 +776,14 @@ export class AiFacadeService extends BaseFacadeService implements IAiFacade {
         try {
             response = await plugin.createChatCompletion(mergedOptions);
         } catch (error) {
+            if (this.isEverAiRefusal(plugin, error)) {
+                // Ever AI never blocks: the installation's own provider answers instead.
+                const fallback = await this.everAiFallback(facadeOptions, error);
+                return this.createChatCompletion(withoutEverAiModel(options), {
+                    ...facadeOptions,
+                    providerOverride: fallback,
+                });
+            }
             await this.reportModelAccountFailure(account, error);
             throw demo ? this.demoUpstreamError(error, effectiveModel) : error;
         }
@@ -735,7 +797,11 @@ export class AiFacadeService extends BaseFacadeService implements IAiFacade {
             routingHints.reasoningEffort,
         );
 
-        const cost = await this.calculateCost(plugin, response.model, response.usage, settings);
+        const stated = statedCostCents(response.usage);
+        const cost =
+            stated !== undefined
+                ? stated / 100
+                : await this.calculateCost(plugin, response.model, response.usage, settings);
         await this.pluginUsageService?.record({
             workId: facadeOptions.workId,
             userId: facadeOptions.userId,
@@ -749,7 +815,7 @@ export class AiFacadeService extends BaseFacadeService implements IAiFacade {
             pluginId: plugin.id,
             capability: PluginUsageCapability.AI,
             units: response.usage?.totalTokens ?? 1,
-            costCents: cost != null ? cost * 100 : 0,
+            costCents: stated ?? (cost != null ? cost * 100 : 0),
             modelId: response.model,
             metadata: {
                 operation: 'createChatCompletion',
@@ -824,10 +890,18 @@ export class AiFacadeService extends BaseFacadeService implements IAiFacade {
         let chunkCount = 0;
         let contentChars = 0;
         let streamedModel = mergedOptions.model ?? model;
+        // The usage of the whole answer, when the provider reports it on a last chunk of its own.
+        let streamedUsage: TokenUsage | undefined;
+        let everAiRefusal: EverAiUnavailableError | null = null;
         const startedAt = Date.now();
 
         try {
             for await (const chunk of plugin.createStreamingChatCompletion(mergedOptions)) {
+                if (chunk.usage && chunk.choices.length === 0) {
+                    // Recorded below; not an answer chunk, so not passed on.
+                    streamedUsage = chunk.usage;
+                    continue;
+                }
                 chunkCount += 1;
                 streamedModel = chunk.model || streamedModel;
 
@@ -841,8 +915,13 @@ export class AiFacadeService extends BaseFacadeService implements IAiFacade {
                 yield chunk;
             }
         } catch (error) {
-            await this.reportModelAccountFailure(account, error);
-            throw demo ? this.demoUpstreamError(error, effectiveModel) : error;
+            if (chunkCount === 0 && this.isEverAiRefusal(plugin, error)) {
+                // Nothing reached the caller yet: the installation's own provider answers instead.
+                everAiRefusal = error;
+            } else {
+                await this.reportModelAccountFailure(account, error);
+                throw demo ? this.demoUpstreamError(error, effectiveModel) : error;
+            }
         } finally {
             if (chunkCount > 0) {
                 // Awaited, so what answered is on the Run before the stream
@@ -870,12 +949,20 @@ export class AiFacadeService extends BaseFacadeService implements IAiFacade {
                         pluginId: plugin.id,
                         capability: PluginUsageCapability.AI,
                         units: chunkCount,
-                        costCents: 0,
+                        // A cost the provider stated for the stream (Ever AI: the credits
+                        // Ever Platform debited); otherwise none is known.
+                        costCents: statedCostCents(streamedUsage) ?? 0,
                         modelId: streamedModel,
                         metadata: {
                             operation: 'createStreamingChatCompletion',
                             chunkCount,
                             contentChars,
+                            ...(streamedUsage
+                                ? {
+                                      promptTokens: streamedUsage.promptTokens,
+                                      completionTokens: streamedUsage.completionTokens,
+                                  }
+                                : {}),
                             // AW-16 — the Model Account whose credentials served the call.
                             ...(account ? { modelAccountId: account.accountId } : {}),
                         },
@@ -885,6 +972,55 @@ export class AiFacadeService extends BaseFacadeService implements IAiFacade {
                     });
             }
         }
+
+        if (everAiRefusal) {
+            const fallback = await this.everAiFallback(facadeOptions, everAiRefusal);
+            yield* this.createStreamingChatCompletion(withoutEverAiModel(options), {
+                ...facadeOptions,
+                providerOverride: fallback,
+            });
+        }
+    }
+
+    /** Whether Ever AI refused a call the facade gave it: the installation's own provider answers instead. */
+    private isEverAiRefusal(
+        plugin: IAiProviderPlugin,
+        error: unknown,
+    ): error is EverAiUnavailableError {
+        return isEverAiPluginId(plugin.id) && isEverAiUnavailableError(error);
+    }
+
+    /**
+     * The provider that answers a call Ever AI could not serve: the first
+     * enabled AI provider other than Ever AI, so the installation's own keys.
+     * Ever AI never blocks the software: only with no other provider enabled
+     * does the call fail, and the error says why Ever AI was not used.
+     */
+    private async everAiFallback(
+        facadeOptions: FacadeOptions,
+        refusal: EverAiUnavailableError | { readonly reason: string; readonly message: string },
+    ): Promise<string> {
+        const why =
+            EVER_AI_UNAVAILABLE_MESSAGES[
+                refusal.reason as keyof typeof EVER_AI_UNAVAILABLE_MESSAGES
+            ] ?? refusal.message;
+        const enabled = await this.getEnabledPlugins(
+            facadeOptions.workId as string,
+            facadeOptions.userId as string,
+        );
+        const fallback = enabled.find((registered) => !isEverAiPluginId(registered.plugin.id));
+        if (!fallback) {
+            throw new AiFacadeError(
+                `${why} No other AI provider is enabled to answer instead.`,
+                'everAiFallback',
+                EVER_AI_PLUGIN_ID,
+                refusal instanceof Error ? refusal : undefined,
+            );
+        }
+        this.logger.log(
+            `Ever AI not used (${refusal.reason}): ${fallback.plugin.id} answers this request`,
+        );
+        return fallback.plugin.id;
     }
 
     /**
@@ -921,6 +1057,14 @@ export class AiFacadeService extends BaseFacadeService implements IAiFacade {
             facadeOptions.userId,
             facadeOptions.workId,
         );
+        if (isEverAiPluginId(plugin.id)) {
+            // Ever AI serves chat completions only: the installation's own provider embeds.
+            const fallback = await this.everAiFallback(facadeOptions, {
+                reason: 'embeddings',
+                message: 'Ever AI does not create embeddings.',
+            });
+            return this.embed(options, { ...facadeOptions, providerOverride: fallback });
+        }
 
         if (typeof plugin.createEmbedding !== 'function') {
             throw new AiFacadeError(
@@ -1284,6 +1428,15 @@ export class AiFacadeService extends BaseFacadeService implements IAiFacade {
             facadeOptions.userId,
             facadeOptions.workId,
         );
+        // A client that builds its own model reaches Ever AI through its transport,
+        // outside the facade's fallback: hand it Ever AI only while it is available.
+        if (isEverAiPluginId(plugin.id) && !(await plugin.isAvailable().catch(() => false))) {
+            const fallback = await this.everAiFallback(facadeOptions, {
+                reason: 'unavailable',
+                message: 'Ever AI is not available right now.',
+            });
+            return this.getProviderConfig({ ...facadeOptions, providerOverride: fallback });
+        }
 
         let settings = await this.getResolvedSettings(plugin.id, {
             userId: facadeOptions.userId,

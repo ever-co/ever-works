@@ -236,6 +236,7 @@ describe("Ever Connect — an Organization's link over HTTP", () => {
                 appsWrite: false,
                 appsRepository: false,
                 blueprintHandoff: false,
+                everAi: false,
             });
             expect(status.heartbeat).toEqual({ lastSentAt: null });
             expect(status.entitlement).toBeNull();
@@ -442,6 +443,7 @@ describe("Ever Connect — an Organization's link over HTTP", () => {
                 appsWrite: false,
                 appsRepository: false,
                 blueprintHandoff: false,
+                everAi: false,
             });
             expect(status.connection.status).toBe('disconnected');
             expect(status.heartbeat).toEqual({ lastSentAt: null });

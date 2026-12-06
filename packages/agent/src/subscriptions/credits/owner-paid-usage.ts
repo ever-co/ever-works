@@ -1,4 +1,4 @@
-import { isFleetModelPluginId } from '@ever-works/contracts';
+import { isEverAiPluginId, isFleetModelPluginId } from '@ever-works/contracts';
 import type { SettingSource } from '@ever-works/plugin';
 
 /**
@@ -42,6 +42,9 @@ export interface OwnerPaidUsageFacts {
  * Owner-paid when ANY of:
  *  - the row is a fleet node's model spend (`fleet-node:*`): billed to the CLI
  *    seat on the owner's own machine;
+ *  - the row is Ever AI's (`ever-ai`): Ever Platform paid the model and debited
+ *    the organization's credits THERE (its `costCents` are those credits), so
+ *    debiting them here too would charge the call twice;
  *  - the plugin's `apiKey` resolved from the `user` or `work` settings level;
  *  - a Model Account served the call AND that account exists, belongs to the
  *    same workspace the usage is charged to, and holds credentials for the
@@ -51,7 +54,7 @@ export interface OwnerPaidUsageFacts {
  * Never owner-paid on doubt: unresolved provenance bills at the platform rate.
  */
 export function isOwnerPaidUsage(facts: OwnerPaidUsageFacts): boolean {
-    if (isFleetModelPluginId(facts.pluginId)) {
+    if (isFleetModelPluginId(facts.pluginId) || isEverAiPluginId(facts.pluginId)) {
         return true;
     }
     if (facts.apiKeySource === 'user' || facts.apiKeySource === 'work') {

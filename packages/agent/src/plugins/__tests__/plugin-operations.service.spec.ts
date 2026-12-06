@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import { NotFoundException, BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { PluginOperationsService } from '../services/plugin-operations.service';
@@ -7,6 +7,7 @@ import { PluginEntity } from '../entities/plugin.entity';
 import { UserPluginEntity } from '../entities/user-plugin.entity';
 import { WorkPluginEntity } from '../entities/work-plugin.entity';
 import { PluginRegistryService } from '../services/plugin-registry.service';
+import { setPluginEnableGate, setPluginListingGate } from '../services/plugin-listing-gates';
 import { SettingsSchemaValidatorService } from '../services/settings-schema-validator.service';
 import { PluginSettingsService } from '../services/plugin-settings.service';
 import { WorkOwnershipService } from '../../services/work-ownership.service';
@@ -470,6 +471,29 @@ describe('PluginOperationsService', () => {
             expect(result.plugins[0].pluginId).toBe('openai');
         });
 
+        it('leaves out a plugin its listing gate withholds (Ever AI while not connected)', async () => {
+            const aiPlugin = createRegisteredPlugin();
+            aiPlugin.plugin = { ...aiPlugin.plugin, id: 'openai' } as IPlugin;
+            aiPlugin.manifest = { ...aiPlugin.manifest, id: 'openai' } as PluginManifest;
+            const everAi = createRegisteredPlugin();
+            everAi.plugin = { ...everAi.plugin, id: 'ever-ai' } as IPlugin;
+            everAi.manifest = { ...everAi.manifest, id: 'ever-ai' } as PluginManifest;
+            jest.spyOn(pluginRegistryService, 'getAll').mockReturnValue([aiPlugin, everAi]);
+            jest.spyOn(userPluginRepository, 'find').mockResolvedValue([]);
+
+            // Withheld by default: no connection to Ever Platform in this process.
+            let result = await service.listPlugins('user-1');
+            expect(result.plugins.map((p) => p.pluginId)).toEqual(['openai']);
+
+            setPluginListingGate('ever-ai', () => true);
+            try {
+                result = await service.listPlugins('user-1');
+                expect(result.plugins.map((p) => p.pluginId).sort()).toEqual(['ever-ai', 'openai']);
+            } finally {
+                setPluginListingGate('ever-ai', null);
+            }
+        });
+
         it('should only return enabled plugins when category is provided', async () => {
             const enabledPlugin = createRegisteredPlugin();
             enabledPlugin.plugin = { ...enabledPlugin.plugin, id: 'openai' } as IPlugin;
@@ -697,6 +721,37 @@ describe('PluginOperationsService', () => {
             expect(result.installed).toBe(true);
             expect(result.enabled).toBe(true);
             expect(userPluginRepository.save).toHaveBeenCalled();
+        });
+
+        it('Ever AI: only a user its enable gate allows (an admin of the installation), refused before any write', async () => {
+            const everAi = createRegisteredPlugin();
+            everAi.plugin = { ...everAi.plugin, id: 'ever-ai' } as IPlugin;
+            everAi.manifest = { ...everAi.manifest, id: 'ever-ai' } as PluginManifest;
+            jest.spyOn(pluginRegistryService, 'get').mockReturnValue(everAi);
+            jest.spyOn(pluginRepository, 'findOne').mockResolvedValue({
+                id: '1',
+                pluginId: 'ever-ai',
+            } as any);
+            jest.spyOn(userPluginRepository, 'findOne').mockResolvedValue(null);
+
+            // No gate set (no Ever Connect in this process): nobody.
+            await expect(service.enablePluginForUser('ever-ai', 'admin-1')).rejects.toThrow(
+                ForbiddenException,
+            );
+
+            setPluginEnableGate('ever-ai', (userId) => userId === 'admin-1');
+            try {
+                await expect(service.enablePluginForUser('ever-ai', 'member-1')).rejects.toThrow(
+                    'can only be enabled by an admin of this installation',
+                );
+                expect(userPluginRepository.save).not.toHaveBeenCalled();
+
+                const result = await service.enablePluginForUser('ever-ai', 'admin-1');
+                expect(result.enabled).toBe(true);
+                expect(userPluginRepository.save).toHaveBeenCalled();
+            } finally {
+                setPluginEnableGate('ever-ai', null);
+            }
         });
     });
 

@@ -17,14 +17,16 @@ name: API boot
 # see a loader that silently finds no migration (prod from 2026-11-07, #3107).
 # After the boots it runs the unit suites no other pull request check runs, each only when
 # the change touches its code: the agent's App spec, App runtime, App Works, generator and
-# Work import suites, the k8s plugin's suites, and the API's Ever Connect, website deploy and
-# data-sync suites (see "Decide which unit suites").
+# Work import suites, the k8s plugin's suites, the API's Ever Connect, website deploy and
+# data-sync suites, and Ever AI's suites, type-checks and lint (see "Decide which unit suites").
 on:
   pull_request:
     branches: [develop, stage, main]
     paths:
       - 'apps/api/**'
       - 'packages/**'
+      - 'apps/web/src/components/settings/EverPlatformLicenceCard*'
+      - 'apps/web/messages/en.json'
       - 'pnpm-lock.yaml'
       - 'turbo.json'
       - '.github/workflows/api-boot.yml'
@@ -34,6 +36,8 @@ on:
     paths:
       - 'apps/api/**'
       - 'packages/**'
+      - 'apps/web/src/components/settings/EverPlatformLicenceCard*'
+      - 'apps/web/messages/en.json'
       - 'pnpm-lock.yaml'
       - 'turbo.json'
       - '.github/workflows/api-boot.yml'
@@ -51,8 +55,9 @@ jobs:
   boot:
     name: API boots on SQLite (/api/health 200)
     runs-on: ${{ vars.RUNNER_LINUX_X64_4 || 'ubuntu-latest' }}
-    # 30 for the build and the boots, plus room for the unit suites when a change needs all of them.
-    timeout-minutes: 55
+    # 30 for the build and the boots, plus room for the unit suites when a change needs all of them
+    # (Ever AI's type-checks of the agent, the API and the web app take the most).
+    timeout-minutes: 70
     env:
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
@@ -208,6 +213,11 @@ jobs:
       #            Work from its source again; also run when the works.yml reader changes
       #   everid:  the Ever ID access-token rules (oidc-identity plugin: type-check, Vitest) and the
       #            API's delegated read/write suites (Jest) that rest on them
+      #   everai:  Ever AI: the ever-ai plugin (type-check, Vitest), the type-checks of the
+      #            packages it touches (contracts, plugin, agent, API, web), the agent suites of
+      #            the AI facade's fallback, the plugin listing gates, context and operations and
+      #            who pays (Jest), the contracts' Ever Platform specs and the Settings card
+      #            (Vitest) and the card's ESLint. The API's own Ever AI suites run with `connect`
       # The change is the diff from the pull request's base (a push: the commit before it, or
       # the first parent). Fails SAFE: an event without a base (workflow_dispatch), a base that
       # cannot be fetched, or a diff that fails or comes back empty runs every suite. Changing
@@ -221,7 +231,7 @@ jobs:
           set -u
           all() {
             echo "-> $1: running every suite."
-            { echo "agent=true"; echo "appworks=true"; echo "generators=true"; echo "k8s=true"; echo "connect=true"; echo "sites=true"; echo "import=true"; echo "everid=true"; } >> "$GITHUB_OUTPUT"
+            { echo "agent=true"; echo "appworks=true"; echo "generators=true"; echo "k8s=true"; echo "connect=true"; echo "sites=true"; echo "import=true"; echo "everid=true"; echo "everai=true"; } >> "$GITHUB_OUTPUT"
             exit 0
           }
           [ "$EVENT_NAME" = "workflow_dispatch" ] && all "manual run"
@@ -251,6 +261,7 @@ jobs:
           decide sites '^apps/api/(src/plugins-capabilities/deploy/|src/data-sync/|jest\.config\.js$|package\.json$)'
           decide import '^packages/agent/(src/import/|src/(services/(__tests__/)?|tasks/)work-import|src/dto/import-work\.dto\.ts$|src/works-config/|jest\.config\.js$|package\.json$)'
           decide everid '^packages/plugins/oidc-identity/|^packages/plugin/src/contracts/capabilities/identity-provider|^apps/api/src/(auth/(services/ever-id-delegation|guards/auth-session\.guard|__tests__/ever-id-harness)|app-launcher/launcher-delegated-read|ever-connect/apps-write/)'
+          decide everai '^packages/plugins/ever-ai/|^packages/contracts/src/ever-platform/|^packages/plugin/src/contracts/|^packages/agent/src/(facades/|plugins/|subscriptions/credits/|usage/)|^apps/api/src/ever-connect/(ever-ai|licence)/|^apps/web/src/components/settings/EverPlatformLicenceCard|^apps/web/messages/en\.json$'
 
       - name: 'Unit suites: agent App spec and App runtime (Jest)'
         if: steps.suites.outputs.agent == 'true'
@@ -296,3 +307,28 @@ jobs:
         run: |
           (cd packages/plugins/oidc-identity && npx tsc --noEmit -p tsconfig.json && npx vitest run)
           cd apps/api && node node_modules/jest/bin/jest.js --ci --maxWorkers=2 src/auth/services/ever-id-delegation src/auth/guards/auth-session.guard.delegated src/app-launcher/launcher-delegated-read src/ever-connect/apps-write/
+
+      - name: 'Unit suites: Ever AI (type-check, Vitest, Jest, ESLint)'
+        if: steps.suites.outputs.everai == 'true'
+        run: |
+          set -e
+          echo "::group::ever-ai plugin: type-check and Vitest"
+          (cd packages/plugins/ever-ai && npx tsc --noEmit -p tsconfig.json && npx vitest run)
+          echo "::endgroup::"
+          echo "::group::contracts: type-check (sources and specs), the Ever Platform specs (Vitest)"
+          (cd packages/contracts && npx tsc --noEmit && npx tsc -p tsconfig.speccheck.json --noEmit && npx vitest run src/ever-platform/)
+          echo "::endgroup::"
+          echo "::group::type-check: plugin, agent, API"
+          (cd packages/plugin && npx tsc --noEmit && npx tsc -p tsconfig.specs.json --noEmit)
+          (cd packages/agent && npx tsc -p tsconfig.json --noEmit)
+          (cd apps/api && npx tsc -p tsconfig.build.json --noEmit)
+          echo "::endgroup::"
+          echo "::group::agent: the AI facade's fallback, listing gates, context, operations, who pays (Jest)"
+          (cd packages/agent && npx jest --ci --maxWorkers=2 src/facades/__tests__/ai.facade src/plugins/services/__tests__/ src/plugins/__tests__/plugin-context-factory src/plugins/__tests__/plugin-operations src/subscriptions/credits/ src/usage/)
+          echo "::endgroup::"
+          echo "::group::web: type-check, the Settings card (Vitest), ESLint"
+          cd apps/web
+          npx tsc --noEmit
+          npx vitest run src/components/settings/EverPlatformLicenceCard
+          npx eslint src/components/settings/EverPlatformLicenceCard.tsx src/components/settings/EverPlatformLicenceCard.unit.spec.tsx
+          echo "::endgroup::"

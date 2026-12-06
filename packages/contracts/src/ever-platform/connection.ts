@@ -105,6 +105,12 @@ export interface EverPlatformFeaturesView {
 	 * created for. Absent on an installation that does not report it (read as off).
 	 */
 	readonly blueprintHandoff?: boolean;
+	/**
+	 * Ever AI (`EVER_CONNECT_EVER_AI_ENABLED`): AI requests answered by Ever Platform and paid in
+	 * the credits of the organization that connected the installation. Absent on an installation
+	 * that does not report it (read as off).
+	 */
+	readonly everAi?: boolean;
 }
 
 /** One installation-wide integration as Ever Platform reports it. */

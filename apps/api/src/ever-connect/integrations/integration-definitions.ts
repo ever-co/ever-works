@@ -17,17 +17,30 @@ import type { IntegrationKey } from '@ever-co/connect-contracts';
  *   is registered for it ({@link IntegrationHandlerRegistry}); without one it
  *   is "coming soon" here whatever Ever Platform says, and nothing of it moves.
  *   `marketplace_installs` has its handler (install requests from apps.ever.co);
+ *   `hosted_models` has its handler (Ever AI, `ever-ai.service.ts`);
  *   `provider_access` has none in Works;
  * - `instanceWide`: the integration acts for the whole installation; every
  *   other one is consented per tenant link.
  */
 export interface WorksIntegrationDefinition {
-    readonly key: IntegrationKey;
+    readonly key: IntegrationKey | SdkPendingIntegrationKey;
     readonly scopeVersion: number;
     readonly scopeSha256: string;
     readonly builtIn: boolean;
     readonly instanceWide: boolean;
 }
+
+/**
+ * Keys Ever Platform's consent catalog has and the pinned SDK contracts package
+ * does not list yet. Their pin is the scope of Ever Platform's own catalog
+ * (`contracts/integrations/catalog.v1.json` there); once a new package version
+ * lists one, `definitions.drift.spec.ts` fails until it is taken off this list,
+ * so its pin is then checked against the package like every other key.
+ */
+export type SdkPendingIntegrationKey = 'hosted_models';
+export const SDK_PENDING_INTEGRATION_KEYS: ReadonlySet<string> = new Set<SdkPendingIntegrationKey>([
+    'hosted_models',
+]);
 
 /** The integrations that act for the whole installation (as Ever Platform's consent catalog). */
 export const INSTANCE_WIDE_INTEGRATION_KEYS: ReadonlySet<string> = new Set([
@@ -38,7 +51,7 @@ export const INSTANCE_WIDE_INTEGRATION_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 const pin = (
-    key: IntegrationKey,
+    key: IntegrationKey | SdkPendingIntegrationKey,
     scopeSha256: string,
     builtIn: boolean,
     scopeVersion = 1,
@@ -102,6 +115,11 @@ export const WORKS_INTEGRATIONS: ReadonlyArray<WorksIntegrationDefinition> = Obj
         '467cea708e8881aa2a03feaeb6dedf08a7960c2b583c3f321628f0aaf399b3e6',
         false,
     ),
+    // Hosted chat completions (Ever AI): prompts leave the installation, paid by
+    // the organization that connected it. Offerable once its handler registers
+    // (the Ever AI service, with EVER_CONNECT_EVER_AI_ENABLED). Not in the pinned
+    // SDK package yet: pinned to Ever Platform's catalog scope (scope_version 1).
+    pin('hosted_models', 'b8fe6fba1d24a0541d3e51309888fcacea33999f3510c2ba0bee26fc7a7d5cb5', false),
 ]);
 
 /** Works' definition of `key`, or `null` when Works does not offer it. */

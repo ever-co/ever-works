@@ -8,6 +8,7 @@ import {
     EVER_LICENCE_EXTRA_MEMBER_MONTHLY_USD,
     EVER_LICENCE_INCLUDED_MEMBERS,
     everLicenceNoticeOf,
+    type EverAiSummaryView,
     type EverLicenceSummaryView,
 } from '@ever-works/contracts';
 import { Button } from '@/components/ui/button';
@@ -37,6 +38,9 @@ const OUTLINE = 'border border-border dark:border-border-dark';
  * no link to an Ever host (the egress audit's browser leg,
  * `tools/egress-audit/README.md`). `EverHostLink` makes them links on Ever's
  * own hosted app only.
+ *
+ * With Ever AI switched on, one more row: the credits a month the plan includes
+ * for it and, when it is not used right now, why ({@link EverAiRow}).
  *
  * At most one button of the section is filled, the step its state suggests:
  * **Connect to Ever Platform** where the person can connect, **Open** next to
@@ -132,6 +136,8 @@ export function EverPlatformLicenceCard({ summary }: { summary: EverLicenceSumma
                         </span>
                     </dd>
 
+                    {summary.everAi ? <EverAiRow everAi={summary.everAi} /> : null}
+
                     {addMembersUrl !== null ? (
                         <>
                             <dt className="text-text-muted dark:text-text-muted-dark sm:self-center">
@@ -210,6 +216,99 @@ export function EverPlatformLicenceCard({ summary }: { summary: EverLicenceSumma
             </div>
         </section>
     );
+}
+
+/**
+ * Ever AI, while the operator switched it on (`EVER_CONNECT_EVER_AI_ENABLED`):
+ * the credits a month the plan includes, the balance when it is known (Ever
+ * Platform gives an installation none yet), and, when Ever AI is not used right
+ * now, why, and that the installation's own AI keys answer instead. Then the
+ * last request Ever AI did not answer, when there was one: when, and whether it
+ * went to the own keys or failed because Ever Platform debits it.
+ */
+function EverAiRow({ everAi }: { everAi: EverAiSummaryView }) {
+    const t = useTranslations('dashboard.settings.everPlatform.licence');
+    const reason = everAi.unavailableReason;
+    return (
+        <>
+            <dt className="text-text-muted dark:text-text-muted-dark">{t('everAi')}</dt>
+            <dd className="text-text dark:text-text-dark" data-testid="ever-platform-ever-ai">
+                <span className="tabular-nums" data-testid="ever-platform-ever-ai-credits">
+                    {everAi.monthlyCredits === null
+                        ? t('everAiCreditsUnknown')
+                        : t('everAiCredits', { credits: everAi.monthlyCredits })}
+                </span>
+                {everAi.balance !== null ? (
+                    <span
+                        className="block tabular-nums"
+                        data-testid="ever-platform-ever-ai-balance"
+                    >
+                        {t('everAiBalance', { balance: everAi.balance })}
+                    </span>
+                ) : null}
+                <span
+                    className="block text-xs text-text-muted dark:text-text-muted-dark"
+                    data-testid="ever-platform-ever-ai-status"
+                    data-reason={reason ?? undefined}
+                >
+                    {reason !== null
+                        ? `${unavailableText(t, reason, everAi.freeLimit)} ${t('everAiOwnKeys')}`
+                        : t('everAiAvailable')}
+                </span>
+                {everAi.lastNotAnswered ? (
+                    <span
+                        className="block text-xs text-text-muted dark:text-text-muted-dark"
+                        data-testid="ever-platform-ever-ai-last-not-answered"
+                        data-own-keys={String(everAi.lastNotAnswered.ownKeys)}
+                    >
+                        {lastNotAnsweredText(t, everAi.lastNotAnswered)}
+                    </span>
+                ) : null}
+            </dd>
+        </>
+    );
+}
+
+/**
+ * The last request Ever AI did not answer: when (`YYYY-MM-DD HH:MM` UTC), and
+ * that it went to the own keys, or that it failed because Ever Platform debits
+ * the call it had started (with the credits, when it said).
+ */
+function lastNotAnsweredText(
+    t: ReturnType<typeof useTranslations>,
+    last: NonNullable<EverAiSummaryView['lastNotAnswered']>,
+): string {
+    const date = new Date(last.at);
+    const at = Number.isNaN(date.getTime())
+        ? last.at
+        : date.toISOString().slice(0, 16).replace('T', ' ');
+    if (last.ownKeys) return t('everAiLastOwnKeys', { at });
+    return last.credits === null
+        ? t('everAiLastFailed', { at })
+        : t('everAiLastFailedCredits', { at, credits: last.credits });
+}
+
+/**
+ * Why Ever AI is not used. A daily allowance of free credits used up says
+ * whose (the organization's, its creator's organizations' together, or Ever
+ * Platform's), when the allowances start again (`HH:MM` UTC) and that buying
+ * credits removes the limit; with no reset, that free credits do not pay for
+ * Ever AI there at all. Nothing retries before then.
+ */
+function unavailableText(
+    t: ReturnType<typeof useTranslations>,
+    reason: NonNullable<EverAiSummaryView['unavailableReason']>,
+    freeLimit: EverAiSummaryView['freeLimit'],
+): string {
+    if (reason === 'free_daily_limit' && freeLimit) {
+        const scope = freeLimit.scope ?? 'organization';
+        if (freeLimit.resetsAt === null) return t('everAiFreeCreditsOff', { scope });
+        const at = new Date(freeLimit.resetsAt);
+        if (!Number.isNaN(at.getTime())) {
+            return t('everAiFreeDailyLimitAt', { scope, time: at.toISOString().slice(11, 16) });
+        }
+    }
+    return t(`everAiUnavailable.${reason}`);
 }
 
 /**

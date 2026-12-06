@@ -822,6 +822,17 @@ describe('PluginContextFactoryService', () => {
             expect(context.services.localAi).toBe(relay);
             expect(service.createContext('test-plugin').services.localAi).toBe(relay);
         });
+
+        it("gives the Ever AI service (the installation's Ever Connect credential) to the Ever AI plugin only", () => {
+            const everAi = { status: jest.fn(), send: jest.fn(), refused: jest.fn() };
+            const before = service.createContext('ever-ai');
+            service.injectServices({ everAi: everAi as any });
+
+            expect(before.services.everAi).toBe(everAi);
+            expect(service.createContext('ever-ai').services.everAi).toBe(everAi);
+            expect(service.createContext('test-plugin').services.everAi).toBeUndefined();
+            expect(service.createContext('openai').services.everAi).toBeUndefined();
+        });
     });
 
     describe('default options', () => {

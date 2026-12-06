@@ -10,6 +10,8 @@
  * because its plan has seats of its own.
  */
 
+import type { EverAiSummaryView } from './ever-ai.js';
+
 /**
  * The number of members a commercial licence includes. An installation with no
  * licence sees the members notice only above this number.
@@ -81,6 +83,12 @@ export interface EverLicenceSummaryView {
 	readonly state: EverLicenceState;
 	/** What the person asking can do about the connection. */
 	readonly connectAction: EverLicenceConnectAction;
+	/**
+	 * Ever AI on this installation (hosted chat completions Ever Platform pays
+	 * for): absent on an installation operated by Ever, and on one whose API
+	 * does not know it yet.
+	 */
+	readonly everAi?: EverAiSummaryView;
 	readonly links: {
 		/** A path inside this installation's web app. */
 		readonly connect: string;

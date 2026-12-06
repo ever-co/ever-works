@@ -61,6 +61,17 @@
  *   sends on the feed for an organization linked to an Organization here (a person
  *   added, their role changed, removed) are applied to that Organization's
  *   members. Off, those events are read past and nothing changes.
+ * - `EVER_CONNECT_EVER_AI_ENABLED`: Ever AI, the AI Ever pays for with the
+ *   plan of this installation. The Ever AI provider is listed among the AI
+ *   providers while the installation is connected and the paying organization
+ *   consented on Ever Platform; only an admin of the installation (a platform
+ *   admin) can enable it, since that consent covers every request the
+ *   installation sends, whatever the tenant or user. Its chat completions go
+ *   to Ever Platform with the installation's own credential; the credits are Ever Platform's, so nothing
+ *   is debited here. Whenever Ever Platform does not serve a request (no
+ *   consent, credits used up, not offered, unreachable), it is answered with
+ *   the installation's own AI keys and Settings → Ever Platform says why. Off,
+ *   the provider is not listed and no request goes to Ever Platform's AI.
  */
 import { parseTrustedClientIds } from '../auth/ever-id-trusted-clients';
 
@@ -146,6 +157,10 @@ export function isMembershipSyncEnabled(env: Env = process.env): boolean {
     return withConnect(env, 'EVER_CONNECT_MEMBERSHIP_SYNC_ENABLED');
 }
 
+export function isEverAiEnabled(env: Env = process.env): boolean {
+    return withConnect(env, 'EVER_CONNECT_EVER_AI_ENABLED');
+}
+
 /** Which of the switched parts this installation runs (shown to the operator). */
 export interface EverConnectFeatures {
     readonly linkCodes: boolean;
@@ -159,6 +174,8 @@ export interface EverConnectFeatures {
     /** That writing app may also start an App from a repository the person names. */
     readonly appsRepository: boolean;
     readonly blueprintHandoff: boolean;
+    /** The Ever AI provider: chat completions paid by Ever Platform. */
+    readonly everAi: boolean;
 }
 
 export function everConnectFeatures(env: Env = process.env): EverConnectFeatures {
@@ -171,5 +188,6 @@ export function everConnectFeatures(env: Env = process.env): EverConnectFeatures
         appsWrite: isAppsWriteEnabled(env),
         appsRepository: isAppsRepositoryEnabled(env),
         blueprintHandoff: isBlueprintHandoffEnabled(env),
+        everAi: isEverAiEnabled(env),
     };
 }

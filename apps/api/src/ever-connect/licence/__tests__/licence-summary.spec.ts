@@ -13,9 +13,16 @@ jest.mock('../../entitlements/ever-connect-entitlement.service', () => ({
 jest.mock('../../ever-connect.service', () => ({
     EverConnectService: class EverConnectService {},
 }));
+jest.mock('../../ever-ai/ever-ai.service', () => ({
+    EverAiService: class EverAiService {},
+}));
 
 import { ForbiddenException, type ExecutionContext } from '@nestjs/common';
-import { EVER_LICENCE_INCLUDED_MEMBERS, everLicenceNoticeOf } from '@ever-works/contracts';
+import {
+    EVER_LICENCE_INCLUDED_MEMBERS,
+    everLicenceNoticeOf,
+    type EverAiSummaryView,
+} from '@ever-works/contracts';
 import type { EverConnectInstanceLicence } from '../../entitlements/ever-connect-entitlement.service';
 import { LicenceAudienceGuard } from '../licence-audience.guard';
 import { isEverOperatedInstall } from '../licence-install';
@@ -75,6 +82,8 @@ function build(
         connection?: 'active' | 'pending_approval' | 'disconnected' | 'revoked';
         document?: EverConnectInstanceLicence | null;
         seatsFail?: boolean;
+        /** What the Ever AI service answers; `undefined`: no Ever AI service. */
+        everAi?: EverAiSummaryView | null | 'fails';
     } = {},
 ) {
     const seats = {
@@ -114,6 +123,19 @@ function build(
                       throw new Error('the summary must not refresh a document');
                   }),
               };
+    const everAi =
+        options.everAi === undefined
+            ? undefined
+            : {
+                  view: jest.fn(async () => {
+                      if (options.everAi === 'fails') throw new Error('unreadable');
+                      return options.everAi;
+                  }),
+                  // Anything that would talk to Ever Platform fails the test.
+                  send: jest.fn(() => {
+                      throw new Error('the summary must not send anything');
+                  }),
+              };
     const service = new LicenceSummaryService(
         seats as never,
         users as never,
@@ -121,8 +143,9 @@ function build(
         members as never,
         connection as never,
         entitlements as never,
+        everAi as never,
     );
-    return { service, seats, users, tenants, members, connection, entitlements };
+    return { service, seats, users, tenants, members, connection, entitlements, everAi };
 }
 
 describe('isEverOperatedInstall — an installation operated by Ever', () => {
@@ -377,6 +400,69 @@ describe('LicenceSummaryService.summary — what it counts and what it never doe
         expect((await service.summary('operator', SELF_HOSTED)).connectAction).toBe('connect');
         expect((await service.summary('owner', SELF_HOSTED)).connectAction).toBe('ask_admin');
         expect((await service.summary('org-admin', SELF_HOSTED)).connectAction).toBe('ask_admin');
+    });
+});
+
+describe('LicenceSummaryService.summary — Ever AI', () => {
+    const SMALL_BUSINESS = 'selfhosted:works:small_business';
+    const OFFERED: EverAiSummaryView = {
+        offered: true,
+        monthlyCredits: 3000,
+        balance: null,
+        unavailableReason: null,
+    };
+
+    it('no line while Ever AI is switched off or its module is not loaded', async () => {
+        for (const everAi of [undefined, null] as const) {
+            const { service } = build({
+                connection: 'active',
+                document: paid({ planCode: SMALL_BUSINESS }),
+                everAi,
+            });
+            expect(await service.summary('operator', SELF_HOSTED)).not.toHaveProperty('everAi');
+        }
+    });
+
+    it("the line the service gives, asked with the stored document's plan", async () => {
+        const { service, everAi } = build({
+            connection: 'active',
+            document: paid({ planCode: SMALL_BUSINESS }),
+            everAi: OFFERED,
+        });
+        const summary = await service.summary('operator', SELF_HOSTED);
+        expect(summary.everAi).toEqual(OFFERED);
+        expect(everAi?.view).toHaveBeenCalledWith(SMALL_BUSINESS);
+        expect(everAi?.send).not.toHaveBeenCalled();
+    });
+
+    it('not connected: asked with no plan (a kept document says nothing)', async () => {
+        const unavailable: EverAiSummaryView = {
+            offered: false,
+            monthlyCredits: null,
+            balance: null,
+            unavailableReason: 'not_connected',
+        };
+        const { service, everAi } = build({
+            connection: 'disconnected',
+            document: paid({ planCode: SMALL_BUSINESS }),
+            everAi: unavailable,
+        });
+        expect((await service.summary('operator', SELF_HOSTED)).everAi).toEqual(unavailable);
+        expect(everAi?.view).toHaveBeenCalledWith(null);
+    });
+
+    it('a line that cannot be read is left out, never an error', async () => {
+        const { service } = build({ connection: 'active', document: paid(), everAi: 'fails' });
+        const summary = await service.summary('operator', SELF_HOSTED);
+        expect(summary).not.toHaveProperty('everAi');
+        expect(summary.state).not.toBe('cloud');
+    });
+
+    it('cloud: no line, and the service is not asked', async () => {
+        const { service, everAi } = build({ connection: 'active', everAi: OFFERED });
+        const summary = await service.summary('operator', { EVER_INSTALL_SOURCE: 'cloud' });
+        expect(summary).not.toHaveProperty('everAi');
+        expect(everAi?.view).not.toHaveBeenCalled();
     });
 });
 

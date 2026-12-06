@@ -60,6 +60,7 @@ it is exactly `true`, and does nothing while the installation is not connected:
 | `EVER_CONNECT_PERSON_DELETION_ENABLED`   | unset (off) | A person's deletion request deletes the matching accounts, through the account deletion of Settings → Danger Zone, when that is safe for everyone else. **Irreversible.** Off: only the connected identities are removed and the answer stays `failed` with `account_deletion_pending`.                                                                                                             |
 | `EVER_CONNECT_MEMBERSHIP_SYNC_ENABLED`   | unset (off) | The membership changes Ever Platform sends for a linked Organization are applied to its members (see [Membership changes from Ever Platform](#membership-changes-from-ever-platform)). Off: they are read past and nothing changes.                                                                                                                                                                 |
 | `EVER_CONNECT_BLUEPRINT_HANDOFF_ENABLED` | unset (off) | `POST /api/works` keeps the marketplace install a create request names, for an App made from a Blueprint in the Organization linked to the install's Ever organization. Off: an install in a create request is ignored and nothing is kept. The web app has a switch of the same name for reading the address that carries it.                                                                      |
+| `EVER_CONNECT_EVER_AI_ENABLED`           | unset (off) | Ever AI: the AI Ever pays for with the installation's plan. The "Ever AI" provider is listed among the AI providers while the installation is connected, and its chat completions go to Ever Platform with the installation's token (see [Ever AI](#ever-ai)). Off: the provider is not listed and no request goes to Ever Platform's AI.                                                           |
 
 ## Connecting in Settings
 
@@ -864,6 +865,137 @@ Each change is logged by a code only, never with an identity or a name (a resync
 logs counts of codes). Apart from the resync's reads, it makes no call to Ever
 Platform. Off, these changes are read past and nothing changes.
 
+## Ever AI
+
+With `EVER_CONNECT_EVER_AI_ENABLED=true` on a connected installation, the AI
+Ever pays for with the installation's plan can answer its AI requests:
+
+- **No prompt before the consent.** Prompts leave the installation, so Ever AI
+  is used only while Ever Platform reports **Hosted chat completions**
+  (`hosted_models`) enabled on a tenant link of the organization that pays for
+  it (the one that connected the installation). Ever Works reads that from the
+  integration states Ever Platform reports (`GET /v1/instances/me/integrations`,
+  read at start and again on every consent event of the feed) and which links
+  are the paying organization's (`GET /v1/instances/me`, Ever Platform's view of
+  the installation, trusted for 5 minutes, read again when a link is made or
+  ended here). It never learns the consent by sending a prompt: with no consent
+  no request goes to Ever Platform's AI, and a revoke stops it at the next state
+  read. Another organization's consent on its own link does not count: Ever
+  Platform debits the paying organization.
+- **No link to consent on.** The consent is given for a tenant link, so the
+  paying organization needs an Organization of this installation linked to it
+  first. While it has none, Ever AI stays off and Settings → Ever Platform says
+  what to do: link an Organization here to that organization (Settings → Ever
+  Platform → Organization link, with a link code from app.ever.co), then an
+  owner or admin of that organization enables Hosted chat completions for the
+  link.
+- **The provider.** "Ever AI" is listed among the AI providers only while the
+  switch is on, the installation is connected and the paying organization's
+  link has the consent (never on the Trigger.dev worker, which has no
+  connection). It has no key field. **Only an admin of the installation** (a
+  platform admin) can enable it; any other user is refused (`403`). Its default
+  model is `openai/gpt-6-luna`; the models it offers are the ones Ever Platform
+  serves (`EVER_AI_MODELS` there).
+- **One consent for the whole installation.** The consent the paying
+  organization gives on Ever Platform covers every request this installation
+  sends, whatever the organization (tenant) or user here that sends it, and
+  every such request is paid from the paying organization's credits. That is
+  why only an admin of the installation enables the provider.
+- **The credential stays in the API.** Each chat completion is sent to
+  `POST /v1/ai/chat/completions` on `EVER_PLATFORM_API_URL` with the
+  installation's instance token (got with a client assertion signed by the
+  connect key, kept in memory). The plugin never sees it: it is given four
+  bound functions (the status, send one body, report a refusal, report a
+  request it did not answer), never the service that holds the token and the
+  key's signer. No redirect is followed, and neither the request nor the
+  answer is logged.
+- **Only what the consent covers is sent**: the body is built from an
+  allow-list (`model`, `messages`, `temperature`, `max_tokens`,
+  `response_format`, `tool_choice`, `tools`, `stop`, `stream`, and
+  `stream_options.include_usage`). Anything else a client sets (`user`,
+  `metadata`, `store`, `prompt_cache_key`, `safety_identifier`, a field not
+  known yet) never leaves the installation.
+- **What is sent** is brought within what Ever Platform accepts: at most 4,096
+  output tokens, one choice, at most four stop sequences; `seed`, penalties,
+  `logprobs`, `reasoning_effort`, `parallel_tool_calls: false`, a `top_p` other
+  than 1 and image or audio parts are left out (a non-text part becomes a short
+  note). A temperature is sent only when the caller sets one.
+- **Always a stream.** Every request asks Ever Platform for a stream with its
+  usage (`stream_options.include_usage`): a whole answer has a shorter budget
+  there (`EVER_AI_NONSTREAM_TIMEOUT_S`, 85 s) and sends nothing until it is
+  done, where a stream is kept open by keep-alives for the call's whole budget.
+  For a caller that wants a whole answer (chat, JSON answers), Ever Works reads
+  the stream to its end, within 180 s, and hands back the whole answer: the
+  text, the tool calls, the model's refusal, the finish reason and the usage.
+  An error in the stream reads as the answer Ever Platform gives without one
+  (`504 model_timeout`, ...); a stream that ends before its finish reason is
+  not an answer.
+- **Too large to serve.** A request Ever Platform would
+  refuse as asked and that cannot be trimmed without changing the answer (a
+  tool's parameters, or an answer schema, over 64 KiB as JSON or nested deeper
+  than 32) is not sent: your own keys answer it.
+- **Constrained calls are met in code, not verified live.** A call that asks
+  for a JSON answer format, a forced tool call, stop sequences or a strict tool
+  (`tools[].function.strict`) is passed on as asked, and a model's refusal
+  comes back as it came (`message.refusal`, `delta.refusal`). Ever Platform
+  asks its model provider for an endpoint that honours such a call; a model
+  that refuses one before answering is `400 unsupported_by_model` (nothing
+  debited, no cool-down), and that request alone is answered with your own
+  keys. Ever Platform has checked this in code only: until its live check
+  passes for every allowed model, keep your own AI provider enabled.
+- **Nothing is debited here.** Ever Platform debits the credits of the
+  organization that connected the installation (the plan's monthly credits:
+  3,000 with Small Business, `selfhosted:works:small_business`, and 25,000 with
+  Enterprise, `selfhosted:works:enterprise`). The usage rows of an Ever AI answer
+  record what Ever Platform reported (`usage.credits`, 1 credit = 1 US cent) as
+  paid by Ever Platform, and the installation's own credit ledger is not
+  touched.
+- **It never blocks anything.** When Ever Platform does not serve a request,
+  the same request is answered with the installation's own AI keys (the first
+  other enabled AI provider), and Settings → Ever Platform says why:
+
+    | Ever Platform answered                                                                                                                                                   | For how long Ever AI is not used                                                                                                                                                                 |
+    | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+    | `403 integration_disabled` (hosted chat completions not enabled on its link: only a race with a revoke, since the state is read first)                                   | 1 minute                                                                                                                                                                                         |
+    | `402` / `credits_exhausted`                                                                                                                                              | 15 minutes                                                                                                                                                                                       |
+    | `402 free_credits_daily_limit` (a daily allowance of free credits used up: the organization's, its creator's organizations' together, or Ever Platform's; `error.scope`) | until the allowances start again: `error.resets_at`, else midnight UTC; without `resets_at` free credits do not pay there at all (15 minutes). Buying credits on Ever Platform removes the limit |
+    | `404` (not offered), `403 integration_not_available` (hosted chat completions not offered on Ever Platform yet)                                                          | 15 minutes                                                                                                                                                                                       |
+    | `403 installation_not_connected`, any other `403`                                                                                                                        | 10 minutes                                                                                                                                                                                       |
+    | `429` (`cooling_down`, `rate_limit_exceeded`, `concurrency_limit_exceeded`, the installation's `rate_limited`)                                                           | until its `Retry-After`, at most 5 minutes (1 minute without one): nothing is sent meanwhile                                                                                                     |
+    | `503` (`overloaded`, `service_unavailable`, `ledger_unavailable`, the model not available)                                                                               | until its `Retry-After`, at most 5 minutes (1 minute without one): nothing is sent meanwhile                                                                                                     |
+    | another server error, or no answer                                                                                                                                       | 1 minute                                                                                                                                                                                         |
+    | `401` again after one new token (the installation's credential refused: revoked, or its key rotated)                                                                     | 10 minutes; reconnecting the installation clears it                                                                                                                                              |
+    | `400` (`unsupported_by_model` among them), `504 model_timeout` with nothing debited, ... (this request only)                                                             | not at all: only that request uses your own keys                                                                                                                                                 |
+
+    A call Ever Platform had started and debits is never sent to your own
+    keys as well, since it would be paid twice: a `502` or `504` that says
+    what it debited (`error.credits`), an error in the stream after it
+    started, or a stream cut before its end. That request fails with a
+    message that says so (the next one tries Ever AI again), and the API logs
+    it by its code. Each request your own keys answer instead is logged by the
+    AI facade, with the provider that answers it.
+
+    A connection change forgets all of it at once. With no other AI provider
+    enabled, the request fails with a message that says why. Ever Works does
+    not learn of credits bought meanwhile: after a purchase, Ever AI is used
+    again at that reset, at a connection change, or when the API restarts.
+
+Settings → Ever Platform → Licence shows a line for it while the switch is on:
+"Ever AI: N credits a month with your plan" (N from the stored entitlement
+document, so it needs `EVER_CONNECT_ENTITLEMENTS_ENABLED=true`; without it the
+line says the credits are included and gives no number), why it is not
+used right now, and the last request it did not answer since the API started
+(on the replica that answers Settings): when, and whether your own keys
+answered it or it failed because Ever Platform debits it. The balance is not
+shown: Ever Platform has no balance read for an installation yet.
+
+The organization that connected the installation enables **Hosted chat
+completions** (`hosted_models`) for its link on app.ever.co (an Organization of
+this installation must be linked to it first); until Ever Platform reports it
+enabled there, Ever AI is not listed, nothing is sent, every request is
+answered with the installation's own keys, and Settings → Ever Platform says
+why and what to do.
+
 ## `/.well-known/ever-connect`
 
 While the module is loaded, `GET /.well-known/ever-connect` answers `404`. It is
@@ -890,6 +1022,7 @@ Every request goes to `EVER_PLATFORM_API_URL`, with the installation's token:
 | Entitlement documents (when switched on)                        | `GET /v1/instances/me/entitlement`, `GET /v1/instances/me/tenant-links/{link}/entitlement`, `GET /.well-known/ever-keys.json` (the key set), every six hours and when a new document is announced |
 | Apps on Ever Platform (when switched on and enabled for a link) | `POST /v1/instances/me/mirror/apps` while Works wait to be sent, `GET /v1/instances/me/mirror/apps` once a day                                                                                    |
 | Membership resync (when switched on)                            | `GET /v1/instances/me/tenant-links/{link}/memberships`, after a start and when the feed answers `410 resync_required`                                                                             |
+| Ever AI (when switched on, and the Ever AI provider is enabled) | `POST /v1/ai/chat/completions`, for each AI request the Ever AI provider answers                                                                                                                  |
 
 With none of those five switches on, the calls above the "Linking an Organization"
 row are all there is. Creating or deploying an App for a person

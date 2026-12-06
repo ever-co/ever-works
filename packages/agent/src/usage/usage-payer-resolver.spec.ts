@@ -124,6 +124,16 @@ describe('SettingsUsagePayerResolver', () => {
         expect(settings.getResolvedSettings).not.toHaveBeenCalled();
     });
 
+    it('answers an Ever AI row without a settings read: Ever Platform paid it', async () => {
+        const settings = makeSettings(async () => ({ apiKey: setting('apiKey', 'sk', 'env') }));
+        const resolver = new SettingsUsagePayerResolver(settings as never);
+
+        await expect(resolver.resolve({ pluginId: 'ever-ai', userId: 'u' })).resolves.toBe(
+            UsagePayer.WORKSPACE,
+        );
+        expect(settings.getResolvedSettings).not.toHaveBeenCalled();
+    });
+
     it('is unconfirmed with no settings service bound', async () => {
         const resolver = new SettingsUsagePayerResolver();
         await expect(resolver.resolve({ pluginId: 'p', userId: 'u' })).resolves.toBe(

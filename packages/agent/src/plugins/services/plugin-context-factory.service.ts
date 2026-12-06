@@ -8,6 +8,7 @@ import { CACHE_MANAGER, Cache } from '@nestjs/cache-manager';
 // before the socket connect, mitigating DNS-rebinding. Mirrors the guard used by
 // WebhookDeliveryService. Throws SsrfBlockedError on any refusal.
 import { safeFetchWithDnsPin, SsrfBlockedError } from '../../utils/ssrf-guard';
+import { isEverAiPluginId } from '@ever-works/contracts';
 import type {
     PluginContext,
     PluginLogger,
@@ -101,7 +102,7 @@ export class PluginContextFactoryService {
             http: this.createHttpClient(pluginId),
             env: this.createEnvironment(),
             envVars: this.createEnvVars(pluginId),
-            services: this.createServices(scopeOptions),
+            services: this.createServices(pluginId, scopeOptions),
 
             getSettings: async (
                 scope?: SettingScope,
@@ -426,12 +427,21 @@ export class PluginContextFactoryService {
     /**
      * Create PluginServices for a plugin.
      */
-    private createServices(_scopeOptions?: { userId?: string; workId?: string }): PluginServices {
+    private createServices(
+        pluginId: string,
+        _scopeOptions?: { userId?: string; workId?: string },
+    ): PluginServices {
         // Read through getters, not copied: a plugin's context is created when
         // it loads, which can be before a module injects a service (the local
         // AI relay is bound in `onModuleInit`), and the plugin must still see it.
         const injected = (): Partial<PluginServices> => this.injectedServices;
+        // Ever AI's service sends with the installation's Ever Connect
+        // credential: only the Ever AI plugin's context carries it.
+        const everAi = isEverAiPluginId(pluginId);
         return {
+            get everAi() {
+                return everAi ? injected().everAi : undefined;
+            },
             get work() {
                 return injected().work;
             },

@@ -7,6 +7,7 @@ import type {
 } from '../settings/settings.types.js';
 import type { PluginEventName, PluginEventPayloads, EventHandler, EventSubscription } from '../events/event-types.js';
 import type { LocalAiRelayServiceRef } from './local-ai-relay.interface.js';
+import type { EverAiServiceRef } from './ever-ai.interface.js';
 
 /**
  * Logger interface for plugins (minimal, framework-agnostic)
@@ -80,6 +81,12 @@ export interface PluginServices {
 	 * Absent where the process cannot reach the fleet.
 	 */
 	readonly localAi?: LocalAiRelayServiceRef;
+	/**
+	 * Ever Platform's hosted chat completions, for the Ever AI provider plugin
+	 * only — see {@link EverAiServiceRef}. Absent in every other plugin's
+	 * context, and where the process has no connection to Ever Platform.
+	 */
+	readonly everAi?: EverAiServiceRef;
 }
 
 /**

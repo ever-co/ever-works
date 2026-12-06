@@ -339,4 +339,155 @@ describe('EverPlatformLicenceCard', () => {
         expect(screen.getByTestId('ever-platform-licence-note')).toBeInTheDocument();
         expect(open).not.toHaveBeenCalled();
     });
+
+    describe('Ever AI', () => {
+        const everAi = (
+            overrides: Partial<NonNullable<EverLicenceSummaryView['everAi']>> = {},
+        ) => ({
+            offered: true,
+            monthlyCredits: 3000,
+            balance: null,
+            unavailableReason: null,
+            ...overrides,
+        });
+
+        it('switched off: no row', () => {
+            renderCard(licensed(5, 25, 'covered'));
+            expect(screen.queryByTestId('ever-platform-ever-ai')).toBeNull();
+            expect(screen.queryByText('Ever AI')).toBeNull();
+        });
+
+        it('the credits a month the plan includes, and that it is available', () => {
+            const { errors } = renderCard({ ...licensed(5, 25, 'covered'), everAi: everAi() });
+            expect(screen.getByText('Ever AI')).toBeInTheDocument();
+            expect(text('ever-platform-ever-ai-credits')).toBe(
+                '3,000 credits a month with your plan',
+            );
+            expect(text('ever-platform-ever-ai-status')).toContain('Available.');
+            // No balance is known: nothing is made up.
+            expect(screen.queryByTestId('ever-platform-ever-ai-balance')).toBeNull();
+            expect(errors).toEqual([]);
+        });
+
+        it('the last request Ever AI did not answer: sent to the own keys, or failed because it was debited', () => {
+            const { errors } = renderCard({
+                ...licensed(5, 25, 'covered'),
+                everAi: everAi({
+                    lastNotAnswered: {
+                        at: '2026-12-06T16:42:10.000Z',
+                        reason: 'refused',
+                        ownKeys: true,
+                        credits: null,
+                    },
+                }),
+            });
+            const last = screen.getByTestId('ever-platform-ever-ai-last-not-answered');
+            expect(last).toHaveAttribute('data-own-keys', 'true');
+            expect(last.textContent).toBe(
+                'Last request Ever AI did not answer: 2026-12-06 16:42 UTC, sent to your own AI keys instead.',
+            );
+            expect(errors).toEqual([]);
+            cleanup();
+
+            renderCard({
+                ...licensed(5, 25, 'covered'),
+                everAi: everAi({
+                    lastNotAnswered: {
+                        at: '2026-12-06T16:42:10.000Z',
+                        reason: 'refused',
+                        ownKeys: false,
+                        credits: 12,
+                    },
+                }),
+            });
+            expect(text('ever-platform-ever-ai-last-not-answered')).toContain(
+                'Ever Platform debited 12 credits for it, so it was not sent to your own AI keys as well.',
+            );
+            cleanup();
+
+            renderCard({ ...licensed(5, 25, 'covered'), everAi: everAi() });
+            expect(screen.queryByTestId('ever-platform-ever-ai-last-not-answered')).toBeNull();
+        });
+
+        it('the balance, when it is known', () => {
+            renderCard({ ...licensed(5, 25, 'covered'), everAi: everAi({ balance: 1234 }) });
+            expect(text('ever-platform-ever-ai-balance')).toBe('1,234 credits left');
+        });
+
+        it('a plan whose credits are not known: says it is included, with no number', () => {
+            renderCard({ ...licensed(5, 25, 'covered'), everAi: everAi({ monthlyCredits: null }) });
+            expect(text('ever-platform-ever-ai-credits')).toContain('Included with your plan');
+        });
+
+        it.each([
+            ['organization', "Today's free Ever AI credits of the organization are used up"],
+            [
+                'person',
+                "Today's free Ever AI credits shared by the organizations of the person who created this organization on Ever Platform are used up",
+            ],
+            ['platform', "Ever Platform's free Ever AI credits for today are used up"],
+            [null, "Today's free Ever AI credits of the organization are used up"],
+        ] as const)(
+            'a daily allowance of free credits used up (%s): whose, when it starts again, and that buying credits removes the limit',
+            (scope, whose) => {
+                const { errors } = renderCard({
+                    ...licensed(5, 25, 'covered'),
+                    everAi: everAi({
+                        unavailableReason: 'free_daily_limit',
+                        freeLimit: { scope, resetsAt: '2026-12-07T00:00:00.000Z' },
+                    }),
+                });
+                const status = screen.getByTestId('ever-platform-ever-ai-status');
+                expect(status).toHaveAttribute('data-reason', 'free_daily_limit');
+                expect(status.textContent).toContain(whose);
+                expect(status.textContent).toContain('they come back at 00:00 UTC');
+                expect(status.textContent).toContain(
+                    'Buying credits on Ever Platform removes this daily limit.',
+                );
+                expect(status.textContent).toContain('Your own AI keys are used instead.');
+                expect(errors).toEqual([]);
+            },
+        );
+
+        it('free credits that do not pay for Ever AI at all (no reset): says so, and that buying credits lets it answer', () => {
+            const { errors } = renderCard({
+                ...licensed(5, 25, 'covered'),
+                everAi: everAi({
+                    unavailableReason: 'free_daily_limit',
+                    freeLimit: { scope: 'platform', resetsAt: null },
+                }),
+            });
+            const status = screen.getByTestId('ever-platform-ever-ai-status');
+            expect(status.textContent).toContain(
+                'Free credits do not pay for Ever AI on Ever Platform. Buying credits on Ever Platform lets Ever AI answer.',
+            );
+            expect(status.textContent).not.toContain('come back');
+            expect(errors).toEqual([]);
+        });
+
+        it.each([
+            ['credits_exhausted', 'credits are used up'],
+            ['free_daily_limit', 'starts again at midnight UTC'],
+            ['not_consented', 'has not enabled hosted chat completions'],
+            ['not_connected', 'not connected to Ever Platform'],
+            ['not_offered', 'does not offer Ever AI'],
+            ['no_payer_link', 'Link an Organization here to that organization'],
+            ['cooling_down', 'asked this installation to wait'],
+            ['busy', 'is busy and cannot answer'],
+            ['credential_refused', "did not accept this installation's credential"],
+            ['refused', 'refused the request'],
+            ['unreachable', 'could not be reached'],
+            ['switched_off', 'switched off'],
+        ] as const)('%s: why, and that your own AI keys are used', (reason, why) => {
+            const { errors } = renderCard({
+                ...licensed(5, 25, 'covered'),
+                everAi: everAi({ unavailableReason: reason }),
+            });
+            const status = screen.getByTestId('ever-platform-ever-ai-status');
+            expect(status).toHaveAttribute('data-reason', reason);
+            expect(status.textContent).toContain(why);
+            expect(status.textContent).toContain('Your own AI keys are used instead.');
+            expect(errors).toEqual([]);
+        });
+    });
 });
