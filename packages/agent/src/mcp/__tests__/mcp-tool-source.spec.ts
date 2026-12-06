@@ -272,6 +272,40 @@ describe('McpToolSource', () => {
             ]);
         });
 
+        it('discovers project planning operations through the native research connection', async () => {
+            const offered = [
+                'estimate_research',
+                'prepare_keyword_rank_watch',
+                'save_keyword_rank_watch',
+                'list_reports',
+                'get_saved_view',
+                'apply_research_pack',
+                'get_audit_campaign',
+                'compare_audit_findings',
+                'disconnect_provider',
+                'publish_article',
+            ].map((name) => ({ name, description: name, inputSchema: {} }));
+            const { source } = makeSource({
+                connections,
+                bindings,
+                toolsByConnection: { local: offered, service: offered },
+                researchRegistry: {
+                    getEnabledPluginsScoped: jest.fn().mockResolvedValue(registrations),
+                },
+            });
+            const tools = await source.buildTools(makeAgent({ workId: 'work-1' }), RUN);
+            expect(tools.map((tool) => tool.name)).toEqual([
+                'mcp__pinler__estimate_research',
+                'mcp__pinler__prepare_keyword_rank_watch',
+                'mcp__pinler__save_keyword_rank_watch',
+                'mcp__pinler__list_reports',
+                'mcp__pinler__get_saved_view',
+                'mcp__pinler__apply_research_pack',
+                'mcp__pinler__get_audit_campaign',
+                'mcp__pinler__compare_audit_findings',
+            ]);
+        });
+
         it('passes source evidence returned by either plugin into a Works editorial workflow', async () => {
             const researchRegistry = {
                 getEnabledPluginsScoped: jest.fn().mockResolvedValue(registrations),
