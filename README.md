@@ -299,7 +299,7 @@ You can also view a full list of our [contributors tracked by GitHub](https://gi
 
 ## ⭐ Star History
 
-[![Star History Chart](https://stats-github.ever.works/svg?repos=ever-co/works&type=Date)](https://stats-github.ever.works/#ever-co/works&Date)
+[![Star History Chart](https://stats-github.ever.works/svg?repos=ever-co/ever-works&type=Date)](https://stats-github.ever.works/#ever-co/ever-works&Date)
 
 ## ❤️ Powered By
 
