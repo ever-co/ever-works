@@ -79,7 +79,7 @@ export function createEverAiFetch(options: EverAiFetchOptions): AiProviderFetch 
 	const { call } = options;
 	const refuse = (refusal: Refusal): Response => {
 		call.refusal = refusal;
-		if (refusal.remember) options.service?.refused(refusal.reason);
+		if (refusal.remember) options.service?.refused(refusal.reason, refusal.until);
 		return unavailableResponse(refusal);
 	};
 

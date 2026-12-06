@@ -15,6 +15,8 @@ export interface SentRequest {
 export interface FakeService extends EverAiServiceRef {
 	readonly requests: SentRequest[];
 	readonly refusals: EverAiUnavailableReason[];
+	/** The `until` each refusal came with (`undefined` when none), in order. */
+	readonly untils: Array<number | undefined>;
 	status(): Promise<EverAiStatus>;
 	setStatus(status: EverAiStatus): void;
 }
@@ -24,10 +26,12 @@ export function fakeService(
 ): FakeService {
 	const requests: SentRequest[] = [];
 	const refusals: EverAiUnavailableReason[] = [];
+	const untils: Array<number | undefined> = [];
 	let current: EverAiStatus = { available: true };
 	return {
 		requests,
 		refusals,
+		untils,
 		status: async () => current,
 		setStatus: (status) => {
 			current = status;
@@ -40,8 +44,9 @@ export function fakeService(
 			requests.push(sent);
 			return answer(sent);
 		},
-		refused: (reason) => {
+		refused: (reason, until) => {
 			refusals.push(reason);
+			untils.push(until);
 		}
 	};
 }

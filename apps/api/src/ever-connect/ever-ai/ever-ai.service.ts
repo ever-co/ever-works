@@ -9,6 +9,7 @@ import {
 import { OnEvent } from '@nestjs/event-emitter';
 import { CONSTANTS, isLocalHost, SDK_VERSION, signClientAssertion } from '@ever-co/connect-sdk';
 import {
+    EVER_AI_FREE_DAILY_LIMIT_CODE,
     EVER_AI_PLUGIN_ID,
     everAiMonthlyCreditsOf,
     type EverAiSummaryView,
@@ -31,7 +32,9 @@ export const EVER_AI_COMPLETIONS_PATH = '/v1/ai/chat/completions';
 /**
  * How long a refusal keeps Ever AI unavailable: the next requests go to the
  * installation's own keys without a round trip, and the settings say why.
- * Ever Platform not answering is retried soonest.
+ * Ever Platform not answering is retried soonest. Today's free credits spent
+ * (`free_daily_limit`) holds until they come back: the time Ever Platform
+ * named, else the next midnight UTC; the value here is only its upper bound.
  */
 export const EVER_AI_REMEMBER_MS: Readonly<Record<EverAiUnavailableReason, number>> = Object.freeze(
     {
@@ -40,6 +43,7 @@ export const EVER_AI_REMEMBER_MS: Readonly<Record<EverAiUnavailableReason, numbe
         not_offered: 15 * 60_000,
         not_consented: 10 * 60_000,
         credits_exhausted: 15 * 60_000,
+        free_daily_limit: 26 * 60 * 60_000,
         refused: 10 * 60_000,
         unreachable: 60_000,
     },
@@ -122,15 +126,16 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
         return { available: true };
     }
 
-    refused(reason: EverAiUnavailableReason): void {
-        const ms = EVER_AI_REMEMBER_MS[reason] ?? 0;
-        if (ms <= 0) return;
-        if (this.remembered?.reason !== reason || this.remembered.until <= Date.now()) {
+    refused(reason: EverAiUnavailableReason, until?: number): void {
+        const now = Date.now();
+        const end = rememberedUntil(reason, until, now);
+        if (end <= now) return;
+        if (this.remembered?.reason !== reason || this.remembered.until <= now) {
             this.logger.warn(
                 `Ever AI is not used for now (${reason}): the installation's own AI keys answer instead`,
             );
         }
-        this.remembered = { reason, until: Date.now() + ms };
+        this.remembered = { reason, until: end };
         if (reason === 'not_connected') this.connected = null;
     }
 
@@ -148,6 +153,12 @@ export class EverAiService implements EverAiServiceRef, OnModuleInit, OnModuleDe
             // Ever Platform has no balance read for an installation yet.
             balance: null,
             unavailableReason: status.available ? null : (status.reason ?? 'refused'),
+            availableAgainAt:
+                !status.available &&
+                status.reason === 'free_daily_limit' &&
+                this.remembered?.reason === 'free_daily_limit'
+                    ? new Date(this.remembered.until).toISOString()
+                    : null,
         };
     }
 
@@ -353,9 +364,38 @@ const UNAVAILABLE_ANSWERS: Readonly<
     not_offered: { status: 404, code: 'module_disabled' },
     not_consented: { status: 403, code: 'integration_disabled' },
     credits_exhausted: { status: 402, code: 'credits_exhausted' },
+    free_daily_limit: { status: 402, code: EVER_AI_FREE_DAILY_LIMIT_CODE },
     refused: { status: 403, code: 'ever_ai_refused' },
     unreachable: { status: 503, code: 'ever_ai_unreachable' },
 });
+
+/**
+ * Until when a refusal keeps Ever AI unavailable (epoch ms; `now` or earlier:
+ * not remembered). `until` is the time the refusal named, kept when it is
+ * ahead and within the reason's bound; today's free credits spent without one
+ * holds until the next midnight UTC.
+ */
+export function rememberedUntil(
+    reason: EverAiUnavailableReason,
+    until: number | undefined,
+    now: number,
+): number {
+    const bound = EVER_AI_REMEMBER_MS[reason] ?? 0;
+    if (bound <= 0) return now;
+    if (
+        typeof until === 'number' &&
+        Number.isFinite(until) &&
+        until > now &&
+        until <= now + bound
+    ) {
+        return until;
+    }
+    if (reason === 'free_daily_limit') {
+        const date = new Date(now);
+        return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
+    }
+    return now + bound;
+}
 
 function unavailable(reason: EverAiUnavailableReason): Response {
     const { status, code } = UNAVAILABLE_ANSWERS[reason];

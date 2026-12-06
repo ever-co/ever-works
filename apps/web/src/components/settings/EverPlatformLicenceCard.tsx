@@ -250,12 +250,31 @@ function EverAiRow({ everAi }: { everAi: EverAiSummaryView }) {
                     data-reason={reason ?? undefined}
                 >
                     {reason !== null
-                        ? `${t(`everAiUnavailable.${reason}`)} ${t('everAiOwnKeys')}`
+                        ? `${unavailableText(t, reason, everAi.availableAgainAt)} ${t('everAiOwnKeys')}`
                         : t('everAiAvailable')}
                 </span>
             </dd>
         </>
     );
+}
+
+/**
+ * Why Ever AI is not used. Today's free credits spent says when they come back
+ * (`HH:MM` UTC) when Ever Platform named it, and that buying credits removes
+ * the daily limit; nothing retries before then.
+ */
+function unavailableText(
+    t: ReturnType<typeof useTranslations>,
+    reason: NonNullable<EverAiSummaryView['unavailableReason']>,
+    availableAgainAt: string | null | undefined,
+): string {
+    if (reason === 'free_daily_limit' && availableAgainAt) {
+        const at = new Date(availableAgainAt);
+        if (!Number.isNaN(at.getTime())) {
+            return t('everAiFreeDailyLimitAt', { time: at.toISOString().slice(11, 16) });
+        }
+    }
+    return t(`everAiUnavailable.${reason}`);
 }
 
 /**

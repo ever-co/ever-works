@@ -27,6 +27,10 @@ export function isEverAiPluginId(pluginId: unknown): boolean {
  * - `not_consented`: the organization that connected the installation has not
  *   enabled "Hosted chat completions" for its link on Ever Platform (`403`);
  * - `credits_exhausted`: the organization's credits on Ever Platform are spent (`402`);
+ * - `free_daily_limit`: the organization spent today's free community credits on
+ *   Ever AI (`402 free_credits_daily_limit`): Ever AI is tried again when they
+ *   come back (the reset Ever Platform names, else the next midnight UTC), and
+ *   buying credits on Ever Platform removes the daily limit;
  * - `refused`: Ever Platform refused the installation otherwise (another `403`);
  * - `unreachable`: Ever Platform did not answer, or answered with a server error.
  */
@@ -36,6 +40,7 @@ export const EVER_AI_UNAVAILABLE_REASONS = [
 	'not_offered',
 	'not_consented',
 	'credits_exhausted',
+	'free_daily_limit',
 	'refused',
 	'unreachable'
 ] as const;
@@ -49,9 +54,18 @@ export const EVER_AI_UNAVAILABLE_MESSAGES: Readonly<Record<EverAiUnavailableReas
 	not_consented:
 		'The organization that connected this installation has not enabled hosted chat completions for it on Ever Platform.',
 	credits_exhausted: "The organization's Ever Platform credits are used up for now.",
+	free_daily_limit:
+		"Today's free Ever AI credits of the organization are used up; they come back at midnight UTC. Buying credits on Ever Platform removes this daily limit.",
 	refused: 'Ever Platform refused the request.',
 	unreachable: 'Ever Platform could not be reached.'
 });
+
+/**
+ * The code of Ever Platform's `402` when an organization spent the free
+ * community credits it may spend on Ever AI in one UTC day. The body has the
+ * shape of `credits_exhausted` plus when the allowance comes back.
+ */
+export const EVER_AI_FREE_DAILY_LIMIT_CODE = 'free_credits_daily_limit';
 
 /**
  * The monthly credits a self-hosted Ever Works plan on Ever Platform includes
@@ -84,4 +98,9 @@ export interface EverAiSummaryView {
 	readonly balance: number | null;
 	/** Why Ever AI is not used right now; `null` while it is. */
 	readonly unavailableReason: EverAiUnavailableReason | null;
+	/**
+	 * When Ever AI is tried again (ISO 8601, UTC), when that is known: the
+	 * reset of today's free credits (`free_daily_limit`). Absent otherwise.
+	 */
+	readonly availableAgainAt?: string | null;
 }

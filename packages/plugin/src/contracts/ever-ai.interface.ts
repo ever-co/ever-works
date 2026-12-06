@@ -29,9 +29,11 @@ export interface EverAiServiceRef {
 	/**
 	 * Ever Platform refused (or could not be reached): stop offering Ever AI
 	 * for a while, so the next calls go to the installation's own keys without
-	 * a round trip, and the settings say why.
+	 * a round trip, and the settings say why. `until` (epoch ms) is when Ever
+	 * Platform said it may answer again (the reset of today's free credits);
+	 * without it the host picks how long.
 	 */
-	refused(reason: EverAiUnavailableReason): void;
+	refused(reason: EverAiUnavailableReason, until?: number): void;
 }
 
 export interface EverAiSendRequest {

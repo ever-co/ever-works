@@ -26,7 +26,7 @@ jest.mock('@ever-co/connect-sdk', () => ({
 import { signClientAssertion } from '@ever-co/connect-sdk';
 import { setPluginListingGate } from '@ever-works/agent/plugins';
 import type { EverConnectConfig } from '../../ever-connect.config';
-import { EVER_AI_REMEMBER_MS, EverAiService } from '../ever-ai.service';
+import { EVER_AI_REMEMBER_MS, EverAiService, rememberedUntil } from '../ever-ai.service';
 
 const ON = { EVER_CONNECT_ENABLED: 'true', EVER_CONNECT_EVER_AI_ENABLED: 'true' };
 const TOKEN = 'evit_token-1';
@@ -327,6 +327,44 @@ describe('EverAiService — Ever AI on the installation', () => {
             );
         });
 
+        it("today's free credits spent: held until the reset Ever Platform named, which Settings shows", async () => {
+            const { service } = build();
+            const reset = now + 2 * 60 * 60_000;
+            service.refused('free_daily_limit', reset);
+            expect(await service.status()).toEqual({
+                available: false,
+                reason: 'free_daily_limit',
+            });
+            expect(await service.view(null)).toMatchObject({
+                unavailableReason: 'free_daily_limit',
+                availableAgainAt: new Date(reset).toISOString(),
+            });
+            const response = await service.send({ body: BODY, stream: false });
+            expect(response.status).toBe(402);
+            expect(fetchSpy).not.toHaveBeenCalled();
+
+            now = reset - 1;
+            expect(await service.status()).toEqual({
+                available: false,
+                reason: 'free_daily_limit',
+            });
+            now = reset;
+            expect(await service.status()).toEqual({ available: true });
+        });
+
+        it('until when a refusal holds: the named time within its bound, else the next midnight UTC for the daily limit', () => {
+            const at = Date.UTC(2026, 11, 6, 13, 30);
+            const midnight = Date.UTC(2026, 11, 7);
+            expect(rememberedUntil('free_daily_limit', undefined, at)).toBe(midnight);
+            expect(rememberedUntil('free_daily_limit', at + 30 * 60 * 60_000, at)).toBe(midnight);
+            expect(rememberedUntil('free_daily_limit', at - 1, at)).toBe(midnight);
+            expect(rememberedUntil('free_daily_limit', at + 60_000, at)).toBe(at + 60_000);
+            expect(rememberedUntil('credits_exhausted', undefined, at)).toBe(
+                at + EVER_AI_REMEMBER_MS.credits_exhausted,
+            );
+            expect(rememberedUntil('switched_off', at + 60_000, at)).toBe(at);
+        });
+
         it('a connection change forgets the refusal and the token', async () => {
             const { service, client } = build();
             await service.send({ body: BODY, stream: false });
@@ -346,6 +384,7 @@ describe('EverAiService — Ever AI on the installation', () => {
                 monthlyCredits: 3000,
                 balance: null,
                 unavailableReason: null,
+                availableAgainAt: null,
             });
             expect(await service.view('selfhosted:works:enterprise')).toMatchObject({
                 monthlyCredits: 25000,
@@ -366,6 +405,7 @@ describe('EverAiService — Ever AI on the installation', () => {
                 monthlyCredits: null,
                 balance: null,
                 unavailableReason: 'not_connected',
+                availableAgainAt: null,
             });
         });
     });

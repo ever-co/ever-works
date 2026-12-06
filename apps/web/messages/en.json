@@ -6573,12 +6573,14 @@
                     "everAiBalance": "{balance, number} credits left",
                     "everAiAvailable": "Available. Enable the Ever AI provider among your AI providers to use it; a request it cannot serve is answered with your own AI keys.",
                     "everAiOwnKeys": "Your own AI keys are used instead.",
+                    "everAiFreeDailyLimitAt": "Today's free Ever AI credits of the organization are used up; they come back at {time} UTC. Buying credits on Ever Platform removes this daily limit.",
                     "everAiUnavailable": {
                         "switched_off": "Ever AI is switched off on this installation.",
                         "not_connected": "This installation is not connected to Ever Platform.",
                         "not_offered": "Ever Platform does not offer Ever AI right now.",
                         "not_consented": "The organization that connected this installation has not enabled hosted chat completions for it on Ever Platform.",
                         "credits_exhausted": "The organization's Ever Platform credits are used up for now.",
+                        "free_daily_limit": "Today's free Ever AI credits of the organization are used up; they come back at midnight UTC. Buying credits on Ever Platform removes this daily limit.",
                         "refused": "Ever Platform refused the request.",
                         "unreachable": "Ever Platform could not be reached."
                     }

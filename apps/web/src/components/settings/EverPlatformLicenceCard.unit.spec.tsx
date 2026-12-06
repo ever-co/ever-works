@@ -379,8 +379,28 @@ describe('EverPlatformLicenceCard', () => {
             expect(text('ever-platform-ever-ai-credits')).toContain('Included with your plan');
         });
 
+        it("today's free credits spent: when they come back, and that buying credits removes the limit", () => {
+            const { errors } = renderCard({
+                ...licensed(5, 25, 'covered'),
+                everAi: everAi({
+                    unavailableReason: 'free_daily_limit',
+                    availableAgainAt: '2026-12-07T00:00:00.000Z',
+                }),
+            });
+            const status = screen.getByTestId('ever-platform-ever-ai-status');
+            expect(status).toHaveAttribute('data-reason', 'free_daily_limit');
+            expect(status.textContent).toContain("Today's free Ever AI credits");
+            expect(status.textContent).toContain('come back at 00:00 UTC');
+            expect(status.textContent).toContain(
+                'Buying credits on Ever Platform removes this daily limit.',
+            );
+            expect(status.textContent).toContain('Your own AI keys are used instead.');
+            expect(errors).toEqual([]);
+        });
+
         it.each([
             ['credits_exhausted', 'credits are used up'],
+            ['free_daily_limit', 'come back at midnight UTC'],
             ['not_consented', 'has not enabled hosted chat completions'],
             ['not_connected', 'not connected to Ever Platform'],
             ['not_offered', 'does not offer Ever AI'],

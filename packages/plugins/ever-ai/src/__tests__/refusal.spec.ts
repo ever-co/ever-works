@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyRefusal, refusalCode, unreachable } from '../refusal';
+import { classifyRefusal, nextUtcMidnight, refusalCode, refusalResetAt, unreachable } from '../refusal';
 
 /**
  * Every answer of Ever Platform that is not a success means Ever AI does not
@@ -43,6 +43,49 @@ describe('classifyRefusal', () => {
 		[429, openAi('rate_limited')]
 	] as const)('%i %s: this request only, never remembered', (status, body) => {
 		expect(classifyRefusal(status, body)).toMatchObject({ reason: 'refused', remember: false, status });
+	});
+
+	describe("today's free credits spent (402 free_credits_daily_limit)", () => {
+		const NOW = Date.UTC(2026, 11, 6, 13, 30);
+		const daily = (extra: Record<string, unknown> = {}) =>
+			JSON.stringify({
+				error: { message: 'x', type: 'insufficient_quota', code: 'free_credits_daily_limit', ...extra }
+			});
+
+		it('remembered until the reset Ever Platform names', () => {
+			const resetsAt = '2026-12-07T00:00:00Z';
+			expect(classifyRefusal(402, daily({ resets_at: resetsAt }), NOW)).toEqual({
+				reason: 'free_daily_limit',
+				remember: true,
+				status: 402,
+				code: 'free_credits_daily_limit',
+				until: Date.parse(resetsAt)
+			});
+		});
+
+		it('without a reset (or one in the past, or more than a day ahead): the next midnight UTC', () => {
+			const midnight = Date.UTC(2026, 11, 7);
+			expect(nextUtcMidnight(NOW)).toBe(midnight);
+			expect(classifyRefusal(402, daily(), NOW).until).toBe(midnight);
+			expect(classifyRefusal(402, daily({ resets_at: '2026-12-06T00:00:00Z' }), NOW).until).toBe(midnight);
+			expect(classifyRefusal(402, daily({ resets_at: '2026-12-09T00:00:00Z' }), NOW).until).toBe(midnight);
+		});
+
+		it('the reset may be epoch seconds, on the error or the body', () => {
+			const at = NOW + 60 * 60_000;
+			expect(refusalResetAt(daily({ resets_at: at / 1000 }), NOW)).toBe(at);
+			expect(refusalResetAt(JSON.stringify({ code: 'free_credits_daily_limit', reset_at: at / 1000 }), NOW)).toBe(
+				at
+			);
+			expect(refusalResetAt('not json', NOW)).toBeUndefined();
+		});
+
+		it('a 402 whose code speaks of a daily bound reads the same; any other 402 is credits used up', () => {
+			expect(classifyRefusal(402, openAi('free_credits_daily_limit_reached'), NOW).reason).toBe(
+				'free_daily_limit'
+			);
+			expect(classifyRefusal(402, openAi('something_new'), NOW).reason).toBe('credits_exhausted');
+		});
 	});
 
 	it("the host's own answer while its switch is off is not remembered", () => {

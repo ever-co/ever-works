@@ -908,17 +908,20 @@ Ever pays for with the installation's plan can answer its AI requests:
   the same request is answered with the installation's own AI keys (the first
   other enabled AI provider), and Settings → Ever Platform says why:
 
-    | Ever Platform answered                                                           | For how long Ever AI is not used                 |
-    | -------------------------------------------------------------------------------- | ------------------------------------------------ |
-    | `403 integration_disabled` (hosted chat completions not enabled on its link)     | 10 minutes                                       |
-    | `402` / `credits_exhausted`                                                      | 15 minutes                                       |
-    | `404` (not offered)                                                              | 15 minutes                                       |
-    | `403 installation_not_connected`, any other `403`                                | 10 minutes                                       |
-    | a server error, or no answer                                                     | 1 minute                                         |
-    | `400` (`unsupported_by_model` among them), `401`, `429`, ... (this request only) | not at all: only that request uses your own keys |
+    | Ever Platform answered                                                           | For how long Ever AI is not used                                                                               |
+    | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+    | `403 integration_disabled` (hosted chat completions not enabled on its link)     | 10 minutes                                                                                                     |
+    | `402` / `credits_exhausted`                                                      | 15 minutes                                                                                                     |
+    | `402 free_credits_daily_limit` (today's free credits spent)                      | until they come back: the reset it names, else midnight UTC; buying credits on Ever Platform removes the limit |
+    | `404` (not offered)                                                              | 15 minutes                                                                                                     |
+    | `403 installation_not_connected`, any other `403`                                | 10 minutes                                                                                                     |
+    | a server error, or no answer                                                     | 1 minute                                                                                                       |
+    | `400` (`unsupported_by_model` among them), `401`, `429`, ... (this request only) | not at all: only that request uses your own keys                                                               |
 
     A connection change forgets all of it at once. With no other AI provider
-    enabled, the request fails with a message that says why.
+    enabled, the request fails with a message that says why. Ever Works does
+    not learn of credits bought meanwhile: after a purchase, Ever AI is used
+    again at that reset, at a connection change, or when the API restarts.
 
 Settings → Ever Platform → Licence shows a line for it while the switch is on:
 "Ever AI: N credits a month with your plan" (N from the stored entitlement

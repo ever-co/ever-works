@@ -113,6 +113,31 @@ describe('createEverAiFetch', () => {
 		expect(service.refusals).toEqual([]);
 	});
 
+	it("today's free credits spent (402 free_credits_daily_limit): not tried again before they come back", async () => {
+		const resetsAt = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
+		const service = fakeService(
+			() =>
+				new Response(
+					JSON.stringify({
+						error: {
+							message: "Today's free credits are used up.",
+							type: 'insufficient_quota',
+							code: 'free_credits_daily_limit',
+							resets_at: resetsAt,
+							billing_url: 'https://app.ever.co/billing'
+						}
+					}),
+					{ status: 402, headers: { 'content-type': 'application/json' } }
+				)
+		);
+		const call = new EverAiCall();
+		const response = await createEverAiFetch({ service, call })(...post(REQUEST));
+		expect(response.status).toBe(404);
+		expect(call.refusal).toMatchObject({ reason: 'free_daily_limit', remember: true, until: Date.parse(resetsAt) });
+		expect(service.refusals).toEqual(['free_daily_limit']);
+		expect(service.untils).toEqual([Date.parse(resetsAt)]);
+	});
+
 	it("a structured answer's refusal (message.refusal) comes through as it came", async () => {
 		const service = fakeService(
 			() =>
