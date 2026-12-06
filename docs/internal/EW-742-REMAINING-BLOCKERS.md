@@ -13,23 +13,23 @@ remaining items don't get lost between sessions.
 
 | Phase                  | Story  | PR chain (last hop)                                                |
 | ---------------------- | ------ | ------------------------------------------------------------------ |
-| P0 spec-kit            | EW-743 | [#1332](https://github.com/ever-works/ever-works/pull/1332) → main |
-| P1.0 x-scope tenant    | EW-744 | [#1335](https://github.com/ever-works/ever-works/pull/1335) → main |
-| P1 data model          | EW-745 | [#1338](https://github.com/ever-works/ever-works/pull/1338) → main |
-| P2.0 admin REST API    | EW-746 | [#1341](https://github.com/ever-works/ever-works/pull/1341) → main |
-| P2.1 admin UI          | EW-746 | [#1347](https://github.com/ever-works/ever-works/pull/1347) → main |
-| P3 resolver            | EW-747 | [#1380](https://github.com/ever-works/ever-works/pull/1380) → main |
-| P3.1 cache             | —      | [#1381](https://github.com/ever-works/ever-works/pull/1381) → main |
-| P3.1 stamper helper    | —      | [#1390](https://github.com/ever-works/ever-works/pull/1390) → main |
-| P3.2 resolver bind     | —      | [#1397](https://github.com/ever-works/ever-works/pull/1397) → main |
-| P3.2 Vault resolver    | —      | [#1400](https://github.com/ever-works/ever-works/pull/1400) → main |
-| P3.2 K8s resolver      | —      | [#1401](https://github.com/ever-works/ever-works/pull/1401) → main |
-| P4 T31 contract        | EW-748 | [#1394](https://github.com/ever-works/ever-works/pull/1394) → main |
-| P5 operator gating     | EW-749 | [#1350](https://github.com/ever-works/ever-works/pull/1350) → main |
-| P7 runbooks T41/T42    | EW-751 | [#1352](https://github.com/ever-works/ever-works/pull/1352) → main |
-| P7 migration guide T44 | —      | [#1391](https://github.com/ever-works/ever-works/pull/1391) → main |
-| EW-686 P1 trigger      | EW-686 | [#1372](https://github.com/ever-works/ever-works/pull/1372) → main |
-| EW-686 P2 bindToTenant | EW-686 | [#1387](https://github.com/ever-works/ever-works/pull/1387) → main |
+| P0 spec-kit            | EW-743 | [#1332](https://github.com/ever-co/works/pull/1332) → main |
+| P1.0 x-scope tenant    | EW-744 | [#1335](https://github.com/ever-co/works/pull/1335) → main |
+| P1 data model          | EW-745 | [#1338](https://github.com/ever-co/works/pull/1338) → main |
+| P2.0 admin REST API    | EW-746 | [#1341](https://github.com/ever-co/works/pull/1341) → main |
+| P2.1 admin UI          | EW-746 | [#1347](https://github.com/ever-co/works/pull/1347) → main |
+| P3 resolver            | EW-747 | [#1380](https://github.com/ever-co/works/pull/1380) → main |
+| P3.1 cache             | —      | [#1381](https://github.com/ever-co/works/pull/1381) → main |
+| P3.1 stamper helper    | —      | [#1390](https://github.com/ever-co/works/pull/1390) → main |
+| P3.2 resolver bind     | —      | [#1397](https://github.com/ever-co/works/pull/1397) → main |
+| P3.2 Vault resolver    | —      | [#1400](https://github.com/ever-co/works/pull/1400) → main |
+| P3.2 K8s resolver      | —      | [#1401](https://github.com/ever-co/works/pull/1401) → main |
+| P4 T31 contract        | EW-748 | [#1394](https://github.com/ever-co/works/pull/1394) → main |
+| P5 operator gating     | EW-749 | [#1350](https://github.com/ever-co/works/pull/1350) → main |
+| P7 runbooks T41/T42    | EW-751 | [#1352](https://github.com/ever-co/works/pull/1352) → main |
+| P7 migration guide T44 | —      | [#1391](https://github.com/ever-co/works/pull/1391) → main |
+| EW-686 P1 trigger      | EW-686 | [#1372](https://github.com/ever-co/works/pull/1372) → main |
+| EW-686 P2 bindToTenant | EW-686 | [#1387](https://github.com/ever-co/works/pull/1387) → main |
 
 ---
 

@@ -8,7 +8,7 @@
 ![visitors](https://visitor-badge.laobi.icu/badge?page_id=ever-co.ever-works-platform)
 [![License: AGPL v3][uri_license_image]][uri_license]
 [![Status](https://img.shields.io/badge/Status-Pre--release-yellow.svg)](https://github.com/ever-co/works/releases)
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/ever-co/ever-works)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/ever-co/works)
 [![Gitpod Ready-to-Code](https://img.shields.io/badge/Gitpod-Ready--to--Code-blue?logo=gitpod)](https://gitpod.io/#https://github.com/ever-co/works)
 
 ## 🌟 What is it
@@ -321,6 +321,6 @@ You can also view a full list of our [contributors tracked by GitHub](https://gi
 
 ## 🔥 P.S
 
-- If you are interested in an Open Business Management Platform (ERP/CRM/HRM), check out our open-source [Ever Gauzy](https://github.com/ever-co/ever-gauzy) platform.
+- If you are interested in an Open Business Management Platform (ERP/CRM/HRM), check out our open-source [Ever Gauzy](https://github.com/ever-co/gauzy) platform.
 - Explore the rest of the [Ever Platform](https://ever.co) family of products.
 - [We are Hiring: remote developers](https://github.com/ever-co/jobs#available-positions)!

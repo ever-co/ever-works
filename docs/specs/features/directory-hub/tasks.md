@@ -27,7 +27,7 @@
 - [x] T-13 Live checks: MCP Inspector, the two example questions, `/data/search.json`, every discovery document (plan §0,
       "Phase 1 live"). Not run: connecting Claude itself (`claude mcp add --transport http ever-works https://directories.ever.works/mcp`).
 - [x] T-14 ever-works-website: `/llms.txt` section and `/.well-known/mcp.json` + `/.well-known/api-catalog` pointing to the hub.
-      PR [ever-co/ever-works-website#322](https://github.com/ever-co/ever-works-website/pull/322), merged 2026-11-21. Live
+      PR [ever-co/works-website#322](https://github.com/ever-co/works-website/pull/322), merged 2026-11-21. Live
       (checked 2026-11-26): all three answer 200, and the catalog is served as `application/linkset+json`.
 - [ ] T-15 Deploy workflow for the Worker (manual dispatch first). The workflow is
       `.github/workflows/deploy-directory-hub.yml` (environment `directory-hub`, `main` only). Since 2026-11-21 19:15Z

@@ -108,7 +108,7 @@ One operator-owned Trigger.dev project is shared by every `inherit` tenant. Per-
 
 ### BYO-mode behaviour
 
-Tenant admin enters `accessToken`, `secretKey`, `projectRef`, and (optionally) `apiUrl` in the tenant admin UI. On save, the platform runs the EW-683 conformance probe (enqueue → status → cancel of a no-op task) against the tenant credentials before persisting. Credentials are written through the secret store, never logged. The receiving-side webhook URL is `/api/jobs/webhook/<tenant-id>/trigger-dev`; per-tenant HMAC verify lookup goes through `TenantJobRuntimeConfig.credentials.webhookSecret` (shipped in [#1533](https://github.com/ever-works/ever-works/pull/1533)).
+Tenant admin enters `accessToken`, `secretKey`, `projectRef`, and (optionally) `apiUrl` in the tenant admin UI. On save, the platform runs the EW-683 conformance probe (enqueue → status → cancel of a no-op task) against the tenant credentials before persisting. Credentials are written through the secret store, never logged. The receiving-side webhook URL is `/api/jobs/webhook/<tenant-id>/trigger-dev`; per-tenant HMAC verify lookup goes through `TenantJobRuntimeConfig.credentials.webhookSecret` (shipped in [#1533](https://github.com/ever-co/works/pull/1533)).
 
 ### Override-mode behaviour
 

@@ -503,14 +503,14 @@ _Delivers spec FR-1…FR-53 and ACC-12-01…ACC-12-39._
 > `zitadel_account`. Where a task below names a path in Gauzy core, `FEATURE_EVER_ID_*` or `external_identity`,
 > [`cross-platform.md`](./cross-platform.md) §4–§7 is the current design and wins.
 
-- [ ] **T35. Gauzy API slice, default off** (tracked in `ever-co/ever-gauzy`).
+- [ ] **T35. Gauzy API slice, default off** (tracked in `ever-co/gauzy`).
       **Create** `packages/core/src/lib/auth/external-identity/` (entity, module, service, TypeORM and MikroORM
       repositories, `ever-id-token.service.ts`) and one migration in
       `packages/core/src/lib/database/migrations/`. **Modify** `packages/contracts/src/lib/feature.model.ts`
       (`FEATURE_EVER_ID_API`), `packages/common/src/lib/guards/feature-flag-enabled.guard.ts` (strict `'true'`),
       `packages/core/src/lib/auth/auth.controller.ts` and `packages/core/src/lib/auth/auth.service.ts` (the four routes
       and token metadata of cross-platform §4.1).
-      **Test** (tracked in `ever-co/ever-gauzy`, run `yarn nx test core` and `yarn nx test common`):
+      **Test** (tracked in `ever-co/gauzy`, run `yarn nx test core` and `yarn nx test common`):
       `packages/core/src/lib/auth/external-identity/ever-id-token.service.spec.ts` (same rejection table as T7);
       `packages/core/src/lib/auth/external-identity/external-identity.service.spec.ts` (XP-T-03);
       `packages/core/src/lib/auth/external-identity/ever-id-backchannel-logout.spec.ts` (XP-T-04);
@@ -519,14 +519,14 @@ _Delivers spec FR-1…FR-53 and ACC-12-01…ACC-12-39._
       **Done when**: XP-T-06 holds and Gauzy's existing auth suites (`auth.service.login-attempt.spec.ts`,
       `auth.service.register-employee.spec.ts`, `strategies/jwt.strategy.spec.ts`) pass unchanged.
 
-- [ ] **T36. Ever Teams sign-in and connect** (tracked in `ever-co/ever-teams`).
+- [ ] **T36. Ever Teams sign-in and connect** (tracked in `ever-co/teams`).
       **Modify** `apps/web/core/lib/utils/check-provider-env-vars.ts`,
       `apps/web/core/types/generics/enums/social-accounts.ts`, `apps/web/core/services/server/requests/auth.ts`,
       `apps/web/auth.ts`, `apps/web/core/services/server/requests/o-auth.ts`,
       `apps/web/core/components/auth/social-logins-buttons.tsx`,
       `apps/web/app/[locale]/(main)/settings/personal/page.tsx` (cross-platform §4.2). **Create**
       `apps/web/cypress/support/mock-ever-id-provider.mjs` beside the existing `mock-gauzy-server.mjs`.
-      **Test** (tracked in `ever-co/ever-teams`; Jest via `yarn test:web`, Cypress via `yarn e2e:web`):
+      **Test** (tracked in `ever-co/teams`; Jest via `yarn test:web`, Cypress via `yarn e2e:web`):
       `apps/web/core/lib/utils/check-provider-env-vars.test.ts` (XP-T-06), `apps/web/core/services/server/requests/o-auth.test.ts`
       (XP-T-02), `apps/web/core/services/server/requests/auth.test.ts` (token only in the `Authorization` header),
       `apps/web/auth.test.ts` (XP-T-01, XP-T-02), `apps/web/app/[locale]/(main)/settings/personal/page.test.tsx`
@@ -535,10 +535,10 @@ _Delivers spec FR-1…FR-53 and ACC-12-01…ACC-12-39._
       (XP-T-04) — against the fake provider and a Gauzy development API.
       **Done when**: XP-T-01…XP-T-05 hold on Teams stage.
 
-- [ ] **T37 (parallel with T36). App Launcher token for Teams** (tracked in `ever-co/ever-teams`).
+- [ ] **T37 (parallel with T36). App Launcher token for Teams** (tracked in `ever-co/teams`).
       **Create** `apps/web/app/api/auth/ever-id/token/route.ts` — a same-origin route returning the current Ever ID
       access token for APW-11's `getAccessToken()` (body only, `Cache-Control: no-store`, ≤ 900 s left).
-      **Test** (tracked in `ever-co/ever-teams`): `apps/web/app/api/auth/ever-id/token/route.test.ts` — no token in the
+      **Test** (tracked in `ever-co/teams`): `apps/web/app/api/auth/ever-id/token/route.test.ts` — no token in the
       URL or headers other than the body, `Cache-Control: no-store`, refuses a token with ≤ 0 s left (XP-T-05).
       **Done when**: APW-11's delegated read works from Teams stage and ACC-12-33 holds cross-origin.
 
@@ -560,35 +560,35 @@ _Delivers spec FR-1…FR-53 and ACC-12-01…ACC-12-39._
 > `zitadel_account`. Where a task below names a path in Gauzy core, `FEATURE_EVER_ID_*` or `external_identity`,
 > [`cross-platform.md`](./cross-platform.md) §4–§7 is the current design and wins.
 
-- [ ] **T39. Gauzy API sign-in with hand-off** (tracked in `ever-co/ever-gauzy`).
+- [ ] **T39. Gauzy API sign-in with hand-off** (tracked in `ever-co/gauzy`).
       **Create** `packages/auth/src/lib/ever-id/ever-id.strategy.ts`, `ever-id.controller.ts`, `index.ts`, and
       `packages/core/src/lib/auth/external-identity/ever-id-handoff.service.ts`.
       **Modify** `packages/auth/src/lib/internal.ts`, `packages/contracts/src/lib/feature.model.ts`
       (`FEATURE_EVER_ID_LOGIN`), `packages/common/src/lib/guards/feature-flag-enabled.guard.ts`,
       `packages/core/src/lib/auth/auth.controller.ts` (`POST /auth/signin.ever-id.handoff`).
-      **Test** (tracked in `ever-co/ever-gauzy`, run `yarn nx test auth` and `yarn nx test core`):
+      **Test** (tracked in `ever-co/gauzy`, run `yarn nx test auth` and `yarn nx test core`):
       `packages/auth/src/lib/ever-id/ever-id.strategy.spec.ts` (S256, nonce — XP-G-03),
       `packages/auth/src/lib/ever-id/ever-id.controller.spec.ts` (callback address has no token or user id — XP-G-03;
       flag unset → 404 — XP-G-04), `packages/core/src/lib/auth/external-identity/ever-id-handoff.service.spec.ts`
       (single use, 60 s, verifier — XP-G-02).
       **Done when**: XP-G-02…XP-G-04 hold.
 
-- [ ] **T40. Gauzy web UI** (tracked in `ever-co/ever-gauzy`).
+- [ ] **T40. Gauzy web UI** (tracked in `ever-co/gauzy`).
       **Modify** `packages/ui-auth/src/lib/components/social-links/social-links.component.ts` (+ template),
       `packages/ui-auth/src/lib/auth.routes.ts`,
       `packages/ui-core/shared/src/lib/user/edit-profile-form/edit-profile-form.component.ts`. **Create**
       `packages/ui-auth/src/lib/components/ever-id-complete/`.
-      **Test** (tracked in `ever-co/ever-gauzy`): extend `packages/ui-auth/src/lib/components/social-links/social-links.component.spec.ts`
+      **Test** (tracked in `ever-co/gauzy`): extend `packages/ui-auth/src/lib/components/social-links/social-links.component.spec.ts`
       (no Ever ID link unless the flag is exposed — XP-G-04), `packages/ui-auth/src/lib/components/ever-id-complete/ever-id-complete.component.spec.ts`
       (redeems the hand-off, routes to workspace selection — XP-G-01); Playwright
       `apps/gauzy-e2e/tests/ever-id-sign-in.spec.ts` (sign-in to one of two linked workspaces, an unlinked one absent —
       XP-G-01), run `yarn nx e2e gauzy-e2e`.
       **Done when**: XP-G-01 holds on Gauzy stage.
 
-- [ ] **T41. MCP authorization server federated login** (tracked in `ever-co/ever-gauzy`).
+- [ ] **T41. MCP authorization server federated login** (tracked in `ever-co/gauzy`).
       **Modify** `packages/auth/src/lib/mcp/server/oauth-authorization-server.ts` and
       `apps/mcp-auth/src/mcp-oauth/mcp-oauth.service.ts` (cross-platform §5.3).
-      **Test** (tracked in `ever-co/ever-gauzy`, run `yarn nx test auth` and `yarn nx test mcp-auth`):
+      **Test** (tracked in `ever-co/gauzy`, run `yarn nx test auth` and `yarn nx test mcp-auth`):
       `packages/auth/src/lib/mcp/server/oauth-authorization-server.ever-id.spec.ts` (a PKCE authorization completed
       through Ever ID login; e-mail/password login unchanged with the flag off and on) and
       `apps/mcp-auth/src/mcp-oauth/mcp-oauth.service.spec.ts` (flag unset → no federated route) (XP-G-05).
@@ -599,7 +599,7 @@ _Delivers spec FR-1…FR-53 and ACC-12-01…ACC-12-39._
       approval; `FEATURE_EVER_ID_LOGIN=true` in production, then `MCP_AUTH_EVER_ID_ENABLED=true` in a separate
       change; rollback is a flag flip.
       **Modify** `docs/specs/features/app-works/TRACKER.md` — APW-12 P3 row (flags are operator configuration, not files).
-      **Test** (tracked in `ever-co/ever-gauzy`): existing `apps/gauzy-e2e/tests/login.smoke.spec.ts` and
+      **Test** (tracked in `ever-co/gauzy`): existing `apps/gauzy-e2e/tests/login.smoke.spec.ts` and
       `apps/gauzy-e2e/tests/bdd/features/login.feature` against stage plus each configured social sign-in (XP-G-06); run
       links and the backup verification recorded in the private operations change log as
       `apw12-gauzy-stage-signin-regression`.
@@ -754,7 +754,7 @@ _Delivers spec FR-1…FR-53 and ACC-12-01…ACC-12-39._
       renders one row per check without exposing the secret.
 
 - [ ] **T52 (P2 and P3, before T36 and T39). File the cross-repository issues.**
-      The Teams and Gauzy halves of this epic are tracked in `ever-co/ever-teams` and `ever-co/ever-gauzy`, where
+      The Teams and Gauzy halves of this epic are tracked in `ever-co/teams` and `ever-co/gauzy`, where
       nothing exists today — no issue, branch or spec. The issue bodies are drafted:
       [`cross-repo-issues/ever-teams.md`](./cross-repo-issues/ever-teams.md) and
       [`cross-repo-issues/ever-gauzy.md`](./cross-repo-issues/ever-gauzy.md), with the index and the rules both
@@ -772,7 +772,7 @@ _Delivers spec FR-1…FR-53 and ACC-12-01…ACC-12-39._
       [`APW-11/cross-platform.md`](../APW-11-app-launcher/cross-platform.md) (APW-11 owns the component and the
       header mount; this epic owns the token it reads). Until that file exists, the mount is unnamed and the
       launcher's cross-origin read cannot be verified end to end.
-      **Test** (tracked in `ever-co/ever-teams`): the mount renders the launcher for a signed-in person and
+      **Test** (tracked in `ever-co/teams`): the mount renders the launcher for a signed-in person and
       `apps/web/app/api/auth/ever-id/token/route.test.ts` (T37) proves the token never travels in a URL; the
       launcher's delegated read then answers for that person's App Works (ACC-12-33 cross-origin half).
       **Done when**: one Ever platform other than Ever Works renders the launcher with live tiles, and the

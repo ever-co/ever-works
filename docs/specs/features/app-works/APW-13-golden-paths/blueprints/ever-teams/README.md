@@ -10,7 +10,7 @@ API. An App spec cannot depend on another App, so the API is named by its addres
 
 ## What this repository is
 
-The Ever Works App Blueprint for [`ever-co/ever-teams`](https://github.com/ever-co/ever-teams), **metadata-only**: the
+The Ever Works App Blueprint for [`ever-co/teams`](https://github.com/ever-co/teams), **metadata-only**: the
 application's source is not in this repository.
 
 - `.works/works.yml` — the App spec, the only file the Blueprint resolver reads and applies.

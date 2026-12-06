@@ -1,6 +1,6 @@
 # Feature Specification: App spec, Apps catalog and license gate
 
-> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
+> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
 > Describes **what** the system does for the user. Implementation lives in [`plan.md`](./plan.md); the
 > field-level contract lives in [`schema.md`](./schema.md) and [`catalog.md`](./catalog.md).
 

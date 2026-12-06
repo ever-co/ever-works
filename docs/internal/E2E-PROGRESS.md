@@ -1,6 +1,6 @@
 # E2E suite progress — autonomous run by Claude Opus 4.7
 
-**State as of 2026-05-20**: 0 failed / 1008 passed / 208 skipped. Suite green on develop ([26140933597](https://github.com/ever-works/ever-works/actions/runs/26140933597)).
+**State as of 2026-05-20**: 0 failed / 1008 passed / 208 skipped. Suite green on develop ([26140933597](https://github.com/ever-co/works/actions/runs/26140933597)).
 
 ## Trajectory
 
@@ -52,9 +52,9 @@ These need feature implementations, not test infra. Each is a separate API surfa
 
 Per the cron prompt, exiting after three consecutive fires that didn't move the failure / skip count:
 
-- Fire — GitHub App env vars ([919e7155](https://github.com/ever-works/ever-works/commit/919e7155)): skips 208 → 208
-- Fire — middleware.ts CSP attempt ([4f50d40a](https://github.com/ever-works/ever-works/commit/4f50d40a)): caused a build break (Next 16 renamed middleware → proxy)
-- Fire — proxy.ts merge ([be0b049e](https://github.com/ever-works/ever-works/commit/be0b049e)): build recovered, skips 208 → 208
+- Fire — GitHub App env vars ([919e7155](https://github.com/ever-co/works/commit/919e7155)): skips 208 → 208
+- Fire — middleware.ts CSP attempt ([4f50d40a](https://github.com/ever-co/works/commit/4f50d40a)): caused a build break (Next 16 renamed middleware → proxy)
+- Fire — proxy.ts merge ([be0b049e](https://github.com/ever-co/works/commit/be0b049e)): build recovered, skips 208 → 208
 
 The remaining unlocks all need either (a) a new API endpoint implementation, or (b) local debugging of why the github-app webhook route 404s despite being registered.
 

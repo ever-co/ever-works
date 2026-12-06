@@ -28,7 +28,7 @@ Tracks [spec.md](./spec.md) / [plan.md](./plan.md). Jira Epic [EW-705](https://e
 
 ## Story 4 — Catalog backend: `AgentTemplateService` + endpoint (FR-26…FR-30) — [EW-709](https://evertech.atlassian.net/browse/EW-709)
 
-> **Implemented in PR [#1131](https://github.com/ever-works/ever-works/pull/1131).** The `ever-works/agents` repo now exists (private, `manifest.json` index). `AgentTemplateCatalogService` reads the manifest (not a folder walk), so the backend was simpler than the original clone-and-walk plan.
+> **Implemented in PR [#1131](https://github.com/ever-co/works/pull/1131).** The `ever-works/agents` repo now exists (private, `manifest.json` index). `AgentTemplateCatalogService` reads the manifest (not a folder walk), so the backend was simpler than the original clone-and-walk plan.
 
 - [x] T4.1 Extend `agent-templates.ts` fallback with CEO/CTO/Lead Engineer/Copywriter/Sales/Brand Specialist (+ keep existing) and add session catalog cache.
 - [x] T4.2 `AgentTemplateCatalogService`: read `manifest.json` from `ever-works/agents` via `GitFacadeService` (`EVER_WORKS_AGENTS_REF`, default `main`), map `templates[]` → `AstTemplateEntry`, cache in `cache_entries` 1h, fallback→[] on any failure.

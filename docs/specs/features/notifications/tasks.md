@@ -51,7 +51,7 @@ deduplicationKey)`.
 
 - [x] T19. `NotificationsController` unit tests (10) — limit cap, persistent refusal, cross-user reject.
 - [x] T20. `NotificationCleanupService` unit tests (4) — happy path, locked branch, error swallow.
-- [ ] T21. **Follow-up**: producer / cleanup integration tests in `packages/agent` (Jest) hitting the real repository against a Postgres test container. Currently only the API-side controller + cleanup worker are covered by unit tests — see [#490](https://github.com/ever-works/ever-works/pull/490).
+- [ ] T21. **Follow-up**: producer / cleanup integration tests in `packages/agent` (Jest) hitting the real repository against a Postgres test container. Currently only the API-side controller + cleanup worker are covered by unit tests — see [#490](https://github.com/ever-co/works/pull/490).
 
 ## Phase 7 — Docs
 

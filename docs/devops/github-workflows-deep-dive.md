@@ -136,7 +136,7 @@ green.
 ### GHCR image owner
 
 The images live under `ghcr.io/ever-works/<image>` although the repository is
-`ever-co/works` (moved to `ever-co/ever-works` on 2026-11-05, renamed `ever-co/works` on 2026-12-05). `k8s-build.yml`, `docker-build-publish-*.yml`,
+`ever-co/works` (moved to `ever-co/works` on 2026-11-05, renamed `ever-co/works` on 2026-12-05). `k8s-build.yml`, `docker-build-publish-*.yml`,
 `docker-hub-publish.yml` and `egress-audit.yml` build every GHCR path from one workflow-level
 variable, `IMAGE_OWNER: ${{ vars.GHCR_IMAGE_OWNER || 'ever-works' }}`, instead of the repository
 owner, so the clusters, ArgoCD Image Updater and the pull secrets keep reading the same paths.

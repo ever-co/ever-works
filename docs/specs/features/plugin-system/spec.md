@@ -157,6 +157,6 @@ registry, embedded package, dynamic install?]`
 - User-facing docs: [`../../../plugin-system/`](../../../plugin-system/index.md)
 - Plugin SDK: `packages/plugin/`
 - Plugin packages: `packages/plugins/`
-- Constitution: [`.specify/memory/constitution.md`](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md)
+- Constitution: [`.specify/memory/constitution.md`](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md)
 - Canonical plugin list:
   [`../../../plugin-system/built-in-plugins.md`](../../../plugin-system/built-in-plugins.md)

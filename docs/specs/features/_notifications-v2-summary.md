@@ -1,6 +1,6 @@
 # Notifications v2 — overnight run summary
 
-**Branch**: [`feat/notifications-v2-multichannel`](https://github.com/ever-works/ever-works/tree/feat/notifications-v2-multichannel) (off `origin/develop` HEAD `3ee54a27`).
+**Branch**: [`feat/notifications-v2-multichannel`](https://github.com/ever-co/works/tree/feat/notifications-v2-multichannel) (off `origin/develop` HEAD `3ee54a27`).
 **Status**: ✅ **COMPLETE** — all 4 epics + 16 child tickets implemented across ticks T1–T37. **Not** merged to develop, **no** PR opened (per operator instruction). The `/loop` cron job was cancelled in T37.
 **Run period**: 2026-05-28 overnight session (cron loop, 10-min ticks).
 
@@ -8,23 +8,23 @@
 
 | Tick | SHA                                                                    | Scope                                                         |
 | ---- | ---------------------------------------------------------------------- | ------------------------------------------------------------- |
-| T2   | [`96b1f77c`](https://github.com/ever-works/ever-works/commit/96b1f77c) | docs(email-providers): extend spec v1.1                       |
-| T3   | [`1da09749`](https://github.com/ever-works/ever-works/commit/1da09749) | docs(email-providers): plan + tasks                           |
-| T4   | [`db723688`](https://github.com/ever-works/ever-works/commit/db723688) | docs(notification-channels): spec + plan + tasks              |
-| T5   | [`e4cbec9f`](https://github.com/ever-works/ever-works/commit/e4cbec9f) | docs(event-subscriptions): spec + plan + tasks                |
-| T6   | [`b04fbb5f`](https://github.com/ever-works/ever-works/commit/b04fbb5f) | docs(agent-inbox-ui): spec + plan + tasks                     |
-| T7+  | [`308adb3a`](https://github.com/ever-works/ever-works/commit/308adb3a) | docs: state-of-play note (deleted in T19)                     |
-| T9   | [`2f2ca1a3`](https://github.com/ever-works/ever-works/commit/2f2ca1a3) | feat: plugin capabilities + base interfaces                   |
-| T10  | [`42f621b2`](https://github.com/ever-works/ever-works/commit/42f621b2) | feat: 11 entities + AddNotificationsV2Tables migration        |
-| T11  | [`69a4529c`](https://github.com/ever-works/ever-works/commit/69a4529c) | feat: Email + NotificationChannel facade services             |
-| T12  | [`8f4c9577`](https://github.com/ever-works/ever-works/commit/8f4c9577) | feat: 3 REST controllers + webhook routes                     |
-| T13  | [`32bf2abe`](https://github.com/ever-works/ever-works/commit/32bf2abe) | feat(plugin/postmark): outbound + inbound reference impl      |
-| T14  | [`5aac75e4`](https://github.com/ever-works/ever-works/commit/5aac75e4) | feat(plugin/resend): outbound-only impl                       |
-| T15  | [`9273f8c0`](https://github.com/ever-works/ever-works/commit/9273f8c0) | feat(plugin/discord-channel): webhook-based channel impl      |
-| T16  | [`57ca4cec`](https://github.com/ever-works/ever-works/commit/57ca4cec) | feat: react-email registry + 2 templates                      |
-| T17  | [`dc5347a3`](https://github.com/ever-works/ever-works/commit/dc5347a3) | feat(agent-inbox-ui): 4 web routes + components + API clients |
-| T18  | [`b89c1546`](https://github.com/ever-works/ever-works/commit/b89c1546) | test: IPlugin compliance + 18/18 plugin tests green           |
-| T18  | [`33810fe1`](https://github.com/ever-works/ever-works/commit/33810fe1) | chore: pnpm-lock.yaml updated for new plugins                 |
+| T2   | [`96b1f77c`](https://github.com/ever-co/works/commit/96b1f77c) | docs(email-providers): extend spec v1.1                       |
+| T3   | [`1da09749`](https://github.com/ever-co/works/commit/1da09749) | docs(email-providers): plan + tasks                           |
+| T4   | [`db723688`](https://github.com/ever-co/works/commit/db723688) | docs(notification-channels): spec + plan + tasks              |
+| T5   | [`e4cbec9f`](https://github.com/ever-co/works/commit/e4cbec9f) | docs(event-subscriptions): spec + plan + tasks                |
+| T6   | [`b04fbb5f`](https://github.com/ever-co/works/commit/b04fbb5f) | docs(agent-inbox-ui): spec + plan + tasks                     |
+| T7+  | [`308adb3a`](https://github.com/ever-co/works/commit/308adb3a) | docs: state-of-play note (deleted in T19)                     |
+| T9   | [`2f2ca1a3`](https://github.com/ever-co/works/commit/2f2ca1a3) | feat: plugin capabilities + base interfaces                   |
+| T10  | [`42f621b2`](https://github.com/ever-co/works/commit/42f621b2) | feat: 11 entities + AddNotificationsV2Tables migration        |
+| T11  | [`69a4529c`](https://github.com/ever-co/works/commit/69a4529c) | feat: Email + NotificationChannel facade services             |
+| T12  | [`8f4c9577`](https://github.com/ever-co/works/commit/8f4c9577) | feat: 3 REST controllers + webhook routes                     |
+| T13  | [`32bf2abe`](https://github.com/ever-co/works/commit/32bf2abe) | feat(plugin/postmark): outbound + inbound reference impl      |
+| T14  | [`5aac75e4`](https://github.com/ever-co/works/commit/5aac75e4) | feat(plugin/resend): outbound-only impl                       |
+| T15  | [`9273f8c0`](https://github.com/ever-co/works/commit/9273f8c0) | feat(plugin/discord-channel): webhook-based channel impl      |
+| T16  | [`57ca4cec`](https://github.com/ever-co/works/commit/57ca4cec) | feat: react-email registry + 2 templates                      |
+| T17  | [`dc5347a3`](https://github.com/ever-co/works/commit/dc5347a3) | feat(agent-inbox-ui): 4 web routes + components + API clients |
+| T18  | [`b89c1546`](https://github.com/ever-co/works/commit/b89c1546) | test: IPlugin compliance + 18/18 plugin tests green           |
+| T18  | [`33810fe1`](https://github.com/ever-co/works/commit/33810fe1) | chore: pnpm-lock.yaml updated for new plugins                 |
 
 ## JIRA state
 
@@ -63,26 +63,26 @@ _(none — every epic + child ticket is implemented)_
 
 ### Newly done (this overnight cron loop)
 
-- **T25 EW-670** Agent inbound-email dispatcher — [`b70a8634`](https://github.com/ever-works/ever-works/commit/b70a8634). `AGENT_INBOUND_EMAIL_DISPATCHER` token + `DefaultInboundEmailDispatcher` (task-spawn + conversation modes), `INBOUND_EMAIL_TASK_SPAWNER` optional adapter, `deriveThreadKey` helper, `findByAddress` repo method, inbound-webhook wiring. 8 new unit tests.
-- **T26 EW-673** Agent `notifyChannel` tool — [`54d5c396`](https://github.com/ever-works/ever-works/commit/54d5c396). New `AGENT_NOTIFY_CHANNEL_FACADE` token + contract; `buildNotifyChannelTool` gated on `canCallExternalTools` + facade presence, invoke-time channel-ownership enforcement. Completes EW-673. 4 new unit tests.
-- **T27 EW-674** Slack channel plugin — [`889c6e15`](https://github.com/ever-works/ever-works/commit/889c6e15). `packages/plugins/slack-channel/` incoming-webhook + Block Kit, mirrors Discord. type-check clean, 7/7 Vitest.
-- **T28 EW-674** Telegram channel plugin — [`6f9abf89`](https://github.com/ever-works/ever-works/commit/6f9abf89). `packages/plugins/telegram-channel/` Bot API sendMessage (direct shape), MarkdownV2 support, getMe verifyTarget. type-check clean, 8/8 Vitest. Completes EW-674.
-- **T29 EW-675** WhatsApp channel plugin — [`45b92c7a`](https://github.com/ever-works/ever-works/commit/45b92c7a). `packages/plugins/whatsapp-channel/` Cloud API send (text + template, direct shape), 24h-window note, phone-number-id verifyTarget. type-check clean, 8/8 Vitest.
-- **T30 EW-675** Novu channel plugin — [`06cd2323`](https://github.com/ever-works/ever-works/commit/06cd2323). `packages/plugins/novu-channel/` Trigger API (workflow shape, raw fetch), payload merge, environments/me verifyTarget, self-hosted apiBase. type-check clean, 9/9 Vitest. Completes EW-675 + the full plugin set.
-- **T31 EW-680** Inbox message detail page — [`5604736b`](https://github.com/ever-works/ever-works/commit/5604736b). `GET /api/email/messages/:id` route + `EmailService.getMessage` (per-user ownership) + `emailAddressesAPI.getMessage` client + `MessageDetail` component (sandboxed iframe for HTML body) + `/agents/[id]/inbox/[messageId]` page; inbox rows link to it.
-- **T32 EW-680** Inbox composer — [`52b4656b`](https://github.com/ever-works/ever-works/commit/52b4656b). `POST /api/email/messages` route + `EmailService.sendMessage` (resolves agent primary-outbound address → EmailFacade.send) + `emailAddressesAPI.sendMessage` client + `sendAgentEmailAction` server action + `Composer` client component + `/agents/[id]/inbox/compose` page. Completes EW-680.
-- **T33 EW-681** Inbox client hook — [`c545720e`](https://github.com/ever-works/ever-works/commit/c545720e). `useAgentInbox(agentId)` (module-store + useSyncExternalStore, exposes messages/isLoading/error/mutate) + BFF proxy `apps/web/src/app/api/email/messages/route.ts`. No SWR (not an apps/web dep — mirrors use-organizations.ts).
-- **T34 EW-681** SSE inbox stream — [`73be2295`](https://github.com/ever-works/ever-works/commit/73be2295). Poll-based `GET /api/email/messages/stream` (diffs new inbound rows, heartbeat, cleanup; declared before `messages/:id`) + BFF stream proxy + `useInboxStream(agentId, onMessage)` hook (EventSource → calls `mutate`, 30s poll fallback).
-- **T35 EW-681** i18n strings — [`a3fbbe9a`](https://github.com/ever-works/ever-works/commit/a3fbbe9a). Added the `notifications-v2` namespace to `apps/web/messages/en.json` (emails / channels / preferences / inbox / detail / composer sub-trees) covering the T17/T31/T32 surface labels. Additive (+103 lines).
+- **T25 EW-670** Agent inbound-email dispatcher — [`b70a8634`](https://github.com/ever-co/works/commit/b70a8634). `AGENT_INBOUND_EMAIL_DISPATCHER` token + `DefaultInboundEmailDispatcher` (task-spawn + conversation modes), `INBOUND_EMAIL_TASK_SPAWNER` optional adapter, `deriveThreadKey` helper, `findByAddress` repo method, inbound-webhook wiring. 8 new unit tests.
+- **T26 EW-673** Agent `notifyChannel` tool — [`54d5c396`](https://github.com/ever-co/works/commit/54d5c396). New `AGENT_NOTIFY_CHANNEL_FACADE` token + contract; `buildNotifyChannelTool` gated on `canCallExternalTools` + facade presence, invoke-time channel-ownership enforcement. Completes EW-673. 4 new unit tests.
+- **T27 EW-674** Slack channel plugin — [`889c6e15`](https://github.com/ever-co/works/commit/889c6e15). `packages/plugins/slack-channel/` incoming-webhook + Block Kit, mirrors Discord. type-check clean, 7/7 Vitest.
+- **T28 EW-674** Telegram channel plugin — [`6f9abf89`](https://github.com/ever-co/works/commit/6f9abf89). `packages/plugins/telegram-channel/` Bot API sendMessage (direct shape), MarkdownV2 support, getMe verifyTarget. type-check clean, 8/8 Vitest. Completes EW-674.
+- **T29 EW-675** WhatsApp channel plugin — [`45b92c7a`](https://github.com/ever-co/works/commit/45b92c7a). `packages/plugins/whatsapp-channel/` Cloud API send (text + template, direct shape), 24h-window note, phone-number-id verifyTarget. type-check clean, 8/8 Vitest.
+- **T30 EW-675** Novu channel plugin — [`06cd2323`](https://github.com/ever-co/works/commit/06cd2323). `packages/plugins/novu-channel/` Trigger API (workflow shape, raw fetch), payload merge, environments/me verifyTarget, self-hosted apiBase. type-check clean, 9/9 Vitest. Completes EW-675 + the full plugin set.
+- **T31 EW-680** Inbox message detail page — [`5604736b`](https://github.com/ever-co/works/commit/5604736b). `GET /api/email/messages/:id` route + `EmailService.getMessage` (per-user ownership) + `emailAddressesAPI.getMessage` client + `MessageDetail` component (sandboxed iframe for HTML body) + `/agents/[id]/inbox/[messageId]` page; inbox rows link to it.
+- **T32 EW-680** Inbox composer — [`52b4656b`](https://github.com/ever-co/works/commit/52b4656b). `POST /api/email/messages` route + `EmailService.sendMessage` (resolves agent primary-outbound address → EmailFacade.send) + `emailAddressesAPI.sendMessage` client + `sendAgentEmailAction` server action + `Composer` client component + `/agents/[id]/inbox/compose` page. Completes EW-680.
+- **T33 EW-681** Inbox client hook — [`c545720e`](https://github.com/ever-co/works/commit/c545720e). `useAgentInbox(agentId)` (module-store + useSyncExternalStore, exposes messages/isLoading/error/mutate) + BFF proxy `apps/web/src/app/api/email/messages/route.ts`. No SWR (not an apps/web dep — mirrors use-organizations.ts).
+- **T34 EW-681** SSE inbox stream — [`73be2295`](https://github.com/ever-co/works/commit/73be2295). Poll-based `GET /api/email/messages/stream` (diffs new inbound rows, heartbeat, cleanup; declared before `messages/:id`) + BFF stream proxy + `useInboxStream(agentId, onMessage)` hook (EventSource → calls `mutate`, 30s poll fallback).
+- **T35 EW-681** i18n strings — [`a3fbbe9a`](https://github.com/ever-co/works/commit/a3fbbe9a). Added the `notifications-v2` namespace to `apps/web/messages/en.json` (emails / channels / preferences / inbox / detail / composer sub-trees) covering the T17/T31/T32 surface labels. Additive (+103 lines).
 - **T36 EW-681** Playwright E2E smoke — _this commit_. `apps/web/e2e/notifications-v2-inbox.spec.ts` — settings-page render checks + API-contract round-trips (email address CRUD, channel CRUD, seeded event-types, inbox-list shape) using the existing `helpers/api` register-user pattern. Completes EW-681.
 - **T37** Loop termination — _this commit_. Final summary regen; `/loop` cron job cancelled via `CronDelete`. All 4 epics + 16 child tickets implemented.
 
-- **T20 EW-678** Producer fanout — [`ead297eb`](https://github.com/ever-works/ever-works/commit/ead297eb)
-- **T21 EW-676** Event registry seed + plugin manifest events extension — [`126499ff`](https://github.com/ever-works/ever-works/commit/126499ff) + [`d1118ce6`](https://github.com/ever-works/ever-works/commit/d1118ce6)
-- **T22 EW-677** Subscription resolver (`resolveChannels` + quiet-hours + mute) — [`bc23e150`](https://github.com/ever-works/ever-works/commit/bc23e150). BullMQ delayed-delivery + org-defaults fallback deferred (TODO in service). Listener now uses the real resolver instead of the T20 stub.
-- **T22b** Repo-method alignment — [`49953380`](https://github.com/ever-works/ever-works/commit/49953380). Aligned the T11 facades + T12 api services to the repositories' actual semantic method APIs.
-- **T23 EW-670** Agent `sendEmail` tool descriptor — [`594e5f06`](https://github.com/ever-works/ever-works/commit/594e5f06). New `AGENT_EMAIL_FACADE` token + `AgentEmailFacade` contract (mirrors AGENT_GIT_FACADE), `buildSendEmailTool` gated on `canCallExternalTools` + facade presence; ≥1-outbound-assignment enforced at invoke time. 4 new unit tests.
-- **T24 EW-670** Agent `messageAgent` tool descriptor — [`9ec6b31d`](https://github.com/ever-works/ever-works/commit/9ec6b31d). Peer-to-peer verb (spec §12.4) gated on `canCallExternalTools` + facade implementing the optional `messageAgent` method; invoke rejects self-messaging + empty fields. 3 new unit tests (16/16 agent-tool suite green).
+- **T20 EW-678** Producer fanout — [`ead297eb`](https://github.com/ever-co/works/commit/ead297eb)
+- **T21 EW-676** Event registry seed + plugin manifest events extension — [`126499ff`](https://github.com/ever-co/works/commit/126499ff) + [`d1118ce6`](https://github.com/ever-co/works/commit/d1118ce6)
+- **T22 EW-677** Subscription resolver (`resolveChannels` + quiet-hours + mute) — [`bc23e150`](https://github.com/ever-co/works/commit/bc23e150). BullMQ delayed-delivery + org-defaults fallback deferred (TODO in service). Listener now uses the real resolver instead of the T20 stub.
+- **T22b** Repo-method alignment — [`49953380`](https://github.com/ever-co/works/commit/49953380). Aligned the T11 facades + T12 api services to the repositories' actual semantic method APIs.
+- **T23 EW-670** Agent `sendEmail` tool descriptor — [`594e5f06`](https://github.com/ever-co/works/commit/594e5f06). New `AGENT_EMAIL_FACADE` token + `AgentEmailFacade` contract (mirrors AGENT_GIT_FACADE), `buildSendEmailTool` gated on `canCallExternalTools` + facade presence; ≥1-outbound-assignment enforced at invoke time. 4 new unit tests.
+- **T24 EW-670** Agent `messageAgent` tool descriptor — [`9ec6b31d`](https://github.com/ever-co/works/commit/9ec6b31d). Peer-to-peer verb (spec §12.4) gated on `canCallExternalTools` + facade implementing the optional `messageAgent` method; invoke rejects self-messaging + empty fields. 3 new unit tests (16/16 agent-tool suite green).
 
 ## ✅ Resolved — apps/api repo method mismatch (was a T22 finding, fixed in T22b)
 

@@ -1,6 +1,6 @@
 # Dependabot FINAL moderate triage — 2026-06-21
 
-Follow-on to `dependabot-remaining-triage-2026-06-21.md` (PR #1539 — added `piscina` HIGH and `@babel/core` LOW overrides on top of #1532's batch). Source: `gh api repos/ever-works/ever-works/dependabot/alerts` filtered to `state == "open" && severity == "medium"` (GitHub's API uses `medium` for what the UI labels "moderate").
+Follow-on to `dependabot-remaining-triage-2026-06-21.md` (PR #1539 — added `piscina` HIGH and `@babel/core` LOW overrides on top of #1532's batch). Source: `gh api repos/ever-co/works/dependabot/alerts` filtered to `state == "open" && severity == "medium"` (GitHub's API uses `medium` for what the UI labels "moderate").
 
 ## TL;DR — all 3 remaining moderates are pre-decided carry-overs; no new overrides added
 

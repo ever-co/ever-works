@@ -19,7 +19,7 @@
 - Phases P1 / P2 / P3 are each independently shippable and each must leave `develop` green.
 - Add new tasks at the bottom rather than renumbering.
 - Repo root for every path below: `C:/Coding/Worktrees/wt-agent-workspace-specs`
-  (`ever-works/ever-works`).
+  (`ever-co/works`).
 
 ---
 

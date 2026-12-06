@@ -32,4 +32,4 @@ Order: the platform items first (they unblock Gauzy), then the UI.
 
 ## Dependencies
 
-- Gauzy side: `ever-co/ever-gauzy` work items G-P1-1 … G-P5 (plan doc 06).
+- Gauzy side: `ever-co/gauzy` work items G-P1-1 … G-P5 (plan doc 06).

@@ -147,5 +147,5 @@ ADR under `docs/specs/decisions/` explaining why.
   task lists that touch multiple architecture substrates.
 - **Spec index**: [`../README.md`](../README.md) — the top-level
   contents page across all spec types.
-- **Constitution**: [`.specify/memory/constitution.md`](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md)
+- **Constitution**: [`.specify/memory/constitution.md`](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md)
   at the monorepo root.

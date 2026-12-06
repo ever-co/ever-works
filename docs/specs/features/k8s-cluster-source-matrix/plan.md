@@ -94,7 +94,7 @@ Each workflow's `env:` block on the "Apply manifest" step now passes `EVER_WORKS
 
 ### 2.8 GitHub Actions secrets (repo-level)
 
-Two new secrets on `ever-works/ever-works`:
+Two new secrets on `ever-co/works`:
 
 - `EVER_WORKS_K8S_WORKS_KUBECONFIG_B64` — `base64 -w0 < k8s-works-kubeconfig.yaml`
 - `EVER_WORKS_K8S_GAUZY_KUBECONFIG_B64` — `base64 -w0 < k8s-gauzy-kubeconfig.yaml`
@@ -164,11 +164,11 @@ sequenceDiagram
 
 EW-616 shipped in this order on 2026-05-14:
 
-1. PR [#753](https://github.com/ever-works/ever-works/pull/753) — matrix code, validator, tests. Merged to `develop` after two rounds of bot-review fixes (Codex P1 on facade-blocking-the-substitution, Greptile P1 on the 4xx-vs-5xx distinction).
-2. Cascade PRs [#762](https://github.com/ever-works/ever-works/pull/762) (develop→stage) and [#763](https://github.com/ever-works/ever-works/pull/763) (stage→main).
+1. PR [#753](https://github.com/ever-co/works/pull/753) — matrix code, validator, tests. Merged to `develop` after two rounds of bot-review fixes (Codex P1 on facade-blocking-the-substitution, Greptile P1 on the 4xx-vs-5xx distinction).
+2. Cascade PRs [#762](https://github.com/ever-co/works/pull/762) (develop→stage) and [#763](https://github.com/ever-co/works/pull/763) (stage→main).
 3. GitHub Actions secrets pushed manually (base64-encoded kubeconfigs).
-4. PR [#751](https://github.com/ever-works/ever-works/pull/751) — EW-615 classic-PAT push (parent ticket).
-5. PR [#765](https://github.com/ever-works/ever-works/pull/765) — manifests + workflows wire the new env vars.
-6. PR [#766](https://github.com/ever-works/ever-works/pull/766) — UI conditional visibility via `x-showIf`.
-7. Cascade PRs [#767](https://github.com/ever-works/ever-works/pull/767) + [#768](https://github.com/ever-works/ever-works/pull/768).
+4. PR [#751](https://github.com/ever-co/works/pull/751) — EW-615 classic-PAT push (parent ticket).
+5. PR [#765](https://github.com/ever-co/works/pull/765) — manifests + workflows wire the new env vars.
+6. PR [#766](https://github.com/ever-co/works/pull/766) — UI conditional visibility via `x-showIf`.
+7. Cascade PRs [#767](https://github.com/ever-co/works/pull/767) + [#768](https://github.com/ever-co/works/pull/768).
 8. Production deploy completed at 2026-05-14 18:06 UTC. Both API pods (`ever-works-api-c6f765d45-{4zgq8,jj5lg}`) on `k8s-gauzy` confirmed to have both env vars mounted via `secretKeyRef`.

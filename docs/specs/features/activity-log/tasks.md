@@ -126,11 +126,11 @@ status / summary / details / createdAt` plus the metadata
       `formatStoredActivitySummary`.
 - [x] T26. `activity-log.listener.spec.ts` (`apps/api`, 25 tests) —
       every `@OnEvent` handler, both happy and error paths
-      ([#482](https://github.com/ever-works/ever-works/pull/482)).
+      ([#482](https://github.com/ever-co/works/pull/482)).
 - [x] T27. `jitsu.service.spec.ts` (`apps/api`, 9 tests) — env-driven
       enable/disable, plain-object metadata gate, optional
       `workId` / `details`, ISO timestamp forwarding
-      ([#482](https://github.com/ever-works/ever-works/pull/482)).
+      ([#482](https://github.com/ever-co/works/pull/482)).
 - [ ] T28. **Follow-up**: `activity-log.controller.spec.ts`
       (`apps/api`) — currently only the agent-package service spec
       and the listener / Jitsu adapter unit suites cover this area.

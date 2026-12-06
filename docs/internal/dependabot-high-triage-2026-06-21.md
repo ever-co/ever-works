@@ -1,6 +1,6 @@
 # Dependabot HIGH triage — 2026-06-21
 
-Source: `gh api repos/ever-works/ever-works/dependabot/alerts?state=open&severity=high` (4 HIGH open).
+Source: `gh api repos/ever-co/works/dependabot/alerts?state=open&severity=high` (4 HIGH open).
 Lockfile inspected: `pnpm-lock.yaml` on branch `agent/inngest-real-infra`.
 Working tree NOT modified — research only. Existing `pnpm.overrides` block at `package.json:66-110` is the template for the proposed entries below.
 

@@ -930,8 +930,8 @@ device service (ACC-12-32). Node: extend `apps/node/src/core/auth-client.spec.ts
 
 ### 10.6 Other repositories (tracked there, gate ACC-12-40)
 
-Test files for [`cross-platform.md`](./cross-platform.md) §7 live in `ever-co/ever-teams` (Jest `*.test.ts(x)` beside
-the source; Cypress in `apps/web/cypress/e2e/`) and `ever-co/ever-gauzy` (Jest `*.spec.ts` beside the source;
+Test files for [`cross-platform.md`](./cross-platform.md) §7 live in `ever-co/teams` (Jest `*.test.ts(x)` beside
+the source; Cypress in `apps/web/cypress/e2e/`) and `ever-co/gauzy` (Jest `*.spec.ts` beside the source;
 Playwright in `apps/gauzy-e2e/tests/`). Each XP id's file is named in cross-platform §7; each repository uses its own
 local fake OpenID Connect provider (this monorepo's `./testing` export is not a dependency of either).
 
@@ -961,7 +961,7 @@ general.
 > `zitadel_account`. Where a task below names a path in Gauzy core, `FEATURE_EVER_ID_*` or `external_identity`,
 > [`cross-platform.md`](./cross-platform.md) §4–§7 is the current design and wins.
 
-Work lands in `ever-co/ever-teams` and, server-side only and default-off, in `ever-co/ever-gauzy`'s API.
+Work lands in `ever-co/teams` and, server-side only and default-off, in `ever-co/gauzy`'s API.
 
 ### P3 — Ever Gauzy (cross-platform.md §5)
 

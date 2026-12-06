@@ -1,6 +1,6 @@
 # FL-05 — Session status, attention & board: hooks, states, Needs you, Activity → Sessions
 
-> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
+> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
 > No class names, no file paths, no code except where §2 cites what exists today. Implementation lives in [plan.md](./plan.md).
 
 **Epic ID:** `FL-05-session-status-board`

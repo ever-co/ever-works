@@ -1,6 +1,6 @@
 # Feature Specification: Fork lifecycle — readiness, Actions hygiene, upstream sync, divergence, checkout keys
 
-> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
+> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
 > Describes **what** the system does for the user. Implementation lives in [`plan.md`](./plan.md).
 
 **Feature ID**: `APW-02-fork-lifecycle`

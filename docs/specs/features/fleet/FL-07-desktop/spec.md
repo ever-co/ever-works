@@ -1,6 +1,6 @@
 # FL-07 — Desktop view & control: the machine's screen, not just the Agent's browser
 
-> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
+> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
 > No class names, no code. The only file references are the substrate citations program rule 13
 > requires in §2; implementation lives in [plan.md](./plan.md).
 

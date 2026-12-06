@@ -1,6 +1,6 @@
 # Feature Specification: Ever Works Apps — isolated hosting tier for user-controlled code (launch gate)
 
-> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
+> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
 > Describes **what** the system does. Implementation lives in [`plan.md`](./plan.md).
 
 **Feature ID**: `APW-10-apps-hosting-tier`

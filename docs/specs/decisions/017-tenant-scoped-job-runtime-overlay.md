@@ -116,7 +116,7 @@ A tenant in `override` mode can only choose from `job-runtime` plugins the opera
 
 ### Constitution note
 
-No further amendment needed beyond [EW-685](https://evertech.atlassian.net/browse/EW-685)'s already-pending change to [Constitution Principle IV](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md). EW-685 generalises Principle IV from "Long-running work via Trigger.dev" to "Long-running work via the configured job-runtime provider." The new dimension this ADR introduces is **which tenant's** config resolves the runtime; the amended principle text already accommodates per-tenant resolution because it speaks to "the configured provider" without prescribing whose config configures it. The gate check in [`spec.md` §9](../features/job-runtime-providers/spec.md) inherits the same posture.
+No further amendment needed beyond [EW-685](https://evertech.atlassian.net/browse/EW-685)'s already-pending change to [Constitution Principle IV](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md). EW-685 generalises Principle IV from "Long-running work via Trigger.dev" to "Long-running work via the configured job-runtime provider." The new dimension this ADR introduces is **which tenant's** config resolves the runtime; the amended principle text already accommodates per-tenant resolution because it speaks to "the configured provider" without prescribing whose config configures it. The gate check in [`spec.md` §9](../features/job-runtime-providers/spec.md) inherits the same posture.
 
 ## Consequences
 
@@ -168,5 +168,5 @@ Tracked in [EW-742](https://evertech.atlassian.net/browse/EW-742). Phasing mirro
 - [`architecture/job-runtime-providers.md`](../architecture/job-runtime-providers.md) — the provider contract this overlay plugs INTO via the credential-resolver hook.
 - [`architecture/settings-system.md`](../architecture/settings-system.md) — the resolution cascade and `x-secret` boundary the tenant tier extends.
 - [`features/job-runtime-providers/spec.md`](../features/job-runtime-providers/spec.md) · [`plan.md`](../features/job-runtime-providers/plan.md) · [`tasks.md`](../features/job-runtime-providers/tasks.md) · [`providers.md`](../features/job-runtime-providers/providers.md) — parent EW-683 spec set; this ADR's Phase 1+ updates extend them.
-- [Constitution Principle IV](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md) — amended under EW-685; this ADR relies on the amended text.
+- [Constitution Principle IV](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md) — amended under EW-685; this ADR relies on the amended text.
 - Platform repo PR #1092 — EW-683 spec-kit reference (structural template for this initiative's PR shape).

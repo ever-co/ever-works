@@ -11,7 +11,7 @@
 **Ever Teams** is the first host, for the reason APW-12 gives: its users already authenticate against the Gauzy
 API slice, so the delegated token has a place to come from. **Ever Gauzy** follows in Wave 3 with its own
 adoption plan (APW-12 §5). Both mounts are changes in those platforms' own repositories
-(`ever-co/ever-teams`, `ever-co/ever-gauzy`) and land as coordinated pull requests — the launcher package is
+(`ever-co/teams`, `ever-co/gauzy`) and land as coordinated pull requests — the launcher package is
 published first (T28), then each host adds one element and one token route.
 
 ## 2. What the host adds
@@ -66,7 +66,7 @@ code is needed to render **Ever apps**.
 | Signed out, no request carries the Ever Works session cookie; with a delegated token, **Your apps** equals the Ever Works panel and cannot be changed | T24/T25 specs (ACC-11-36, ACC-11-37)                                 |
 | A non-allow-listed origin is refused and the signed-out state renders                                                                                 | T26 spec (ACC-11-38)                                                 |
 | A token in a query string is refused, not ignored                                                                                                     | APW-12's `NoTokenInQueryGuard` (T25 test)                            |
-| The host mount itself renders live tiles for a signed-in person                                                                                       | APW-12 T53, in `ever-co/ever-teams`                                  |
+| The host mount itself renders live tiles for a signed-in person                                                                                       | APW-12 T53, in `ever-co/teams`                                  |
 
 ## 6. Open items this file does not decide
 

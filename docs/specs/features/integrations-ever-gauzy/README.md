@@ -2,7 +2,7 @@
 
 What an Ever Works user sees and does to connect their Ever Works tenant to **Ever Gauzy**: the integration-key dialog
 with an "Ever Gauzy" preset, an "Ever Gauzy" card under Settings → Integrations, and the Webhooks page. The sync engine
-itself lives in Gauzy (`packages/plugins/integration-ever-works` in `ever-co/ever-gauzy`); Ever Works provides the
+itself lives in Gauzy (`packages/plugins/integration-ever-works` in `ever-co/gauzy`); Ever Works provides the
 platform pieces it needs.
 
 - [spec.md](./spec.md) — feature specification

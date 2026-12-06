@@ -58,7 +58,7 @@ APW-13 20 — every id has exactly one row"), re-verified here by extracting eve
 | `wave-0` `wave-1` `wave-2` `wave-3` | One per wave **the ticket touches** (a story may carry two: APW-02 carries `wave-0` and `wave-1`).                     |
 | `epic-apw-01` … `epic-apw-13`       | One per story, so the epic's slice is filterable without a component.                                                  |
 | `needs-owner-decision`              | Only on tickets held by an open item in `decision-sheet.md` that is marked **owner must decide**. Remove when decided. |
-| `cross-repo`                        | APW-12 only — its acceptance tests live in `ever-co/ever-teams` and `ever-co/ever-gauzy` (`ACCEPTANCE.md:1281-1282`).  |
+| `cross-repo`                        | APW-12 only — its acceptance tests live in `ever-co/teams` and `ever-co/gauzy` (`ACCEPTANCE.md:1281-1282`).  |
 | `operator-action`                   | Ticket contains an owner/operator action that no PR can complete (APW-13 T20, T21; APW-10 ship gates).                 |
 
 **Components (proposed — confirm against the project):**
@@ -106,10 +106,10 @@ APW-13 20 — every id has exactly one row"), re-verified here by extracting eve
 > then on you chat with your agents and they keep changing that software for you, pushed to your fork,
 > redeployed, and — when you want — proposed back upstream as a pull request.
 >
-> **Program folder:** [`docs/specs/features/app-works/`](https://github.com/ever-works/ever-works/blob/develop/docs/specs/features/app-works/README.md)
+> **Program folder:** [`docs/specs/features/app-works/`](https://github.com/ever-co/works/blob/develop/docs/specs/features/app-works/README.md)
 > — 13 epics (APW-01…APW-13), plus `CONTRACTS.md` (shared names + 25 binding audit resolutions R-1…R-25),
 > `EXISTING-SUBSTRATE.md`, `ACCEPTANCE.md` (the executable end-to-end suite), `TRACKER.md` (status).
-> **Implementation plan:** [`docs/internal/app-works-implementation-plan.md`](https://github.com/ever-works/ever-works/blob/develop/docs/internal/app-works-implementation-plan.md).
+> **Implementation plan:** [`docs/internal/app-works-implementation-plan.md`](https://github.com/ever-co/works/blob/develop/docs/internal/app-works-implementation-plan.md).
 >
 > **Additive only.** Nothing existing is removed or renamed. The Repository Work kind (`repo`) keeps its
 > "never generate, never deploy, never write" guarantee (`README.md:45-47`, `README.md:106-112`).
@@ -151,7 +151,7 @@ the **Definition of Done** is identical for all thirteen and is stated once here
 > codes), the `sourceRepository` block, and the delete semantics that keep the fork and the upstream by default.
 > The `repo` kind is untouched.
 >
-> **Epic folder:** [`APW-01-app-work-kind/`](https://github.com/ever-works/ever-works/blob/develop/docs/specs/features/app-works/APW-01-app-work-kind/)
+> **Epic folder:** [`APW-01-app-work-kind/`](https://github.com/ever-co/works/blob/develop/docs/specs/features/app-works/APW-01-app-work-kind/)
 > (`spec.md` · `plan.md` · `tasks.md`).
 > **Contracts:** `CONTRACTS.md` §1 (`source`), §2 (`Work.kind = 'app'`, `WorkAppSpecState`), §7 (`works-app`,
 > `EVER_WORKS_APP_WORKS_ENABLED`); Resolutions R-6, R-7, R-12, R-15.
@@ -176,7 +176,7 @@ Exercised end to end by `ACC-E2E-01`, `ACC-E2E-02`, `ACC-E2E-03`, `ACC-E2E-04`, 
 > agent-resolution rule assigns. **P0** (checkout keys, must-exist clones, non-blocking fork request) ships
 > independently, before anything else in the program.
 >
-> **Epic folder:** [`APW-02-fork-lifecycle/`](https://github.com/ever-works/ever-works/blob/develop/docs/specs/features/app-works/APW-02-fork-lifecycle/).
+> **Epic folder:** [`APW-02-fork-lifecycle/`](https://github.com/ever-co/works/blob/develop/docs/specs/features/app-works/APW-02-fork-lifecycle/).
 > **Contracts:** §2 `WorkUpstreamState`; R-8 (the one Upstream tab), R-14 (public wording of existing defects),
 > R-21 (conflict Task ownership), R-25.
 
@@ -199,7 +199,7 @@ Exercised by `ACC-E2E-02`, `ACC-E2E-09`, `ACC-E2E-14`; `ACC-NEG-07`, `ACC-NEG-09
 > Provisioner), and the licence gate: `licenses.yml` classes green/amber/red, the owner's attestation record, and
 > the eligibility APW-06 reads. Nothing else in the program can start without this epic's shared contracts.
 >
-> **Epic folder:** [`APW-03-app-spec-and-catalog/`](https://github.com/ever-works/ever-works/blob/develop/docs/specs/features/app-works/APW-03-app-spec-and-catalog/)
+> **Epic folder:** [`APW-03-app-spec-and-catalog/`](https://github.com/ever-co/works/blob/develop/docs/specs/features/app-works/APW-03-app-spec-and-catalog/)
 > (`spec.md` · `plan.md` · `tasks.md` · `schema.md` · `catalog.md` · `user-doc-draft.md`).
 > **Contracts:** `CONTRACTS.md` §1 (the whole App spec), §2A, §4, §8; Resolutions R-3 (attestation), R-4 (first
 > write), R-11, R-13.
@@ -227,7 +227,7 @@ Exercised by `ACC-E2E-01`, `ACC-E2E-05`, `ACC-E2E-14`; `ACC-NEG-01`, `ACC-NEG-02
 > needed) as a pull request, then drives the verification loop — schema validation, a Build, an ephemeral boot
 > and the spec's smoke tests — before the proposal is verified.
 >
-> **Epic folder:** [`APW-04-app-provisioner/`](https://github.com/ever-works/ever-works/blob/develop/docs/specs/features/app-works/APW-04-app-provisioner/).
+> **Epic folder:** [`APW-04-app-provisioner/`](https://github.com/ever-co/works/blob/develop/docs/specs/features/app-works/APW-04-app-provisioner/).
 > **Contracts:** §2 `WorkAppProvisioning`; §3 capability interfaces; §7 `EVER_WORKS_APP_PROVISION_TOKEN_CAP`,
 > `EVER_WORKS_APP_PROVISION_RUNNER_MINUTE_CAP`; Resolutions R-10 (verification hooks), R-17 (safety rails).
 
@@ -250,7 +250,7 @@ Exercised by `ACC-E2E-06`; `ACC-NEG-05` (`ACCEPTANCE.md:802-846`).
 > receipt on every Build and the checks matrix (Resolution R-9). Wave 3 adds the sandboxed in-zone builder for
 > the managed tier.
 >
-> **Epic folder:** [`APW-05-builds/`](https://github.com/ever-works/ever-works/blob/develop/docs/specs/features/app-works/APW-05-builds/).
+> **Epic folder:** [`APW-05-builds/`](https://github.com/ever-co/works/blob/develop/docs/specs/features/app-works/APW-05-builds/).
 > **Contracts:** §2 `WorkBuild`, §9 (names written into the Work Repository); Resolutions R-9, R-13, R-24.
 
 **Acceptance ids owned:** `ACC-05-01` … `ACC-05-30` (30 ids — `spec.md` §8). `ACC-05-26…28` are Wave 3 and carry
@@ -274,7 +274,7 @@ operator evidence (`ACCEPTANCE.md:1280`). Exercised by `ACC-E2E-07`, `ACC-E2E-14
 > custom domains, in-cluster smoke tests, health and status, pause/resume, and deletion that keeps stored data
 > unless explicitly told otherwise.
 >
-> **Epic folder:** [`APW-06-app-runtime/`](https://github.com/ever-works/ever-works/blob/develop/docs/specs/features/app-works/APW-06-app-runtime/).
+> **Epic folder:** [`APW-06-app-runtime/`](https://github.com/ever-co/works/blob/develop/docs/specs/features/app-works/APW-06-app-runtime/).
 > **Contracts:** §2 `WorkDeployment` extensions + `WorkAppRuntimeState`, §7 `EVER_WORKS_APPS_*`; Resolutions
 > R-5, R-12, R-15, R-16, R-24.
 
@@ -299,7 +299,7 @@ operator evidence (`ACCEPTANCE.md:1280`). Exercised by `ACC-E2E-07`, `ACC-E2E-14
 > in-namespace on a user cluster (operator-backed when the operator exists) and on tenant-only data servers on
 > the managed tier. Generated values are generated once and never rotated implicitly.
 >
-> **Epic folder:** [`APW-07-app-env-and-dependencies/`](https://github.com/ever-works/ever-works/blob/develop/docs/specs/features/app-works/APW-07-app-env-and-dependencies/).
+> **Epic folder:** [`APW-07-app-env-and-dependencies/`](https://github.com/ever-co/works/blob/develop/docs/specs/features/app-works/APW-07-app-env-and-dependencies/).
 > **Contracts:** §2 `WorkAppEnvValue`, `WorkAppDependency`; Resolution R-11 (keypair formats), R-25 (backup
 > classification — env values and connection outputs are dropped or redacted).
 
@@ -322,7 +322,7 @@ operator evidence (`ACCEPTANCE.md:1280`). Exercised by `ACC-E2E-07`, `ACC-E2E-14
 > tools fix (`commitToRepo` / `openPullRequest` bindings), which ships as its own independent PR before
 > anything else.
 >
-> **Epic folder:** [`APW-08-evolve-loop/`](https://github.com/ever-works/ever-works/blob/develop/docs/specs/features/app-works/APW-08-evolve-loop/).
+> **Epic folder:** [`APW-08-evolve-loop/`](https://github.com/ever-co/works/blob/develop/docs/specs/features/app-works/APW-08-evolve-loop/).
 > **Contracts:** §2 `Task` extensions, `Goal.workId`, `Mission.outputMode`; Resolutions R-17 (safety rails),
 > R-21 (agent-resolution rule), R-25.
 
@@ -350,7 +350,7 @@ operator evidence (`ACCEPTANCE.md:1280`). Exercised by `ACC-E2E-07`, `ACC-E2E-14
 > user's behalf, never merges upstream, and adds the "Upstream pull requests" section to APW-02's Upstream tab
 > (Resolution R-8). Withdraw deletes the fork branch.
 >
-> **Epic folder:** [`APW-09-upstream-pull-requests/`](https://github.com/ever-works/ever-works/blob/develop/docs/specs/features/app-works/APW-09-upstream-pull-requests/).
+> **Epic folder:** [`APW-09-upstream-pull-requests/`](https://github.com/ever-co/works/blob/develop/docs/specs/features/app-works/APW-09-upstream-pull-requests/).
 > **Contracts:** §2 `UpstreamPullRequest`; Resolutions R-8, R-18 (approval maps to the `publish` rung and is never
 > approvable in bulk).
 
@@ -374,7 +374,7 @@ Exercised by `ACC-E2E-08`; `ACC-NEG-06` (`ACCEPTANCE.md:1031-1061`).
 > state (platform servers hold no cluster-admin credential), per-App-Work **Quarantine** with an admin surface,
 > quota profiles, per-tenant metering that becomes usage receipts, and abuse signals.
 >
-> **Epic folder:** [`APW-10-apps-hosting-tier/`](https://github.com/ever-works/ever-works/blob/develop/docs/specs/features/app-works/APW-10-apps-hosting-tier/).
+> **Epic folder:** [`APW-10-apps-hosting-tier/`](https://github.com/ever-co/works/blob/develop/docs/specs/features/app-works/APW-10-apps-hosting-tier/).
 > **Contracts:** §2 `apps_tier_*` tables + `works.appsTierQuotaProfile`; §7 `EVER_WORKS_APPS_MANAGED_ENABLED`,
 > `EVER_WORKS_APPS_MAX_SCOPE`, `EVER_WORKS_APPS_CONTROL_*`; Resolutions R-5, R-20, R-24.
 
@@ -402,7 +402,7 @@ Exercised by `ACC-E2E-08`; `ACC-NEG-06` (`ACCEPTANCE.md:1031-1061`).
 > per-person visibility and ordering, and a delegated read-only `apps:read` token for other Ever products in P2.
 > Phase 1 is the in-product launcher; P2 is the publishable component.
 >
-> **Epic folder:** [`APW-11-app-launcher/`](https://github.com/ever-works/ever-works/blob/develop/docs/specs/features/app-works/APW-11-app-launcher/).
+> **Epic folder:** [`APW-11-app-launcher/`](https://github.com/ever-co/works/blob/develop/docs/specs/features/app-works/APW-11-app-launcher/).
 > **Contracts:** §2 `AppLauncherPreference`, `Work.appLauncherExposed`; §7 `app-launcher`,
 > `EVER_WORKS_APP_LAUNCHER_ENABLED`, `EVER_WORKS_PLATFORM_CATALOG_*`; Resolution R-19 (delegated auth method).
 
@@ -427,14 +427,14 @@ Exercised by `ACC-E2E-12`; `ACC-NEG-11` (`ACCEPTANCE.md:1119-1166`).
 > scaffolding moved into a plugin and SuperTokens added as an optional self-hoster plugin. Ships "Sign in with
 > Ever ID" on Ever Works first (Wave 2), then Ever Teams, then Ever Gauzy behind an off-by-default flag.
 >
-> **Epic folder:** [`APW-12-ever-id/`](https://github.com/ever-works/ever-works/blob/develop/docs/specs/features/app-works/APW-12-ever-id/)
+> **Epic folder:** [`APW-12-ever-id/`](https://github.com/ever-co/works/blob/develop/docs/specs/features/app-works/APW-12-ever-id/)
 > (`spec.md` · `plan.md` · `tasks.md` · `idp-options.md` · `cross-platform.md`).
 > **Contracts:** §2 `ExternalIdentity`; §7 `ever-id`; Resolution R-19 (`authMethod` gains `'ever-id-delegated'`,
 > admitted only on `@DelegatedRead(scope)` routes).
 
 **Acceptance ids owned:** `ACC-12-01` … `ACC-12-40` (40 ids — `spec.md:481-582`) **plus** the 12 cross-repository
-ids `XP-T-01…06` and `XP-G-01…06` (`cross-platform.md`), whose tests live in `ever-co/ever-teams` and
-`ever-co/ever-gauzy` and are therefore **not** deliverable by an Ever Works PR alone. Exercised by `ACC-E2E-13`;
+ids `XP-T-01…06` and `XP-G-01…06` (`cross-platform.md`), whose tests live in `ever-co/teams` and
+`ever-co/gauzy` and are therefore **not** deliverable by an Ever Works PR alone. Exercised by `ACC-E2E-13`;
 `ACC-12-40` is the manual production-flag gate (`ACCEPTANCE.md:1275-1277`).
 
 **Labels:** `app-works`, `spec-kit`, `wave-2`, `wave-3`, `epic-apw-12`, `cross-repo` · **Components:** `API`, `Web`, `Plugins`, `Cross-repo`, `Docs / Spec`
@@ -457,7 +457,7 @@ ids `XP-T-01…06` and `XP-G-01…06` (`cross-platform.md`), whose tests live in
 > `implementation-plan.md:80-84`). Owns `ACCEPTANCE.md`'s live scenarios, the Blueprint `verified` state machine
 > (pass streaks), and the catalog evidence PRs.
 >
-> **Epic folder:** [`APW-13-golden-paths/`](https://github.com/ever-works/ever-works/blob/develop/docs/specs/features/app-works/APW-13-golden-paths/)
+> **Epic folder:** [`APW-13-golden-paths/`](https://github.com/ever-co/works/blob/develop/docs/specs/features/app-works/APW-13-golden-paths/)
 > (`spec.md` · `plan.md` · `tasks.md` · `blueprints/`).
 > **Contracts:** §7 `EVER_WORKS_E2E_FAKES`; Resolution R-23 (fixture branches).
 

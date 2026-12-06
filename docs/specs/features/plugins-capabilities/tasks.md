@@ -110,17 +110,17 @@ spec backfill but are good candidates for a future hourly-tracker run.
 
 - [x] **T26**. `device-auth/device-auth.service.spec.ts` (6 tests) +
       `device-auth/device-auth.controller.spec.ts` (4 tests) — PR
-      [#518](https://github.com/ever-works/ever-works/pull/518).
+      [#518](https://github.com/ever-co/works/pull/518).
 - [x] **T27**. `git-provider/git-provider.service.spec.ts` (15 tests) +
       `git-provider/git-provider.controller.spec.ts` (9 tests) — PR
-      [#518](https://github.com/ever-works/ever-works/pull/518).
+      [#518](https://github.com/ever-co/works/pull/518).
 - [x] **T28**. `oauth/oauth.service.spec.ts` (29 tests) +
       `oauth/oauth.controller.spec.ts` (22 tests) — PR
-      [#518](https://github.com/ever-works/ever-works/pull/518).
+      [#518](https://github.com/ever-co/works/pull/518).
 - [x] **T29**. `search/search.controller.spec.ts` (17 tests) — PR
-      [#520](https://github.com/ever-works/ever-works/pull/520).
+      [#520](https://github.com/ever-co/works/pull/520).
 - [x] **T30**. `screenshot/screenshot.controller.spec.ts` (24 tests) — PR
-      [#520](https://github.com/ever-works/ever-works/pull/520).
+      [#520](https://github.com/ever-co/works/pull/520).
 - [x] **T31**. `deploy/deploy.service.spec.ts` (6 suites) — covers
       capability contracts (`getWorkflowFilenames`, `getDeploymentSecrets`),
       event emission, error handling, fallbacks for legacy plugins.
@@ -149,7 +149,7 @@ spec backfill but are good candidates for a future hourly-tracker run.
       `startVerification` (uses `work.user.id` when caller is not
       creator) — log payload's `userId` is ALWAYS `auth.userId` even on
       shared-work deploys. PR
-      [#600](https://github.com/ever-works/ever-works/pull/600).
+      [#600](https://github.com/ever-co/works/pull/600).
 
 - [ ] **T-OQ-1**. Decide the fate of `POST /api/deploy/teams` (the
       workless variant). It currently returns `{teams: [], message: 'To

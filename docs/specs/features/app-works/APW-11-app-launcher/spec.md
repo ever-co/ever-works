@@ -1,6 +1,6 @@
 # Feature Specification: App Launcher & Apps registry API
 
-> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
+> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
 > Describes **what** the system does for the user. Implementation lives in [`plan.md`](./plan.md).
 
 **Feature ID**: `APW-11-app-launcher`
@@ -83,12 +83,12 @@ anyone and the person's own apps once Ever ID lets that platform ask on their be
   `cal.example.com`,
   **when** they open the App Launcher and activate the **Cal** tile,
   **then** `https://cal.example.com` opens in the same tab (Ctrl/Cmd/middle-click still opens a new one),
-  and the opened address carries no query string, fragment or token added by Ever Works. (same tab since 2026-11-26, owner decision; ever-co/ever-works#3359)
+  and the opened address carries no query string, fragment or token added by Ever Works. (same tab since 2026-11-26, owner decision; ever-co/works#3359)
 - **S2 — Jump to another Ever platform.**
   **Given** the platform catalog lists Ever Gauzy for the environment Ever Works is running in,
   **when** the person activates **Ever Gauzy**,
   **then** Gauzy's address for that environment opens in the same tab; before activation the panel footer
-  reads **"You may need to sign in."** (same tab since 2026-11-26, owner decision; ever-co/ever-works#3359)
+  reads **"You may need to sign in."** (same tab since 2026-11-26, owner decision; ever-co/works#3359)
 - **S3 — Expose a website Work.**
   **Given** a directory Work with a live managed subdomain that is not in the launcher,
   **when** an editor of that Work turns on **Show in App Launcher** in the Work's settings,
@@ -308,7 +308,7 @@ Every threshold below is a number on purpose.
 
 - **FR-30.** Every tile opens its address **in the same tab**, as a plain link with no `target`, and sends no
   referrer. A modifier or middle click still opens a new tab, because the browser does that for any link, and it
-  goes through the same cancellable activation. (same tab since 2026-11-26, owner decision; ever-co/ever-works#3359) Before that: a new tab with no opener reference.
+  goes through the same cancellable activation. (same tab since 2026-11-26, owner decision; ever-co/works#3359) Before that: a new tab with no opener reference.
 - **FR-31.** No session token, API key, identifier or tracking parameter is ever added to an opened
   address, and no launcher request places a credential in a URL.
 - **FR-32.** Only `https` addresses are opened. On a local development installation, `http://localhost`
@@ -603,7 +603,7 @@ A reviewer can run this list top to bottom against a running build with the flag
 **Safety**
 
 - [ ] **ACC-11-23** Activating a tile navigates this tab (no new page or popup), sends no referrer, and the
-      address equals the stored address exactly — no added query, fragment or token. (same tab since 2026-11-26, owner decision; ever-co/ever-works#3359)
+      address equals the stored address exactly — no added query, fragment or token. (same tab since 2026-11-26, owner decision; ever-co/works#3359)
 - [ ] **ACC-11-24** No launcher request places a credential in a URL (verified from the network log).
 
 **Registry**

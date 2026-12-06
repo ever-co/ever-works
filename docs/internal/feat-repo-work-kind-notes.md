@@ -3,7 +3,7 @@
 Branch `feat/repo-work-kind`, based on `origin/develop`.
 
 Adds `repo` — chip label **Repository** — to the Work kind vocabulary so a
-plain code repository (`ever-works/ever-works`, `directory-web-template`, the
+plain code repository (`ever-co/works`, `directory-web-template`, the
 website repo, …) can be a Work that Tasks, Goals and fleet runs attach to.
 The data repository of a Repository Work IS the code repository; nothing is
 generated, provisioned or deployed for it — and, after the review pass,

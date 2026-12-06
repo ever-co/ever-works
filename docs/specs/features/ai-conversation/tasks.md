@@ -155,7 +155,7 @@ listed at the bottom of the file as `T30`+.
 - [x] **T12**. Imported into `ApiModule` so the controllers register
       under `/api/conversations` and `/api/v1/chat/completions`.
 
-## Phase 7 — Tests (shipped via PR [#484](https://github.com/ever-works/ever-works/pull/484))
+## Phase 7 — Tests (shipped via PR [#484](https://github.com/ever-co/works/pull/484))
 
 - [x] **T13**. `conversation.controller.spec.ts` — 16 tests.
     - `list` — limit/offset `parseInt` + undefined passthrough.
@@ -272,7 +272,7 @@ gaps not yet shipped. Each is its own future PR.
 ## Definition of Done
 
 - All checkboxes T1–T19 ticked. ✅ (this is a retrospective spec)
-- 56 unit tests in PR [#484](https://github.com/ever-works/ever-works/pull/484) passing.
+- 56 unit tests in PR [#484](https://github.com/ever-co/works/pull/484) passing.
 - `pnpm format:check`, `pnpm lint`, and `pnpm --filter ever-works-api test`
   green at PR-merge time.
 - Outstanding follow-ups T30–T39 captured above; none are blocking.

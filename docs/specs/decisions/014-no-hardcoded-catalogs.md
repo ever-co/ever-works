@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted — 2026-05-25.** Operator instruction during round 6 review of PR [#1017](https://github.com/ever-works/ever-works/pull/1017). Codifies the rule for all future feature work.
+**Accepted — 2026-05-25.** Operator instruction during round 6 review of PR [#1017](https://github.com/ever-co/works/pull/1017). Codifies the rule for all future feature work.
 
 ## Date
 
@@ -25,7 +25,7 @@ This ADR codifies the rule platform-side. The Workspace knowledge note `knowledg
 
 ## Decision
 
-**Every catalog / template collection / curated reference dataset shipped with the Ever Works platform lives in a separate GitHub repo under the `ever-works` organization.** The platform repo (`ever-works/ever-works`) contains the code that reads catalogs; it does NOT contain catalog content.
+**Every catalog / template collection / curated reference dataset shipped with the Ever Works platform lives in a separate GitHub repo under the `ever-works` organization.** The platform repo (`ever-co/works`) contains the code that reads catalogs; it does NOT contain catalog content.
 
 Concrete inventory at the time of writing:
 
@@ -91,7 +91,7 @@ export class XCatalogService {
 
 **This is an intentional split. Both halves are deliberate.**
 
-- The **Ever Works platform** (`ever-works/ever-works`) is licensed under **AGPL-3.0** (see `LICENSE` in the repo root, confirmed in `docs/specs/architecture/plugin-sdk.md` and `package.json` plugin manifests). AGPL's copyleft applies to the platform code and to derivative works built on it.
+- The **Ever Works platform** (`ever-co/works`) is licensed under **AGPL-3.0** (see `LICENSE` in the repo root, confirmed in `docs/specs/architecture/plugin-sdk.md` and `package.json` plugin manifests). AGPL's copyleft applies to the platform code and to derivative works built on it.
 - The **catalog content repos** (`ever-works/agents`, `ever-works/skills`, `ever-works/tasks`, Mission Template repos) are licensed under **MIT**. Operator confirmed in round 9:
     > "Skills catalog is MIT, but note that platform is AGPLv3 !!!!!! Same Agents in they own repo, let's them be MIT too."
 
@@ -121,7 +121,7 @@ The rule applies to **catalog / reference / template content** only. It does NOT
 
 - **Code** — entities, services, controllers stay in the platform monorepo.
 - **User-installed copies** — when a tenant installs a Skill, the copy lives in the platform's DB / Git. The rule is about the **source catalog**, not the per-tenant installed copies.
-- **Specs, runbooks, ADRs** — documentation about the platform itself stays in `ever-works/ever-works`.
+- **Specs, runbooks, ADRs** — documentation about the platform itself stays in `ever-co/works`.
 - **Tests / fixtures** — small inline fixtures for unit tests stay co-located. Larger or shared fixtures use vendored snapshots of the catalog repo for offline test runs.
 
 ## Consequences
@@ -130,7 +130,7 @@ The rule applies to **catalog / reference / template content** only. It does NOT
 
 - **Decoupled lifecycle.** Catalog content evolves on its own cadence; platform stays untouched.
 - **Community contribution surface.** Small focused repos are dramatically easier to PR than the monorepo.
-- **No monorepo bloat.** Catalogs can grow to thousands of entries without bloating `ever-works/ever-works`.
+- **No monorepo bloat.** Catalogs can grow to thousands of entries without bloating `ever-co/works`.
 - **Easier inspection by AI tools.** An LLM agent can scan a small catalog repo and suggest entries.
 - **One mental model.** "If it's a catalog, it's a Git repo." No special cases.
 

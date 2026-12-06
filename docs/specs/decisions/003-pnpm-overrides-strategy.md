@@ -413,7 +413,7 @@ not a function`. Resolution: drop the override, wait for the
 - `pnpm-lock.yaml` — the resolved versions
 - [`architecture/deployment`](../architecture/deployment.md) — env
   pins and Docker image build flow that consume the locked tree
-- [GitHub Dependabot alerts](https://github.com/ever-works/ever-works/security/dependabot)
+- [GitHub Dependabot alerts](https://github.com/ever-co/works/security/dependabot)
   — source of truth for which CVEs need handling
 - [`decisions/001-pipeline-checkpointing`](./001-pipeline-checkpointing.md)
 - [`decisions/002-trigger-worker-callback-channel`](./002-trigger-worker-callback-channel.md)

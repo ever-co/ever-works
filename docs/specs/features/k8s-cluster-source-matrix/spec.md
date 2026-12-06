@@ -1,6 +1,6 @@
 # Feature Specification: Kubernetes Cluster-Source Matrix (EW-616)
 
-> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
+> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
 > Describe **what** the system does, not how it's structured. Implementation lives in [`./plan.md`](./plan.md).
 
 **Feature ID**: `k8s-cluster-source-matrix`
@@ -12,9 +12,9 @@
 
 **Shipped via**:
 
-- Platform code: [#753](https://github.com/ever-works/ever-works/pull/753) (matrix + validator + tests), [#751](https://github.com/ever-works/ever-works/pull/751) (EW-615 classic-PAT push), [#766](https://github.com/ever-works/ever-works/pull/766) (UI conditional visibility)
-- Platform infra: [#765](https://github.com/ever-works/ever-works/pull/765) (kubeconfigs as base64 GH secrets → k8s Secret → secretKeyRef on API container)
-- Cascades: [#762](https://github.com/ever-works/ever-works/pull/762) + [#763](https://github.com/ever-works/ever-works/pull/763) (round 1), [#767](https://github.com/ever-works/ever-works/pull/767) + [#768](https://github.com/ever-works/ever-works/pull/768) (round 2)
+- Platform code: [#753](https://github.com/ever-co/works/pull/753) (matrix + validator + tests), [#751](https://github.com/ever-co/works/pull/751) (EW-615 classic-PAT push), [#766](https://github.com/ever-co/works/pull/766) (UI conditional visibility)
+- Platform infra: [#765](https://github.com/ever-co/works/pull/765) (kubeconfigs as base64 GH secrets → k8s Secret → secretKeyRef on API container)
+- Cascades: [#762](https://github.com/ever-co/works/pull/762) + [#763](https://github.com/ever-co/works/pull/763) (round 1), [#767](https://github.com/ever-co/works/pull/767) + [#768](https://github.com/ever-co/works/pull/768) (round 2)
 
 **Builds on**: [k8s-deployment](../k8s-deployment/spec.md) — the original k8s plugin.
 

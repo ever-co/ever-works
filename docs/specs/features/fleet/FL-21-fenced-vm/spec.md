@@ -1,6 +1,6 @@
 # FL-21 — Fenced VM: run the node in an isolated VM on any computer
 
-> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-works/ever-works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
+> Behaviour-first spec per [Constitution Principle IX](https://github.com/ever-co/works/blob/develop/.specify/memory/constitution.md#ix-specs-are-behaviour-first).
 > Implementation lives in [plan.md](./plan.md); the ordered work is in [tasks.md](./tasks.md).
 
 **Epic ID:** `FL-21-fenced-vm`

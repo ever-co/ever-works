@@ -1,6 +1,6 @@
 # Dependabot MODERATE triage — 2026-06-21
 
-Source: `gh api repos/ever-works/ever-works/dependabot/alerts` filtered to `state == "open" && security_advisory.severity == "medium"` (GitHub reports moderate severity as `medium` in the API). **27 distinct advisories** open on `develop` at the time of triage.
+Source: `gh api repos/ever-co/works/dependabot/alerts` filtered to `state == "open" && security_advisory.severity == "medium"` (GitHub reports moderate severity as `medium` in the API). **27 distinct advisories** open on `develop` at the time of triage.
 
 Baseline `pnpm audit --prod --audit-level=moderate` on `session/1516-dependabot-moderate-fixes` (based on `origin/develop` post `#1526`): `37 vulnerabilities found / Severity: 4 low | 33 moderate`. The audit count is larger than the Dependabot count because pnpm counts unique vulnerable resolutions while Dependabot dedupes per-advisory.
 

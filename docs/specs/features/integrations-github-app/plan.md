@@ -242,7 +242,7 @@ credentials surface a clean `503 Service Unavailable` instead.
 - Source: see `spec.md` §10.
 - Tests: 22 controller-level + 3 service-level unit suites in
   `apps/api/src/integrations/github-app/*.spec.ts` — see PR
-  [#502](https://github.com/ever-works/ever-works/pull/502).
+  [#502](https://github.com/ever-co/works/pull/502).
 - External: see `spec.md` §10.
 - Related specs:
     - [`auth-jwt-oauth`](../auth-jwt-oauth/spec.md)

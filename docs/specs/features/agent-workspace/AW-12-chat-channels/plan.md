@@ -3,7 +3,7 @@
 **Program:** [Agent Workspace](../README.md) · **Epic ID:** `AW-12-chat-channels`
 **Spec:** [spec.md](./spec.md) · **Tasks:** [tasks.md](./tasks.md)
 **Status:** `Draft` · **Last updated:** 2026-09-06
-**Repo:** `ever-works/ever-works` (pnpm + Turborepo monorepo)
+**Repo:** `ever-co/works` (pnpm + Turborepo monorepo)
 
 > Every path in this document was verified to exist before it was cited. Paths marked **(new)** are
 > files this epic creates.

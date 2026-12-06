@@ -106,14 +106,14 @@ email?, expiresAt?}` shape (no throwing); used by the web
 
 - [x] **T26**: `auth.service.spec.ts` — 45 tests covering every
       method in §2 of `spec.md`. PR
-      [#486](https://github.com/ever-works/ever-works/pull/486).
+      [#486](https://github.com/ever-co/works/pull/486).
 - [x] **T27**: `social-auth.service.spec.ts` — 37 tests covering all
       four providers, all happy + error paths. PR
-      [#488](https://github.com/ever-works/ever-works/pull/488).
+      [#488](https://github.com/ever-co/works/pull/488).
 - [x] **T28**: `api-key.service.spec.ts` — 15 tests including
       10-key cap, sha256 hashing, expiry semantics, fire-and-forget
       updateLastUsed swallow. PR
-      [#486](https://github.com/ever-works/ever-works/pull/486).
+      [#486](https://github.com/ever-co/works/pull/486).
 - [x] **T29**: `github-email.utils.spec.ts` — primary-email
       resolution from `/user/emails`.
 - [x] **T30 (follow-up)**: `auth.controller.spec.ts` — 28 tests across
@@ -129,7 +129,7 @@ email?, expiresAt?}` shape (no throwing); used by the web
       `assertCanRegister` → `signUpEmail` → `sendVerificationEmail`
       ordering, `sendVerification` deliberate omission of callback URL
       (unlike `register`). PR
-      [#597](https://github.com/ever-works/ever-works/pull/597).
+      [#597](https://github.com/ever-co/works/pull/597).
 - [x] **T31 (follow-up)**: `oauth.controller.spec.ts` — 9 tests across
       the 2 endpoints. Pinned: `getAuthUrl` calls
       `socialAuthService.getAuthorizationUrl(providerId, undefined,
@@ -143,7 +143,7 @@ state)` with explicit `undefined` for `callbackUrl`;
       `req.headers['user-agent']`; activity-log rejection is swallowed
       via `.catch(() => {})`; activity-log emission registered AFTER
       `issueSession` resolves so it does NOT fire on session-store
-      failure. PR [#597](https://github.com/ever-works/ever-works/pull/597).
+      failure. PR [#597](https://github.com/ever-co/works/pull/597).
 - [x] **T32 (follow-up)**: `api-keys.controller.spec.ts` — 10 tests
       pinning all 3 endpoints. `revoke` returns `{message: 'API key
 revoked successfully'}` on `true`, throws `NotFoundException('API
@@ -152,7 +152,7 @@ key not found')` on `false`, propagates non-NotFound errors
       invariant — NOT `(userId, keyId)` — pinned via dedicated test so
       a future refactor cannot accidentally let any user revoke any
       key by swapping args. PR
-      [#597](https://github.com/ever-works/ever-works/pull/597).
+      [#597](https://github.com/ever-co/works/pull/597).
 - [x] **T33 (follow-up)**: `auth-session.guard.spec.ts` — 19 tests
       pinning every branch of the four-mode guard surface: `@Public()`
       short-circuit; `x-api-key` header with `ew_live_*` prefix
@@ -175,7 +175,7 @@ inactive')` for missing-user AND inactive-user; lazy
       header propagated through `toHeaders()`, throws on `null`
       provider user, propagates errors verbatim, treats missing
       `request.headers` as empty without crashing). PR
-      [#597](https://github.com/ever-works/ever-works/pull/597).
+      [#597](https://github.com/ever-co/works/pull/597).
 - [x] **T34 (follow-up)**: `auth-provider.service.spec.ts` — 39 tests.
       Pinned: bearer-token path (`auth_session` lookup, expiry deletes
       the row, hydrate via `assertActiveUser`); Better Auth cookie

@@ -154,4 +154,4 @@ long-running tool calls, e.g. generation status?]`
     - `apps/mcp/src/openapi-tools/whitelist.ts`
 - Auth: [`api-keys/spec.md`](../api-keys/spec.md)
 - Docker:
-  [`.deploy/docker/mcp/`](https://github.com/ever-works/ever-works/tree/develop/.deploy/docker/mcp)
+  [`.deploy/docker/mcp/`](https://github.com/ever-co/works/tree/develop/.deploy/docker/mcp)

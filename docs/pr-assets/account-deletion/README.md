@@ -1,6 +1,6 @@
 # Ever Works account deletion: screenshots (local run, 2026-10-28)
 
-All screenshots come from a local run of `ever-works/ever-works` PR #2986 (`feat/account-deletion-email-link`).
+All screenshots come from a local run of `ever-co/works` PR #2986 (`feat/account-deletion-email-link`).
 The setup was the web app on `localhost:3060`, the API on `localhost:3061`, Postgres 17, and a local SMTP catcher
 for email. The accounts (alice / bob / carol / dave `@test.local`) are test data. The dark theme is the app default.
 

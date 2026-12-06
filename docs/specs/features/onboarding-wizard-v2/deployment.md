@@ -82,13 +82,13 @@ Two surfaces need the PAT value:
 
 | Surface                         | Where                                                                                                                                                 | Key                               |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| **GitHub Actions repo secrets** | `https://github.com/ever-works/ever-works/settings/secrets/actions` (consumed by all three `deploy-do-{dev,stage,prod}.yml` workflows via `envsubst`) | `EVER_WORKS_CUSTOMERS_GITHUB_PAT` |
+| **GitHub Actions repo secrets** | `https://github.com/ever-co/works/settings/secrets/actions` (consumed by all three `deploy-do-{dev,stage,prod}.yml` workflows via `envsubst`) | `EVER_WORKS_CUSTOMERS_GITHUB_PAT` |
 | **Local `.env` for ad-hoc dev** | `C:/Coding/Workspace/.config/ever-works.env` (gitignored, loaded manually before `pnpm dev:api`)                                                      | same                              |
 
 ```bash
 # GitHub Actions repo secret (only step that ships the PAT to prod/stage/dev pods)
 gh secret set EVER_WORKS_CUSTOMERS_GITHUB_PAT \
-  -R ever-works/ever-works \
+  -R ever-co/works \
   -b 'github_pat_xxx'
 ```
 

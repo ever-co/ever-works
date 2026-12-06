@@ -264,7 +264,7 @@ program rule 1 (NN #20): nothing that authenticates users today is removed, repl
    fork as a last resort, which AGPL §13 permits provided the Corresponding Source of the deployed build is
    offered to network users.
 
-### 7.1 What already exists in Ever Gauzy (verified 2026-09-17 against `ever-co/ever-gauzy` @ `origin/develop`)
+### 7.1 What already exists in Ever Gauzy (verified 2026-09-17 against `ever-co/gauzy` @ `origin/develop`)
 
 | Fact                                                                 | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

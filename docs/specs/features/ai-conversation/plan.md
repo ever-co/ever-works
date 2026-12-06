@@ -268,7 +268,7 @@ execution, conversation sharing), the staged rollout would be:
   `conversations`/`conversation_messages` tables shipped via
   forward-only migrations, additive only. ✅
 - **Principle VI (Tests accompany the change)**: 56 unit tests in
-  PR [#484](https://github.com/ever-works/ever-works/pull/484). ✅
+  PR [#484](https://github.com/ever-co/works/pull/484). ✅
 - **Principle VII (Secrets handled per `x-secret`)**: the OpenAI-compat
   surface accepts NO key from the client; all keys come from plugin
   settings (already secret-tagged). ✅
@@ -295,7 +295,7 @@ execution, conversation sharing), the staged rollout would be:
     - [`packages/agent/src/entities/conversation.entity.ts`](../../../../packages/agent/src/entities/conversation.entity.ts)
     - [`packages/agent/src/entities/conversation-message.entity.ts`](../../../../packages/agent/src/entities/conversation-message.entity.ts)
 - Tests: see `spec.md` §10.
-- Test PR: [#484](https://github.com/ever-works/ever-works/pull/484).
+- Test PR: [#484](https://github.com/ever-co/works/pull/484).
 - Related specs:
   [`auth-jwt-oauth`](../auth-jwt-oauth/spec.md),
   [`plugin-system`](../plugin-system/spec.md),

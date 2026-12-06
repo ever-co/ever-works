@@ -18,7 +18,7 @@
   served with `Cache-Control: public, max-age=300, s-maxage=900` and an `ETag`.
 - `mcp.ever.works` is the platform's own MCP server (`apps/mcp`, API-key guarded, tenant-scoped). It is not a place for
   anonymous public tools, and its hostname is taken.
-- `ever.works` is the marketing site (`ever-works/ever-works-website`, Next.js behind Cloudflare). It serves no
+- `ever.works` is the marketing site (`ever-co/works-website`, Next.js behind Cloudflare). It serves no
   `llms.txt` and no `/.well-known/*` documents today.
 - The platform has no notion of a "public" or "listed" Work: nothing in `Work` says a directory may be shown to anyone.
 

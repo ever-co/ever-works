@@ -37,7 +37,7 @@
 
 ### Infrastructure
 
-- ✅ **T-15.** Push two base64-encoded kubeconfig secrets to `ever-works/ever-works` GitHub repo: `EVER_WORKS_K8S_WORKS_KUBECONFIG_B64`, `EVER_WORKS_K8S_GAUZY_KUBECONFIG_B64`. — Manual ops, recorded in PR #765 description.
+- ✅ **T-15.** Push two base64-encoded kubeconfig secrets to `ever-co/works` GitHub repo: `EVER_WORKS_K8S_WORKS_KUBECONFIG_B64`, `EVER_WORKS_K8S_GAUZY_KUBECONFIG_B64`. — Manual ops, recorded in PR #765 description.
 - ✅ **T-16.** Wire the two secrets into `deploy-do-{dev,stage,prod}.yml` workflow `env:` blocks. — PR #765.
 - ✅ **T-17.** Add `Secret` resource (`ever-works-platform-kubeconfigs[-{dev,stage}]`) to each `.deploy/k8s/k8s-manifest.*.yaml` with `data:` keys + `valueFrom.secretKeyRef` on the API container. — PR #765.
 
