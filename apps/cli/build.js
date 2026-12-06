@@ -122,11 +122,11 @@ async function buildCLI() {
         homepage: 'https://ever.works',
         repository: {
             type: 'git',
-            url: 'https://github.com/ever-co/ever-works.git',
+            url: 'https://github.com/ever-co/works.git',
             directory: 'apps/cli',
         },
         bugs: {
-            url: 'https://github.com/ever-co/ever-works/issues',
+            url: 'https://github.com/ever-co/works/issues',
         },
         keywords: ['cli', 'work', 'builder', 'ever-works', 'automation', 'ai'],
         bin: {
